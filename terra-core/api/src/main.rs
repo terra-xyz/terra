@@ -112,6 +112,7 @@ async fn main() -> Result<()> {
         let rpc_url = config.rpc_url.clone();
         let indexer_state = state.clone();
         let options = indexer::IndexerOptions {
+            streaming: None,
             poll_interval: std::time::Duration::from_secs(config.indexer_poll_interval_secs),
             rpc_timeout: std::time::Duration::from_secs(config.indexer_rpc_timeout_secs),
             max_backoff: std::time::Duration::from_secs(config.indexer_max_backoff_secs),

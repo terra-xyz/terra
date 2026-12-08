@@ -1,4 +1,4 @@
-use axum::extract::{Path, State};
+use axum::extract::{OriginalUri, Path, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
@@ -6,6 +6,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use crate::auth::{self, RequestParts};
 use crate::error::AppError;
 use crate::state::AppState;
 
@@ -29,8 +30,8 @@ pub struct Right {
     pub id: Uuid,
     pub parcel_id: Uuid,
     pub rights_kind: i16,
-    pub holder: String,
-    pub granter: String,
+    pub holder: Option<String>,
+    pub granter: Option<String>,
     pub created_at: DateTime<Utc>,
     pub expires_at: Option<DateTime<Utc>>,
     pub notes: String,
@@ -84,27 +85,69 @@ pub fn router() -> Router<AppState> {
         .route("/{parcel_id}/{nonce}/sweep", post(sweep_expired_right))
 }
 
-async fn list_rights(State(state): State<AppState>) -> Result<Json<Vec<Right>>, AppError> {
+impl Right {
+    /// Apply the same field-level read policy as `parcels::disclose_holder`:
+    /// wallet fields are only serialised when the caller is the authority or
+    /// the wallet itself.
+    fn redact(
+        mut self,
+        signed: &Option<crate::auth::SignedRequest>,
+        authority: Option<&ed25519_dalek::VerifyingKey>,
+        method: &str,
+        path: &str,
+    ) -> Self {
+        let disclosed = |wallet: &Option<String>| match wallet {
+            Some(w) => auth::disclose_wallet(signed, authority, w, method, path),
+            None => false,
+        };
+        if !disclosed(&self.holder) {
+            self.holder = None;
+        }
+        if !disclosed(&self.granter) {
+            self.granter = None;
+        }
+        self
+    }
+}
+
+async fn list_rights(
+    State(state): State<AppState>,
+    mut parts: RequestParts,
+) -> Result<Json<Vec<Right>>, AppError> {
     let rights = sqlx::query_as::<_, Right>(&format!("{RIGHT_SELECT} ORDER BY created_at DESC"))
         .fetch_all(&state.pool)
         .await?;
-    Ok(Json(rights))
+    let signed = auth::parse_signed_request(&mut parts).await.ok();
+    let authority = state.api_authority.0.as_ref();
+    let method = parts.method.as_str();
+    let path = parts.uri.path();
+    let out = rights
+        .into_iter()
+        .map(|r| r.redact(&signed, authority, method, path))
+        .collect();
+    Ok(Json(out))
 }
 
 async fn get_right(
     State(state): State<AppState>,
     Path(id): Path<Uuid>,
+    mut parts: RequestParts,
 ) -> Result<Json<Right>, AppError> {
     let right = sqlx::query_as::<_, Right>(&format!("{RIGHT_SELECT} WHERE id = $1"))
         .bind(id)
         .fetch_one(&state.pool)
         .await?;
-    Ok(Json(right))
+    let signed = auth::parse_signed_request(&mut parts).await.ok();
+    let authority = state.api_authority.0.as_ref();
+    let method = parts.method.as_str();
+    let path = parts.uri.path();
+    Ok(Json(right.redact(&signed, authority, method, path)))
 }
 
 async fn list_rights_for_parcel(
     State(state): State<AppState>,
     Path(parcel_id): Path<Uuid>,
+    mut parts: RequestParts,
 ) -> Result<Json<Vec<Right>>, AppError> {
     let rights = sqlx::query_as::<_, Right>(&format!(
         "{RIGHT_SELECT} WHERE parcel_id = $1 ORDER BY created_at DESC"
@@ -112,14 +155,33 @@ async fn list_rights_for_parcel(
     .bind(parcel_id)
     .fetch_all(&state.pool)
     .await?;
-    Ok(Json(rights))
+    let signed = auth::parse_signed_request(&mut parts).await.ok();
+    let authority = state.api_authority.0.as_ref();
+    let method = parts.method.as_str();
+    let path = parts.uri.path();
+    let out = rights
+        .into_iter()
+        .map(|r| r.redact(&signed, authority, method, path))
+        .collect();
+    Ok(Json(out))
 }
 
 pub async fn renew_right(
     State(state): State<AppState>,
+    auth: crate::auth::SignedRequest,
+    OriginalUri(uri): OriginalUri,
     Path((parcel_id, _nonce)): Path<(Uuid, u16)>,
     Json(req): Json<RenewRightRequest>,
 ) -> Result<Json<Right>, AppError> {
+    // Only the right holder (or the trusted indexer mirroring an on-chain
+    // renewal) may extend a right.
+    auth.verify_authority_or_wallet(
+        state.api_authority.0.as_ref(),
+        Some(&req.holder),
+        "POST",
+        uri.path(),
+    )?;
+
     let new_expires_at: DateTime<Utc> = req
         .new_expires_at
         .parse()
@@ -174,6 +236,8 @@ pub async fn renew_right(
 
 pub async fn sweep_expired_right(
     State(state): State<AppState>,
+    auth: crate::auth::SignedRequest,
+    OriginalUri(uri): OriginalUri,
     Path((parcel_id, _nonce)): Path<(Uuid, u16)>,
     Json(_req): Json<SweepRightRequest>,
 ) -> Result<Json<Right>, AppError> {
@@ -185,6 +249,17 @@ pub async fn sweep_expired_right(
             .fetch_optional(&mut *tx)
             .await?
             .ok_or_else(|| AppError::not_found("right not found"))?;
+
+    // The parcel holder/granter may request a sweep; the authority may mirror
+    // an on-chain expiry. Anonymous sweeps are rejected.
+    let granter = right.granter.as_deref().unwrap_or_default();
+    let holder = right.holder.as_deref().unwrap_or_default();
+    auth.verify_authority_or_any_wallet(
+        state.api_authority.0.as_ref(),
+        &[granter, holder],
+        "POST",
+        uri.path(),
+    )?;
 
     if right.status != "active" && right.status != "expiring" {
         return Err(AppError::bad_request("right is not in a sweepable status"));
@@ -226,6 +301,8 @@ pub async fn sweep_expired_right(
 
 async fn grant_conditional_right(
     State(state): State<AppState>,
+    auth: crate::auth::SignedRequest,
+    OriginalUri(uri): OriginalUri,
     Json(req): Json<GrantConditionalRightRequest>,
 ) -> Result<(StatusCode, Json<Right>), AppError> {
     let parcel_id =
@@ -243,6 +320,15 @@ async fn grant_conditional_right(
     let Some((holder,)) = current else {
         return Err(AppError::not_found("parcel not found"));
     };
+
+    // Only the current parcel holder (the granter) or the trusted indexer may
+    // create a right on this parcel.
+    auth.verify_authority_or_wallet(
+        state.api_authority.0.as_ref(),
+        Some(&holder),
+        "POST",
+        uri.path(),
+    )?;
 
     let right = sqlx::query_as::<_, Right>(
         "INSERT INTO rights (parcel_id, rights_kind, holder, granter, expires_at, notes, status, grace_period_secs)

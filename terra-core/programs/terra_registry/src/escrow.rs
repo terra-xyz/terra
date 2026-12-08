@@ -327,13 +327,14 @@ pub fn cancel_escrow(ctx: Context<super::CancelEscrow>) -> Result<()> {
         _ => return Err(TerraError::InvalidEscrowStatus.into()),
     }
 
-    // Return deposited SOL to buyer via invoke_signed.
-    if deposit_amount > 0 {
-        let vault_info = ctx.accounts.escrow_vault.to_account_info();
-        let buyer_info = ctx.accounts.buyer.to_account_info();
-        let vault_lamports = vault_info.lamports();
-        let return_amount = deposit_amount.min(vault_lamports);
-
+    // Return the *entire* vault balance to the buyer. Returning only
+    // `deposit_amount` would strand any lamports force-sent to the PDA; the
+    // vault is a zero-data SystemAccount, so draining it to zero lets the
+    // runtime garbage-collect it.
+    let vault_info = ctx.accounts.escrow_vault.to_account_info();
+    let buyer_info = ctx.accounts.buyer.to_account_info();
+    let return_amount = vault_info.lamports();
+    if return_amount > 0 {
         let escrow_key = ctx.accounts.escrow_record.key();
         let (vault_pda, bump) =
             Pubkey::find_program_address(&[b"escrow_vault", escrow_key.as_ref()], &crate::ID);
@@ -383,7 +384,6 @@ pub fn mutual_cancel_escrow(ctx: Context<super::MutualCancelEscrow>) -> Result<(
     let status = escrow.status;
     let seller = escrow.seller;
     let buyer_key = escrow.buyer;
-    let deposit_amount = escrow.deposit_amount;
     let parcel_key = escrow.parcel;
 
     require!(
@@ -399,13 +399,14 @@ pub fn mutual_cancel_escrow(ctx: Context<super::MutualCancelEscrow>) -> Result<(
         TerraError::NotDesignatedBuyer
     );
 
-    // Return deposited SOL to buyer via invoke_signed.
-    if deposit_amount > 0 {
-        let vault_info = ctx.accounts.escrow_vault.to_account_info();
-        let buyer_info = ctx.accounts.buyer.to_account_info();
-        let vault_lamports = vault_info.lamports();
-        let return_amount = deposit_amount.min(vault_lamports);
-
+    // Return the *entire* vault balance to the buyer. Returning only
+    // `deposit_amount` would strand any lamports force-sent to the PDA; the
+    // vault is a zero-data SystemAccount, so draining it to zero lets the
+    // runtime garbage-collect it.
+    let vault_info = ctx.accounts.escrow_vault.to_account_info();
+    let buyer_info = ctx.accounts.buyer.to_account_info();
+    let return_amount = vault_info.lamports();
+    if return_amount > 0 {
         let escrow_key = ctx.accounts.escrow_record.key();
         let (vault_pda, bump) =
             Pubkey::find_program_address(&[b"escrow_vault", escrow_key.as_ref()], &crate::ID);

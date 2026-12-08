@@ -2,7 +2,7 @@
 
 **Status:** `IMPLEMENTED AND VERIFIED` (routing core). The "guaranteed
 requested-category" premium flow is **not implemented** — see §4.6.
-**Evidence:** `terra_registry/src/routing.rs`; `lib.rs` `route_task` (L2416);
+**Evidence:** digital routing system `terra_registry/src/routing.rs`; `lib.rs` `route_task` (L2416);
 `verification_task.rs`; RFC-012 Phase 6.
 
 ---
