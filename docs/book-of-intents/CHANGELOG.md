@@ -2,6 +2,25 @@
 
 Format: date · version · what changed · evidence/why. Append-only.
 
+## 2026-12-08 — ADR-030 candidate: post-quantum crypto-agility surface + `terra.manifest.pq.v2`
+
+- **ADR-030 (Proposed, candidate; Q-036; R-049/R-050):** new workspace crate
+  `terra-core/crates/terra-crypto` defines the verify-only `SignatureScheme`
+  and `KeyEncapsulation` traits, a static algorithm registry with frozen wire
+  IDs, lifecycle states and downgrade guards (`CryptoPolicy::NATIVE_PQ_FIRST`),
+  a 32-byte multi-scheme `pq_keyset_root` / `pq_keyset_epoch` commitment helper,
+  and the additive `terra.manifest.pq.v2` envelope. The envelope keeps the
+  SHA-256 content address and signs `terra.manifest.signature.pq.v2\0 ||
+  algorithm_id || keyset_epoch || keyset_root || SHA3-384(payload)`.
+- **No runtime change:** the existing v1 Ed25519 path in
+  `geo-engine/src/manifest.rs` and the `(content_address, publisher)` storage
+  rule in migration `0044` remain authoritative. No PQ verifier is wired into
+  the program or API; full keys are not stored on-chain; the Q-009 Groth16
+  ceremony remains the immediate security gate.
+- **Gates:** `cargo test -p terra-crypto` **22/22**,
+  `cargo clippy -p terra-crypto -- -D warnings` clean,
+  `cargo fmt -p terra-crypto -- --check` clean.
+
 ## 2026-11-27 — Q-033(b) staged rollout + Q-035(a) content-addressed geometry (founder authorized)
 
 - **Q-033(b) stage 1 (ADR-028; REQ-060; R-047):** the founder funded a staged

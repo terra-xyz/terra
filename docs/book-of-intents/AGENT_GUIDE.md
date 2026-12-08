@@ -82,6 +82,7 @@ terra-core/programs/terra_registry   on-chain program (instructions in lib.rs; m
 terra-core/programs/terra_identity   identity/succession/guardianship program
 terra-core/api                       Axum REST mirror + stories/geo/reconstruction routes; migrations/
 terra-core/geo-engine                road graph, sealed-reach Dijkstra, geometry digest
+terra-core/crates/terra-crypto       ADR-030 candidate: verify-only PQ traits, algorithm registry, terra.manifest.pq.v2 (not wired)
 terra-core/zk-membership             membership proofs crate (consumers: see Q-009)
 terra-web/                           React 19 + Vite + Cesium app (no Tailwind; hand-rolled CSS)
 docs/                                RFCs + VISION (historical); docs/book-of-intents/ = this Book
@@ -100,6 +101,7 @@ cargo test -p terra-registry --test integration -- --test-threads=1   # 307 base
 cargo test -p terra-identity --test integration                       # 23 baseline
 cargo test -p terra-geo             # 45 + 1 ignored (2026-11-23)
 cargo test -p terra-zk-membership   # 6 baseline
+cargo test -p terra-crypto          # 22 (ADR-030 candidate surface)
 ```
 
 Local machine constraints (this dev box): ~1.6 GB free disk, 8 GB RAM, load

@@ -10705,6 +10705,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "terra-crypto"
+version = "0.1.0"
+dependencies = [
+ "hex",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "sha3",
+ "thiserror 1.0.69",
+]
+
+[[package]]
 name = "terra-geo"
 version = "0.1.0"
 dependencies = [

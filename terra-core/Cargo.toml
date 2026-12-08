@@ -1,5 +1,5 @@
 [workspace]
-members = ["programs/terra_registry", "programs/terra_identity", "api", "geo-engine", "zk-membership"]
+members = ["programs/terra_registry", "programs/terra_identity", "api", "geo-engine", "zk-membership", "crates/terra-crypto"]
 resolver = "2"
 
 [workspace.package]

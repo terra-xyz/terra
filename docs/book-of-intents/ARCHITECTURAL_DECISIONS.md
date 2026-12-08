@@ -623,3 +623,164 @@ and `chain_only_parcel_materializes_from_verified_artifact`. Gates: full API sui
 `build:check` PASS. RISK R-044/R-048; REQ-061; Q-035 closed. The checked-in IDL
 now has 180 instructions / 83 accounts; BPF integration and localnet execution
 are CI-authoritative (no AVX locally).
+
+---
+
+## ADR-030 — Candidate post-quantum crypto-agility: `terra-crypto` trait surface + `terra.manifest.pq.v2`
+
+**Date:** 2026-12-08 · **Status:** **Proposed (candidate)** — design recorded
+for founder ratification; no runtime behavior changed. The crate compiles and
+its driver tests pass, but no PQ algorithm implementation is wired into the
+program, API, or stored records. The existing `terra.manifest/v1` Ed25519 path
+remains authoritative.
+
+**Context:** Terra records are intended to survive for generations, but the
+current authenticity layer is classical. `geo-engine/src/manifest.rs` signs
+`Ed25519(terra.manifest.signature.v1\0 || SHA-256(payload))`; the API stores
+envelopes keyed by `(content_address, publisher)` in migration
+`0044_signed_manifests.sql` and holds no signing key (ADR-021). Identity PDAs
+carry no PQ binding, `EvidenceManifest` has no algorithm field, VRF routing in
+`routing.rs` is classical, and the framed Groth16 layer is dev-only and
+forgeable today (Q-009). NIST IR 8547 (final 2026-10-27) sets deprecation for
+2030 and disallowance for 2035, and harvest-now-decrypt-later means
+confidentiality cannot be repaired retroactively. Two separate risks must not
+be conflated: signature forgery materializes when a break arrives; ciphertext
+captured today under a classical key exchange is decryptable forever.
+
+**Decision:** Adopt the following *design* as a candidate. All items are
+additive; none replaces a working path.
+
+1. **`terra-crypto` crate.** Add `terra-core/crates/terra-crypto` (workspace
+   member) as the single algorithm-agility seam. It exposes verification and
+   KEM traits, a static algorithm registry with lifecycle/downgrade guards, a
+   keyset-commitment helper, and the v2 envelope driver. It never holds a
+   signing key and can only verify. The trait surface is:
+
+   ```rust
+   pub trait SignatureScheme {
+       fn algorithm(&self) -> AlgorithmId;
+       fn public_key_len(&self) -> usize;
+       fn signature_len(&self) -> usize;
+       fn verify(&self, public_key: &[u8], message: &[u8], signature: &[u8])
+           -> Result<(), CryptoError>;
+   }
+
+   pub trait KeyEncapsulation {
+       fn algorithm(&self) -> AlgorithmId;
+       fn public_key_len(&self) -> usize;
+       fn secret_key_len(&self) -> usize;
+       fn ciphertext_len(&self) -> usize;
+       fn shared_secret_len(&self) -> usize;
+       fn encapsulate(&self, public_key: &[u8], randomness: &[u8])
+           -> Result<(Vec<u8>, Vec<u8>), CryptoError>;
+       fn decapsulate(&self, secret_key: &[u8], ciphertext: &[u8])
+           -> Result<Vec<u8>, CryptoError>;
+   }
+   ```
+
+2. **Algorithm registry and policy.** IDs are frozen on the wire
+   (`0` Ed25519 legacy, `1` ML-DSA-44, `2` ML-DSA-65, `3` ML-DSA-87,
+   `4` SLH-DSA-SHA2-128s, `5` SLH-DSA-SHA2-192s, `6` SLH-DSA-SHA2-256s,
+   `7` Falcon-512 experimental, `8` X25519MLKEM768, `9` ML-KEM-768). Statuses
+   are `Legacy` / `Active` / `Experimental` / `Deprecated` / `Disallowed`.
+   `ensure_verification` keeps historical records readable; `ensure_new_operation`
+   rejects legacy, experimental, deprecated and below-floor algorithms.
+   `CryptoPolicy::NATIVE_PQ_FIRST` sets the ordinary-operation floor at NIST
+   category 3 (ML-DSA-65). Identity roots and epoch checkpoints use category 5
+   (ML-DSA-87 or SLH-DSA-SHA2-256s).
+
+3. **Option A for ordinary operations, Option B only at the root of trust.**
+   New evidence manifests, validator attestations and identity credentials use
+   a native PQ signature (Option A). The two irreversible root keys —
+   `WorldRegistry` admin and `ValidatorRegistry` bootstrap admin — require a
+   hybrid dual-signature over an ML-DSA key **and** an SLH-DSA key (Option B),
+   because compromise there breaks the whole protocol. This keeps latency and
+   off-chain storage cost bounded while giving the roots mathematical diversity.
+
+4. **Commitment, not fat keys.** On-chain `Identity` (or a sibling PDA) gains
+   `pq_keyset_root: [u8; 32]` and `pq_keyset_epoch: u64`: a domain-separated
+   SHA3-256 Merkle root over sorted `(scheme_id, public_key)` leaves. Full keys
+   and rotation history live off-chain in the signed v2 envelopes. This mirrors
+   Solana's PQ Key Registry pattern, costs ~32 bytes of rent, and lets the
+   registry raise floors without a schema change.
+
+5. **`terra.manifest.pq.v2` envelope.** Additive to the existing
+   `(content_address, publisher)` storage rule. The SHA-256 content address is
+   unchanged so discovery, storage keys and migration `0044` keep working;
+   SHA3-384 appears only in the signature digest. Wire format:
+
+   ```json
+   {
+     "schema": "terra.manifest.pq.v2",
+     "algorithm_id": 2,
+     "keyset_epoch": 7,
+     "keyset_root": "<64 hex chars>",
+     "content_address": "sha256:<64 hex chars>",
+     "payload_digest": "<96 hex chars>",
+     "publisher_public_key": "<hex>",
+     "signature": "<hex>"
+   }
+   ```
+
+   Signature input:
+
+   ```text
+   "terra.manifest.signature.pq.v2\0"
+     || algorithm_id        (1 byte)
+     || keyset_epoch        (8 bytes, little-endian)
+     || keyset_root         (32 bytes)
+     || SHA3-384(payload)   (48 bytes)
+   ```
+
+   Binding the algorithm, epoch and keyset root prevents cross-algorithm
+   confusion and replay under a newer keyset.
+
+6. **Coexistence, not migration-by-rewrite.** v1 envelopes stay verifiable and
+   readable forever. A v2 envelope is a new row, not a replacement. This follows
+   ADR-011's forward-only rule and lets the transition avoid double-signing every
+   operation.
+
+7. **Confidentiality track pulled forward (must).** Run hybrid
+   `X25519MLKEM768` → HKDF → AES-256-GCM-SIV for vault ciphertext and private
+   evidence, plus PQ TLS at the API/storage edge. This is the one genuinely
+   time-critical item; signature and ZK migrations can be done later from
+   retained evidence, but plaintext captured today cannot.
+
+8. **What this candidate explicitly does not do.** It does not store full PQ
+   keys on-chain, does not replace SHA-256 content addresses, does not put PQ
+   verification on every instruction, does not introduce an API-held relayer or
+   signing key, and does not delay the Q-009 Groth16 ceremony/audit — the
+   dev-only single-party setup is a more immediate risk than quantum. VRF
+   routing and in-program Ed25519 frames are recorded as gaps, not silently
+   considered safe.
+
+**Alternatives:** full 1.9–2.6 KB PQ public keys in `Identity` (rejected: rent
+bloat and `InitSpace` churn; commitment is 32 bytes); a protocol relayer holding
+keys (rejected: custodial, violates ADR-021); replace SHA-256 content addresses
+with SHA3-384 (rejected: breaks discovery and every stored address); on-chain PQ
+verification on every instruction (rejected: SLH-DSA signatures are 16–30 KB and
+never fit a 4,096-byte transaction; ML-DSA fits alone but not beside its
+public key); Option B on every operation (rejected: latency and storage cost for
+all users to protect two root keys); custom curves or hand-rolled primitives
+(rejected: unauditable; the registry is data, not crypto).
+
+**Consequences:** A single seam now exists for algorithm choice, downgrade
+policy and envelope format. Until real ML-DSA/SLH-DSA/KEM implementations and
+NIST vectors land, the crate's verifiers are interfaces plus a test-only mock;
+the registry metadata is not a claim of implementation. Wiring the v2 envelope
+into `geo-engine`/`api` requires a forward migration, `make idl` and indexer
+decoder regeneration, and is deliberately deferred. On-chain Identity /
+`EvidenceManifest` schema changes remain out of scope for this candidate.
+
+**Evidence:** `terra-core/crates/terra-crypto/src/algorithm.rs`
+(`AlgorithmRegistry`, `CryptoPolicy`, downgrade guards),
+`src/envelope.rs` (`ManifestEnvelopeV2`, wire JSON, signing input),
+`src/keyset.rs` (sorted domain-separated Merkle root),
+`src/signature.rs` and `src/kem.rs` (trait surface). Gates run on 2026-12-08:
+`cargo test -p terra-crypto` **22/22 passed**, `cargo clippy -p terra-crypto --
+-D warnings` clean, `cargo fmt -p terra-crypto -- --check` clean. Existing v1
+path unchanged: `geo-engine/src/manifest.rs`, `api/src/routes/manifests.rs`,
+`api/migrations/0044_signed_manifests.sql`. Follow-ups: Q-036 (implementation
+and vector selection), R-049 (harvest-now-decrypt-later on vaults/private
+evidence), R-050 (algorithm downgrade/confusion). If ratified, this ADR becomes
+`Accepted` and the follow-up slices get their own sprint records.
