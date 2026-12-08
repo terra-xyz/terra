@@ -60,7 +60,7 @@ be written that creates a dual-signed residency attestation.
 
 | Block | Status | Evidence |
 | --- | --- | --- |
-| Time-bound credentials (request → sign → finalize → verify) | `IMPLEMENTED AND VERIFIED` | `terra_registry/src/lib.rs` `request_credential`…`verify_credential` (L1766–1791); RFC-009 |
+| Time-bound credentials (request → sign → finalize → verify) | `IMPLEMENTED AND VERIFIED` | digital credentials system `terra_registry/src/lib.rs` `request_credential`…`verify_credential` (L1766–1791); RFC-009 |
 | Rights model proving a holder's relationship to a parcel | `IMPLEMENTED AND VERIFIED` | `grant_right`/`revoke_right` (L860–951); migration 0025 (ownership as Rights PDA) |
 | Time-bound validity, expiry, grace | `IMPLEMENTED AND VERIFIED` | `time_bound.rs` (`update_right_status`) |
 | Selective disclosure / ZK ownership proofs | `IMPLEMENTED, VERIFICATION INCOMPLETE` | `zk/groth16.rs`; `verify_ownership_proof` (L1733); RFC-011 (status 2 — dev setup only, production ceremony open) |

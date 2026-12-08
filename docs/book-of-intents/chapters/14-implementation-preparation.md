@@ -128,9 +128,9 @@ exist and pass local suites; not yet exercised against a live cluster (B6).
 
 | Code area | Change | Blocker |
 |---|---|---|
-| `terra-core/programs/terra_registry/src/` | `register_institutional_identity` instruction + `InstitutionalValidator` PDA | Q-003 (bootstrap council — founder) |
-| `terra-core/programs/terra_registry/src/` | Residency credential instruction + dual-signed attestation | Q-004 (jurisdiction recognition — founder) |
-| `terra-core/programs/terra_registry/src/` | Lien encumbrance lifecycle (builds on RRR Rights PDA A3) | Q-003 (depends on Ch8 institutional identity) |
+| `terra-core/programs/digital-representation/` | `register_institutional_identity` instruction + `InstitutionalValidator` PDA | Q-003 (bootstrap council — founder) |
+| `terra-core/programs/digital-representation/` | Residency credential instruction + dual-signed attestation | Q-004 (jurisdiction recognition — founder) |
+| `terra-core/programs/digital-representation/` | Lien encumbrance lifecycle (builds on RRR Rights PDA A3) | Q-003 (depends on Ch8 institutional identity) |
 | `docs/book-of-intents/chapters/08-*.md` | Institutional identity spec already written; needs founder authorization | Q-003 |
 
 ### Acceptance evidence

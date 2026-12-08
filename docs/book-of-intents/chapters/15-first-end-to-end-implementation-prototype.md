@@ -270,7 +270,7 @@ The prototype is complete when all of the following are demonstrated:
 
 | Layer | Component | Technology |
 |-------|-----------|------------|
-| On-chain | SpatialAsset, GeometryVersion, ThreeDModel | Solana/Anchor (terra_registry) |
+| On-chain | SpatialAsset, GeometryVersion, ThreeDModel | Solana/Anchor (digital-representation-system) |
 | Backend API | Component packages, manifests, assemblies, providers, runtime | Rust/Axum + Postgres (terra-api) |
 | Frontend | Runtime client, scene graph rendering, worker console | TypeScript/Cesium (terra-web) |
 | Storage | Component packages, model assets | Object storage (S3-compatible) |

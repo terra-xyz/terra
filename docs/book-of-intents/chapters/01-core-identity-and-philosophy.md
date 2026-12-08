@@ -2,7 +2,7 @@
 
 > **Status:** `IMPLEMENTED AND VERIFIED` as a narrative (every claim cites code
 > or tests; audit basis `775e20a`, 2026-10-31)
-> **Evidence:** `terra-core/programs/terra_registry`, `terra-core/programs/terra_identity`,
+> **Evidence:** `terra-core/programs/terra_registry`, `terra-core/programs/terra_identity` — digital representation infrastructure,
 > `terra-core/api`, migrations `0001`–`0032`, suites listed at the end.
 
 This chapter is the non-negotiable foundation. Every later chapter assumes it.
