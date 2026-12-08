@@ -27,6 +27,7 @@ pub mod error;
 pub mod kem;
 pub mod keyset;
 pub mod signature;
+pub mod suites;
 
 pub use algorithm::{
     AlgorithmClass, AlgorithmDescriptor, AlgorithmId, AlgorithmRegistry, AlgorithmStatus,
@@ -45,3 +46,4 @@ pub use keyset::{
     pq_keyset_root,
 };
 pub use signature::SignatureScheme;
+pub use suites::{MlDsa44Verifier, MlDsa65Verifier, MlDsa87Verifier, MlKem768Kem};

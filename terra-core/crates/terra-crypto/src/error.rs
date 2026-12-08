@@ -48,6 +48,15 @@ pub enum CryptoError {
     #[error("invalid signature length: expected {expected}, found {found}")]
     InvalidSignatureLength { expected: usize, found: usize },
 
+    #[error("invalid secret key length: expected {expected}, found {found}")]
+    InvalidSecretKeyLength { expected: usize, found: usize },
+
+    #[error("decapsulation key failed validation")]
+    InvalidDecapsulationKey,
+
+    #[error("invalid randomness length: expected {expected}, found {found}")]
+    InvalidRandomnessLength { expected: usize, found: usize },
+
     #[error("invalid ciphertext length: expected {expected}, found {found}")]
     InvalidCiphertextLength { expected: usize, found: usize },
 

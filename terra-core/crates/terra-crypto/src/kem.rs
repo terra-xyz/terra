@@ -3,7 +3,8 @@
 //! Confidentiality cannot be migrated retroactively: ciphertext captured today
 //! under a classical key exchange is decryptable later if the exchange breaks.
 //! ADR-030 therefore pulls the hybrid suite forward for vaults and private
-//! evidence. This trait is the seam; implementations are pending.
+//! evidence. This trait is the seam; [`crate::MlKem768Kem`] implements the
+//! ML-KEM leg, while the X25519 hybrid composition is still pending.
 
 use crate::algorithm::AlgorithmId;
 use crate::error::CryptoError;

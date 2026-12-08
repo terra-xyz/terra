@@ -2,6 +2,27 @@
 
 Format: date · version · what changed · evidence/why. Append-only.
 
+## 2026-12-08 — ADR-030 candidate: real ML-DSA/ML-KEM adapters + NIST ACVP KATs
+
+- `terra-core/crates/terra-crypto/src/suites.rs`: concrete verify-only
+  `MlDsa44Verifier` / `MlDsa65Verifier` / `MlDsa87Verifier` and `MlKem768Kem`
+  using RustCrypto `ml-dsa 0.1.2` and `ml-kem 0.3.4` (pure Rust, `alloc`
+  only). ML-DSA rejects malformed keys/signatures fail-closed; an inherent
+  `verify_with_context` supports FIPS 204 context vectors while the trait
+  `verify` stays empty-context. ML-KEM accepts the canonical 64-byte seed and,
+  under a narrow `#[allow(deprecated)]`, the FIPS 203 expanded decapsulation
+  key for interop.
+- `tests/nist_acvp.rs`: NIST ACVP known-answer tests pinned from
+  `usnistgov/ACVP-Server` commit `c719d09ba78c58c8a2083f0967c23fafb2e088bc`
+  — ML-DSA external/pure valid+invalid for 44/65/87, ML-KEM-768
+  encapsulation, decapsulation and implicit rejection. No network access at
+  test time.
+- **Still not wired:** ADR-030 remains Proposed (candidate). No program, API
+  or stored record calls the adapters; v1 Ed25519 stays authoritative.
+- **Gates:** `cargo test -p terra-crypto` **26 unit + 5 integration = 31
+  passed**; `cargo clippy -p terra-crypto --all-targets -- -D warnings`
+  clean; `cargo fmt -p terra-crypto -- --check` clean.
+
 ## 2026-12-08 — ADR-030 candidate: post-quantum crypto-agility surface + `terra.manifest.pq.v2`
 
 - **ADR-030 (Proposed, candidate; Q-036; R-049/R-050):** new workspace crate
