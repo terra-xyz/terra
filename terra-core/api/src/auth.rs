@@ -2,12 +2,12 @@ use crate::error::AppError;
 use axum::extract::FromRequestParts;
 use axum::http::StatusCode;
 use axum::http::request::Parts;
-use base64;
 use ed25519_dalek::{Signature, Verifier, VerifyingKey};
 use std::collections::HashSet;
-use std::sync::Mutex;
-use std::time::{Duration, Instant};
 use std::convert::Infallible;
+use std::sync::Mutex;
+
+use base64::Engine as _;
 
 /// Re-export of `axum::http::request::Parts` so route modules can name
 /// the type without importing axum directly.
@@ -63,13 +63,58 @@ impl SignedRequest {
             .into_vec()
             .map_err(|_| AppError::bad_request("invalid base58 wallet address"))?;
         if pubkey_bytes.len() != 32 {
-            return Err(AppError::bad_request("wallet address must decode to 32 bytes"));
+            return Err(AppError::bad_request(
+                "wallet address must decode to 32 bytes",
+            ));
         }
         let mut arr = [0u8; 32];
         arr.copy_from_slice(&pubkey_bytes);
         let key = VerifyingKey::from_bytes(&arr)
             .map_err(|_| AppError::bad_request("invalid Ed25519 public key"))?;
         self.verify(&key, method, path)
+    }
+
+    /// Accept a signature produced by either the configured API authority key
+    /// or a specific authorised wallet (base58 Ed25519 public key).
+    ///
+    /// This is the fail-closed gate for mirror mutations that may legitimately
+    /// originate from the trusted indexer/service account *or* from the
+    /// on-chain holder/validator. When neither matches, the request is rejected.
+    pub fn verify_authority_or_wallet(
+        &self,
+        authority: Option<&VerifyingKey>,
+        wallet_b58: Option<&str>,
+        method: &str,
+        path: &str,
+    ) -> Result<(), AppError> {
+        match wallet_b58 {
+            Some(wallet) => self.verify_authority_or_any_wallet(authority, &[wallet], method, path),
+            None => self.verify_authority_or_any_wallet(authority, &[], method, path),
+        }
+    }
+
+    /// Accept a signature produced by the configured API authority key or any
+    /// one of the supplied base58 wallet addresses.
+    pub fn verify_authority_or_any_wallet(
+        &self,
+        authority: Option<&VerifyingKey>,
+        wallets: &[&str],
+        method: &str,
+        path: &str,
+    ) -> Result<(), AppError> {
+        if let Some(key) = authority
+            && self.verify(key, method, path).is_ok()
+        {
+            return Ok(());
+        }
+        for wallet in wallets {
+            if self.verify_wallet(wallet, method, path).is_ok() {
+                return Ok(());
+            }
+        }
+        Err(AppError::unauthorized(
+            "signature does not match the API authority or an authorised wallet",
+        ))
     }
 }
 
@@ -84,12 +129,19 @@ where
     }
 }
 
-/// Global replay-protection state: seen (timestamp, instant) pairs, cleaned
-/// each request so the set only contains entries from the last ~70 seconds.
-/// This prevents an attacker from replaying a valid signed request within
-/// the 60‑second window.
-static REPLAY_SEEN: once_cell::sync::Lazy<Mutex<HashSet<(i64, Instant)>>> =
+/// Key identifying one accepted signature inside the replay window.
+type ReplayKey = ([u8; 64], i64);
+
+/// Global replay-protection state: seen `(signature, timestamp)` pairs, pruned
+/// on every request so the set only contains entries from the last ~70 seconds.
+/// This prevents an attacker from replaying a valid signed request inside the
+/// accepted clock window.
+static REPLAY_SEEN: once_cell::sync::Lazy<Mutex<HashSet<ReplayKey>>> =
     once_cell::sync::Lazy::new(|| Mutex::new(HashSet::new()));
+
+/// Maximum number of live replay entries kept in memory. Bounds worst-case
+/// memory if an attacker floods the endpoint with well-formed headers.
+const REPLAY_CACHE_CAP: usize = 65_536;
 
 /// Parse the signed-request headers with replay protection.
 pub async fn parse_signed_request(parts: &mut Parts) -> Result<SignedRequest, StatusCode> {
@@ -124,17 +176,27 @@ pub async fn parse_signed_request(parts: &mut Parts) -> Result<SignedRequest, St
         .parse()
         .map_err(|_| StatusCode::UNAUTHORIZED)?;
 
-    // Replay protection: reject if this exact (timestamp, instant) was already
-    // seen within the 60‑second window.  We purge expired entries each call.
+    // Enforce the documented ±60 s clock window. Without this, a captured
+    // request with a far-future timestamp would remain replayable forever.
     let now = chrono::Utc::now().timestamp();
-    let mut seen = REPLAY_SEEN.lock().unwrap();
-    seen.retain(|&(t, _)| now - t < 70);
-    let key = (timestamp, Instant::now());
-    if seen.contains(&key) {
-        drop(seen);
+    if (now - timestamp).abs() > 60 {
         return Err(StatusCode::UNAUTHORIZED);
     }
-    seen.insert(key);
+
+    // Replay protection: reject a signature that has already been accepted
+    // inside the window. The key must be stable across replays, so it is the
+    // signature bytes plus the signed timestamp — never `Instant::now()`.
+    let mut seen = REPLAY_SEEN.lock().unwrap();
+    seen.retain(|&(_, t)| now - t < 70);
+    if seen.len() >= REPLAY_CACHE_CAP {
+        // Still full after pruning expired entries. Refuse rather than
+        // clearing the set: clearing would let a flood of junk headers evict
+        // a captured signature and open a replay window.
+        return Err(StatusCode::TOO_MANY_REQUESTS);
+    }
+    if !seen.insert((sig_arr, timestamp)) {
+        return Err(StatusCode::UNAUTHORIZED);
+    }
     drop(seen);
 
     // Body hash header.
@@ -152,8 +214,26 @@ pub async fn parse_signed_request(parts: &mut Parts) -> Result<SignedRequest, St
     })
 }
 
-/// Minimal base64 decode (only STANDARD encoding).
-
+/// Field-level disclosure helper: true when the signed request was produced by
+/// the API authority or by the wallet whose field is being disclosed. Used by
+/// list/get handlers to redact property-holder wallets for anonymous callers.
+pub fn disclose_wallet(
+    signed: &Option<SignedRequest>,
+    authority: Option<&VerifyingKey>,
+    wallet: &str,
+    method: &str,
+    path: &str,
+) -> bool {
+    let Some(req) = signed else {
+        return false;
+    };
+    if let Some(key) = authority
+        && req.verify(key, method, path).is_ok()
+    {
+        return true;
+    }
+    req.verify_wallet(wallet, method, path).is_ok()
+}
 
 /// Optional signed request - returns None if signature verification fails
 /// (unlike `SignedRequest` which rejects the request).
@@ -171,6 +251,10 @@ where
         ))
     }
 }
+
+/// Minimal base64 decode (only STANDARD encoding).
 fn base64_decode(input: &str) -> Result<Vec<u8>, ()> {
-    base64::decode(input).map_err(|_| ())
+    base64::engine::general_purpose::STANDARD
+        .decode(input)
+        .map_err(|_| ())
 }

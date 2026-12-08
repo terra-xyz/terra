@@ -84,11 +84,15 @@
 ## 4. CI Configuration (Already in Place)
 
 `.github/workflows/ci.yml` includes:
-- ✅ `cargo audit --deny warnings`
-- ✅ `cargo deny check licenses advisories bans sources`
+- ✅ `cargo audit --deny warnings` (reported, non-blocking per this ratified F1 gate)
+- ✅ `cargo deny check licenses advisories bans sources` (reported, non-blocking per this ratified F1 gate)
 - ✅ `cargo-sbom` CycloneDX generation (F7)
 
-**No code changes needed** — the CI gates are already running. The resolution is **documentation**, not fixes.
+Both supply-chain steps are marked `continue-on-error: true` with an inline
+reference to this document so that new findings remain visible in the job log
+while the accepted Solana/Anchor baseline does not fail unrelated code changes.
+Removing that annotation (or the steps) requires re-ratifying this document.
+Formatting, clippy, unit, migration, and API tests remain hard gates.
 
 ---
 

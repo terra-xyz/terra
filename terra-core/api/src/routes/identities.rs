@@ -1,4 +1,4 @@
-use axum::extract::{Path, State};
+use axum::extract::{OriginalUri, Path, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
@@ -295,10 +295,31 @@ pub async fn get_identity_by_wallet(
 /// and closes the stolen-wallet hole so a thief can't seize land alone.
 pub async fn request_succession(
     State(state): State<AppState>,
+    auth: SignedRequest,
+    OriginalUri(uri): OriginalUri,
     Path(identity_hash): Path<String>,
     Json(req): Json<RequestSuccession>,
 ) -> Result<(StatusCode, Json<SuccessionRow>), AppError> {
     let ih = decode_hex32(&identity_hash)?;
+
+    // Only the current owner (designating an heir) or the named successor (a
+    // valid claim path) may request a succession; the trusted indexer may also
+    // mirror an on-chain request. Anonymous requests are rejected.
+    let owner: Option<(String,)> =
+        sqlx::query_as("SELECT owner FROM identities WHERE identity_hash = $1")
+            .bind(hex::encode(ih))
+            .fetch_optional(&state.pool)
+            .await?;
+    let Some((owner,)) = owner else {
+        return Err(AppError::not_found("identity not found"));
+    };
+    auth.verify_authority_or_any_wallet(
+        state.api_authority.0.as_ref(),
+        &[&owner, &req.successor],
+        "POST",
+        uri.path(),
+    )?;
+
     let _ = decode_wallet(&req.successor)?;
     if req.kind > 4 {
         return Err(AppError::bad_request(
@@ -397,10 +418,27 @@ pub async fn request_succession(
 pub async fn cancel_succession(
     auth: crate::auth::SignedRequest,
     State(state): State<AppState>,
+    OriginalUri(uri): OriginalUri,
     Path((identity_hash, successor)): Path<(String, String)>,
 ) -> Result<Json<SuccessionRow>, AppError> {
     let ih = decode_hex32(&identity_hash)?;
     let _ = decode_wallet(&successor)?;
+
+    // The current owner, the successor, or the trusted indexer may cancel.
+    let owner: Option<(String,)> =
+        sqlx::query_as("SELECT owner FROM identities WHERE identity_hash = $1")
+            .bind(hex::encode(ih))
+            .fetch_optional(&state.pool)
+            .await?;
+    let Some((owner,)) = owner else {
+        return Err(AppError::not_found("identity not found"));
+    };
+    auth.verify_authority_or_any_wallet(
+        state.api_authority.0.as_ref(),
+        &[&owner, &successor],
+        "POST",
+        uri.path(),
+    )?;
 
     let row = sqlx::query_as::<_, SuccessionRow>(
         "UPDATE successions
@@ -425,12 +463,24 @@ pub async fn cancel_succession(
 /// Mirrors the on-chain endorse_succession + SuccessionEndorsed event.
 pub async fn endorse_succession(
     State(state): State<AppState>,
+    auth: SignedRequest,
+    OriginalUri(uri): OriginalUri,
     Path((identity_hash, successor)): Path<(String, String)>,
     Json(req): Json<EndorseSuccession>,
 ) -> Result<Json<SuccessionRow>, AppError> {
     let ih = decode_hex32(&identity_hash)?;
     let _ = decode_wallet(&successor)?;
     let _ = decode_wallet(&req.validator)?;
+
+    // The declared validator must sign its own endorsement (or the trusted
+    // indexer may mirror an on-chain endorsement). A JSON `validator` field by
+    // itself must never increment the quorum.
+    auth.verify_authority_or_wallet(
+        state.api_authority.0.as_ref(),
+        Some(&req.validator),
+        "POST",
+        uri.path(),
+    )?;
 
     let mut tx = state.pool.begin().await?;
 
@@ -498,10 +548,21 @@ pub async fn endorse_succession(
 /// on-chain. This mirror records the identity-side state only.
 pub async fn claim_succession(
     State(state): State<AppState>,
+    auth: SignedRequest,
+    OriginalUri(uri): OriginalUri,
     Path((identity_hash, successor)): Path<(String, String)>,
 ) -> Result<Json<IdentityRow>, AppError> {
     let ih = decode_hex32(&identity_hash)?;
     let _ = decode_wallet(&successor)?;
+
+    // The successor must prove ownership of the destination wallet (or the
+    // trusted indexer mirrors the on-chain claim).
+    auth.verify_authority_or_wallet(
+        state.api_authority.0.as_ref(),
+        Some(&successor),
+        "POST",
+        uri.path(),
+    )?;
 
     // Atomically: mark this pending+effective succession as claimed and swap
     // the identity's owner to the successor; reset recovery to ''.
@@ -550,12 +611,31 @@ pub async fn claim_succession(
 /// revocation for audit.
 pub async fn revoke_guardianship(
     State(state): State<AppState>,
+    auth: SignedRequest,
+    OriginalUri(uri): OriginalUri,
     Path(identity_hash): Path<String>,
     Json(req): Json<RevokeGuardianship>,
 ) -> Result<Json<IdentityRow>, AppError> {
     let ih = decode_hex32(&identity_hash)?;
     let _ = decode_wallet(&req.new_owner)?;
     let _ = decode_wallet(&req.revoked_by)?;
+
+    // Recovery-wallet revocation must be signed by that wallet; a court-ordered
+    // admin revocation must be signed by the trusted API authority. The
+    // `is_admin` flag alone is not proof of anything.
+    if req.is_admin {
+        let key = state.api_authority.0.ok_or_else(|| {
+            AppError::unauthorized("privileged endpoint: API_AUTHORITY_PUBKEY not configured")
+        })?;
+        auth.verify(&key, "POST", uri.path())?;
+    } else {
+        auth.verify_authority_or_wallet(
+            state.api_authority.0.as_ref(),
+            Some(&req.revoked_by),
+            "POST",
+            uri.path(),
+        )?;
+    }
 
     let mut tx = state.pool.begin().await?;
 

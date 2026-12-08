@@ -1,4 +1,4 @@
-use axum::extract::{Path, State};
+use axum::extract::{OriginalUri, Path, State};
 use axum::http::StatusCode;
 use axum::routing::{delete, get, post};
 use axum::{Json, Router};
@@ -6,6 +6,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use crate::auth::{self, RequestParts};
 use crate::error::AppError;
 use crate::routes::identities;
 use crate::state::AppState;
@@ -44,12 +45,12 @@ const DISPUTE_SELECT: &str = r#"
 pub struct Dispute {
     pub id: Uuid,
     pub parcel_id: Uuid,
-    pub filed_by: String,
+    pub filed_by: Option<String>,
     pub case_hash: String,
     pub status: String,
     pub required: i16,
     pub count: i16,
-    pub validators: Vec<String>,
+    pub validators: Option<Vec<String>>,
     pub filed_at: DateTime<Utc>,
     pub frozen_at: Option<DateTime<Utc>>,
     pub adjudicated_at: Option<DateTime<Utc>>,
@@ -93,30 +94,87 @@ pub fn router() -> Router<AppState> {
         .route("/{id}", delete(cancel_dispute))
 }
 
-async fn list_disputes(State(state): State<AppState>) -> Result<Json<Vec<Dispute>>, AppError> {
+impl Dispute {
+    /// Field-level read policy mirroring `parcels::disclose_holder`: wallet
+    /// fields are only serialised for the authority or the wallet itself.
+    fn redact(
+        mut self,
+        signed: &Option<crate::auth::SignedRequest>,
+        authority: Option<&ed25519_dalek::VerifyingKey>,
+        method: &str,
+        path: &str,
+    ) -> Self {
+        let disclosed = |wallet: &Option<String>| match wallet {
+            Some(w) => auth::disclose_wallet(signed, authority, w, method, path),
+            None => false,
+        };
+        if !disclosed(&self.filed_by) {
+            self.filed_by = None;
+        }
+        if !disclosed(&self.new_owner) {
+            self.new_owner = None;
+        }
+        let is_authority = signed
+            .as_ref()
+            .is_some_and(|req| authority.is_some_and(|key| req.verify(key, method, path).is_ok()));
+        if !is_authority {
+            self.validators = None;
+        }
+        self
+    }
+}
+
+async fn list_disputes(
+    State(state): State<AppState>,
+    mut parts: RequestParts,
+) -> Result<Json<Vec<Dispute>>, AppError> {
     let disputes =
         sqlx::query_as::<_, Dispute>(&format!("{DISPUTE_SELECT} ORDER BY created_at DESC"))
             .fetch_all(&state.pool)
             .await?;
-    Ok(Json(disputes))
+    let signed = auth::parse_signed_request(&mut parts).await.ok();
+    let authority = state.api_authority.0.as_ref();
+    let method = parts.method.as_str();
+    let path = parts.uri.path();
+    let out = disputes
+        .into_iter()
+        .map(|d| d.redact(&signed, authority, method, path))
+        .collect();
+    Ok(Json(out))
 }
 
 async fn get_dispute(
     State(state): State<AppState>,
     Path(id): Path<Uuid>,
+    mut parts: RequestParts,
 ) -> Result<Json<Dispute>, AppError> {
     let dispute = sqlx::query_as::<_, Dispute>(&format!("{DISPUTE_SELECT} WHERE id = $1"))
         .bind(id)
         .fetch_one(&state.pool)
         .await?;
-    Ok(Json(dispute))
+    let signed = auth::parse_signed_request(&mut parts).await.ok();
+    let authority = state.api_authority.0.as_ref();
+    let method = parts.method.as_str();
+    let path = parts.uri.path();
+    Ok(Json(dispute.redact(&signed, authority, method, path)))
 }
 
 pub async fn file_dispute(
     State(state): State<AppState>,
+    auth: crate::auth::SignedRequest,
+    OriginalUri(uri): OriginalUri,
     Path(parcel_id): Path<Uuid>,
     Json(req): Json<FileDisputeRequest>,
 ) -> Result<(StatusCode, Json<Dispute>), AppError> {
+    // The filer (or the trusted indexer authority) must sign the request; a
+    // wallet string in the JSON body alone is never sufficient.
+    auth.verify_authority_or_wallet(
+        state.api_authority.0.as_ref(),
+        Some(&req.filer),
+        "POST",
+        uri.path(),
+    )?;
+
     let ih = decode_hex32(&req.case_hash)?;
     identities::decode_wallet(&req.filer)?;
     for v in &req.validators {
@@ -175,8 +233,16 @@ pub async fn file_dispute(
 async fn freeze_parcel(
     State(state): State<AppState>,
     auth: crate::auth::SignedRequest,
+    OriginalUri(uri): OriginalUri,
     Path(id): Path<Uuid>,
 ) -> Result<Json<Dispute>, AppError> {
+    // Freezing mirrors the on-chain validator quorum; only the trusted
+    // indexer/service account may advance this state.
+    let key = state.api_authority.0.ok_or_else(|| {
+        AppError::unauthorized("privileged endpoint: API_AUTHORITY_PUBKEY not configured")
+    })?;
+    auth.verify(&key, "POST", uri.path())?;
+
     let mut tx = state.pool.begin().await?;
 
     let dispute: Dispute =
@@ -219,9 +285,18 @@ async fn freeze_parcel(
 async fn adjudicate_dispute(
     State(state): State<AppState>,
     auth: crate::auth::SignedRequest,
+    OriginalUri(uri): OriginalUri,
     Path(id): Path<Uuid>,
     Json(req): Json<AdjudicateRequest>,
 ) -> Result<Json<Dispute>, AppError> {
+    // Adjudication is a privileged mirror operation: the court order and
+    // validator quorum are already verified on-chain, so only the authority
+    // may write the outcome here.
+    let key = state.api_authority.0.ok_or_else(|| {
+        AppError::unauthorized("privileged endpoint: API_AUTHORITY_PUBKEY not configured")
+    })?;
+    auth.verify(&key, "POST", uri.path())?;
+
     if req.outcome != "owner_wins" && req.outcome != "owner_loses" {
         return Err(AppError::bad_request(
             "outcome must be 'owner_wins' or 'owner_loses'",
@@ -284,8 +359,16 @@ async fn adjudicate_dispute(
 async fn execute_judgment(
     State(state): State<AppState>,
     auth: crate::auth::SignedRequest,
+    OriginalUri(uri): OriginalUri,
     Path(id): Path<Uuid>,
 ) -> Result<Json<serde_json::Value>, AppError> {
+    // Execution transfers ownership in the mirror; it must be authority-signed
+    // so an anonymous caller cannot forge an ownership transfer.
+    let key = state.api_authority.0.ok_or_else(|| {
+        AppError::unauthorized("privileged endpoint: API_AUTHORITY_PUBKEY not configured")
+    })?;
+    auth.verify(&key, "POST", uri.path())?;
+
     let mut tx = state.pool.begin().await?;
 
     let dispute: Dispute =
@@ -342,6 +425,7 @@ async fn execute_judgment(
 async fn cancel_dispute(
     State(state): State<AppState>,
     auth: crate::auth::SignedRequest,
+    OriginalUri(uri): OriginalUri,
     Path(id): Path<Uuid>,
 ) -> Result<StatusCode, AppError> {
     let mut tx = state.pool.begin().await?;
@@ -351,6 +435,15 @@ async fn cancel_dispute(
             .bind(id)
             .fetch_one(&mut *tx)
             .await?;
+
+    // The filer may withdraw their own dispute; the authority may cancel on
+    // behalf of the indexer. Anonymous cancellation is rejected.
+    auth.verify_authority_or_wallet(
+        state.api_authority.0.as_ref(),
+        dispute.filed_by.as_deref(),
+        "DELETE",
+        uri.path(),
+    )?;
 
     if dispute.status != "filed" {
         return Err(AppError::bad_request(

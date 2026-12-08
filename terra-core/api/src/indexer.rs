@@ -329,6 +329,8 @@ pub async fn run_indexer(
             %PROGRAM_ID,
             %rpc_url,
             streaming = %stream.endpoint[..30.min(stream.endpoint.len())],
+            commitment = ?stream.commitment,
+            cursor = ?stream.cursor,
             "indexer stream started (primary feed)"
         );
         // TODO: D2 — Yellowstone/Geyser stream processing.
@@ -2944,15 +2946,18 @@ mod tests {
     }
 }
 
-
 /// Attempt to initialize a Yellowstone/Geyser or accountSubscribe streaming feed.
 /// Returns a `StreamingConfig` if a suitable endpoint is configured, otherwise `None`.
 /// The caller should use the returned `StreamingConfig` as the primary feed and
 /// fall back to the RPC poll loop when the stream ends or errors.
 async fn streaming_from_config(
     options: &IndexerOptions,
-    rpc_url: &str,
+    _rpc_url: &str,
 ) -> Option<StreamingConfig> {
+    // Prefer an explicitly configured stream, then env-configured endpoints.
+    if let Some(configured) = options.streaming.clone() {
+        return Some(configured);
+    }
     // Check for a Yellowstone gRPC endpoint in the environment.
     // When YELLOWSTONE_GRPC_URL is set, we initialize a geyser client.
     // When ACCOUNTSUBSCRIBE_URL is set, we use the accountSubscribe WebSocket.

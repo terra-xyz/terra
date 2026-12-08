@@ -1,5 +1,5 @@
 use axum::body::Bytes;
-use axum::extract::{Path, Query, State};
+use axum::extract::{OriginalUri, Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::routing::{delete, get, post, put};
 use axum::{Json, Router};
@@ -195,10 +195,15 @@ async fn list(
     };
     // Field-level read policy: disclose each row's holder only to the
     // holder (Ed25519 over the path) or the API authority. Unsigned
-    // requests receive `null` for every holder.
+    // requests receive `null` for every holder. Parse the signature once so
+    // replay protection does not reject later rows in the same response.
+    let signed = auth::parse_signed_request(&mut parts).await.ok();
+    let authority = state.api_authority.0.as_ref();
+    let method = parts.method.as_str();
+    let path = parts.uri.path();
     let mut out = Vec::with_capacity(rows.len());
     for r in rows {
-        let disclose = disclose_holder(&state, &mut parts, &r.holder).await;
+        let disclose = auth::disclose_wallet(&signed, authority, &r.holder, method, path);
         out.push(r.into_parcel(disclose));
     }
     Ok(Json(out))
@@ -278,8 +283,16 @@ async fn create_parcel(
 async fn delete_parcel(
     State(state): State<AppState>,
     auth: crate::auth::SignedRequest,
+    OriginalUri(uri): OriginalUri,
     Path(id): Path<Uuid>,
 ) -> Result<StatusCode, AppError> {
+    // Deleting a mirrored parcel is privileged: only the trusted indexer
+    // authority may do it after the on-chain record is closed.
+    let key = state.api_authority.0.ok_or_else(|| {
+        AppError::unauthorized("privileged endpoint: API_AUTHORITY_PUBKEY not configured")
+    })?;
+    auth.verify(&key, "DELETE", uri.path())?;
+
     let result = sqlx::query("DELETE FROM parcels WHERE id = $1")
         .bind(id)
         .execute(&state.pool)
