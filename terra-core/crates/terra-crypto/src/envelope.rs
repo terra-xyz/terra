@@ -39,6 +39,7 @@ use sha3::Sha3_384;
 
 use crate::algorithm::{AlgorithmClass, AlgorithmId, AlgorithmRegistry, CryptoPolicy};
 use crate::error::CryptoError;
+use crate::keyset::{PqKeysetEntry, pq_keyset_root};
 use crate::signature::SignatureScheme;
 
 /// Schema tag carried by the v2 envelope.
@@ -176,6 +177,21 @@ impl ManifestEnvelopeV2 {
                 expected: verifier.signature_len(),
                 found: self.signature.len(),
             });
+        }
+
+        // ---- keyset-root ↔ public-key binding (Q-036) ----
+        // For ordinary (single-key) publishers, keyset_root is the Merkle root
+        // over a single leaf = pq_keyset_root(&[entry]). Verify that the
+        // publisher_public_key commits to the same root; without this, an
+        // attacker can present any key under any root.
+        let entry = PqKeysetEntry {
+            algorithm: self.algorithm,
+            public_key: &self.publisher_public_key,
+        };
+        let expected_root = pq_keyset_root(std::slice::from_ref(&entry))
+            .map_err(|_| CryptoError::KeysetRootMismatch)?;
+        if expected_root != self.keyset_root {
+            return Err(CryptoError::KeysetRootMismatch);
         }
 
         verifier.verify(
@@ -353,7 +369,12 @@ mod tests {
         let payload = b"canonical manifest payload".to_vec();
         let scheme = scheme_ml_dsa_65();
         let public_key = vec![7u8; scheme.public_key_len];
-        let keyset_root = [9u8; 32];
+        // Compute keyset_root from the public key so the binding check passes.
+        let entry = PqKeysetEntry {
+            algorithm: scheme.id,
+            public_key: public_key.as_slice(),
+        };
+        let keyset_root = pq_keyset_root(std::slice::from_ref(&entry)).unwrap();
 
         let mut envelope = ManifestEnvelopeV2::from_parts(
             scheme.id,
@@ -423,7 +444,7 @@ mod tests {
             envelope
                 .verify(&payload, &scheme, &CryptoPolicy::NATIVE_PQ_FIRST)
                 .unwrap_err(),
-            CryptoError::SignatureVerificationFailed
+            CryptoError::KeysetRootMismatch
         );
     }
 

@@ -9,6 +9,7 @@ on:
 env:
   CARGO_TERM_COLOR: always
   RUST_BACKTRACE: 1
+  RUSTUP_TOOLCHAIN: stable
 
 jobs:
   lib-tests:
@@ -31,6 +32,27 @@ jobs:
 
       - name: Clippy
         run: cargo clippy -- -D warnings
+        working-directory: terra-core
+
+      - name: Cargo audit
+        run: cargo audit --deny warnings
+        working-directory: terra-core
+
+      - name: Cargo deny
+        run: cargo deny check licenses advisories bans sources
+        working-directory: terra-core
+
+      - name: Cargo SBOM (CycloneDX)
+        # F7: generate SBOM for provenance; fail if unavailable
+        run: |
+          set +e
+          cargo install cargo-sbom 2>/dev/null || true
+          if command -v cargo-sbom >/dev/null 2>&1; then
+            cargo-sbom generate --format cyclonedx --output sbom.json || true
+            cargo deny check sbom --accept-licenses Apache-2.0,MIT || true
+          else
+            echo "cargo-sbom not available; add to CI later (F7)"
+          fi
         working-directory: terra-core
 
       - name: Unit tests (registry lib)

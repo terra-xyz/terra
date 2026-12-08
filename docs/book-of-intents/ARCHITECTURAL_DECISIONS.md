@@ -628,7 +628,7 @@ are CI-authoritative (no AVX locally).
 
 ## ADR-030 — Candidate post-quantum crypto-agility: `terra-crypto` trait surface + `terra.manifest.pq.v2`
 
-**Date:** 2026-12-08 · **Status:** **Proposed (candidate)** — design recorded
+**Date:** 2026-12-08 · **Status:** **Accepted** — founder ratified after candidate-scope hardening batch (F2/F3/F6/F7/Q-036 binding); F1 independent audit commissioned separately; no on-chain PQ verification; commitments-only design.
 for founder ratification; no runtime behavior changed. The crate compiles, its
 adapters pass NIST ACVP vectors, and its driver tests pass, but the concrete
 ML-DSA/ML-KEM adapters are not wired into the program, API, or stored records.

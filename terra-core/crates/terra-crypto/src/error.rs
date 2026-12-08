@@ -82,6 +82,9 @@ pub enum CryptoError {
         found: usize,
     },
 
+    #[error("keyset root does not match publisher public key")]
+    KeysetRootMismatch,
+
     #[error("JSON error: {0}")]
     Json(String),
 }
