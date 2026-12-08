@@ -12,8 +12,10 @@ Navigation only; never a state store. Current phase derives from evidence in
 - [REQUIREMENTS_TRACEABILITY.md](REQUIREMENTS_TRACEABILITY.md) — REQ-001…REQ-052
 - [ARCHITECTURAL_DECISIONS.md](ARCHITECTURAL_DECISIONS.md) — ADR-001…030
 - [OPEN_QUESTIONS.md](OPEN_QUESTIONS.md) — Q-001…Q-036
-- [RISK_REGISTER.md](RISK_REGISTER.md) — R-001…R-050
+- [RISK_REGISTER.md](RISK_REGISTER.md) — R-001…R-051
 - [RESEARCH_REFERENCES.md](RESEARCH_REFERENCES.md) — sources & dates
+- [CRYPTO_SUPPLY_CHAIN_REVIEW.md](CRYPTO_SUPPLY_CHAIN_REVIEW.md) — post-quantum crate supply-chain review with 54-package graph, licenses, audit findings and verdict
+- [sprints/064-sprint-pq-migration-idl.md](sprints/064-sprint-pq-migration-idl.md) — PQ migration/IDL plan: 40-byte Identity append, off-chain v2 envelopes, mainnet checklist, rollback, 1,232-byte packet limit math
 - [ROADMAP.md](ROADMAP.md) — Stages 0–5
 - [CHANGELOG.md](CHANGELOG.md) — Book history
 - [AGENT_GUIDE.md](AGENT_GUIDE.md) — operating manual

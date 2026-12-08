@@ -702,12 +702,18 @@ additive; none replaces a working path.
    because compromise there breaks the whole protocol. This keeps latency and
    off-chain storage cost bounded while giving the roots mathematical diversity.
 
-4. **Commitment, not fat keys.** On-chain `Identity` (or a sibling PDA) gains
+4. **Commitment, not fat keys.** On-chain `Identity` gains
    `pq_keyset_root: [u8; 32]` and `pq_keyset_epoch: u64`: a domain-separated
    SHA3-256 Merkle root over sorted `(scheme_id, public_key)` leaves. Full keys
    and rotation history live off-chain in the signed v2 envelopes. This mirrors
-   Solana's PQ Key Registry pattern, costs ~32 bytes of rent, and lets the
-   registry raise floors without a schema change.
+   Solana's PQ Key Registry pattern, costs **40 bytes** of rent (~0.000203 SOL
+   at mainnet rent), and lets the registry raise floors without a schema
+   change. Pending rotations use a temporary `PqRotation` PDA with a timelock;
+   the `Identity` append ships before mainnet or, if mainnet state already
+   exists, is replaced by a sibling/versioned account. The on-chain
+   `EvidenceManifest` (terra_registry, RFC-012) is a **different** surface from
+   the world-representation `terra.manifest.pq.v2` envelope and is not changed
+   by this candidate.
 
 5. **`terra.manifest.pq.v2` envelope.** Additive to the existing
    `(content_address, publisher)` storage rule. The SHA-256 content address is
@@ -760,14 +766,31 @@ additive; none replaces a working path.
    considered safe.
 
 **Alternatives:** full 1.9–2.6 KB PQ public keys in `Identity` (rejected: rent
-bloat and `InitSpace` churn; commitment is 32 bytes); a protocol relayer holding
-keys (rejected: custodial, violates ADR-021); replace SHA-256 content addresses
-with SHA3-384 (rejected: breaks discovery and every stored address); on-chain PQ
-verification on every instruction (rejected: SLH-DSA signatures are 16–30 KB and
-never fit a 4,096-byte transaction; ML-DSA fits alone but not beside its
-public key); Option B on every operation (rejected: latency and storage cost for
-all users to protect two root keys); custom curves or hand-rolled primitives
-(rejected: unauditable; the registry is data, not crypto).
+bloat and `InitSpace` churn; the commitment is 40 bytes); a protocol relayer
+holding keys (rejected: custodial, violates ADR-021); replace SHA-256 content
+addresses with SHA3-384 (rejected: breaks discovery and every stored address);
+on-chain PQ verification on every instruction (rejected: Solana's packet limit
+is **1,232 bytes** (`solana-packet 3.0.0`), while even the smallest FIPS 204
+signature is 2,420 B and SHA2-256s is 29,792 B, so **no** ML-DSA/SLH-DSA
+signature fits a transaction; on-chain verify compute is prohibitive too);
+Option B on every operation (rejected: latency and storage cost for all users to
+protect two root keys); custom curves or hand-rolled primitives (rejected:
+unauditable; the registry is data, not crypto).
+
+**Migration and cost (2026-12-08).** The on-chain shape is a 40-byte append to
+`Identity` (`pq_keyset_root` 32 B + `pq_keyset_epoch` 8 B), not a sibling PDA:
+appending costs **~0.000203 SOL** per identity at mainnet rent (5,080
+lamports/byte), versus **~0.000894 SOL** for a new account (4.4×), because the
+128-byte account overhead is paid once. Pending rotations live in a temporary
+`PqRotation` PDA whose rent is refunded on apply/cancel, so the steady-state
+cost stays at +40 B. This is a struct-layout change: it must ship **before**
+mainnet, or use a sibling/versioned account if mainnet state already exists.
+The v2 world-representation envelopes are stored off-chain in Postgres
+(`signed_manifests_pq`, migration 0062), not on the on-chain
+`EvidenceManifest`; the two "manifest" surfaces are distinct. Full phases,
+IDL deltas and acceptance gates are in
+`sprints/064-sprint-pq-migration-idl.md`; crate evidence is in
+`CRYPTO_SUPPLY_CHAIN_REVIEW.md`.
 
 **Consequences:** A single seam now exists for algorithm choice, downgrade
 policy and envelope format. Concrete adapters back the traits: ML-DSA-44/65/87
@@ -779,8 +802,10 @@ program/API path calls them, and the Falcon adapter does not exist yet. The
 registry metadata plus adapters are not a claim that Terra's records are
 PQ-signed. Wiring the v2 envelope
 into `geo-engine`/`api` requires a forward migration, `make idl` and indexer
-decoder regeneration, and is deliberately deferred. On-chain Identity /
-`EvidenceManifest` schema changes remain out of scope for this candidate.
+decoder regeneration, and is deliberately deferred. The proposed on-chain
+`Identity` append, the v2 storage table (migration 0062) and the full IDL delta
+are specified in `sprints/064-sprint-pq-migration-idl.md` but **not
+implemented**; they remain gated on founder ratification.
 
 **Evidence:** `terra-core/crates/terra-crypto/src/algorithm.rs`
 (`AlgorithmRegistry`, `CryptoPolicy`, downgrade guards),
@@ -802,7 +827,13 @@ KAT uses the crate's deprecated FIPS 203 expanded form under a narrow
 `#[allow(deprecated)]`; the 64-byte seed remains the canonical `secret_key_len`.
 Existing v1 path unchanged: `geo-engine/src/manifest.rs`,
 `api/src/routes/manifests.rs`, `api/migrations/0044_signed_manifests.sql`.
-Follow-ups: Q-036 (crypto-supply-chain review, Falcon, wiring), R-049
+Migration/IDL plan: `sprints/064-sprint-pq-migration-idl.md`; storage:
+`api/migrations/0062_signed_manifests_pq.sql` (additive, unused). Supply chain:
+`CRYPTO_SUPPLY_CHAIN_REVIEW.md` — 54-package normal graph, no advisory affecting
+Terra's verify-only use, but all three crates explicitly say they have never
+been independently audited and CI has no advisory gate.
+Follow-ups: Q-036 (independent audit, Falcon decision, wiring), R-049
 (harvest-now-decrypt-later on vaults/private evidence), R-050 (algorithm
-downgrade/confusion). If ratified, this ADR becomes `Accepted` and the
+downgrade/confusion), R-051 (unaudited PQ supply chain / classical on-chain
+authorization). If ratified, this ADR becomes `Accepted` and the
 follow-up slices get their own sprint records.

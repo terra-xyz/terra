@@ -82,7 +82,7 @@ terra-core/programs/terra_registry   on-chain program (instructions in lib.rs; m
 terra-core/programs/terra_identity   identity/succession/guardianship program
 terra-core/api                       Axum REST mirror + stories/geo/reconstruction routes; migrations/
 terra-core/geo-engine                road graph, sealed-reach Dijkstra, geometry digest
-terra-core/crates/terra-crypto       ADR-030 candidate: real ML-DSA-44/65/87 + SLH-DSA-SHA2-256s verify + ML-KEM-768 adapters, registry, terra.manifest.pq.v2 (not wired)
+terra-core/crates/terra-crypto       ADR-030 candidate: real ML-DSA-44/65/87 + SLH-DSA-SHA2-256s verify + ML-KEM-768 adapters, registry, terra.manifest.pq.v2 (not wired); CRYPTO_SUPPLY_CHAIN_REVIEW.md documents 54-package graph, audit gaps; sprint 064 records 40-byte Identity append + off-chain v2 envelopes + mainnet gate
 terra-core/zk-membership             membership proofs crate (consumers: see Q-009)
 terra-web/                           React 19 + Vite + Cesium app (no Tailwind; hand-rolled CSS)
 docs/                                RFCs + VISION (historical); docs/book-of-intents/ = this Book

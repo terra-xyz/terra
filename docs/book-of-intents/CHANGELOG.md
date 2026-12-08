@@ -2,6 +2,40 @@
 
 Format: date · version · what changed · evidence/why. Append-only.
 
+## 2026-12-08 — ADR-030 candidate: PQ supply-chain review + migration/IDL plan
+
+- **Supply-chain review (new):** `CRYPTO_SUPPLY_CHAIN_REVIEW.md` audits the
+  three RustCrypto crates behind `terra-crypto` (`ml-dsa 0.1.2`,
+  `ml-kem 0.3.4`, `slh-dsa 0.2.0`) and their 54-package normal dependency
+
+  graph. Licenses are all permissive; versions are checksum-pinned and
+  unyanked; RUSTSEC-2025-0144 (`ml-dsa`) is patched and signing-side, so Terra's
+  verify-only use is unaffected. **Decisive gap:** all three crates state they
+  have never been independently audited, and `.github/workflows/ci.yml` has no
+  `cargo audit`/`cargo deny` gate. Verdict: acceptable only for off-chain,
+  verify-only candidate use, not for mainnet enforcement or root trust.
+- **Migration/IDL plan (new):** `sprints/064-sprint-pq-migration-idl.md` fixes
+  the cheap-transaction design. Solana's packet limit is **1,232 bytes**
+  (`solana-packet 3.0.0`) while FIPS 204/205 signatures are 2,420–29,792 bytes,
+  so no PQ signature is verified on-chain; `Identity` gains a 40-byte
+  `pq_keyset_root/epoch` append (~0.000203 SOL at mainnet rent) with a
+  timelocked `PqRotation` PDA, and v2 envelopes live in Postgres. The plan
+  records the exact Rust/IDL deltas, phased rollout, rollback and mainnet gate.
+- **Storage (additive, unused):** `api/migrations/0062_signed_manifests_pq.sql`
+  creates `signed_manifests_pq`; no application code reads or writes it and v1
+  `signed_manifests` is untouched.
+- **ADR-030 corrected:** the alternatives section now cites the real 1,232-byte
+  packet limit (was "4,096"), distinguishes the world-representation
+  `terra.manifest.pq.v2` envelope from the on-chain `EvidenceManifest`, and
+  points to the review + sprint. New risk R-051 records the unaudited supply
+  chain and the residual classical on-chain authorization.
+- **No runtime change:** ADR-030 remains `Proposed (candidate)`; no program,
+  IDL, API route or verifier wiring changed. Q-036 moves the research half
+  forward (arms/audit/wiring still pending).
+- **Gates:** `cargo test -p terra-crypto` **33/33** (27 unit + 6 integration),
+  `cargo clippy -p terra-crypto --all-targets -- -D warnings` clean,
+  `cargo fmt --all -- --check` clean.
+
 ## 2026-12-08 — ADR-030 candidate: SLH-DSA-SHA2-256s verify adapter + NIST ACVP KAT
 
 - `terra-core/crates/terra-crypto/src/suites.rs`: adds verify-only
