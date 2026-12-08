@@ -150,6 +150,14 @@ CI is authoritative. All Rust workspace crates migrated to **edition 2024**.
 | C5 | No on-chain PQ verification; commitments only | 1 – IMPLEMENTED AND VERIFIED (design) | Solana's 1,232-byte packet limit makes on-chain FIPS 204/205 signature verification infeasible (smallest sig 2,420 B; SLH-DSA-SHA2-256s 29,792 B). On-chain stores `pq_keyset_root` [u8;32] + `pq_keyset_epoch` u64 only; full keys/signatures verified off-chain. No per-transaction PQ cost. |
 | C6 | ADR-030 remains `Proposed (candidate)`; no verifier wired | 1 – IMPLEMENTED AND VERIFIED (governance) | Founder ratification required before any PQ verifier or `IMPLEMENTED` claim. `main` untouched; no push. Commit on `dev` only. Gates: `cargo test -p terra-crypto` 33/33; clippy clean; fmt clean. |
 
+## ADR-030 and post-quantum confidentiality extensions (dev only, committed 2026-12-08)
+
+| # | Capability | Status | Evidence | Gap / note |
+| --- | --- | --- | --- | --- |
+| C7 | R-049 — Confidentiality track: zeroize + X25519MLKEM768 envelope | 4 – SPECIFIED ONLY | `terra-crypto` ML-KEM-768 adapters verified and ACVP-KAT'd; `VaultRecord.algorithm_id` registration point exists; `zeroize` feature on `ml-kem`/`module-lattice` not yet enabled (R-049). X25519MLKEM768 → HKDF → AES-256-GCM-SIV envelope for vault/private evidence pending (Phase 4). Without zeroize, captured ciphertext is irrecoverably compromised if the KEM exchange breaks — the one irreversible item in the quantum readiness plan. | Agents + Founder (storage); enable `zeroize` feature on `ml-kem`/`module-lattice` before API holds decapsulation keys. |
+| C8 | Phase 3 — Root-of-trust dual/multi-signatures | 3 – PARTIALLY IMPLEMENTED | `WorldRegistry` admin + `ValidatorRegistry` bootstrap admin epoch checkpoints signed by ML-DSA-87 + SLH-DSA-SHA2-256s (Option B). Envelope carries both signatures; API verifies both before root action. SLH-DSA signing is publisher-side, not yet in `terra-crypto` (verify-only). Founder ceremony + ADR amendment required. Residual: SLH-DSA signing not end-to-end; Option B remains ceremony-gated design artifact. | Founder-run ceremony; SLH-DSA signing implementation in terra-crypto; ADR amendment. |
+| C9 | Phase 4 — Confidentiality track (R-049, time-critical) | 4 – SPECIFIED ONLY | `X25519MLKEM768` → HKDF → AES-256-GCM-SIV for vault/private evidence, registered on `VaultRecord.algorithm_id`. PQ TLS at API/storage edge. **Zeroize enforcement:** enable `zeroize` feature on `ml-kem`/`module-lattice` before API holds decapsulation keys. Without zeroize, plaintext captured today under classical exchange is irremediably exposed after quantum computers arrive — no later migration can repair it. | Enable `zeroize` feature; register algorithm; rotate existing classical ciphertext under X25519MLKEM768 scheme. This is the one item where retained evidence cannot undo exposure. |
+
 ## Verification baselines (last verified runs)
 
 | Suite | Baseline | Last verified | Re-verify due |

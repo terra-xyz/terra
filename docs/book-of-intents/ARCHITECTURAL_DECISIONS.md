@@ -757,7 +757,37 @@ additive; none replaces a working path.
    time-critical item; signature and ZK migrations can be done later from
    retained evidence, but plaintext captured today cannot.
 
-8. **What this candidate explicitly does not do.** It does not store full PQ
+8. **Phase 3 — Root-of-trust dual/multi-signatures.**
+   - `WorldRegistry` admin and `ValidatorRegistry` bootstrap admin publish epoch
+     checkpoints signed by **both** ML-DSA-87 (NIST level 5) and
+     SLH-DSA-SHA2-256s (NIST level 1).
+   - The checkpoint envelope carries both signatures; the API/validators verify
+     both before any root action. This is the only Option B use case — it
+     protects the two root keys against compromise of either alone.
+   - Founder-run ceremony, recorded as its own sprint + ADR amendment.
+   - SLH-DSA signing is publisher-side; not yet implemented in `terra-crypto`
+     (verify-only). The signing key never travels on-chain; only the SLH-DSA
+     public key is committed via `pq_keyset_root` on the Identity account.
+   - Residual: until SLH-DSA signing is implemented end-to-end, Option B remains
+     a ceremony-gated design artifact, not a runtime path.
+
+9. **Phase 4 — Confidentiality track (R-049, time-critical).**
+   - Vault and private-evidence ciphertext: `X25519MLKEM768` → HKDF → AES-256-GCM-SIV,
+     registered on `VaultRecord.algorithm_id` (already present in
+     `terra_registry/src/vault.rs`).
+   - Enable the `zeroize` feature on `ml-kem`/`module-lattice` before the API
+     holds any decapsulation key (review finding R-049). Without zeroize,
+     captured ciphertext is irreparably compromised if the KEM exchange is
+     broken — this is the one genuinely irreversible item in the quantum
+     readiness plan.
+   - PQ TLS at the API/storage edge ( opportunistic; not a on-chain change).
+   - This is the one item where retained evidence cannot undo the exposure:
+     plaintext captured today under a classical key exchange remains
+     readable after quantum computers arrive; no later migration can repair it.
+   - Action: enable `zeroize` feature, register the algorithm, and rotate
+     any existing classical ciphertext under the new X25519MLKEM768 scheme.
+
+10. **What this candidate explicitly does not do.** It does not store full PQ
    keys on-chain, does not replace SHA-256 content addresses, does not put PQ
    verification on every instruction, does not introduce an API-held relayer or
    signing key, and does not delay the Q-009 Groth16 ceremony/audit — the
