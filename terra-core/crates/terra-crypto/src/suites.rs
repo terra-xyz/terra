@@ -200,6 +200,72 @@ impl KeyEncapsulation for MlKem768Kem {
     }
 }
 
+/// SLH-DSA-SHA2-256s verifier (FIPS 205, NIST category 5).
+///
+/// This is the hash-based leg of Option B at the root of trust. Verification is
+/// expensive and signatures are large (29,792 bytes), so it is intentionally
+/// restricted to the two irreversible root keys rather than ordinary
+/// operations.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct SlhDsaSha2_256sVerifier;
+
+/// SLH-DSA-SHA2-256s verifying (public) key length.
+const SLH_DSA_SHA2_256S_PUBLIC_KEY_LEN: usize = 64;
+/// SLH-DSA-SHA2-256s signature length.
+const SLH_DSA_SHA2_256S_SIGNATURE_LEN: usize = 29792;
+
+impl SignatureScheme for SlhDsaSha2_256sVerifier {
+    fn algorithm(&self) -> AlgorithmId {
+        AlgorithmId::SLH_DSA_SHA2_256S
+    }
+
+    fn public_key_len(&self) -> usize {
+        SLH_DSA_SHA2_256S_PUBLIC_KEY_LEN
+    }
+
+    fn signature_len(&self) -> usize {
+        SLH_DSA_SHA2_256S_SIGNATURE_LEN
+    }
+
+    fn verify(
+        &self,
+        public_key: &[u8],
+        message: &[u8],
+        signature: &[u8],
+    ) -> Result<(), CryptoError> {
+        self.verify_with_context(public_key, message, &[], signature)
+    }
+}
+
+impl SlhDsaSha2_256sVerifier {
+    /// Verify a FIPS 205 external-interface signature with an explicit context
+    /// string. [`SignatureScheme::verify`] is the empty-context convenience.
+    pub fn verify_with_context(
+        &self,
+        public_key: &[u8],
+        message: &[u8],
+        context: &[u8],
+        signature: &[u8],
+    ) -> Result<(), CryptoError> {
+        let verifying_key = slh_dsa::VerifyingKey::<slh_dsa::Sha2_256s>::try_from(public_key)
+            .map_err(|_| CryptoError::InvalidPublicKeyLength {
+                expected: SLH_DSA_SHA2_256S_PUBLIC_KEY_LEN,
+                found: public_key.len(),
+            })?;
+        let signature =
+            slh_dsa::Signature::<slh_dsa::Sha2_256s>::try_from(signature).map_err(|_| {
+                CryptoError::InvalidSignatureLength {
+                    expected: SLH_DSA_SHA2_256S_SIGNATURE_LEN,
+                    found: signature.len(),
+                }
+            })?;
+
+        verifying_key
+            .try_verify_with_context(message, context, &signature)
+            .map_err(|_| CryptoError::SignatureVerificationFailed)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use ml_dsa::{Keypair as _, Signer as _};
@@ -312,5 +378,23 @@ mod tests {
             .decapsulate(&secret_key, &tampered)
             .expect("implicit rejection still returns a key");
         assert_ne!(shared_secret, rejected);
+    }
+
+    #[test]
+    fn slh_dsa_sha2_256s_rejects_wrong_lengths() {
+        let verifier = SlhDsaSha2_256sVerifier;
+
+        assert!(matches!(
+            verifier.verify(&[0u8; 10], b"msg", &[0u8; 10]).unwrap_err(),
+            CryptoError::InvalidPublicKeyLength { .. }
+        ));
+
+        let public_key = [0u8; SLH_DSA_SHA2_256S_PUBLIC_KEY_LEN];
+        assert!(matches!(
+            verifier
+                .verify(&public_key, b"msg", &[0u8; 10])
+                .unwrap_err(),
+            CryptoError::InvalidSignatureLength { .. }
+        ));
     }
 }

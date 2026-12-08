@@ -679,8 +679,9 @@ additive; none replaces a working path.
    ```
 
    Concrete adapters live in `src/suites.rs`: `MlDsa44Verifier`,
-   `MlDsa65Verifier`, `MlDsa87Verifier` and `MlKem768Kem`. They are
-   verify/encapsulate only and are not wired into storage or the API.
+   `MlDsa65Verifier`, `MlDsa87Verifier`, `MlKem768Kem` and
+   `SlhDsaSha2_256sVerifier`. They are verify/encapsulate only and are not
+   wired into storage or the API.
 
 2. **Algorithm registry and policy.** IDs are frozen on the wire
    (`0` Ed25519 legacy, `1` ML-DSA-44, `2` ML-DSA-65, `3` ML-DSA-87,
@@ -770,12 +771,13 @@ all users to protect two root keys); custom curves or hand-rolled primitives
 
 **Consequences:** A single seam now exists for algorithm choice, downgrade
 policy and envelope format. Concrete adapters back the traits: ML-DSA-44/65/87
-verification and ML-KEM-768 encapsulation/decapsulation in `src/suites.rs`,
-using RustCrypto `ml-dsa 0.1.2` and `ml-kem 0.3.4` (pure Rust, `alloc` only).
-They are validated against pinned NIST ACVP vectors, but they are **not wired**:
-no key is loaded from storage, no program/API path calls them, and SLH-DSA /
-Falcon adapters do not exist yet. The registry metadata plus adapters are not a
-claim that Terra's records are PQ-signed. Wiring the v2 envelope
+verification, ML-KEM-768 encapsulation/decapsulation, and SLH-DSA-SHA2-256s
+verification in `src/suites.rs`, using RustCrypto `ml-dsa 0.1.2`,
+`ml-kem 0.3.4` and `slh-dsa 0.2.0`. They are validated against pinned NIST
+ACVP vectors, but they are **not wired**: no key is loaded from storage, no
+program/API path calls them, and the Falcon adapter does not exist yet. The
+registry metadata plus adapters are not a claim that Terra's records are
+PQ-signed. Wiring the v2 envelope
 into `geo-engine`/`api` requires a forward migration, `make idl` and indexer
 decoder regeneration, and is deliberately deferred. On-chain Identity /
 `EvidenceManifest` schema changes remain out of scope for this candidate.
@@ -786,18 +788,21 @@ decoder regeneration, and is deliberately deferred. On-chain Identity /
 `src/keyset.rs` (sorted domain-separated Merkle root),
 `src/signature.rs` and `src/kem.rs` (trait surface), and `src/suites.rs`
 (`MlDsa44/65/87Verifier` with FIPS 204 context support, `MlKem768Kem` accepting
-the canonical 64-byte seed or the expanded FIPS 203 form). `tests/nist_acvp.rs`
-pins NIST ACVP vectors from `usnistgov/ACVP-Server` commit
+the canonical 64-byte seed or the expanded FIPS 203 form,
+`SlhDsaSha2_256sVerifier` with FIPS 205 context support). `tests/nist_acvp.rs`
+pins ML-DSA/ML-KEM vectors and `tests/nist_acvp_slhdsa.rs` pins the
+SLH-DSA-SHA2-256s vector, all from `usnistgov/ACVP-Server` commit
 `c719d09ba78c58c8a2083f0967c23fafb2e088bc`: ML-DSA external/pure valid+invalid
-for 44/65/87, ML-KEM-768 encapsulation, decapsulation and implicit rejection.
-Gates run on 2026-12-08: `cargo test -p terra-crypto` **26 unit + 5 integration
-= 31 passed**, `cargo clippy -p terra-crypto --all-targets -- -D warnings`
+for 44/65/87, ML-KEM-768 encapsulation, decapsulation and implicit rejection,
+and SLH-DSA external/pure valid+invalid for SHA2-256s.
+Gates run on 2026-12-08: `cargo test -p terra-crypto` **27 unit + 6 integration
+= 33 passed**, `cargo clippy -p terra-crypto --all-targets -- -D warnings`
 clean, `cargo fmt -p terra-crypto -- --check` clean. The ML-KEM expanded-key
 KAT uses the crate's deprecated FIPS 203 expanded form under a narrow
 `#[allow(deprecated)]`; the 64-byte seed remains the canonical `secret_key_len`.
 Existing v1 path unchanged: `geo-engine/src/manifest.rs`,
 `api/src/routes/manifests.rs`, `api/migrations/0044_signed_manifests.sql`.
-Follow-ups: Q-036 (crypto-supply-chain review, SLH-DSA/Falcon, wiring), R-049
+Follow-ups: Q-036 (crypto-supply-chain review, Falcon, wiring), R-049
 (harvest-now-decrypt-later on vaults/private evidence), R-050 (algorithm
 downgrade/confusion). If ratified, this ADR becomes `Accepted` and the
 follow-up slices get their own sprint records.

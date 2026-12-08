@@ -2,6 +2,27 @@
 
 Format: date · version · what changed · evidence/why. Append-only.
 
+## 2026-12-08 — ADR-030 candidate: SLH-DSA-SHA2-256s verify adapter + NIST ACVP KAT
+
+- `terra-core/crates/terra-crypto/src/suites.rs`: adds verify-only
+  `SlhDsaSha2_256sVerifier` (64-byte public key, 29,792-byte signature) on
+  RustCrypto `slh-dsa 0.2.0`. The trait `verify` is the empty-context external
+  form; an inherent `verify_with_context` supports FIPS 205 context vectors.
+  This is the hash-based leg of Option B at the root of trust, not an ordinary
+  operation.
+- `tests/nist_acvp_slhdsa.rs`: NIST ACVP known-answer test pinned from
+  `usnistgov/ACVP-Server` commit `c719d09ba78c58c8a2083f0967c23fafb2e088bc`,
+  `SLH-DSA-sigVer-FIPS205/internalProjection.json`, external/pure valid tc 309
+  and invalid tc 310. No network access at test time. Signing is not exercised
+  (too slow); coverage is verification plus malformed-length rejection.
+- **Still not wired:** ADR-030 remains Proposed (candidate). No program, API
+  or stored record calls the adapter; v1 Ed25519 stays authoritative.
+- **Gates:** `cargo test -p terra-crypto` **27 unit + 6 integration = 33
+  passed**; `cargo clippy -p terra-crypto --all-targets -- -D warnings`
+  clean; `cargo fmt --all -- --check` clean. (Note: `slh-dsa` must keep its
+  default features; `default-features = false` fails on its unconditional
+  `pkcs8` dependency.)
+
 ## 2026-12-08 — ADR-030 candidate: real ML-DSA/ML-KEM adapters + NIST ACVP KATs
 
 - `terra-core/crates/terra-crypto/src/suites.rs`: concrete verify-only
