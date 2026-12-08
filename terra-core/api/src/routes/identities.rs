@@ -395,6 +395,7 @@ pub async fn request_succession(
 
 /// Cancel an in-flight succession (only valid before it becomes effective).
 pub async fn cancel_succession(
+    auth: crate::auth::SignedRequest,
     State(state): State<AppState>,
     Path((identity_hash, successor)): Path<(String, String)>,
 ) -> Result<Json<SuccessionRow>, AppError> {

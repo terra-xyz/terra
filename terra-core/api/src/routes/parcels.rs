@@ -277,6 +277,7 @@ async fn create_parcel(
 
 async fn delete_parcel(
     State(state): State<AppState>,
+    auth: crate::auth::SignedRequest,
     Path(id): Path<Uuid>,
 ) -> Result<StatusCode, AppError> {
     let result = sqlx::query("DELETE FROM parcels WHERE id = $1")

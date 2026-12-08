@@ -174,6 +174,7 @@ pub async fn file_dispute(
 
 async fn freeze_parcel(
     State(state): State<AppState>,
+    auth: crate::auth::SignedRequest,
     Path(id): Path<Uuid>,
 ) -> Result<Json<Dispute>, AppError> {
     let mut tx = state.pool.begin().await?;
@@ -217,6 +218,7 @@ async fn freeze_parcel(
 
 async fn adjudicate_dispute(
     State(state): State<AppState>,
+    auth: crate::auth::SignedRequest,
     Path(id): Path<Uuid>,
     Json(req): Json<AdjudicateRequest>,
 ) -> Result<Json<Dispute>, AppError> {
@@ -281,6 +283,7 @@ async fn adjudicate_dispute(
 
 async fn execute_judgment(
     State(state): State<AppState>,
+    auth: crate::auth::SignedRequest,
     Path(id): Path<Uuid>,
 ) -> Result<Json<serde_json::Value>, AppError> {
     let mut tx = state.pool.begin().await?;
@@ -338,6 +341,7 @@ async fn execute_judgment(
 
 async fn cancel_dispute(
     State(state): State<AppState>,
+    auth: crate::auth::SignedRequest,
     Path(id): Path<Uuid>,
 ) -> Result<StatusCode, AppError> {
     let mut tx = state.pool.begin().await?;

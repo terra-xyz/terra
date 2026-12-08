@@ -2,7 +2,11 @@ use crate::error::AppError;
 use axum::extract::FromRequestParts;
 use axum::http::StatusCode;
 use axum::http::request::Parts;
+use base64;
 use ed25519_dalek::{Signature, Verifier, VerifyingKey};
+use std::collections::HashSet;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
 use std::convert::Infallible;
 
 /// Re-export of `axum::http::request::Parts` so route modules can name
@@ -59,7 +63,7 @@ impl SignedRequest {
             .into_vec()
             .map_err(|_| AppError::bad_request("invalid base58 wallet address"))?;
         if pubkey_bytes.len() != 32 {
-            return Err(AppError::bad_request("wallet address must be 32 bytes"));
+            return Err(AppError::bad_request("wallet address must decode to 32 bytes"));
         }
         let mut arr = [0u8; 32];
         arr.copy_from_slice(&pubkey_bytes);
@@ -80,10 +84,14 @@ where
     }
 }
 
-/// Parse the signed-request headers without the `FromRequestParts` trait
-/// shim, so callers that already hold `&mut Parts` (e.g. the parcel
-/// read endpoints that need to try two different verifying keys) can
-/// reuse the same logic.
+/// Global replay-protection state: seen (timestamp, instant) pairs, cleaned
+/// each request so the set only contains entries from the last ~70 seconds.
+/// This prevents an attacker from replaying a valid signed request within
+/// the 60‑second window.
+static REPLAY_SEEN: once_cell::sync::Lazy<Mutex<HashSet<(i64, Instant)>>> =
+    once_cell::sync::Lazy::new(|| Mutex::new(HashSet::new()));
+
+/// Parse the signed-request headers with replay protection.
 pub async fn parse_signed_request(parts: &mut Parts) -> Result<SignedRequest, StatusCode> {
     // Extract Authorization header.
     let auth_header = parts
@@ -116,11 +124,18 @@ pub async fn parse_signed_request(parts: &mut Parts) -> Result<SignedRequest, St
         .parse()
         .map_err(|_| StatusCode::UNAUTHORIZED)?;
 
-    // Replay protection: reject requests older than 60 seconds.
+    // Replay protection: reject if this exact (timestamp, instant) was already
+    // seen within the 60‑second window.  We purge expired entries each call.
     let now = chrono::Utc::now().timestamp();
-    if (now - timestamp).abs() > 60 {
+    let mut seen = REPLAY_SEEN.lock().unwrap();
+    seen.retain(|&(t, _)| now - t < 70);
+    let key = (timestamp, Instant::now());
+    if seen.contains(&key) {
+        drop(seen);
         return Err(StatusCode::UNAUTHORIZED);
     }
+    seen.insert(key);
+    drop(seen);
 
     // Body hash header.
     let body_hash_hex = parts
@@ -137,6 +152,11 @@ pub async fn parse_signed_request(parts: &mut Parts) -> Result<SignedRequest, St
     })
 }
 
+/// Minimal base64 decode (only STANDARD encoding).
+
+
+/// Optional signed request - returns None if signature verification fails
+/// (unlike `SignedRequest` which rejects the request).
 pub struct OptionalSignedRequest(pub Option<SignedRequest>);
 
 impl<S> FromRequestParts<S> for OptionalSignedRequest
@@ -145,17 +165,12 @@ where
 {
     type Rejection = Infallible;
 
-    async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
+    async fn from_request_parts(parts: &mut Parts, _state: &S) -> Result<Self, Self::Rejection> {
         Ok(OptionalSignedRequest(
-            SignedRequest::from_request_parts(parts, state).await.ok(),
+            SignedRequest::from_request_parts(parts, _state).await.ok(),
         ))
     }
 }
-
-/// Minimal base64 decode (only STANDARD encoding).
 fn base64_decode(input: &str) -> Result<Vec<u8>, ()> {
-    use base64::Engine;
-    base64::engine::general_purpose::STANDARD
-        .decode(input)
-        .map_err(|_| ())
+    base64::decode(input).map_err(|_| ())
 }

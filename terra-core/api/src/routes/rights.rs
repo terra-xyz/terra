@@ -117,6 +117,7 @@ async fn list_rights_for_parcel(
 
 pub async fn renew_right(
     State(state): State<AppState>,
+    auth: crate::auth::SignedRequest,
     Path((parcel_id, _nonce)): Path<(Uuid, u16)>,
     Json(req): Json<RenewRightRequest>,
 ) -> Result<Json<Right>, AppError> {
@@ -174,6 +175,7 @@ pub async fn renew_right(
 
 pub async fn sweep_expired_right(
     State(state): State<AppState>,
+    auth: crate::auth::SignedRequest,
     Path((parcel_id, _nonce)): Path<(Uuid, u16)>,
     Json(_req): Json<SweepRightRequest>,
 ) -> Result<Json<Right>, AppError> {
@@ -226,6 +228,7 @@ pub async fn sweep_expired_right(
 
 async fn grant_conditional_right(
     State(state): State<AppState>,
+    auth: crate::auth::SignedRequest,
     Json(req): Json<GrantConditionalRightRequest>,
 ) -> Result<(StatusCode, Json<Right>), AppError> {
     let parcel_id =
