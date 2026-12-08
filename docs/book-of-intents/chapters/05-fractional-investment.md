@@ -33,7 +33,15 @@ escrowed "investment" instructions before this research would create real legal
 exposure for users and integrators. The founder's directive is explicit: research
 before implementation.
 
-## 5.4 Building blocks (real, but not sufficient)
+## 5.4 Building blocks (real, but not sufficient for fractional investment)
+
+The building blocks below are implemented and verified in the protocol, but they
+are insufficient on their own — fractional investment engages securities law,
+collective investment schemes, custody rules, and consumer protection in every
+jurisdiction. Terra is open infrastructure, not a licensed issuer. Implementing
+escrowed "investment" instructions before Q-005 research would create real legal
+exposure for users and integrators. The founder's directive is explicit: research
+before implementation.
 
 | Block | Status | Evidence |
 | --- | --- | --- |

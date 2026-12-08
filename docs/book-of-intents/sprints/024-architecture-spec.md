@@ -30,7 +30,7 @@ Mapped every claimed capability to implementation evidence (Chapters 3, 10,
   (on-chain anchors exist).
 - Reconstruction worker (`routes/reconstruction.rs`) → `PARTIALLY IMPLEMENTED`
   (anchor_prep builds a transaction but never executed on devnet).
-- `terra-geom-v1` → `IMPLEMENTED AND VERIFIED` (2D, frozen).
+- `terra-geom-v1` → frozen for existing hashes (2D only); `terra-geom-v2` is the current production digest (3D).
 - `terra-geom-v2`/`canonical3d.rs` → `SPECIFIED ONLY` / experimental (branch-only).
 - Distributed reconstruction, World Representation Manifest, synchronized
   runtime, progressive delivery → `SPECIFIED ONLY` (Chapters 11–13, this sprint).

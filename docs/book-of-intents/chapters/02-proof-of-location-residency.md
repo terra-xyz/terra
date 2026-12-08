@@ -51,15 +51,20 @@ document. A dual-signed residency attestation is therefore a *novel* instrument
 whose recognition cannot be assumed; it needs jurisdiction-specific legal review
 before any code is written.
 
-## 2.4 Building blocks (all `IMPLEMENTED AND VERIFIED`)
+## 2.4 Building blocks (real, but not sufficient for residency credential)
 
-| Block | Evidence |
-| --- | --- |
-| Time-bound credentials (request → sign → finalize → verify) | `terra_registry/src/lib.rs` `request_credential`…`verify_credential` (L1766–1791); RFC-009 |
-| Rights model proving a holder's relationship to a parcel | `grant_right`/`revoke_right` (L860–951); migration 0025 (ownership as Rights PDA) |
-| Time-bound validity, expiry, grace | `time_bound.rs` (`update_right_status`) |
-| Selective disclosure / ZK ownership proofs | `zk/groth16.rs`; `verify_ownership_proof` (L1733); RFC-011 (status 2 — verification incomplete) |
-| Key rotation & recovery | identity `bind_identity.rs`; guardianship/succession |
+The building blocks below are implemented and verified in the protocol, but the
+residency-credential instruction that composes them does not yet exist. This is
+why the chapter remains `SPECIFIED ONLY` — until Q-004 is resolved, no code may
+be written that creates a dual-signed residency attestation.
+
+| Block | Status | Evidence |
+| --- | --- | --- |
+| Time-bound credentials (request → sign → finalize → verify) | `IMPLEMENTED AND VERIFIED` | `terra_registry/src/lib.rs` `request_credential`…`verify_credential` (L1766–1791); RFC-009 |
+| Rights model proving a holder's relationship to a parcel | `IMPLEMENTED AND VERIFIED` | `grant_right`/`revoke_right` (L860–951); migration 0025 (ownership as Rights PDA) |
+| Time-bound validity, expiry, grace | `IMPLEMENTED AND VERIFIED` | `time_bound.rs` (`update_right_status`) |
+| Selective disclosure / ZK ownership proofs | `IMPLEMENTED, VERIFICATION INCOMPLETE` | `zk/groth16.rs`; `verify_ownership_proof` (L1733); RFC-011 (status 2 — dev setup only, production ceremony open) |
+| Key rotation & recovery | `IMPLEMENTED AND VERIFIED` | identity `bind_identity.rs`; guardianship/succession |
 
 ## 2.5 Instruction flow (specification, not implemented)
 
