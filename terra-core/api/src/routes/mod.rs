@@ -14,6 +14,7 @@ pub mod fusion;
 pub mod geo;
 pub mod health;
 pub mod identities;
+pub mod institutional_signing;
 pub mod manifests;
 pub mod mirror;
 pub mod parcels;
@@ -41,6 +42,7 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .nest("/parcels", parcels::router())
         .nest("/identities", identities::router())
+        .nest("/institutional", institutional_signing::router())
         .nest("/assemblies", assemblies::router())
         .nest("/authority-registry", authority_registry::router())
         .nest("/components", components::router())

@@ -35,7 +35,7 @@ function createClusters(
   const grid = new Map<string, OffChainParcel[]>()
 
   for (const p of parcels) {
-    const geo = parseGeoJSON<any>(p.geometry)
+    const geo = parseGeoJSON<{ coordinates: number[][][] }>(p.geometry)
     if (!geo?.coordinates?.[0]?.[0]) continue
     const [lon, lat] = geo.coordinates[0][0] as [number, number]
     const cellX = Math.floor(lon / gridSize)
@@ -96,8 +96,7 @@ function ClusterPopup({ parcels, zoom }: ClusterPopupProps) {
 
 function ParcelAssetCard({ parcel }: { parcel: OffChainParcel }) {
   const { t } = useLocale()
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const geo = parseGeoJSON<any>(parcel.geometry)
+  const geo = parseGeoJSON<{ coordinates: number[][][] }>(parcel.geometry)
   const areaM2 = parcel.area_m2 ?? 0
   return (
     <div className="parcels-map__asset-card">
@@ -126,7 +125,7 @@ function ParcelAssetCard({ parcel }: { parcel: OffChainParcel }) {
           <svg className="parcels-map__asset-geometry-svg" viewBox="0 0 100 100" fill="none">
             <polygon
               points={geo.coordinates[0]
-                .map(([lon, lat]: [number, number]) => {
+                .map(([lon, lat]) => {
                   return `${((lon + 180) / 360) * 100},${((90 - lat) / 180) * 100}`
                 })
                 .join(' ')}
@@ -147,14 +146,13 @@ function PolygonLayer({ parcels }: { parcels: OffChainParcel[] }) {
   return (
     <div className="parcels-map__polygon-layer">
       {parcels.map((p) => {
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        const geo = parseGeoJSON<any>(p.geometry)
+      const geo = parseGeoJSON<{ coordinates: number[][][] }>(p.geometry)
         if (!geo?.coordinates?.[0]) return null
         return (
           <Polygon
             key={p.id}
             {...{
-              positions: geo.coordinates[0].map(([lon, lat]: [number, number]) => [lat, lon] as [number, number]),
+              positions: geo.coordinates[0].map(([lon, lat]) => [lat, lon] as [number, number]),
               pathOptions: polyStyle,
             }}
           >
@@ -188,8 +186,7 @@ export default function ParcelsMapPage() {
       setParcels(list)
       if (list.length > 0) {
         const first = list[0]
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        const geo = parseGeoJSON<any>(first.geometry)
+        const geo = parseGeoJSON<{ coordinates: number[][][] }>(first.geometry)
         if (geo?.coordinates?.[0]?.[0]) {
           setCenter([geo.coordinates[0][0][1] as number, geo.coordinates[0][0][0] as number])
         }
@@ -206,8 +203,29 @@ export default function ParcelsMapPage() {
   }, [t])
 
   useEffect(() => {
-    loadParcels()
-  }, [loadParcels])
+    let cancelled = false
+    ;(async () => {
+      setLoading(true)
+      setError(null)
+      try {
+        const list = await api.listParcels()
+        if (!cancelled) {
+          setParcels(list)
+        }
+      } catch (err) {
+        if (!cancelled) {
+          if (err instanceof Error) {
+            setError(err.message.includes('404') ? t('noParcels') : err.message)
+          } else {
+            setError(t('errUnknown'))
+          }
+        }
+      } finally {
+        if (!cancelled) setLoading(false)
+      }
+    })()
+    return () => { cancelled = true }
+  }, [t])
 
   const clusters = createClusters(parcels, zoom)
   const circleStyle = { color: '#3b82f6', fillColor: 'rgba(59, 130, 246, 0.2)', fillOpacity: 0.5, weight: 2 }
@@ -262,10 +280,10 @@ export default function ParcelsMapPage() {
           {...{
             center,
             zoom,
-            onZoomEnd: (e: any) => setZoom((e.target as any).getZoom()),
-            onMoveEnd: (e: any) => {
-              const c = (e.target as any).getCenter()
-              setCenter([c.lat, c.lng] as [number, number])
+            onZoomEnd: (e: { target: { getZoom: () => number } }) => setZoom(e.target.getZoom()),
+            onMoveEnd: (e: { target: { getCenter: () => { lat: number; lng: number } } }) => {
+              const c = e.target.getCenter()
+              setCenter([c.lat, c.lng])
             },
             style: { height: '100%', width: '100%' },
           }}
