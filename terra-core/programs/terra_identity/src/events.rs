@@ -77,3 +77,46 @@ pub struct GuardianshipRevoked {
     pub revoked_by: Pubkey,
     pub block_time: i64,
 }
+
+#[event]
+pub struct InstitutionalIdentityCreated {
+    pub institutional_identity: Pubkey,
+    pub name: String,
+    pub authority_wallet: Pubkey,
+    pub required_signatures: u8,
+}
+
+#[event]
+pub struct InstitutionalMemberAdded {
+    pub institutional_identity: Pubkey,
+    pub member_wallet: Pubkey,
+    pub added_by: Pubkey,
+}
+
+#[event]
+pub struct InstitutionalMemberRemoved {
+    pub institutional_identity: Pubkey,
+    pub member_wallet: Pubkey,
+    pub removed_by: Pubkey,
+}
+
+#[event]
+pub struct InstitutionalSigned {
+    pub institutional_identity: Pubkey,
+    pub member_wallet: Pubkey,
+    pub action_hash: [u8; 32],
+    pub signatures_count: u8,
+    pub required: u8,
+}
+
+#[event]
+pub struct InstitutionalIdentitySuspended {
+    pub institutional_identity: Pubkey,
+    pub suspended_by: Pubkey,
+}
+
+#[event]
+pub struct InstitutionalIdentityRevoked {
+    pub institutional_identity: Pubkey,
+    pub revoked_by: Pubkey,
+}

@@ -36,3 +36,50 @@ pub struct Succession {
     pub endorsers: [Pubkey; MAX_VALIDATORS],
     pub endorsers_count: u8,
 }
+
+/// Institutional identity — represents a government agency, company, or
+/// other organisation that interacts with the protocol through an
+/// authorized member set rather than a single individual wallet.
+///
+/// PDA: `["institutional_identity", name.as_bytes()]`.
+#[account]
+#[derive(InitSpace)]
+pub struct InstitutionalIdentity {
+    /// Human-readable institution name (e.g. "Ministry of Lands").
+    #[max_len(128)]
+    pub name: String,
+    /// Hash of the institutional credential / charter document.
+    pub identity_hash: [u8; 32],
+    /// Primary authority wallet — can add/remove members and rotate status.
+    pub authority_wallet: Pubkey,
+    /// Authorized member wallets (default-padded slots; zero = empty).
+    pub members: [Pubkey; MAX_VALIDATORS],
+    /// Number of non-default members.
+    pub member_count: u8,
+    /// Threshold of distinct member signatures required for an institutional action.
+    pub required_signatures: u8,
+    /// ACTIVE, SUSPENDED, REVOKED.
+    pub status: u8,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+/// Record of institutional signatures on a specific action. One account
+/// per (institutional_identity, action_hash) accumulates member signatures
+/// until the threshold is met.
+///
+/// PDA: `["institutional_signature", institutional_identity.key(), action_hash]`.
+#[account]
+#[derive(InitSpace)]
+pub struct InstitutionalSignature {
+    /// The institutional identity that authorized the signature.
+    pub institutional_identity: Pubkey,
+    /// Hash of the action / payload that was signed.
+    pub action_hash: [u8; 32],
+    /// Member wallets that have signed (default-padded slots; zero = empty).
+    pub signer_wallets: [Pubkey; MAX_VALIDATORS],
+    /// Number of distinct members that have signed.
+    pub signer_count: u8,
+    /// Unix timestamp when the last signature was recorded.
+    pub signed_at: i64,
+}

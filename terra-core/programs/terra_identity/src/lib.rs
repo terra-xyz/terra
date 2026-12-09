@@ -12,6 +12,8 @@ pub mod instructions;
 pub mod state;
 
 pub use constants::*;
+pub use errors::*;
+pub use events::*;
 
 // ---------------------------------------------------------------------------
 // Program
@@ -85,6 +87,243 @@ pub mod terra_identity_program {
 
     pub fn execute_revoke_guardianship(ctx: Context<ExecuteRevokeGuardianship>) -> Result<()> {
         instructions::guardianship::execute_revoke_guardianship(ctx)
+    }
+
+    pub fn create_institutional_identity(
+        ctx: Context<CreateInstitutionalIdentity>,
+        name: String,
+        identity_hash: [u8; 32],
+        required_signatures: u8,
+    ) -> Result<()> {
+        require!(!name.is_empty(), IdentityError::NotAuthorized);
+        require!(
+            !identity_hash.iter().all(|b| *b == 0),
+            IdentityError::EmptyIdentityHash
+        );
+        require!(
+            required_signatures >= 1,
+            IdentityError::InvalidInstitutionalThreshold
+        );
+        require!(
+            required_signatures <= 1,
+            IdentityError::InvalidInstitutionalThreshold
+        );
+
+        let now = Clock::get()?.unix_timestamp;
+        let inst = &mut ctx.accounts.institutional_identity;
+        inst.name = name;
+        inst.identity_hash = identity_hash;
+        inst.authority_wallet = ctx.accounts.authority.key();
+        inst.members = [Pubkey::default(); MAX_VALIDATORS];
+        inst.members[0] = ctx.accounts.authority.key();
+        inst.member_count = 1;
+        inst.required_signatures = required_signatures;
+        inst.status = 0; // ACTIVE
+        inst.created_at = now;
+        inst.updated_at = now;
+
+        emit!(InstitutionalIdentityCreated {
+            institutional_identity: inst.key(),
+            name: inst.name.clone(),
+            authority_wallet: inst.authority_wallet,
+            required_signatures: inst.required_signatures,
+        });
+        Ok(())
+    }
+
+    pub fn add_institutional_member(
+        ctx: Context<AddInstitutionalMember>,
+        member: Pubkey,
+    ) -> Result<()> {
+        require!(member != Pubkey::default(), IdentityError::NotAuthorized);
+        let inst = &ctx.accounts.institutional_identity;
+        require!(
+            inst.status == 0,
+            IdentityError::InstitutionalNotActive
+        );
+        require!(
+            ctx.accounts.authority.key() == inst.authority_wallet,
+            IdentityError::NotInstitutionalAuthority
+        );
+
+        for i in 0..inst.member_count as usize {
+            if inst.members[i] == member {
+                return Err(error!(IdentityError::AlreadySigned));
+            }
+        }
+        require!(
+            inst.member_count < MAX_VALIDATORS as u8,
+            IdentityError::TooManyMembers
+        );
+
+        let inst = &mut ctx.accounts.institutional_identity;
+        let idx = inst.member_count as usize;
+        inst.members[idx] = member;
+        inst.member_count += 1;
+        inst.updated_at = Clock::get()?.unix_timestamp;
+
+        if inst.required_signatures > inst.member_count {
+            inst.required_signatures = inst.member_count;
+        }
+
+        emit!(InstitutionalMemberAdded {
+            institutional_identity: inst.key(),
+            member_wallet: member,
+            added_by: ctx.accounts.authority.key(),
+        });
+        Ok(())
+    }
+
+    pub fn remove_institutional_member(
+        ctx: Context<RemoveInstitutionalMember>,
+        member: Pubkey,
+    ) -> Result<()> {
+        let inst = &ctx.accounts.institutional_identity;
+        require!(
+            ctx.accounts.authority.key() == inst.authority_wallet,
+            IdentityError::NotInstitutionalAuthority
+        );
+        require!(inst.member_count > 1, IdentityError::NotAuthorized);
+
+        let mut found = false;
+        let mut found_idx = 0;
+        for i in 0..inst.member_count as usize {
+            if inst.members[i] == member {
+                found = true;
+                found_idx = i;
+                break;
+            }
+        }
+        require!(found, IdentityError::NotInstitutionalMember);
+
+        let member_count = inst.member_count as usize;
+
+        let inst = &mut ctx.accounts.institutional_identity;
+        for i in found_idx..member_count - 1 {
+            inst.members[i] = inst.members[i + 1];
+        }
+        inst.members[member_count - 1] = Pubkey::default();
+        inst.member_count -= 1;
+        inst.updated_at = Clock::get()?.unix_timestamp;
+
+        if inst.required_signatures > inst.member_count {
+            inst.required_signatures = inst.member_count;
+        }
+
+        emit!(InstitutionalMemberRemoved {
+            institutional_identity: inst.key(),
+            member_wallet: member,
+            removed_by: ctx.accounts.authority.key(),
+        });
+        Ok(())
+    }
+
+    pub fn institutional_sign(
+        ctx: Context<InstitutionalSign>,
+        action_hash: [u8; 32],
+    ) -> Result<()> {
+        require!(
+            !action_hash.iter().all(|b| *b == 0),
+            IdentityError::EmptyIdentityHash
+        );
+        let inst = &ctx.accounts.institutional_identity;
+        require!(
+            inst.status == 0,
+            IdentityError::InstitutionalNotActive
+        );
+
+        let signer = ctx.accounts.member.key();
+        let mut is_member = false;
+        for i in 0..inst.member_count as usize {
+            if inst.members[i] == signer {
+                is_member = true;
+                break;
+            }
+        }
+        require!(is_member, IdentityError::NotInstitutionalMember);
+
+        let sig = &mut ctx.accounts.institutional_signature;
+
+        for i in 0..sig.signer_count as usize {
+            if sig.signer_wallets[i] == signer {
+                return Err(error!(IdentityError::AlreadySigned));
+            }
+        }
+        require!(
+            sig.signer_count < MAX_VALIDATORS as u8,
+            IdentityError::TooManyMembers
+        );
+
+        let idx = sig.signer_count as usize;
+        sig.signer_wallets[idx] = signer;
+        sig.signer_count += 1;
+        sig.signed_at = Clock::get()?.unix_timestamp;
+
+        emit!(InstitutionalSigned {
+            institutional_identity: inst.key(),
+            member_wallet: signer,
+            action_hash,
+            signatures_count: sig.signer_count,
+            required: inst.required_signatures,
+        });
+        Ok(())
+    }
+
+    pub fn suspend_institutional_identity(
+        ctx: Context<SuspendInstitutionalIdentity>,
+    ) -> Result<()> {
+        let inst = &mut ctx.accounts.institutional_identity;
+        require!(
+            ctx.accounts.authority.key() == inst.authority_wallet,
+            IdentityError::NotInstitutionalAuthority
+        );
+        require!(
+            inst.status == 0,
+            IdentityError::InstitutionalNotActive
+        );
+        inst.status = 1; // SUSPENDED
+        inst.updated_at = Clock::get()?.unix_timestamp;
+
+        emit!(InstitutionalIdentitySuspended {
+            institutional_identity: inst.key(),
+            suspended_by: ctx.accounts.authority.key(),
+        });
+        Ok(())
+    }
+
+    pub fn revoke_institutional_identity(
+        ctx: Context<RevokeInstitutionalIdentity>,
+    ) -> Result<()> {
+        let inst = &mut ctx.accounts.institutional_identity;
+        require!(
+            ctx.accounts.authority.key() == inst.authority_wallet,
+            IdentityError::NotInstitutionalAuthority
+        );
+        inst.status = 2; // REVOKED
+        inst.updated_at = Clock::get()?.unix_timestamp;
+
+        emit!(InstitutionalIdentityRevoked {
+            institutional_identity: inst.key(),
+            revoked_by: ctx.accounts.authority.key(),
+        });
+        Ok(())
+    }
+
+    pub fn verify_institutional_signature(
+        ctx: Context<VerifyInstitutionalSignature>,
+        _action_hash: [u8; 32],
+    ) -> Result<()> {
+        let inst = &ctx.accounts.institutional_identity;
+        require!(
+            inst.status == 0,
+            IdentityError::InstitutionalNotActive
+        );
+        let sig = &ctx.accounts.institutional_signature;
+        require!(
+            sig.signer_count >= inst.required_signatures,
+            IdentityError::InsufficientInstitutionalSignatures
+        );
+        Ok(())
     }
 }
 
@@ -236,6 +475,112 @@ pub struct ExecuteRevokeGuardianship<'info> {
     pub new_owner: Signer<'info>,
 }
 
+#[derive(Accounts)]
+#[instruction(name: String, identity_hash: [u8; 32], required_signatures: u8)]
+pub struct CreateInstitutionalIdentity<'info> {
+    #[account(
+        init,
+        payer = authority,
+        space = 8 + state::InstitutionalIdentity::INIT_SPACE,
+        seeds = [b"institutional_identity".as_ref(), identity_hash.as_ref()],
+        bump
+    )]
+    pub institutional_identity: Account<'info, state::InstitutionalIdentity>,
+    #[account(mut)]
+    pub authority: Signer<'info>,
+    pub system_program: Program<'info, System>,
+}
+
+#[derive(Accounts)]
+pub struct AddInstitutionalMember<'info> {
+    #[account(
+        mut,
+        seeds = [b"institutional_identity".as_ref(), institutional_identity.key().as_ref()],
+        bump
+    )]
+    pub institutional_identity: Account<'info, state::InstitutionalIdentity>,
+    pub authority: Signer<'info>,
+    pub system_program: Program<'info, System>,
+}
+
+#[derive(Accounts)]
+pub struct RemoveInstitutionalMember<'info> {
+    #[account(
+        mut,
+        seeds = [b"institutional_identity".as_ref(), institutional_identity.key().as_ref()],
+        bump
+    )]
+    pub institutional_identity: Account<'info, state::InstitutionalIdentity>,
+    pub authority: Signer<'info>,
+    pub system_program: Program<'info, System>,
+}
+
+#[derive(Accounts)]
+#[instruction(action_hash: [u8; 32])]
+pub struct InstitutionalSign<'info> {
+    #[account(
+        seeds = [b"institutional_identity".as_ref(), institutional_identity.key().as_ref()],
+        bump
+    )]
+    pub institutional_identity: Account<'info, state::InstitutionalIdentity>,
+    #[account(
+        init,
+        payer = member,
+        space = 8 + state::InstitutionalSignature::INIT_SPACE,
+        seeds = [
+            b"institutional_signature".as_ref(),
+            institutional_identity.key().as_ref(),
+            action_hash.as_ref(),
+        ],
+        bump
+    )]
+    pub institutional_signature: Account<'info, state::InstitutionalSignature>,
+    #[account(mut)]
+    pub member: Signer<'info>,
+    pub system_program: Program<'info, System>,
+}
+
+#[derive(Accounts)]
+pub struct SuspendInstitutionalIdentity<'info> {
+    #[account(
+        mut,
+        seeds = [b"institutional_identity".as_ref(), institutional_identity.key().as_ref()],
+        bump
+    )]
+    pub institutional_identity: Account<'info, state::InstitutionalIdentity>,
+    pub authority: Signer<'info>,
+}
+
+#[derive(Accounts)]
+pub struct RevokeInstitutionalIdentity<'info> {
+    #[account(
+        mut,
+        seeds = [b"institutional_identity".as_ref(), institutional_identity.key().as_ref()],
+        bump
+    )]
+    pub institutional_identity: Account<'info, state::InstitutionalIdentity>,
+    pub authority: Signer<'info>,
+}
+
+#[derive(Accounts)]
+#[instruction(action_hash: [u8; 32])]
+pub struct VerifyInstitutionalSignature<'info> {
+    #[account(
+        seeds = [b"institutional_identity".as_ref(), institutional_identity.key().as_ref()],
+        bump
+    )]
+    pub institutional_identity: Account<'info, state::InstitutionalIdentity>,
+    #[account(
+        seeds = [
+            b"institutional_signature".as_ref(),
+            institutional_identity.key().as_ref(),
+            action_hash.as_ref(),
+        ],
+        bump
+    )]
+    pub institutional_signature: Account<'info, state::InstitutionalSignature>,
+}
+
 // ---------------------------------------------------------------------------
 // SDK metadata (directive §3 / §12): declares the Terra Identity SDK
 // identity, capabilities, schema versions, dependencies, security
@@ -260,6 +605,7 @@ pub mod sdk_meta {
             "identity-binding: bind_identity (identity_hash -> owner)",
             "succession: request/endorse/cancel/claim identity succession",
             "guardianship: request/execute/revoke court-appointed guardianship",
+            "institutional-signing: create/add/remove/sign/verify institutional identities",
         ]
     }
 
@@ -269,6 +615,8 @@ pub mod sdk_meta {
             ("RFC-006 Cross-Border Identity Bridge", "1.0"),
             ("Identity PDA schema", "1"),
             ("Succession PDA schema", "1"),
+            ("InstitutionalIdentity PDA schema", "1"),
+            ("InstitutionalSignature PDA schema", "1"),
         ]
     }
 
@@ -283,6 +631,7 @@ pub mod sdk_meta {
             "Identity PDA is derived from [b\"identity\", identity_hash]; owner is the sole authority.",
             "Succession requires quorum of validators before claim can execute.",
             "Guardianship revocation requires court order scope and pending revocation.",
+            "InstitutionalIdentity requires authority_wallet for member management; actions require threshold signatures.",
         ]
     }
 

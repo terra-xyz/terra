@@ -66,4 +66,20 @@ pub enum IdentityError {
     AlreadyEndorsed,
     #[msg("Duplicate validator in the declared validator set")]
     DuplicateValidator,
+    /// Institutional identity is already created for this name.
+    InstitutionalIdentityExists,
+    /// Institutional identity is not active (SUSPENDED or REVOKED).
+    InstitutionalNotActive,
+    /// Wallet is not a member of this institutional identity.
+    NotInstitutionalMember,
+    /// Wallet is not the authority wallet of this institutional identity.
+    NotInstitutionalAuthority,
+    /// Institutional signature threshold not met.
+    InsufficientInstitutionalSignatures,
+    /// Institutional signature already recorded for this member and action.
+    AlreadySigned,
+    /// Member count exceeds maximum.
+    TooManyMembers,
+    /// Required signatures exceed member count.
+    InvalidInstitutionalThreshold,
 }
