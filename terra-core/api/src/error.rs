@@ -11,6 +11,7 @@ pub enum AppError {
     Unauthorized(String),
     Forbidden(String),
     Unavailable(String),
+    TooManyRequests(String),
     Internal(String),
     Database(sqlx::Error),
 }
@@ -35,6 +36,10 @@ impl AppError {
     pub fn internal(msg: impl Into<String>) -> Self {
         AppError::Internal(msg.into())
     }
+
+    pub fn too_many_requests(msg: impl Into<String>) -> Self {
+        AppError::TooManyRequests(msg.into())
+    }
 }
 
 impl std::fmt::Display for AppError {
@@ -46,6 +51,7 @@ impl std::fmt::Display for AppError {
             | AppError::Unauthorized(m)
             | AppError::Forbidden(m)
             | AppError::Unavailable(m)
+            | AppError::TooManyRequests(m)
             | AppError::Internal(m) => write!(f, "{m}"),
             AppError::Database(e) => write!(f, "database error: {e}"),
         }
@@ -72,6 +78,7 @@ impl IntoResponse for AppError {
             AppError::Unauthorized(m) => (StatusCode::UNAUTHORIZED, m.clone()),
             AppError::Forbidden(m) => (StatusCode::FORBIDDEN, m.clone()),
             AppError::Unavailable(m) => (StatusCode::SERVICE_UNAVAILABLE, m.clone()),
+            AppError::TooManyRequests(m) => (StatusCode::TOO_MANY_REQUESTS, m.clone()),
             AppError::Internal(m) => {
                 tracing::error!(error = %m, "internal task failed");
                 (

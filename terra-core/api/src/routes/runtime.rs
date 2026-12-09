@@ -11,7 +11,7 @@
 //!   GET    /runtime/lod                       list LOD levels
 //!   POST   /runtime/cache                     record cached asset
 
-use axum::extract::{Path, Query, State};
+use axum::extract::{OriginalUri, Path, Query, State};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
@@ -19,7 +19,7 @@ use terra_geo::{ContentAddress, SignedManifest, ValidationState};
 use uuid::Uuid;
 
 use super::components::enforce_component_access;
-use crate::auth::OptionalSignedRequest;
+use crate::auth::{OptionalSignedRequest, SignedRequest};
 use crate::error::AppError;
 use crate::state::AppState;
 
@@ -606,8 +606,16 @@ pub async fn retrieve_asset(
 
 pub async fn record_cache(
     State(state): State<AppState>,
+    auth: SignedRequest,
+    OriginalUri(uri): OriginalUri,
     Json(req): Json<RecordCacheRequest>,
 ) -> Result<(axum::http::StatusCode, Json<CacheRow>), AppError> {
+    auth.verify_authority_or_wallet(
+        state.api_authority.0.as_ref(),
+        None,
+        "POST",
+        uri.path(),
+    )?;
     let row = sqlx::query_as::<_, CacheRow>(
         r#"
         INSERT INTO asset_cache (

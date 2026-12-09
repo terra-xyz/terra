@@ -41,13 +41,31 @@ pub struct SignedRequest {
 
 impl SignedRequest {
     /// Verify the signature against the given authority key.
+    /// On success, registers the signature in the replay cache so it cannot be reused.
     pub fn verify(&self, key: &VerifyingKey, method: &str, path: &str) -> Result<(), AppError> {
         let payload = format!(
             "{method}\n{path}\n{}\n{}",
             self.body_hash_hex, self.timestamp
         );
         key.verify(payload.as_bytes(), &self.signature)
-            .map_err(|_| AppError::unauthorized("invalid signature"))
+            .map_err(|_| AppError::unauthorized("invalid signature"))?;
+        let now = chrono::Utc::now().timestamp();
+        self.register_replay(now)
+    }
+
+    /// Register this (signature, timestamp) pair in the replay cache.
+    /// Called only after a successful signature verification, so junk
+    /// signatures from unauthenticated callers can never fill the cache.
+    fn register_replay(&self, now: i64) -> Result<(), AppError> {
+        let mut seen = REPLAY_SEEN.lock().unwrap();
+        seen.retain(|&(_, t)| now.saturating_sub(t) < 70);
+        if seen.len() >= REPLAY_CACHE_CAP {
+            return Err(AppError::too_many_requests("replay cache full"));
+        }
+        if !seen.insert((self.signature.to_bytes(), self.timestamp)) {
+            return Err(AppError::unauthorized("replay: signature already used"));
+        }
+        Ok(())
     }
 
     /// Verify the signature against a base58-encoded wallet address (Ed25519
@@ -176,28 +194,14 @@ pub async fn parse_signed_request(parts: &mut Parts) -> Result<SignedRequest, St
         .parse()
         .map_err(|_| StatusCode::UNAUTHORIZED)?;
 
-    // Enforce the documented ±60 s clock window. Without this, a captured
-    // request with a far-future timestamp would remain replayable forever.
+    // Enforce the documented ±60 s clock window using overflow-safe comparison.
+    // Without this, a captured request with a far-future timestamp would remain
+    // replayable forever.
     let now = chrono::Utc::now().timestamp();
-    if (now - timestamp).abs() > 60 {
+    let diff = if now >= timestamp { now - timestamp } else { timestamp - now };
+    if diff > 60 {
         return Err(StatusCode::UNAUTHORIZED);
     }
-
-    // Replay protection: reject a signature that has already been accepted
-    // inside the window. The key must be stable across replays, so it is the
-    // signature bytes plus the signed timestamp — never `Instant::now()`.
-    let mut seen = REPLAY_SEEN.lock().unwrap();
-    seen.retain(|&(_, t)| now - t < 70);
-    if seen.len() >= REPLAY_CACHE_CAP {
-        // Still full after pruning expired entries. Refuse rather than
-        // clearing the set: clearing would let a flood of junk headers evict
-        // a captured signature and open a replay window.
-        return Err(StatusCode::TOO_MANY_REQUESTS);
-    }
-    if !seen.insert((sig_arr, timestamp)) {
-        return Err(StatusCode::UNAUTHORIZED);
-    }
-    drop(seen);
 
     // Body hash header.
     let body_hash_hex = parts

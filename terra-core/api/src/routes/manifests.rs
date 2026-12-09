@@ -12,13 +12,14 @@
 //!
 //! The manifest stores references and relationships, not geometry.
 
-use axum::extract::{Path, Query, State};
+use axum::extract::{OriginalUri, Path, Query, State};
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
 use terra_geo::{ContentAddress, QuadCell, SignedManifest};
 use uuid::Uuid;
 
+use crate::auth::SignedRequest;
 use crate::error::AppError;
 use crate::state::AppState;
 
@@ -116,8 +117,16 @@ pub struct ManifestObjectRow {
 
 pub async fn create_manifest(
     State(state): State<AppState>,
+    auth: SignedRequest,
+    OriginalUri(uri): OriginalUri,
     Json(req): Json<CreateManifestRequest>,
 ) -> Result<(axum::http::StatusCode, Json<ManifestRow>), AppError> {
+    auth.verify_authority_or_wallet(
+        state.api_authority.0.as_ref(),
+        None,
+        "POST",
+        uri.path(),
+    )?;
     // Determine next version for the region.
     let next_version: i32 = sqlx::query_scalar(
         "SELECT COALESCE(MAX(version), 0) + 1 FROM world_manifests WHERE region_id = $1",
@@ -204,8 +213,16 @@ pub struct StoreSignedManifestResponse {
 /// same payload with the same publisher is idempotent.
 pub async fn store_signed_manifest(
     State(state): State<AppState>,
+    auth: SignedRequest,
+    OriginalUri(uri): OriginalUri,
     Json(manifest): Json<SignedManifest>,
 ) -> Result<(axum::http::StatusCode, Json<StoreSignedManifestResponse>), AppError> {
+    auth.verify_authority_or_wallet(
+        state.api_authority.0.as_ref(),
+        None,
+        "POST",
+        uri.path(),
+    )?;
     let address = manifest
         .verify()
         .map_err(|e| AppError::bad_request(format!("invalid signed manifest: {e}")))?;
@@ -421,9 +438,17 @@ pub async fn list_manifests(
 
 pub async fn update_manifest_objects(
     State(state): State<AppState>,
+    auth: SignedRequest,
+    OriginalUri(uri): OriginalUri,
     Path(id): Path<Uuid>,
     Json(req): Json<UpdateManifestObjectsRequest>,
 ) -> Result<Json<Vec<ManifestObjectRow>>, AppError> {
+    auth.verify_authority_or_wallet(
+        state.api_authority.0.as_ref(),
+        None,
+        "PUT",
+        uri.path(),
+    )?;
     // Verify manifest exists.
     let exists: bool =
         sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM world_manifests WHERE id = $1)")
@@ -504,15 +529,31 @@ mod tests {
     };
 
     fn test_state() -> AppState {
+        let signing_key = ed25519_dalek::SigningKey::from_bytes(&[7u8; 32]);
+        let authority = signing_key.verifying_key();
         AppState {
             pool: sqlx::PgPool::connect_lazy("postgres://x:x@localhost/x").unwrap(),
             geo: None,
-            api_authority: ApiAuthority(None),
+            api_authority: ApiAuthority(Some(authority)),
             vrf_oracle_pubkey: None,
             storage: Arc::new(StorageBackend::Local {
                 root: std::path::PathBuf::from("/tmp/terra-test-signed-manifests"),
             }),
             zk: None,
+        }
+    }
+
+    fn test_signed_request(method: &str, path: &str) -> SignedRequest {
+        use ed25519_dalek::Signer;
+        let signing_key = ed25519_dalek::SigningKey::from_bytes(&[7u8; 32]);
+        let body_hash_hex = "00".repeat(32);
+        let timestamp = 1_700_000_000;
+        let payload = format!("{method}\n{path}\n{body_hash_hex}\n{timestamp}");
+        let signature = signing_key.sign(payload.as_bytes());
+        SignedRequest {
+            signature,
+            timestamp,
+            body_hash_hex,
         }
     }
 
@@ -563,9 +604,14 @@ mod tests {
     async fn store_endpoint_rejects_tampered_manifest_before_persisting() {
         let mut manifest = signed_manifest();
         manifest.payload.version = 2;
-        let err = store_signed_manifest(State(test_state()), Json(manifest))
-            .await
-            .unwrap_err();
+        let err = store_signed_manifest(
+            State(test_state()),
+            test_signed_request("POST", "/api/v1/manifests/signed"),
+            OriginalUri(axum::http::Uri::from_static("/api/v1/manifests/signed")),
+            Json(manifest),
+        )
+        .await
+        .unwrap_err();
         assert!(matches!(err, AppError::BadRequest(_)));
     }
 
@@ -608,10 +654,12 @@ mod tests {
         let pool = sqlx::PgPool::connect(&database_url)
             .await
             .expect("connect test database");
+        let signing_key = ed25519_dalek::SigningKey::from_bytes(&[7u8; 32]);
+        let authority = signing_key.verifying_key();
         let state = AppState {
             pool: pool.clone(),
             geo: None,
-            api_authority: ApiAuthority(None),
+            api_authority: ApiAuthority(Some(authority)),
             vrf_oracle_pubkey: None,
             storage: Arc::new(StorageBackend::Local {
                 root: std::path::PathBuf::from("/tmp/terra-test-signed-manifests"),
@@ -622,18 +670,26 @@ mod tests {
         let manifest = signed_manifest();
         let address = manifest.content_address().unwrap().to_string();
 
-        let (status, Json(stored)) =
-            store_signed_manifest(State(state.clone()), Json(manifest.clone()))
-                .await
-                .unwrap();
+        let (status, Json(stored)) = store_signed_manifest(
+            State(state.clone()),
+            test_signed_request("POST", "/api/v1/manifests/signed"),
+            OriginalUri(axum::http::Uri::from_static("/api/v1/manifests/signed")),
+            Json(manifest.clone()),
+        )
+            .await
+            .unwrap();
         assert_eq!(status, axum::http::StatusCode::CREATED);
         assert_eq!(stored.content_address, address);
         assert!(stored.created);
 
-        let (status, Json(repeated)) =
-            store_signed_manifest(State(state.clone()), Json(manifest.clone()))
-                .await
-                .unwrap();
+        let (status, Json(repeated)) = store_signed_manifest(
+            State(state.clone()),
+            test_signed_request("POST", "/api/v1/manifests/signed"),
+            OriginalUri(axum::http::Uri::from_static("/api/v1/manifests/signed")),
+            Json(manifest.clone()),
+        )
+            .await
+            .unwrap();
         assert_eq!(status, axum::http::StatusCode::OK);
         assert!(!repeated.created);
 

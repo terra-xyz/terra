@@ -1,10 +1,11 @@
-use axum::extract::{Path, State};
+use axum::extract::{OriginalUri, Path, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use crate::auth::SignedRequest;
 use crate::error::AppError;
 use crate::state::AppState;
 
@@ -213,9 +214,17 @@ pub async fn list_vaults(State(state): State<AppState>) -> Result<Json<Vec<Vault
 /// Record a vault access authorization log entry.
 pub async fn authorize_vault_access(
     State(state): State<AppState>,
+    auth: SignedRequest,
+    OriginalUri(uri): OriginalUri,
     Path(vault_pubkey): Path<String>,
     Json(req): Json<AuthorizeAccess>,
 ) -> Result<(StatusCode, Json<AccessLogRow>), AppError> {
+    auth.verify_authority_or_wallet(
+        state.api_authority.0.as_ref(),
+        Some(&req.authority),
+        "POST",
+        uri.path(),
+    )?;
     if req.purpose.is_empty() {
         return Err(AppError::bad_request("purpose is required"));
     }
@@ -245,9 +254,17 @@ pub async fn authorize_vault_access(
 /// Record a shard rotation initiation.
 pub async fn initiate_shard_rotation(
     State(state): State<AppState>,
+    auth: SignedRequest,
+    OriginalUri(uri): OriginalUri,
     Path(vault_pubkey): Path<String>,
     Json(req): Json<InitiateRotation>,
 ) -> Result<(StatusCode, Json<RotationRow>), AppError> {
+    auth.verify_authority_or_wallet(
+        state.api_authority.0.as_ref(),
+        Some(&req.initiator),
+        "POST",
+        uri.path(),
+    )?;
     let old_hash = decode_hex64(&req.old_ciphertext_hash)?;
     let new_hash = decode_hex64(&req.new_ciphertext_hash)?;
     if old_hash.len() != 32 || new_hash.len() != 32 {
@@ -410,9 +427,17 @@ pub async fn cancel_shard_rotation(
 /// Record a shard liveness ping.
 pub async fn ping_shard(
     State(state): State<AppState>,
+    auth: SignedRequest,
+    OriginalUri(uri): OriginalUri,
     Path(vault_pubkey): Path<String>,
     Json(req): Json<PingShard>,
 ) -> Result<Json<VaultRow>, AppError> {
+    auth.verify_authority_or_wallet(
+        state.api_authority.0.as_ref(),
+        Some(&req.validator),
+        "POST",
+        uri.path(),
+    )?;
     let row = sqlx::query_as::<_, VaultRow>(
         "UPDATE vaults
          SET last_ping_at = now(), updated_at = now()

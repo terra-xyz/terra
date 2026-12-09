@@ -105,24 +105,21 @@ pub fn cast_quorum_vote(ctx: Context<crate::CastQuorumVote>, vote_choice: u8) ->
         TerraError::InvalidQuorumVoteChoice
     );
 
-    // Reputation gating: reject jailed/slashed validators.
+    // Reputation gating: a registered, active validator reputation PDA is
+    // mandatory. Unregistered wallets, missing accounts and fake/invalid
+    // reputation accounts are rejected.
     let voter_key = ctx.accounts.voter.key();
-    if let Some(reputation) = try_load_reputation(ctx.remaining_accounts, &voter_key)? {
-        require!(
-            reputation.status == validator_status::ACTIVE,
-            TerraError::ValidatorJailed
-        );
-    }
+    let reputation = try_load_reputation(ctx.remaining_accounts, &voter_key)?
+        .ok_or_else(|| error!(TerraError::NotValidator))?;
+    require!(
+        reputation.status == validator_status::ACTIVE,
+        TerraError::ValidatorJailed
+    );
 
     let now = Clock::get()?.unix_timestamp;
 
-    // Determine weight from ValidatorReputation or default to MAX_REPUTATION.
-    let weight = if let Some(reputation) = try_load_reputation(ctx.remaining_accounts, &voter_key)?
-    {
-        reputation.reputation_score.min(MAX_REPUTATION)
-    } else {
-        MAX_REPUTATION
-    };
+    // Weight derives solely from the verified reputation account.
+    let weight = reputation.reputation_score.min(MAX_REPUTATION);
 
     let vote = &mut ctx.accounts.quorum_vote;
     vote.claim = ctx.accounts.claim.key();

@@ -1,4 +1,4 @@
-use axum::extract::{Path, State};
+use axum::extract::{OriginalUri, Path, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
@@ -6,6 +6,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use crate::auth::SignedRequest;
 use crate::error::AppError;
 use crate::state::AppState;
 
@@ -131,8 +132,16 @@ async fn get_escrow(
 
 async fn create_escrow(
     State(state): State<AppState>,
+    auth: SignedRequest,
+    OriginalUri(uri): OriginalUri,
     Json(req): Json<CreateEscrowRequest>,
 ) -> Result<(StatusCode, Json<Escrow>), AppError> {
+    auth.verify_authority_or_wallet(
+        state.api_authority.0.as_ref(),
+        Some(&req.seller),
+        "POST",
+        uri.path(),
+    )?;
     let parcel_id =
         Uuid::parse_str(&req.parcel_id).map_err(|_| AppError::bad_request("invalid parcel_id"))?;
     crate::routes::identities::decode_wallet(&req.seller)?;
@@ -212,9 +221,17 @@ async fn create_escrow(
 
 async fn deposit_escrow(
     State(state): State<AppState>,
+    auth: SignedRequest,
+    OriginalUri(uri): OriginalUri,
     Path(id): Path<Uuid>,
     Json(req): Json<DepositEscrowRequest>,
 ) -> Result<Json<Escrow>, AppError> {
+    auth.verify_authority_or_wallet(
+        state.api_authority.0.as_ref(),
+        Some(&req.buyer),
+        "POST",
+        uri.path(),
+    )?;
     let deposit_amount = req.deposit_amount;
     if deposit_amount <= 0 {
         return Err(AppError::bad_request("deposit amount must be positive"));
@@ -267,9 +284,17 @@ async fn deposit_escrow(
 
 async fn accept_escrow(
     State(state): State<AppState>,
+    auth: SignedRequest,
+    OriginalUri(uri): OriginalUri,
     Path(id): Path<Uuid>,
     Json(req): Json<AcceptEscrowRequest>,
 ) -> Result<Json<Escrow>, AppError> {
+    auth.verify_authority_or_wallet(
+        state.api_authority.0.as_ref(),
+        Some(&req.seller),
+        "POST",
+        uri.path(),
+    )?;
     let mut tx = state.pool.begin().await?;
 
     let escrow: Escrow = sqlx::query_as::<_, Escrow>(&format!("{ESCROW_SELECT} WHERE id = $1"))
@@ -311,6 +336,8 @@ async fn accept_escrow(
 
 async fn settle_escrow(
     State(state): State<AppState>,
+    auth: SignedRequest,
+    OriginalUri(uri): OriginalUri,
     Path(id): Path<Uuid>,
     Json(_req): Json<SettleEscrowRequest>,
 ) -> Result<Json<Escrow>, AppError> {
@@ -321,6 +348,13 @@ async fn settle_escrow(
         .fetch_optional(&mut *tx)
         .await?
         .ok_or_else(|| AppError::not_found("escrow not found"))?;
+
+    auth.verify_authority_or_wallet(
+        state.api_authority.0.as_ref(),
+        Some(&escrow.buyer),
+        "POST",
+        uri.path(),
+    )?;
 
     if escrow.status != "accepted" {
         return Err(AppError::bad_request("escrow is not in accepted status"));
@@ -374,6 +408,8 @@ async fn settle_escrow(
 
 async fn cancel_escrow(
     State(state): State<AppState>,
+    auth: SignedRequest,
+    OriginalUri(uri): OriginalUri,
     Path(id): Path<Uuid>,
     Json(req): Json<CancelEscrowRequest>,
 ) -> Result<Json<Escrow>, AppError> {
@@ -384,6 +420,13 @@ async fn cancel_escrow(
         .fetch_optional(&mut *tx)
         .await?
         .ok_or_else(|| AppError::not_found("escrow not found"))?;
+
+    auth.verify_authority_or_any_wallet(
+        state.api_authority.0.as_ref(),
+        &[&escrow.seller, &escrow.buyer],
+        "POST",
+        uri.path(),
+    )?;
 
     let now = Utc::now();
 
@@ -441,9 +484,17 @@ async fn cancel_escrow(
 
 async fn dispute_escrow(
     State(state): State<AppState>,
+    auth: SignedRequest,
+    OriginalUri(uri): OriginalUri,
     Path(id): Path<Uuid>,
     Json(req): Json<DisputeEscrowRequest>,
 ) -> Result<Json<Escrow>, AppError> {
+    auth.verify_authority_or_wallet(
+        state.api_authority.0.as_ref(),
+        Some(&req.filer),
+        "POST",
+        uri.path(),
+    )?;
     let case_hash =
         hex::decode(&req.case_hash).map_err(|_| AppError::bad_request("invalid case_hash hex"))?;
     if case_hash.len() != 32 {
@@ -499,9 +550,17 @@ async fn dispute_escrow(
 
 async fn expire_escrow(
     State(state): State<AppState>,
+    auth: SignedRequest,
+    OriginalUri(uri): OriginalUri,
     Path(id): Path<Uuid>,
-    Json(_req): Json<ExpireEscrowRequest>,
+    Json(req): Json<ExpireEscrowRequest>,
 ) -> Result<Json<Escrow>, AppError> {
+    auth.verify_authority_or_wallet(
+        state.api_authority.0.as_ref(),
+        Some(&req.caller),
+        "POST",
+        uri.path(),
+    )?;
     let mut tx = state.pool.begin().await?;
 
     let escrow: Escrow = sqlx::query_as::<_, Escrow>(&format!("{ESCROW_SELECT} WHERE id = $1"))

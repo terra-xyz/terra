@@ -1,6 +1,6 @@
 use axum::Json;
 use axum::Router;
-use axum::extract::{Query, State};
+use axum::extract::{OriginalUri, Query, State};
 use axum::routing::{get, post};
 use chrono::{DateTime, Utc};
 use geo::LineString;
@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sqlx::{Postgres, QueryBuilder};
 
+use crate::auth::SignedRequest;
 use crate::error::AppError;
 use crate::geoutil::geojson_polygon;
 use crate::state::AppState;
@@ -113,7 +114,17 @@ async fn reachability(
 
 /// Persist the in-memory OSM road graph + POIs into the PostGIS fusion database.
 /// Idempotent: rows are upserted by their OSM id.
-async fn ingest_osm(State(state): State<AppState>) -> Result<Json<Value>, AppError> {
+async fn ingest_osm(
+    State(state): State<AppState>,
+    auth: SignedRequest,
+    OriginalUri(uri): OriginalUri,
+) -> Result<Json<Value>, AppError> {
+    auth.verify_authority_or_wallet(
+        state.api_authority.0.as_ref(),
+        None,
+        "POST",
+        uri.path(),
+    )?;
     let geo = state
         .geo
         .as_ref()

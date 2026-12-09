@@ -261,6 +261,8 @@ pub async fn bind_identity(
 /// that owns this wallet, or is acting via the wallet's recovery role.
 pub async fn get_identity_by_wallet(
     State(state): State<AppState>,
+    auth: crate::auth::OptionalSignedRequest,
+    OriginalUri(uri): OriginalUri,
     Path(wallet): Path<String>,
 ) -> Result<Json<IdentityView>, AppError> {
     let _ = decode_wallet(&wallet)?;
@@ -279,9 +281,25 @@ pub async fn get_identity_by_wallet(
     .fetch_optional(&state.pool)
     .await?;
 
-    let (display_name, national_id, phone) = meta.unwrap_or((None, None, None));
+    let signed = auth.0;
+    let method = "GET";
+    let path = uri.path();
+    let mut identity = row;
+    // Disclose sensitive fields (owner, recovery, national_id, phone) only to
+    // the API authority or the identity owner. Never to the recovery wallet
+    // holder or anonymous callers.
+    let disclose = crate::auth::disclose_wallet(&signed, state.api_authority.0.as_ref(), &identity.owner, method, path);
+    if !disclose {
+        identity.owner = String::new();
+        identity.recovery = String::new();
+    }
+    let (display_name, mut national_id, mut phone) = meta.unwrap_or((None, None, None));
+    if !disclose {
+        national_id = None;
+        phone = None;
+    }
     Ok(Json(IdentityView {
-        identity: row,
+        identity,
         display_name,
         national_id,
         phone,
@@ -305,17 +323,17 @@ pub async fn request_succession(
     // Only the current owner (designating an heir) or the named successor (a
     // valid claim path) may request a succession; the trusted indexer may also
     // mirror an on-chain request. Anonymous requests are rejected.
-    let owner: Option<(String,)> =
-        sqlx::query_as("SELECT owner FROM identities WHERE identity_hash = $1")
+    let owner: Option<(String, String)> =
+        sqlx::query_as("SELECT owner, recovery FROM identities WHERE identity_hash = $1")
             .bind(hex::encode(ih))
             .fetch_optional(&state.pool)
             .await?;
-    let Some((owner,)) = owner else {
+    let Some((owner, recovery)) = owner else {
         return Err(AppError::not_found("identity not found"));
     };
     auth.verify_authority_or_any_wallet(
         state.api_authority.0.as_ref(),
-        &[&owner, &req.successor],
+        &[&owner, &recovery],
         "POST",
         uri.path(),
     )?;
@@ -425,17 +443,17 @@ pub async fn cancel_succession(
     let _ = decode_wallet(&successor)?;
 
     // The current owner, the successor, or the trusted indexer may cancel.
-    let owner: Option<(String,)> =
-        sqlx::query_as("SELECT owner FROM identities WHERE identity_hash = $1")
+    let owner: Option<(String, String)> =
+        sqlx::query_as("SELECT owner, recovery FROM identities WHERE identity_hash = $1")
             .bind(hex::encode(ih))
             .fetch_optional(&state.pool)
             .await?;
-    let Some((owner,)) = owner else {
+    let Some((owner, recovery)) = owner else {
         return Err(AppError::not_found("identity not found"));
     };
     auth.verify_authority_or_any_wallet(
         state.api_authority.0.as_ref(),
-        &[&owner, &successor],
+        &[&owner, &recovery],
         "POST",
         uri.path(),
     )?;

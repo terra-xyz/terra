@@ -1,10 +1,11 @@
-use axum::extract::{Path, State};
+use axum::extract::{OriginalUri, Path, State};
 use axum::http::StatusCode;
 use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
+use crate::auth::SignedRequest;
 use crate::error::AppError;
 use crate::state::AppState;
 
@@ -153,10 +154,28 @@ async fn create_registry(
 
 async fn add_validator(
     State(state): State<AppState>,
+    auth: SignedRequest,
+    OriginalUri(uri): OriginalUri,
     Path(pubkey): Path<String>,
     Json(req): Json<AddValidatorRequest>,
 ) -> Result<Json<AuthorityRegistryView>, AppError> {
     crate::routes::identities::decode_wallet(&req.validator)?;
+    let row: AuthorityRegistry = sqlx::query_as(
+        "SELECT id, pubkey, admin, validators, required_endorsements, version, created_at, updated_at
+         FROM authority_registries WHERE pubkey = $1",
+    )
+    .bind(&pubkey)
+    .fetch_optional(&state.pool)
+    .await?
+    .ok_or_else(|| AppError::not_found("authority registry not found"))?;
+
+    auth.verify_authority_or_wallet(
+        state.api_authority.0.as_ref(),
+        Some(&row.admin),
+        "POST",
+        uri.path(),
+    )?;
+
     let row: AuthorityRegistry = sqlx::query_as(
         "UPDATE authority_registries
          SET validators = (
@@ -179,8 +198,26 @@ async fn add_validator(
 
 async fn remove_validator(
     State(state): State<AppState>,
+    auth: SignedRequest,
+    OriginalUri(uri): OriginalUri,
     Path((pubkey, validator)): Path<(String, String)>,
 ) -> Result<Json<AuthorityRegistryView>, AppError> {
+    let row: AuthorityRegistry = sqlx::query_as(
+        "SELECT id, pubkey, admin, validators, required_endorsements, version, created_at, updated_at
+         FROM authority_registries WHERE pubkey = $1",
+    )
+    .bind(&pubkey)
+    .fetch_optional(&state.pool)
+    .await?
+    .ok_or_else(|| AppError::not_found("authority registry not found"))?;
+
+    auth.verify_authority_or_wallet(
+        state.api_authority.0.as_ref(),
+        Some(&row.admin),
+        "DELETE",
+        uri.path(),
+    )?;
+
     let row: AuthorityRegistry = sqlx::query_as(
         "UPDATE authority_registries
          SET validators = array_remove(validators, $2),
@@ -200,10 +237,28 @@ async fn remove_validator(
 
 async fn endorse_validator_add(
     State(state): State<AppState>,
+    auth: SignedRequest,
+    OriginalUri(uri): OriginalUri,
     Path(pubkey): Path<String>,
     Json(req): Json<AddValidatorRequest>,
 ) -> Result<(StatusCode, Json<ValidatorEndorsement>), AppError> {
     crate::routes::identities::decode_wallet(&req.validator)?;
+    let row: AuthorityRegistry = sqlx::query_as(
+        "SELECT id, pubkey, admin, validators, required_endorsements, version, created_at, updated_at
+         FROM authority_registries WHERE pubkey = $1",
+    )
+    .bind(&pubkey)
+    .fetch_optional(&state.pool)
+    .await?
+    .ok_or_else(|| AppError::not_found("authority registry not found"))?;
+
+    auth.verify_authority_or_wallet(
+        state.api_authority.0.as_ref(),
+        Some(&row.admin),
+        "POST",
+        uri.path(),
+    )?;
+
     let row: ValidatorEndorsement = sqlx::query_as(
         "INSERT INTO registry_endorsements (registry_pubkey, proposed)
          VALUES ($1, $2)

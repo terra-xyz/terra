@@ -19,7 +19,7 @@ use axum::Router;
 use axum::extract::Request;
 use axum::http::{HeaderValue, Method, StatusCode};
 use axum::middleware::{self, Next};
-use axum::response::Response;
+use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use tower_http::cors::CorsLayer;
 use tower_http::limit::RequestBodyLimitLayer;
@@ -80,7 +80,13 @@ async fn main() -> Result<()> {
                 Method::PATCH,
                 Method::DELETE,
             ])
-            .allow_headers([axum::http::header::CONTENT_TYPE])
+            .allow_headers([
+                axum::http::header::CONTENT_TYPE,
+                axum::http::header::AUTHORIZATION,
+                axum::http::HeaderName::from_static("x-timestamp"),
+                axum::http::HeaderName::from_static("x-body-hash"),
+                axum::http::HeaderName::from_static("x-wallet"),
+            ])
     };
 
     let state = AppState {
@@ -96,6 +102,7 @@ async fn main() -> Result<()> {
         .route("/health", get(routes::health::health))
         .nest("/api/v1", routes::router())
         .layer(cors)
+        .layer(middleware::from_fn(body_hash_guard))
         .layer(TraceLayer::new_for_http())
         .layer(middleware::from_fn(security_headers))
         .layer(RequestBodyLimitLayer::new(config.max_body_bytes))
@@ -171,6 +178,25 @@ async fn main() -> Result<()> {
 /// context to third parties (`no-referrer`), or exercise browser capabilities
 /// the product does not use (`Permissions-Policy`). The API surface is JSON-only
 /// (plus multipart evidence/OSM ingest), so no Content-Security-Policy applies.
+use sha2::{Digest, Sha256};
+use axum::body::Body;
+use axum::http::Request as HttpRequest;
+
+async fn body_hash_guard(req: HttpRequest<Body>, next: Next) -> Response {
+    let (parts, body) = req.into_parts();
+    let bytes = match axum::body::to_bytes(body, usize::MAX).await {
+        Ok(b) => b,
+        Err(_) => return StatusCode::BAD_REQUEST.into_response(),
+    };
+    if let Some(hdr) = parts.headers.get("x-body-hash").and_then(|v| v.to_str().ok()) {
+        let actual = format!("{:x}", Sha256::digest(&bytes));
+        if hdr != actual {
+            return StatusCode::BAD_REQUEST.into_response();
+        }
+    }
+    next.run(HttpRequest::from_parts(parts, Body::from(bytes))).await
+}
+
 async fn security_headers(req: Request, next: Next) -> Response {
     let mut response = next.run(req).await;
     response.headers_mut().insert(

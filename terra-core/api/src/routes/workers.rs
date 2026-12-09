@@ -9,7 +9,7 @@
 //!   GET    /workers/{id}/assignments         list jobs assigned to a worker
 //!   POST   /assignments/{job_id}/complete    mark an assignment complete with resource receipt
 
-use axum::extract::{Path, Query, State};
+use axum::extract::{OriginalUri, Path, Query, State};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
@@ -243,8 +243,16 @@ pub async fn update_worker(
 
 pub async fn heartbeat_worker(
     State(state): State<AppState>,
+    auth: SignedRequest,
+    OriginalUri(uri): OriginalUri,
     Path(id): Path<Uuid>,
 ) -> Result<Json<WorkerRow>, AppError> {
+    auth.verify_authority_or_wallet(
+        state.api_authority.0.as_ref(),
+        None,
+        "POST",
+        uri.path(),
+    )?;
     let row = sqlx::query_as::<_, WorkerRow>(
         r#"
         UPDATE worker_registrations
@@ -268,8 +276,16 @@ pub async fn heartbeat_worker(
 /// workers do not keep being considered for new jobs.
 pub async fn reap_stale_workers(
     State(state): State<AppState>,
+    auth: SignedRequest,
+    OriginalUri(uri): OriginalUri,
     Query(params): Query<StaleWorkerParams>,
 ) -> Result<Json<serde_json::Value>, AppError> {
+    auth.verify_authority_or_wallet(
+        state.api_authority.0.as_ref(),
+        None,
+        "POST",
+        uri.path(),
+    )?;
     let stale_minutes: i64 = params.minutes.unwrap_or(30);
     let result = sqlx::query(
         r#"

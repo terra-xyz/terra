@@ -1,5 +1,5 @@
 use ark_ff::{PrimeField, Zero};
-use axum::extract::{ConnectInfo, Path, State};
+use axum::extract::{ConnectInfo, OriginalUri, Path, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use std::net::SocketAddr;
 use uuid::Uuid;
 
+use crate::auth::SignedRequest;
 use crate::error::AppError;
 use crate::state::AppState;
 
@@ -787,8 +788,16 @@ async fn list_nullifiers(
 
 async fn invalidate_version(
     State(state): State<AppState>,
+    auth: SignedRequest,
+    OriginalUri(uri): OriginalUri,
     Path((id, version)): Path<(Uuid, i32)>,
 ) -> Result<Json<ZoneSet>, AppError> {
+    auth.verify_authority_or_wallet(
+        state.api_authority.0.as_ref(),
+        None,
+        "POST",
+        uri.path(),
+    )?;
     if version <= 0 {
         return Err(AppError::bad_request(
             "cannot invalidate the genesis version",

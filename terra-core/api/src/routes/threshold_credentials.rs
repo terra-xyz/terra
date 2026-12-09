@@ -1,10 +1,11 @@
 use axum::{
     Json, Router,
-    extract::{Path, State},
+    extract::{OriginalUri, Path, State},
     routing::{get, post},
 };
 use serde::{Deserialize, Serialize};
 
+use crate::auth::SignedRequest;
 use crate::error::AppError;
 use crate::state::AppState;
 
@@ -113,8 +114,16 @@ async fn create_credential_request(
 
 async fn finalize_credential(
     State(state): State<AppState>,
+    auth: SignedRequest,
+    OriginalUri(uri): OriginalUri,
     Json(req): Json<FinalizeCredentialRequest>,
 ) -> Result<Json<ThresholdCredentialRow>, AppError> {
+    auth.verify_authority_or_wallet(
+        state.api_authority.0.as_ref(),
+        Some(&req.holder_pubkey),
+        "POST",
+        uri.path(),
+    )?;
     // Mark request as signed
     sqlx::query("UPDATE credential_requests SET status = 'signed' WHERE request_pubkey = $1")
         .bind(&req.request_pubkey)
@@ -161,8 +170,16 @@ async fn get_credential(
 
 async fn nullify_credential(
     State(state): State<AppState>,
+    auth: SignedRequest,
+    OriginalUri(uri): OriginalUri,
     Json(req): Json<NullifyCredentialRequest>,
 ) -> Result<(axum::http::StatusCode, Json<CredentialNullifierRow>), AppError> {
+    auth.verify_authority_or_wallet(
+        state.api_authority.0.as_ref(),
+        Some(&req.nullifier_pubkey),
+        "POST",
+        uri.path(),
+    )?;
     // Mark credential as revoked
     sqlx::query("UPDATE threshold_credentials SET revoked = true WHERE credential_pubkey = $1")
         .bind(&req.credential_pubkey)

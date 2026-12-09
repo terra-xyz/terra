@@ -12,12 +12,13 @@
 //!   POST   /assemblies/{id}/conflicts           record a conflict between components
 //!   PUT    /assemblies/{id}/status              update assembly status (validate/complete/reject)
 
-use axum::extract::{Path, Query, State};
+use axum::extract::{OriginalUri, Path, Query, State};
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use crate::auth::SignedRequest;
 use crate::error::AppError;
 use crate::state::AppState;
 
@@ -128,8 +129,16 @@ pub struct AssemblyConflictRow {
 
 pub async fn create_assembly(
     State(state): State<AppState>,
+    auth: SignedRequest,
+    OriginalUri(uri): OriginalUri,
     Json(req): Json<CreateAssemblyRequest>,
 ) -> Result<(axum::http::StatusCode, Json<AssemblyRow>), AppError> {
+    auth.verify_authority_or_wallet(
+        state.api_authority.0.as_ref(),
+        None,
+        "POST",
+        uri.path(),
+    )?;
     let row = sqlx::query_as::<_, AssemblyRow>(
         r#"
         INSERT INTO assemblies (assembly_id, name, object_type, root_object_id)
@@ -299,9 +308,17 @@ pub async fn list_assemblies(
 
 pub async fn add_assembly_object(
     State(state): State<AppState>,
+    auth: SignedRequest,
+    OriginalUri(uri): OriginalUri,
     Path(assembly_id): Path<Uuid>,
     Json(req): Json<AddAssemblyObjectRequest>,
 ) -> Result<(axum::http::StatusCode, Json<AssemblyObjectRow>), AppError> {
+    auth.verify_authority_or_wallet(
+        state.api_authority.0.as_ref(),
+        None,
+        "POST",
+        uri.path(),
+    )?;
     let row = sqlx::query_as::<_, AssemblyObjectRow>(
         r#"
         INSERT INTO assembly_objects (
@@ -332,9 +349,17 @@ pub async fn add_assembly_object(
 
 pub async fn record_conflict(
     State(state): State<AppState>,
+    auth: SignedRequest,
+    OriginalUri(uri): OriginalUri,
     Path(assembly_id): Path<Uuid>,
     Json(req): Json<RecordConflictRequest>,
 ) -> Result<(axum::http::StatusCode, Json<AssemblyConflictRow>), AppError> {
+    auth.verify_authority_or_wallet(
+        state.api_authority.0.as_ref(),
+        None,
+        "POST",
+        uri.path(),
+    )?;
     let severity = req.severity.unwrap_or_else(|| "medium".to_string());
 
     let row = sqlx::query_as::<_, AssemblyConflictRow>(
@@ -368,9 +393,17 @@ pub async fn record_conflict(
 
 pub async fn update_assembly_status(
     State(state): State<AppState>,
+    auth: SignedRequest,
+    OriginalUri(uri): OriginalUri,
     Path(id): Path<Uuid>,
     Json(req): Json<UpdateAssemblyStatusRequest>,
 ) -> Result<Json<AssemblyRow>, AppError> {
+    auth.verify_authority_or_wallet(
+        state.api_authority.0.as_ref(),
+        None,
+        "PUT",
+        uri.path(),
+    )?;
     let row = sqlx::query_as::<_, AssemblyRow>(
         "UPDATE assemblies SET status = $1, updated_at = now() WHERE id = $2 \
          RETURNING id, assembly_id, name, object_type, root_object_id, version,

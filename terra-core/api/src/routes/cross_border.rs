@@ -1,4 +1,4 @@
-use axum::extract::{Path, State};
+use axum::extract::{OriginalUri, Path, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
@@ -6,6 +6,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use crate::auth::SignedRequest;
 use crate::error::AppError;
 use crate::state::AppState;
 
@@ -309,9 +310,17 @@ pub struct VerifyMembershipRequest {
 
 async fn verify_membership(
     State(state): State<AppState>,
+    auth: SignedRequest,
+    OriginalUri(uri): OriginalUri,
     Path(id): Path<Uuid>,
     Json(req): Json<VerifyMembershipRequest>,
 ) -> Result<Json<Binding>, AppError> {
+    auth.verify_authority_or_wallet(
+        state.api_authority.0.as_ref(),
+        Some(&req.validator),
+        "POST",
+        uri.path(),
+    )?;
     crate::routes::identities::decode_wallet(&req.validator)?;
     let row: Binding = sqlx::query_as(&format!("{BINDING_SELECT} WHERE b.id = $1"))
         .bind(id)
@@ -352,9 +361,17 @@ async fn verify_membership(
 
 async fn revoke_binding(
     State(state): State<AppState>,
+    auth: SignedRequest,
+    OriginalUri(uri): OriginalUri,
     Path(id): Path<Uuid>,
     Json(req): Json<RevokeBindingRequest>,
 ) -> Result<Json<Binding>, AppError> {
+    auth.verify_authority_or_wallet(
+        state.api_authority.0.as_ref(),
+        None,
+        "POST",
+        uri.path(),
+    )?;
     if req.reason.is_empty() {
         return Err(AppError::bad_request("reason is required"));
     }
@@ -389,9 +406,17 @@ async fn revoke_binding(
 
 async fn rebind_identity(
     State(state): State<AppState>,
+    auth: SignedRequest,
+    OriginalUri(uri): OriginalUri,
     Path(id): Path<Uuid>,
     Json(req): Json<RebindRequest>,
 ) -> Result<(StatusCode, Json<Binding>), AppError> {
+    auth.verify_authority_or_wallet(
+        state.api_authority.0.as_ref(),
+        None,
+        "POST",
+        uri.path(),
+    )?;
     let existing: Binding = sqlx::query_as(&format!("{BINDING_SELECT} WHERE b.id = $1"))
         .bind(id)
         .fetch_optional(&state.pool)
