@@ -11,7 +11,7 @@ import {
   Terminal,
 } from 'lucide-react'
 import { useWallet } from '../lib/wallet'
-import { api } from '../lib/api'
+import { api, type IdentityView } from '../lib/api'
 import { useLocale } from '../lib/locale'
 
 // ============================================================================
@@ -72,8 +72,7 @@ const CREDENTIALS: InstitutionalCredential[] = [
 export default function ZKIdentityPage() {
   const { t } = useLocale()
   const { publicKey, signMessage } = useWallet()
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const [identity, setIdentity] = useState<any>(null)
+  const [identity, setIdentity] = useState<IdentityView | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [zkModalOpen, setZkModalOpen] = useState(false)
