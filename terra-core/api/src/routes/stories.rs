@@ -23,6 +23,27 @@ use uuid::Uuid;
 use crate::auth::SignedRequest;
 use crate::error::AppError;
 use crate::state::AppState;
+use std::collections::HashMap;
+use std::sync::Mutex;
+
+/// Per-wallet request timestamps for simple rate limiting (stories mutations).
+static STORY_RATE_LIMIT: once_cell::sync::Lazy<Mutex<HashMap<String, Vec<i64>>>> =
+    once_cell::sync::Lazy::new(|| Mutex::new(HashMap::new()));
+
+/// Maximum story mutation requests per wallet per 60-second window.
+const STORY_RATE_LIMIT_MAX: usize = 30;
+
+fn check_rate_limit(wallet: &str) -> Result<(), AppError> {
+    let now = chrono::Utc::now().timestamp();
+    let mut map = STORY_RATE_LIMIT.lock().unwrap();
+    let timestamps = map.entry(wallet.to_string()).or_default();
+    timestamps.retain(|&t| now - t < 60);
+    if timestamps.len() >= STORY_RATE_LIMIT_MAX {
+        return Err(AppError::too_many_requests("story rate limit exceeded"));
+    }
+    timestamps.push(now);
+    Ok(())
+}
 
 pub fn router() -> Router<AppState> {
     Router::new()
@@ -953,12 +974,10 @@ pub async fn create_story(
     headers: axum::http::HeaderMap,
     Json(mut def): Json<StoryDefinition>,
 ) -> Result<(StatusCode, Json<StoryWithDefinition>), AppError> {
-    let _ = auth; // structural signature required; wallet binding optional below
-    let mut author: Option<String> = None;
-    if let Some(wallet) = caller_wallet(&headers) {
-        auth.verify_wallet(&wallet, "POST", "/api/v1/stories")?;
-        author = Some(wallet);
-    }
+    let wallet = caller_wallet(&headers)
+        .ok_or_else(|| AppError::unauthorized("x-wallet required to create a story"))?;
+    check_rate_limit(&wallet)?;
+    auth.verify_wallet(&wallet, "POST", "/api/v1/stories")?;
     validate_definition(&def)?;
     if def.id.trim().is_empty() {
         def.id = Uuid::new_v4().to_string();
@@ -990,7 +1009,7 @@ pub async fn create_story(
     .bind(&def.story_type)
     .bind(def.title.trim())
     .bind(&def.description)
-    .bind(&author)
+    .bind(&wallet)
     .bind(def.duration_s)
     .bind(def.stops.len() as i32)
     .bind(&refs)
@@ -1026,7 +1045,10 @@ pub async fn update_story(
     Path(id): Path<String>,
     Json(def): Json<StoryDefinition>,
 ) -> Result<Json<StoryWithDefinition>, AppError> {
-    let _ = auth;
+    let wallet = caller_wallet(&headers)
+        .ok_or_else(|| AppError::unauthorized("x-wallet required to update a story"))?;
+    check_rate_limit(&wallet)?;
+    auth.verify_wallet(&wallet, "PUT", &format!("/api/v1/stories/{id}"))?;
     let existing = story_row(&state.pool, &id).await?;
     check_author(&existing.story.author_wallet, &headers)?;
     if def.id != id {
@@ -1065,7 +1087,10 @@ pub async fn delete_story(
     headers: axum::http::HeaderMap,
     Path(id): Path<String>,
 ) -> Result<StatusCode, AppError> {
-    let _ = auth;
+    let wallet = caller_wallet(&headers)
+        .ok_or_else(|| AppError::unauthorized("x-wallet required to delete a story"))?;
+    check_rate_limit(&wallet)?;
+    auth.verify_wallet(&wallet, "DELETE", &format!("/api/v1/stories/{id}"))?;
     let existing = story_row(&state.pool, &id).await?;
     check_author(&existing.story.author_wallet, &headers)?;
     sqlx::query("DELETE FROM stories WHERE id = $1")
@@ -1122,11 +1147,21 @@ fn validate_export(input: &NewExport) -> Result<(), AppError> {
 pub async fn create_export(
     State(state): State<AppState>,
     auth: SignedRequest,
+    headers: axum::http::HeaderMap,
     Path(id): Path<String>,
     Json(input): Json<NewExport>,
 ) -> Result<(StatusCode, Json<StoryExport>), AppError> {
-    let _ = auth;
-    story_row(&state.pool, &id).await?; // 404 when the story is missing
+    let wallet = caller_wallet(&headers)
+        .ok_or_else(|| AppError::unauthorized("x-wallet required to create an export"))?;
+    check_rate_limit(&wallet)?;
+    auth.verify_wallet(&wallet, "POST", &format!("/api/v1/stories/{id}/exports"))?;
+    let existing = story_row(&state.pool, &id).await?;
+    let Some(author) = &existing.story.author_wallet else {
+        return Err(AppError::unauthorized("unattributed stories cannot receive exports"));
+    };
+    if author != &wallet {
+        return Err(AppError::unauthorized("only the story author may create exports"));
+    }
     validate_export(&input)?;
     let export_id = Uuid::new_v4().to_string();
     sqlx::query(
@@ -1154,10 +1189,14 @@ pub async fn create_export(
 pub async fn update_export(
     State(state): State<AppState>,
     auth: SignedRequest,
+    headers: axum::http::HeaderMap,
     Path(id): Path<String>,
     Json(input): Json<UpdateExport>,
 ) -> Result<Json<StoryExport>, AppError> {
-    let _ = auth;
+    let wallet = caller_wallet(&headers)
+        .ok_or_else(|| AppError::unauthorized("x-wallet required to update an export"))?;
+    check_rate_limit(&wallet)?;
+    auth.verify_wallet(&wallet, "PUT", &format!("/api/v1/exports/{id}"))?;
     if !matches!(
         input.status.as_str(),
         "running" | "done" | "failed" | "cancelled"
@@ -1171,6 +1210,21 @@ pub async fn update_export(
         .unwrap_or(if input.status == "done" { 1.0 } else { 0.0 });
     if !(0.0..=1.0).contains(&progress) {
         return Err(AppError::bad_request("progress must be within 0..=1"));
+    }
+    // Fetch the export and verify the caller is the story author.
+    let export = sqlx::query_as::<_, StoryExport>(&format!(
+        "{SELECT_EXPORT} FROM story_exports WHERE id = $1"
+    ))
+    .bind(&id)
+    .fetch_optional(&state.pool)
+    .await?
+    .ok_or_else(|| AppError::not_found("export not found"))?;
+    let existing = story_row(&state.pool, &export.story_id).await?;
+    let Some(author) = &existing.story.author_wallet else {
+        return Err(AppError::unauthorized("unattributed stories cannot receive exports"));
+    };
+    if author != &wallet {
+        return Err(AppError::unauthorized("only the story author may update exports"));
     }
     let touched = sqlx::query_scalar::<_, String>(
         "UPDATE story_exports

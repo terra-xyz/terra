@@ -262,3 +262,101 @@ fn base64_decode(input: &str) -> Result<Vec<u8>, ()> {
         .decode(input)
         .map_err(|_| ())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ed25519_dalek::{Signer, SigningKey};
+
+    fn clear_cache() {
+        REPLAY_SEEN.lock().unwrap().clear();
+    }
+
+    fn make_signed_request(
+        key: &SigningKey,
+        method: &str,
+        path: &str,
+        body_hash_hex: &str,
+        timestamp: i64,
+    ) -> SignedRequest {
+        let payload = format!("{method}\n{path}\n{body_hash_hex}\n{timestamp}");
+        SignedRequest {
+            signature: key.sign(payload.as_bytes()),
+            timestamp,
+            body_hash_hex: body_hash_hex.to_string(),
+        }
+    }
+
+    #[test]
+    fn valid_signed_request_verifies() {
+        clear_cache();
+        let key = SigningKey::from_bytes(&[42u8; 32]);
+        let verifying_key = key.verifying_key();
+        let body_hash = hex::encode([1u8; 32]);
+        let signed = make_signed_request(&key, "POST", "/api/v1/test", &body_hash, 1_800_000_000);
+        assert!(signed.verify(&verifying_key, "POST", "/api/v1/test").is_ok());
+    }
+
+    #[test]
+    fn modified_body_hash_invalidates_signature() {
+        clear_cache();
+        let key = SigningKey::from_bytes(&[43u8; 32]);
+        let verifying_key = key.verifying_key();
+        let hash_a = hex::encode([1u8; 32]);
+        let hash_b = hex::encode([2u8; 32]);
+        // Sign over hash_a, then swap the body_hash to hash_b — signature must fail.
+        let payload_a = format!("POST\n/api/v1/test\n{hash_a}\n1800000001");
+        let sig_over_a = key.sign(payload_a.as_bytes());
+        let mismatched = SignedRequest {
+            signature: sig_over_a,
+            timestamp: 1_800_000_001,
+            body_hash_hex: hash_b,
+        };
+        assert!(mismatched
+            .verify(&verifying_key, "POST", "/api/v1/test")
+            .is_err());
+        // A properly signed request for hash_a still verifies.
+        let signed_a = make_signed_request(&key, "POST", "/api/v1/test", &hash_a, 1_800_000_001);
+        assert!(signed_a.verify(&verifying_key, "POST", "/api/v1/test").is_ok());
+    }
+
+    #[test]
+    fn modified_path_invalidates_signature() {
+        clear_cache();
+        let key = SigningKey::from_bytes(&[44u8; 32]);
+        let verifying_key = key.verifying_key();
+        let body_hash = hex::encode([3u8; 32]);
+        let signed = make_signed_request(&key, "POST", "/api/v1/test", &body_hash, 1_800_000_002);
+
+        assert!(signed
+            .verify(&verifying_key, "POST", "/api/v1/other")
+            .is_err());
+    }
+
+    #[test]
+    fn modified_method_invalidates_signature() {
+        clear_cache();
+        let key = SigningKey::from_bytes(&[45u8; 32]);
+        let verifying_key = key.verifying_key();
+        let body_hash = hex::encode([4u8; 32]);
+        let signed = make_signed_request(&key, "GET", "/api/v1/test", &body_hash, 1_800_000_003);
+
+        assert!(signed
+            .verify(&verifying_key, "POST", "/api/v1/test")
+            .is_err());
+    }
+
+    #[test]
+    fn replayed_request_is_rejected() {
+        clear_cache();
+        let key = SigningKey::from_bytes(&[46u8; 32]);
+        let verifying_key = key.verifying_key();
+        let body_hash = hex::encode([5u8; 32]);
+        let signed = make_signed_request(&key, "POST", "/api/v1/test", &body_hash, 1_800_000_004);
+
+        assert!(signed.verify(&verifying_key, "POST", "/api/v1/test").is_ok());
+        assert!(signed
+            .verify(&verifying_key, "POST", "/api/v1/test")
+            .is_err());
+    }
+}

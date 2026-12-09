@@ -76,7 +76,7 @@ Verified tests on `dev` (2026-11-23):
 | `terra-registry` BPF integration (incl. ZK E2E) | 308 |
 | `terra-identity` lib unit tests | 6 |
 | `terra-identity` integration (BPF) | 23 |
-| `terra-api` unit tests | 166 |
+| `terra-api` unit tests | 277 |
 | `terra-geo` unit tests | 45 (+1 ignored) |
 | `terra-zk-membership` unit tests | 6 |
 | `terra-web` vitest | 138 |
@@ -358,7 +358,7 @@ pnpm dev
 | RFC-012 structural | `rustc --test programs/terra_registry/tests/rfc012_structure.rs` | 21/21 |
 | Identity BPF | `cargo test -p terra-identity --test integration` | 23/23 |
 | Registry BPF (long-form) | `cargo test -p terra-registry --test integration` | 308/308 (~7 min; run locally) |
-| Unit (API validation logic) | `cargo test -p terra-api` | 166/166 |
+| Unit (API validation logic) | `cargo test -p terra-api` | 277/277 |
 | Geo engine pure logic | `cargo test -p terra-geo` | 45/45 (+1 ignored) |
 | ZK membership crate | `cargo test -p terra-zk-membership` | 6/6 |
 | Migrations on real PostGIS 16 | CI service + local scratch instance | 55/55 apply |

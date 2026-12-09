@@ -111,6 +111,12 @@ pub fn cast_quorum_vote(ctx: Context<crate::CastQuorumVote>, vote_choice: u8) ->
     let voter_key = ctx.accounts.voter.key();
     let reputation = try_load_reputation(ctx.remaining_accounts, &voter_key)?
         .ok_or_else(|| error!(TerraError::NotValidator))?;
+    // The reputation PDA must belong to the voting validator — prevents
+    // a registered validator from voting with another validator's reputation.
+    require!(
+        reputation.validator == voter_key,
+        TerraError::NotValidator
+    );
     require!(
         reputation.status == validator_status::ACTIVE,
         TerraError::ValidatorJailed

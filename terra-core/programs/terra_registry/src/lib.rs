@@ -6496,6 +6496,10 @@ pub struct CastQuorumVote<'info> {
         bump,
     )]
     pub claim: Account<'info, verification::Claim>,
+    #[account(
+        constraint = registry.validators.contains(&voter.key()) @ TerraError::NotValidator
+    )]
+    pub registry: Account<'info, validator_registry::ValidatorRegistry>,
     #[account(mut)]
     pub voter: Signer<'info>,
     pub system_program: Program<'info, System>,

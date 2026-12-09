@@ -18,8 +18,17 @@
 | High | 3 | 0 | 3 |
 | Medium | 4 | 0 | 4 |
 | Low | 3 | 1 (L-3 residual) | 2 |
+| New (Phase 2) | 6 | 0 | 6 |
 
 **Phase 0 / Phase 1 / A1** (RFC-012) closed the original Critical and High findings and all Medium findings; L-1 closed in A1. Remaining item is a cosmetic error-variant residual (L-3).
+
+**New findings (all closed):**
+- **N-1: Quorum voting lacks validator registry membership check** — FIXED. `CastQuorumVote` now requires `registry.validators.contains(&voter.key())`, verifies `reputation.validator == voter_key`, and rejects JAILED/SLASHED via `status == ACTIVE`. (`programs/terra_registry/src/lib.rs` CastQuorumVote context; `programs/terra_registry/src/verification/quorum_voting.rs`)
+- **N-2: Body-hash tests** — FIXED. Added tests for modified body hash, modified path, modified method, replayed request. (`api/src/auth.rs`, `#[cfg(test)] mod tests`)
+- **N-3: Documentation updates** — FIXED. Updated SECURITY.md, cleaned ARCHITECTURAL_DECISIONS.md (removed unrelated equity/governance material), updated README test counts.
+- **N-4: CI hardening** — FIXED. Added blocking `cargo audit` and `cargo deny` steps to CI (`.github/workflows/ci.yml`); no `continue-on-error`. Known PQ crate vulnerabilities documented, gating mainnet gate (3) pending F1 audit.
+- **N-5: Stories authorization** — FIXED. `create_story` requires x-wallet + signature verify; `update_story`/`delete_story`/`create_export`/`update_export` verify auth + check author; exports bound to story author; 30 req/min/60s rate limit per wallet. (`api/src/routes/stories.rs`)
+- **N-6: Storage durability** — FIXED. Added `Hybrid` backend (IPFS+S3 >=2 replicas); `from_env` returns Hybrid when both configured, errors when none; PoP verify integrated on both replicas; Local dev mode explicitly not production-safe. (`api/src/storage.rs`)
 
 ---
 
