@@ -19,6 +19,7 @@
 | Medium | 4 | 0 | 4 |
 | Low | 3 | 1 (L-3 residual) | 2 |
 | New (Phase 2) | 6 | 0 | 6 |
+| New (Phase 3) | 10 | 0 | 10 |
 
 **Phase 0 / Phase 1 / A1** (RFC-012) closed the original Critical and High findings and all Medium findings; L-1 closed in A1. Remaining item is a cosmetic error-variant residual (L-3).
 
@@ -29,6 +30,17 @@
 - **N-4: CI hardening** — FIXED. Added blocking `cargo audit` and `cargo deny` steps to CI (`.github/workflows/ci.yml`); no `continue-on-error`. Known PQ crate vulnerabilities documented, gating mainnet gate (3) pending F1 audit.
 - **N-5: Stories authorization** — FIXED. `create_story` requires x-wallet + signature verify; `update_story`/`delete_story`/`create_export`/`update_export` verify auth + check author; exports bound to story author; 30 req/min/60s rate limit per wallet. (`api/src/routes/stories.rs`)
 - **N-6: Storage durability** — FIXED. Added `Hybrid` backend (IPFS+S3 >=2 replicas); `from_env` returns Hybrid when both configured, errors when none; PoP verify integrated on both replicas; Local dev mode explicitly not production-safe. (`api/src/storage.rs`)
+
+**New findings (Phase 3 — all closed):**
+- **N-7: Privacy leak in escrow GET endpoints** — FIXED. `list_escrows` and `get_escrow` now apply field-level redaction of `seller`, `buyer`, and `vault` wallet addresses unless the caller is the API authority or the wallet whose field is being disclosed, mirroring the `disputes::Dispute::redact` pattern. (`api/src/routes/escrows.rs`)
+- **N-8: `create_vault` missing auth** — FIXED. Added `SignedRequest` + `verify_authority_or_wallet(subject_pubkey)` to the POST vault creation handler. (`api/src/routes/vaults.rs`)
+- **N-9: Shard rotation mutation handlers missing auth** — FIXED. `endorse_shard_rotation`, `execute_shard_rotation`, and `cancel_shard_rotation` now require `SignedRequest` with authority-or-wallet verification. (`api/src/routes/vaults.rs`)
+- **N-10: `create_credential_request` missing auth** — FIXED. Added `SignedRequest` + `verify_authority_or_wallet(holder_pubkey)` to the POST credential request handler. (`api/src/routes/threshold_credentials.rs`)
+- **N-11: Cross-border mutation handlers missing auth** — FIXED. `register_jurisdiction`, `update_jurisdiction`, and `bind_identity` now require `SignedRequest`. (`api/src/routes/cross_border.rs`)
+- **N-12: `register_zone_set` missing auth** — FIXED. Added `SignedRequest` + `verify_authority_or_wallet(authority)` to the POST zone set registration handler. (`api/src/routes/zk_proofs.rs`)
+- **N-13: `cancel_escrow` mutual cancellation documented** — FIXED. Handler comment documents that `verify_authority_or_any_wallet([seller, buyer])` enables either party to cancel, with status-specific checks enforcing which party may act at each stage. (`api/src/routes/escrows.rs`)
+- **N-14: `institutional_signing` implemented** — FIXED. Added `InstitutionalIdentity` and `InstitutionalSignature` accounts with create/add/remove/sign/suspend/revoke/verify instructions for government/company institutional signing with threshold signatures. (`programs/terra_identity/src/`)
+- **N-15: `institutional_signing` wired into terra_identity program** — FIXED. All 7 institutional signing instructions registered as program methods with Account contexts, events, and error variants. (`programs/terra_identity/src/lib.rs`, `instructions/mod.rs`, `instructions/institutional_signing.rs`, `errors.rs`, `events.rs`, `state.rs`)
 
 ---
 

@@ -127,8 +127,16 @@ fn decode_hex64(s: &str) -> Result<Vec<u8>, AppError> {
 /// Create a vault mirror row from the on-chain VaultRecord.
 pub async fn create_vault(
     State(state): State<AppState>,
+    auth: SignedRequest,
+    OriginalUri(uri): OriginalUri,
     Json(req): Json<CreateVault>,
 ) -> Result<(StatusCode, Json<VaultRow>), AppError> {
+    auth.verify_authority_or_wallet(
+        state.api_authority.0.as_ref(),
+        Some(&req.subject_pubkey),
+        "POST",
+        uri.path(),
+    )?;
     let ciphertext_hash = decode_hex64(&req.ciphertext_hash)?;
     if ciphertext_hash.len() != 32 {
         return Err(AppError::bad_request("ciphertext_hash must be 32 bytes"));
@@ -317,9 +325,17 @@ pub async fn initiate_shard_rotation(
 /// Endorse a pending shard rotation.
 pub async fn endorse_shard_rotation(
     State(state): State<AppState>,
+    auth: SignedRequest,
+    OriginalUri(uri): OriginalUri,
     Path((vault_pubkey, rotation_pubkey)): Path<(String, String)>,
     Json(req): Json<EndorseRotation>,
 ) -> Result<Json<RotationRow>, AppError> {
+    auth.verify_authority_or_wallet(
+        state.api_authority.0.as_ref(),
+        Some(&req.validator),
+        "POST",
+        uri.path(),
+    )?;
     let row = sqlx::query_as::<_, RotationRow>(
         "UPDATE vault_shard_rotations
          SET endorsements = array_append(endorsements, $3)
@@ -341,8 +357,16 @@ pub async fn endorse_shard_rotation(
 /// Execute a shard rotation after time lock and quorum.
 pub async fn execute_shard_rotation(
     State(state): State<AppState>,
+    auth: SignedRequest,
+    OriginalUri(uri): OriginalUri,
     Path((vault_pubkey, rotation_pubkey)): Path<(String, String)>,
 ) -> Result<Json<VaultRow>, AppError> {
+    auth.verify_authority_or_wallet(
+        state.api_authority.0.as_ref(),
+        None,
+        "POST",
+        uri.path(),
+    )?;
     // Verify the rotation is pending and effective.
     let rot = sqlx::query_as::<_, RotationRow>(
         "SELECT id, rotation_pubkey, vault_pubkey, encode(old_ciphertext_hash, 'hex') AS old_ciphertext_hash,
@@ -406,8 +430,32 @@ pub async fn execute_shard_rotation(
 /// Cancel a pending shard rotation.
 pub async fn cancel_shard_rotation(
     State(state): State<AppState>,
+    auth: SignedRequest,
+    OriginalUri(uri): OriginalUri,
     Path((vault_pubkey, rotation_pubkey)): Path<(String, String)>,
 ) -> Result<Json<RotationRow>, AppError> {
+    // Load the rotation to check the initiator for wallet-based auth.
+    let rot = sqlx::query_as::<_, RotationRow>(
+        "SELECT id, rotation_pubkey, vault_pubkey, encode(old_ciphertext_hash, 'hex') AS old_ciphertext_hash,
+                encode(new_ciphertext_hash, 'hex') AS new_ciphertext_hash, new_shard_holders, new_threshold,
+                initiated_by, endorsements, required_endorsements,
+                initiated_at, effective_at, status, created_at
+         FROM vault_shard_rotations
+         WHERE rotation_pubkey = $1 AND vault_pubkey = $2 AND status = 0",
+    )
+    .bind(&rotation_pubkey)
+    .bind(&vault_pubkey)
+    .fetch_optional(&state.pool)
+    .await?
+    .ok_or_else(|| AppError::not_found("no pending rotation found"))?;
+
+    auth.verify_authority_or_wallet(
+        state.api_authority.0.as_ref(),
+        Some(&rot.initiated_by),
+        "POST",
+        uri.path(),
+    )?;
+
     let row = sqlx::query_as::<_, RotationRow>(
         "UPDATE vault_shard_rotations
          SET status = 2

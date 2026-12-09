@@ -96,8 +96,16 @@ async fn list_credential_requests(
 
 async fn create_credential_request(
     State(state): State<AppState>,
+    auth: SignedRequest,
+    OriginalUri(uri): OriginalUri,
     Json(req): Json<CreateCredentialRequestRequest>,
 ) -> Result<(axum::http::StatusCode, Json<CredentialRequestRow>), AppError> {
+    auth.verify_authority_or_wallet(
+        state.api_authority.0.as_ref(),
+        Some(&req.holder_pubkey),
+        "POST",
+        uri.path(),
+    )?;
     let row = sqlx::query_as::<_, CredentialRequestRow>(
         "INSERT INTO credential_requests (request_pubkey, holder_pubkey, zone_id, request_hash, status)
          VALUES ($1, $2, $3, $4, 'pending')

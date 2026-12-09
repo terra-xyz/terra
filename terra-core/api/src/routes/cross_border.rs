@@ -152,8 +152,16 @@ async fn list_jurisdictions(
 
 async fn register_jurisdiction(
     State(state): State<AppState>,
+    auth: SignedRequest,
+    OriginalUri(uri): OriginalUri,
     Json(req): Json<RegisterJurisdictionRequest>,
 ) -> Result<(StatusCode, Json<Jurisdiction>), AppError> {
+    auth.verify_authority_or_wallet(
+        state.api_authority.0.as_ref(),
+        Some(&req.authority),
+        "POST",
+        uri.path(),
+    )?;
     if req.country_code.is_empty() {
         return Err(AppError::bad_request("country_code is required"));
     }
@@ -204,9 +212,17 @@ async fn get_jurisdiction(
 
 async fn update_jurisdiction(
     State(state): State<AppState>,
+    auth: SignedRequest,
+    OriginalUri(uri): OriginalUri,
     Path(id): Path<Uuid>,
     Json(req): Json<UpdateJurisdictionRequest>,
 ) -> Result<Json<Jurisdiction>, AppError> {
+    auth.verify_authority_or_wallet(
+        state.api_authority.0.as_ref(),
+        None,
+        "PATCH",
+        uri.path(),
+    )?;
     let existing: Jurisdiction = sqlx::query_as(&format!("{JURISDICTION_SELECT} WHERE id = $1"))
         .bind(id)
         .fetch_optional(&state.pool)
@@ -253,8 +269,16 @@ async fn list_bindings(State(state): State<AppState>) -> Result<Json<Vec<Binding
 
 async fn bind_identity(
     State(state): State<AppState>,
+    auth: SignedRequest,
+    OriginalUri(uri): OriginalUri,
     Json(req): Json<BindIdentityRequest>,
 ) -> Result<(StatusCode, Json<Binding>), AppError> {
+    auth.verify_authority_or_wallet(
+        state.api_authority.0.as_ref(),
+        None,
+        "POST",
+        uri.path(),
+    )?;
     if req.identity_hash.is_empty() {
         return Err(AppError::bad_request("identity_hash is required"));
     }

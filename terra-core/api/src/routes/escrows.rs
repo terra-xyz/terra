@@ -6,7 +6,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::auth::SignedRequest;
+use crate::auth::{self, RequestParts, SignedRequest};
 use crate::error::AppError;
 use crate::state::AppState;
 
@@ -45,6 +45,34 @@ pub struct Escrow {
     pub settle_deadline: Option<DateTime<Utc>>,
     pub cancel_deadline: DateTime<Utc>,
     pub dispute_case_hash: Option<String>,
+}
+
+impl Escrow {
+    /// Field-level read policy mirroring `disputes::Dispute::redact`: wallet
+    /// fields are only serialised for the API authority or for the wallet
+    /// whose field is being disclosed.
+    fn redact(
+        mut self,
+        signed: &Option<crate::auth::SignedRequest>,
+        authority: Option<&ed25519_dalek::VerifyingKey>,
+        method: &str,
+        path: &str,
+    ) -> Self {
+        let disclosed = |wallet: &str| match wallet {
+            "" => false,
+            w => auth::disclose_wallet(signed, authority, w, method, path),
+        };
+        if !disclosed(&self.seller) {
+            self.seller = String::new();
+        }
+        if !disclosed(&self.buyer) {
+            self.buyer = String::new();
+        }
+        if !disclosed(&self.vault) {
+            self.vault = String::new();
+        }
+        self
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -112,22 +140,39 @@ pub fn router() -> Router<AppState> {
         .route("/{id}/expire", post(expire_escrow))
 }
 
-async fn list_escrows(State(state): State<AppState>) -> Result<Json<Vec<Escrow>>, AppError> {
-    let escrows = sqlx::query_as::<_, Escrow>(&format!("{ESCROW_SELECT} ORDER BY created_at DESC"))
-        .fetch_all(&state.pool)
-        .await?;
-    Ok(Json(escrows))
+async fn list_escrows(
+    State(state): State<AppState>,
+    mut parts: RequestParts,
+) -> Result<Json<Vec<Escrow>>, AppError> {
+    let escrows =
+        sqlx::query_as::<_, Escrow>(&format!("{ESCROW_SELECT} ORDER BY created_at DESC"))
+            .fetch_all(&state.pool)
+            .await?;
+    let signed = auth::parse_signed_request(&mut parts).await.ok();
+    let authority = state.api_authority.0.as_ref();
+    let method = parts.method.as_str();
+    let path = parts.uri.path();
+    let out = escrows
+        .into_iter()
+        .map(|e| e.redact(&signed, authority, method, path))
+        .collect();
+    Ok(Json(out))
 }
 
 async fn get_escrow(
     State(state): State<AppState>,
     Path(id): Path<Uuid>,
+    mut parts: RequestParts,
 ) -> Result<Json<Escrow>, AppError> {
     let escrow = sqlx::query_as::<_, Escrow>(&format!("{ESCROW_SELECT} WHERE id = $1"))
         .bind(id)
         .fetch_one(&state.pool)
         .await?;
-    Ok(Json(escrow))
+    let signed = auth::parse_signed_request(&mut parts).await.ok();
+    let authority = state.api_authority.0.as_ref();
+    let method = parts.method.as_str();
+    let path = parts.uri.path();
+    Ok(Json(escrow.redact(&signed, authority, method, path)))
 }
 
 async fn create_escrow(
@@ -428,6 +473,11 @@ async fn cancel_escrow(
         uri.path(),
     )?;
 
+    // Design decision: either party may cancel (mutual cancellation). Before
+    // deposit only the seller may cancel; after deposit only the buyer may
+    // cancel within the grace period. `verify_authority_or_any_wallet` gates
+    // the outer authorization (authority OR one of the two parties), while the
+    // status-specific checks below enforce which party may act at each stage.
     let now = Utc::now();
 
     match escrow.status.as_str() {

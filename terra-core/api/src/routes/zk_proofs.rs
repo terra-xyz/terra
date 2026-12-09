@@ -224,8 +224,16 @@ async fn get_zone_set(
 
 async fn register_zone_set(
     State(state): State<AppState>,
+    auth: SignedRequest,
+    OriginalUri(uri): OriginalUri,
     Json(req): Json<RegisterZoneSetRequest>,
 ) -> Result<(StatusCode, Json<ZoneSet>), AppError> {
+    auth.verify_authority_or_wallet(
+        state.api_authority.0.as_ref(),
+        Some(&req.authority),
+        "POST",
+        uri.path(),
+    )?;
     if req.snapshot_cid.trim().is_empty() {
         return Err(AppError::bad_request("snapshot_cid is required"));
     }
