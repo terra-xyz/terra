@@ -8,7 +8,7 @@ name: Deploy frontend to GitHub Pages
 
 on:
   push:
-    branches: [dev]
+    branches: [dev, main]
     paths:
       - 'terra-web/**'
       - '.github/workflows/deploy-pages.yml'
