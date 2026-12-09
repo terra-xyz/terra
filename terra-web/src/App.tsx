@@ -9,10 +9,13 @@ import { LocaleProvider, useLocale, type TranslationKey } from './lib/locale'
 
 const AtlasPage = lazy(() => import('./components/atlas/AtlasPage'))
 const DemoPage = lazy(() => import('./pages/DemoPage'))
+const DisputeGovernancePage = lazy(() => import('./pages/DisputeGovernancePage'))
+const EscrowFlowPage = lazy(() => import('./pages/EscrowFlowPage'))
 const LabPage = lazy(() => import('./pages/LabPage'))
 const LandDetailPage = lazy(() => import('./pages/LandDetailPage'))
 const MvpFlowPage = lazy(() => import('./pages/MvpFlowPage'))
 const NetworkPage = lazy(() => import('./pages/NetworkPage'))
+const ParcelsMapPage = lazy(() => import('./pages/ParcelsMapPage'))
 const PortfolioPage = lazy(() => import('./pages/PortfolioPage'))
 const StatusPage = lazy(() => import('./pages/StatusPage'))
 const TransactionsPage = lazy(() => import('./pages/TransactionsPage'))
@@ -21,6 +24,7 @@ const WorkerConsolePage = lazy(() => import('./pages/WorkerConsolePage'))
 const StoriesPage = lazy(() => import('./pages/StoriesPage'))
 const StoryPage = lazy(() => import('./pages/StoryPage'))
 const VerifierPage = lazy(() => import('./pages/VerifierPage'))
+const ZKIdentityPage = lazy(() => import('./pages/ZKIdentityPage'))
 
 const TITLES: Record<string, TranslationKey> = {
   '/': 'titleHome',
@@ -106,6 +110,10 @@ function App() {
               <Route path="/worker" element={<WorkerConsolePage />} />
               <Route path="/stories" element={<StoriesPage />} />
               <Route path="/story/:storyId" element={<StoryPage />} />
+              <Route path="/disputes" element={<DisputeGovernancePage />} />
+              <Route path="/escrow-flow" element={<EscrowFlowPage />} />
+              <Route path="/parcels-map" element={<ParcelsMapPage />} />
+              <Route path="/zk-identity" element={<ZKIdentityPage />} />
               <Route path="*" element={<Navigate to="/welcome" replace />} />
             </Routes>
           </Suspense>
