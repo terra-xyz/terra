@@ -19,6 +19,7 @@ anchor-debug = []
 
 [dependencies]
 anchor-lang = { version = "1.1.2" }
+terra-crypto = { path = "../../crates/terra-crypto" }
 
 [dev-dependencies]
 solana-program-test = { version = "3.0.0", features = ["agave-unstable-api"] }

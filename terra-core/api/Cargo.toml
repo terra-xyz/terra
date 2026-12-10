@@ -39,6 +39,9 @@ ark-ff = "0.5"
 ark-groth16 = "0.5"
 terra-geo = { path = "../geo-engine" }
 terra-zk-membership = { path = "../zk-membership" }
+terra-crypto = { path = "../crates/terra-crypto" }
+aes-gcm = "0.10"
+cipher = "0.4"
 
 [dev-dependencies]
 tempfile = "3"

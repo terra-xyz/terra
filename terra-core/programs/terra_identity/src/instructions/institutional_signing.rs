@@ -57,10 +57,7 @@ pub fn add_institutional_member(
 ) -> Result<()> {
     require!(member != Pubkey::default(), IdentityError::NotAuthorized);
     let inst = &ctx.accounts.institutional_identity;
-    require!(
-        inst.status == 0,
-        IdentityError::InstitutionalNotActive
-    );
+    require!(inst.status == 0, IdentityError::InstitutionalNotActive);
     require!(
         ctx.accounts.authority.key() == inst.authority_wallet,
         IdentityError::NotInstitutionalAuthority
@@ -157,10 +154,7 @@ pub fn institutional_sign(
         IdentityError::EmptyIdentityHash
     );
     let inst = &ctx.accounts.institutional_identity;
-    require!(
-        inst.status == 0,
-        IdentityError::InstitutionalNotActive
-    );
+    require!(inst.status == 0, IdentityError::InstitutionalNotActive);
 
     // Verify the signer is a member.
     let signer = ctx.accounts.member.key();
@@ -212,10 +206,7 @@ pub fn suspend_institutional_identity(
         ctx.accounts.authority.key() == inst.authority_wallet,
         IdentityError::NotInstitutionalAuthority
     );
-    require!(
-        inst.status == 0,
-        IdentityError::InstitutionalNotActive
-    );
+    require!(inst.status == 0, IdentityError::InstitutionalNotActive);
     inst.status = 1; // SUSPENDED
     inst.updated_at = Clock::get()?.unix_timestamp;
 
@@ -253,10 +244,7 @@ pub fn verify_institutional_signature(
     _action_hash: [u8; 32],
 ) -> Result<()> {
     let inst = &ctx.accounts.institutional_identity;
-    require!(
-        inst.status == 0,
-        IdentityError::InstitutionalNotActive
-    );
+    require!(inst.status == 0, IdentityError::InstitutionalNotActive);
     let sig = &ctx.accounts.institutional_signature;
     require!(
         sig.signer_count >= inst.required_signatures,

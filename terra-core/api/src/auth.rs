@@ -6,6 +6,11 @@ use ed25519_dalek::{Signature, Verifier, VerifyingKey};
 use std::collections::HashSet;
 use std::convert::Infallible;
 use std::sync::Mutex;
+use terra_crypto::{
+    MlDsa65Verifier,
+    algorithm::{AlgorithmId, AlgorithmRegistry},
+    signature::SignatureScheme,
+};
 
 use base64::Engine as _;
 
@@ -17,6 +22,12 @@ pub use axum::http::request::Parts as RequestParts;
 /// When `None`, privileged endpoints reject all requests (fail-closed).
 #[derive(Clone)]
 pub struct ApiAuthority(pub Option<VerifyingKey>);
+
+/// Post-quantum authority key loaded from `API_PQ_AUTHORITY_PUBKEY` env var.
+/// ML-DSA-65 (FIPS 204, NIST category 3) public key, base58-encoded.
+/// When `None`, PQ privileged endpoints reject all requests (fail-closed).
+#[derive(Clone, Debug, Default)]
+pub struct PqApiAuthority(pub Option<Vec<u8>>);
 
 /// Parsed and verified Ed25519-signed request.
 ///
@@ -136,6 +147,73 @@ impl SignedRequest {
     }
 }
 
+/// Parsed and verified ML-DSA-65-signed request.
+///
+/// Expected `Authorization` header format:
+/// ```text
+/// PqSignature <base64_signature>
+/// ```
+///
+/// Required custom headers:
+/// - `x-timestamp`: epoch seconds (replay window: ±60 s)
+/// - `x-body-hash`: hex-encoded SHA-256 of the request body
+///
+/// The signed payload is:
+/// ```text
+/// {METHOD}\n{PATH}\n{BODY_SHA256_HEX}\n{TIMESTAMP_EPOCH_SECS}
+/// ```
+pub struct PqSignedRequest {
+    pub signature: Vec<u8>,
+    pub timestamp: i64,
+    pub body_hash_hex: String,
+}
+
+impl PqSignedRequest {
+    /// Verify the signature against the ML-DSA-65 authority verifier and the
+    /// expected authority public key. On success, registers the signature in
+    /// the replay cache so it cannot be reused.
+    pub fn verify(
+        &self,
+        verifier: &MlDsa65Verifier,
+        expected_pubkey: &[u8],
+        method: &str,
+        path: &str,
+    ) -> Result<(), AppError> {
+        let payload = format!(
+            "{method}\n{path}\n{}\n{}",
+            self.body_hash_hex, self.timestamp
+        );
+        verifier
+            .verify(expected_pubkey, payload.as_bytes(), &self.signature)
+            .map_err(|_| AppError::unauthorized("invalid PQ signature"))?;
+        let now = chrono::Utc::now().timestamp();
+        self.register_replay(now)
+    }
+
+    fn register_replay(&self, now: i64) -> Result<(), AppError> {
+        let mut seen = PQ_REPLAY_SEEN.lock().unwrap();
+        seen.retain(|&(_, t)| now.saturating_sub(t) < 70);
+        if seen.len() >= PQ_REPLAY_CACHE_CAP {
+            return Err(AppError::too_many_requests("PQ replay cache full"));
+        }
+        if !seen.insert((self.signature.clone(), self.timestamp)) {
+            return Err(AppError::unauthorized("PQ replay: signature already used"));
+        }
+        Ok(())
+    }
+}
+
+impl<S> FromRequestParts<S> for PqSignedRequest
+where
+    S: Send + Sync,
+{
+    type Rejection = StatusCode;
+
+    async fn from_request_parts(parts: &mut Parts, _state: &S) -> Result<Self, Self::Rejection> {
+        parse_pq_signed_request(parts).await
+    }
+}
+
 impl<S> FromRequestParts<S> for SignedRequest
 where
     S: Send + Sync,
@@ -160,6 +238,16 @@ static REPLAY_SEEN: once_cell::sync::Lazy<Mutex<HashSet<ReplayKey>>> =
 /// Maximum number of live replay entries kept in memory. Bounds worst-case
 /// memory if an attacker floods the endpoint with well-formed headers.
 const REPLAY_CACHE_CAP: usize = 65_536;
+
+/// PQ replay key: ML-DSA-65 signatures are variable-length, stored as Vec.
+type PqReplayKey = (Vec<u8>, i64);
+
+/// Global replay-protection state for PQ signed requests.
+static PQ_REPLAY_SEEN: once_cell::sync::Lazy<Mutex<HashSet<PqReplayKey>>> =
+    once_cell::sync::Lazy::new(|| Mutex::new(HashSet::new()));
+
+/// Maximum number of live PQ replay entries kept in memory.
+const PQ_REPLAY_CACHE_CAP: usize = 65_536;
 
 /// Parse the signed-request headers with replay protection.
 pub async fn parse_signed_request(parts: &mut Parts) -> Result<SignedRequest, StatusCode> {
@@ -198,7 +286,11 @@ pub async fn parse_signed_request(parts: &mut Parts) -> Result<SignedRequest, St
     // Without this, a captured request with a far-future timestamp would remain
     // replayable forever.
     let now = chrono::Utc::now().timestamp();
-    let diff = if now >= timestamp { now - timestamp } else { timestamp - now };
+    let diff = if now >= timestamp {
+        now - timestamp
+    } else {
+        timestamp - now
+    };
     if diff > 60 {
         return Err(StatusCode::UNAUTHORIZED);
     }
@@ -216,6 +308,65 @@ pub async fn parse_signed_request(parts: &mut Parts) -> Result<SignedRequest, St
         timestamp,
         body_hash_hex,
     })
+}
+
+/// Parse the PQ signed-request headers with replay protection.
+///
+/// Expects `Authorization: PqSignature <base64>`.
+pub async fn parse_pq_signed_request(parts: &mut Parts) -> Result<PqSignedRequest, StatusCode> {
+    let auth_header = parts
+        .headers
+        .get("authorization")
+        .and_then(|v| v.to_str().ok())
+        .ok_or(StatusCode::UNAUTHORIZED)?;
+
+    let sig_b64 = auth_header
+        .strip_prefix("PqSignature ")
+        .ok_or(StatusCode::UNAUTHORIZED)?;
+
+    let sig_bytes = base64_decode(sig_b64).map_err(|_| StatusCode::UNAUTHORIZED)?;
+    if sig_bytes.len() != verifier_signature_len() {
+        return Err(StatusCode::UNAUTHORIZED);
+    }
+
+    let timestamp_str = parts
+        .headers
+        .get("x-timestamp")
+        .and_then(|v| v.to_str().ok())
+        .ok_or(StatusCode::UNAUTHORIZED)?;
+    let timestamp: i64 = timestamp_str
+        .parse()
+        .map_err(|_| StatusCode::UNAUTHORIZED)?;
+
+    let now = chrono::Utc::now().timestamp();
+    let diff = if now >= timestamp {
+        now - timestamp
+    } else {
+        timestamp - now
+    };
+    if diff > 60 {
+        return Err(StatusCode::UNAUTHORIZED);
+    }
+
+    let body_hash_hex = parts
+        .headers
+        .get("x-body-hash")
+        .and_then(|v| v.to_str().ok())
+        .ok_or(StatusCode::UNAUTHORIZED)?
+        .to_string();
+
+    Ok(PqSignedRequest {
+        signature: sig_bytes,
+        timestamp,
+        body_hash_hex,
+    })
+}
+
+/// Expected ML-DSA-65 signature length from the registry.
+fn verifier_signature_len() -> usize {
+    AlgorithmRegistry::descriptor(AlgorithmId::ML_DSA_65)
+        .map(|d| d.signature_len.unwrap_or(0))
+        .unwrap_or(3309)
 }
 
 /// Field-level disclosure helper: true when the signed request was produced by
@@ -294,7 +445,11 @@ mod tests {
         let verifying_key = key.verifying_key();
         let body_hash = hex::encode([1u8; 32]);
         let signed = make_signed_request(&key, "POST", "/api/v1/test", &body_hash, 1_800_000_000);
-        assert!(signed.verify(&verifying_key, "POST", "/api/v1/test").is_ok());
+        assert!(
+            signed
+                .verify(&verifying_key, "POST", "/api/v1/test")
+                .is_ok()
+        );
     }
 
     #[test]
@@ -312,12 +467,18 @@ mod tests {
             timestamp: 1_800_000_001,
             body_hash_hex: hash_b,
         };
-        assert!(mismatched
-            .verify(&verifying_key, "POST", "/api/v1/test")
-            .is_err());
+        assert!(
+            mismatched
+                .verify(&verifying_key, "POST", "/api/v1/test")
+                .is_err()
+        );
         // A properly signed request for hash_a still verifies.
         let signed_a = make_signed_request(&key, "POST", "/api/v1/test", &hash_a, 1_800_000_001);
-        assert!(signed_a.verify(&verifying_key, "POST", "/api/v1/test").is_ok());
+        assert!(
+            signed_a
+                .verify(&verifying_key, "POST", "/api/v1/test")
+                .is_ok()
+        );
     }
 
     #[test]
@@ -328,9 +489,11 @@ mod tests {
         let body_hash = hex::encode([3u8; 32]);
         let signed = make_signed_request(&key, "POST", "/api/v1/test", &body_hash, 1_800_000_002);
 
-        assert!(signed
-            .verify(&verifying_key, "POST", "/api/v1/other")
-            .is_err());
+        assert!(
+            signed
+                .verify(&verifying_key, "POST", "/api/v1/other")
+                .is_err()
+        );
     }
 
     #[test]
@@ -341,9 +504,11 @@ mod tests {
         let body_hash = hex::encode([4u8; 32]);
         let signed = make_signed_request(&key, "GET", "/api/v1/test", &body_hash, 1_800_000_003);
 
-        assert!(signed
-            .verify(&verifying_key, "POST", "/api/v1/test")
-            .is_err());
+        assert!(
+            signed
+                .verify(&verifying_key, "POST", "/api/v1/test")
+                .is_err()
+        );
     }
 
     #[test]
@@ -354,9 +519,15 @@ mod tests {
         let body_hash = hex::encode([5u8; 32]);
         let signed = make_signed_request(&key, "POST", "/api/v1/test", &body_hash, 1_800_000_004);
 
-        assert!(signed.verify(&verifying_key, "POST", "/api/v1/test").is_ok());
-        assert!(signed
-            .verify(&verifying_key, "POST", "/api/v1/test")
-            .is_err());
+        assert!(
+            signed
+                .verify(&verifying_key, "POST", "/api/v1/test")
+                .is_ok()
+        );
+        assert!(
+            signed
+                .verify(&verifying_key, "POST", "/api/v1/test")
+                .is_err()
+        );
     }
 }

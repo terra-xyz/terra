@@ -18,6 +18,11 @@ pub struct Identity {
     pub pending_revocation: bool,
     pub pending_new_owner: Pubkey,
     pub revoke_after: i64,
+    /// 32-byte Merkle root over the identity's multi-scheme PQ keyset.
+    /// On-chain commitment; full public keys live off-chain in signed manifests.
+    pub pq_keyset_root: [u8; 32],
+    /// Monotonic rotation counter for the PQ keyset.
+    pub pq_keyset_epoch: u64,
 }
 
 #[account]

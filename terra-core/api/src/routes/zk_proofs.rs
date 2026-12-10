@@ -800,12 +800,7 @@ async fn invalidate_version(
     OriginalUri(uri): OriginalUri,
     Path((id, version)): Path<(Uuid, i32)>,
 ) -> Result<Json<ZoneSet>, AppError> {
-    auth.verify_authority_or_wallet(
-        state.api_authority.0.as_ref(),
-        None,
-        "POST",
-        uri.path(),
-    )?;
+    auth.verify_authority_or_wallet(state.api_authority.0.as_ref(), None, "POST", uri.path())?;
     if version <= 0 {
         return Err(AppError::bad_request(
             "cannot invalidate the genesis version",

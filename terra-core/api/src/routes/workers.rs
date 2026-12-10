@@ -247,12 +247,7 @@ pub async fn heartbeat_worker(
     OriginalUri(uri): OriginalUri,
     Path(id): Path<Uuid>,
 ) -> Result<Json<WorkerRow>, AppError> {
-    auth.verify_authority_or_wallet(
-        state.api_authority.0.as_ref(),
-        None,
-        "POST",
-        uri.path(),
-    )?;
+    auth.verify_authority_or_wallet(state.api_authority.0.as_ref(), None, "POST", uri.path())?;
     let row = sqlx::query_as::<_, WorkerRow>(
         r#"
         UPDATE worker_registrations
@@ -280,12 +275,7 @@ pub async fn reap_stale_workers(
     OriginalUri(uri): OriginalUri,
     Query(params): Query<StaleWorkerParams>,
 ) -> Result<Json<serde_json::Value>, AppError> {
-    auth.verify_authority_or_wallet(
-        state.api_authority.0.as_ref(),
-        None,
-        "POST",
-        uri.path(),
-    )?;
+    auth.verify_authority_or_wallet(state.api_authority.0.as_ref(), None, "POST", uri.path())?;
     let stale_minutes: i64 = params.minutes.unwrap_or(30);
     let result = sqlx::query(
         r#"

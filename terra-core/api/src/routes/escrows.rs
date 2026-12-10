@@ -144,10 +144,9 @@ async fn list_escrows(
     State(state): State<AppState>,
     mut parts: RequestParts,
 ) -> Result<Json<Vec<Escrow>>, AppError> {
-    let escrows =
-        sqlx::query_as::<_, Escrow>(&format!("{ESCROW_SELECT} ORDER BY created_at DESC"))
-            .fetch_all(&state.pool)
-            .await?;
+    let escrows = sqlx::query_as::<_, Escrow>(&format!("{ESCROW_SELECT} ORDER BY created_at DESC"))
+        .fetch_all(&state.pool)
+        .await?;
     let signed = auth::parse_signed_request(&mut parts).await.ok();
     let authority = state.api_authority.0.as_ref();
     let method = parts.method.as_str();

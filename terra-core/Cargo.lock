@@ -49,6 +49,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "aes-gcm"
+version = "0.10.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "831010a0f742e1209b3bcea8fab6a8e149051ba6099432c8cb2cc117dec3ead1"
+dependencies = [
+ "aead",
+ "aes",
+ "cipher",
+ "ctr",
+ "ghash",
+ "subtle",
+]
+
+[[package]]
 name = "aes-gcm-siv"
 version = "0.11.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3415,6 +3429,16 @@ dependencies = [
  "r-efi 6.0.0",
  "rand_core 0.10.1",
  "wasm-bindgen",
+]
+
+[[package]]
+name = "ghash"
+version = "0.5.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f0d8a4362ccb29cb0b265253fb0a2728f592895ee6854fd9bc13f2ffda266ff1"
+dependencies = [
+ "opaque-debug",
+ "polyval",
 ]
 
 [[package]]
@@ -10830,6 +10854,7 @@ checksum = "8f50febec83f5ee1df3015341d8bd429f2d1cc62bcba7ea2076759d315084683"
 name = "terra-api"
 version = "0.1.0"
 dependencies = [
+ "aes-gcm",
  "anyhow",
  "ark-bn254 0.5.0",
  "ark-ff 0.5.0",
@@ -10838,6 +10863,7 @@ dependencies = [
  "base64 0.22.1",
  "bs58",
  "chrono",
+ "cipher",
  "dotenvy",
  "ed25519-dalek 2.2.0",
  "geo",
@@ -10855,6 +10881,7 @@ dependencies = [
  "solana-sdk",
  "sqlx",
  "tempfile",
+ "terra-crypto",
  "terra-geo",
  "terra-zk-membership",
  "thiserror 1.0.69",
@@ -10906,6 +10933,7 @@ dependencies = [
  "solana-program-test",
  "solana-sdk",
  "solana-sdk-ids",
+ "terra-crypto",
 ]
 
 [[package]]

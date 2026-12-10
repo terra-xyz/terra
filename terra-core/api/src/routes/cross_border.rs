@@ -217,12 +217,7 @@ async fn update_jurisdiction(
     Path(id): Path<Uuid>,
     Json(req): Json<UpdateJurisdictionRequest>,
 ) -> Result<Json<Jurisdiction>, AppError> {
-    auth.verify_authority_or_wallet(
-        state.api_authority.0.as_ref(),
-        None,
-        "PATCH",
-        uri.path(),
-    )?;
+    auth.verify_authority_or_wallet(state.api_authority.0.as_ref(), None, "PATCH", uri.path())?;
     let existing: Jurisdiction = sqlx::query_as(&format!("{JURISDICTION_SELECT} WHERE id = $1"))
         .bind(id)
         .fetch_optional(&state.pool)
@@ -273,12 +268,7 @@ async fn bind_identity(
     OriginalUri(uri): OriginalUri,
     Json(req): Json<BindIdentityRequest>,
 ) -> Result<(StatusCode, Json<Binding>), AppError> {
-    auth.verify_authority_or_wallet(
-        state.api_authority.0.as_ref(),
-        None,
-        "POST",
-        uri.path(),
-    )?;
+    auth.verify_authority_or_wallet(state.api_authority.0.as_ref(), None, "POST", uri.path())?;
     if req.identity_hash.is_empty() {
         return Err(AppError::bad_request("identity_hash is required"));
     }
@@ -390,12 +380,7 @@ async fn revoke_binding(
     Path(id): Path<Uuid>,
     Json(req): Json<RevokeBindingRequest>,
 ) -> Result<Json<Binding>, AppError> {
-    auth.verify_authority_or_wallet(
-        state.api_authority.0.as_ref(),
-        None,
-        "POST",
-        uri.path(),
-    )?;
+    auth.verify_authority_or_wallet(state.api_authority.0.as_ref(), None, "POST", uri.path())?;
     if req.reason.is_empty() {
         return Err(AppError::bad_request("reason is required"));
     }
@@ -435,12 +420,7 @@ async fn rebind_identity(
     Path(id): Path<Uuid>,
     Json(req): Json<RebindRequest>,
 ) -> Result<(StatusCode, Json<Binding>), AppError> {
-    auth.verify_authority_or_wallet(
-        state.api_authority.0.as_ref(),
-        None,
-        "POST",
-        uri.path(),
-    )?;
+    auth.verify_authority_or_wallet(state.api_authority.0.as_ref(), None, "POST", uri.path())?;
     let existing: Binding = sqlx::query_as(&format!("{BINDING_SELECT} WHERE b.id = $1"))
         .bind(id)
         .fetch_optional(&state.pool)

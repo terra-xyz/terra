@@ -610,12 +610,7 @@ pub async fn record_cache(
     OriginalUri(uri): OriginalUri,
     Json(req): Json<RecordCacheRequest>,
 ) -> Result<(axum::http::StatusCode, Json<CacheRow>), AppError> {
-    auth.verify_authority_or_wallet(
-        state.api_authority.0.as_ref(),
-        None,
-        "POST",
-        uri.path(),
-    )?;
+    auth.verify_authority_or_wallet(state.api_authority.0.as_ref(), None, "POST", uri.path())?;
     let row = sqlx::query_as::<_, CacheRow>(
         r#"
         INSERT INTO asset_cache (

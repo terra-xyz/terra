@@ -71,12 +71,7 @@ async fn create_pilot_zone(
     OriginalUri(uri): OriginalUri,
     Json(params): Json<NewPilotZone>,
 ) -> Result<(axum::http::StatusCode, Json<PilotZoneRow>), AppError> {
-    auth.verify_authority_or_wallet(
-        state.api_authority.0.as_ref(),
-        None,
-        "POST",
-        uri.path(),
-    )?;
+    auth.verify_authority_or_wallet(state.api_authority.0.as_ref(), None, "POST", uri.path())?;
     let geojson = params.geometry.to_string();
     let zone = sqlx::query_as::<_, PilotZoneRow>(
         "INSERT INTO pilot_zones (name, description, geometry)
@@ -150,12 +145,7 @@ async fn create_asset(
     Path(id): Path<Uuid>,
     Json(params): Json<NewAsset>,
 ) -> Result<(axum::http::StatusCode, Json<AssetRow>), AppError> {
-    auth.verify_authority_or_wallet(
-        state.api_authority.0.as_ref(),
-        None,
-        "POST",
-        uri.path(),
-    )?;
+    auth.verify_authority_or_wallet(state.api_authority.0.as_ref(), None, "POST", uri.path())?;
     if !ASSET_TYPES.contains(&params.asset_type.as_str()) {
         return Err(AppError::bad_request(format!(
             "asset_type must be one of: {}",

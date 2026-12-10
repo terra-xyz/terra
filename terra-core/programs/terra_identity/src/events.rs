@@ -120,3 +120,11 @@ pub struct InstitutionalIdentityRevoked {
     pub institutional_identity: Pubkey,
     pub revoked_by: Pubkey,
 }
+
+#[event]
+pub struct PqKeysetRotated {
+    pub identity: Pubkey,
+    pub keyset_root: [u8; 32],
+    pub keyset_epoch: u64,
+    pub rotated_by: Pubkey,
+}

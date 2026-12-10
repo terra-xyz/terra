@@ -288,7 +288,13 @@ pub async fn get_identity_by_wallet(
     // Disclose sensitive fields (owner, recovery, national_id, phone) only to
     // the API authority or the identity owner. Never to the recovery wallet
     // holder or anonymous callers.
-    let disclose = crate::auth::disclose_wallet(&signed, state.api_authority.0.as_ref(), &identity.owner, method, path);
+    let disclose = crate::auth::disclose_wallet(
+        &signed,
+        state.api_authority.0.as_ref(),
+        &identity.owner,
+        method,
+        path,
+    );
     if !disclose {
         identity.owner = String::new();
         identity.recovery = String::new();

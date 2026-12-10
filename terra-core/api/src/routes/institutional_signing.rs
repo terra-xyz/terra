@@ -14,7 +14,10 @@ const SYSTEM_PROGRAM_ID: &str = "11111111111111111111111111111111";
 
 pub fn router() -> Router<AppState> {
     Router::new()
-        .route("/institutional-identity/create", post(create_institutional_identity))
+        .route(
+            "/institutional-identity/create",
+            post(create_institutional_identity),
+        )
         .route(
             "/institutional-identity/add-member",
             post(add_institutional_member),
@@ -45,17 +48,17 @@ fn program_id() -> Pubkey {
 }
 
 fn base58_to_pubkey(s: &str) -> Result<Pubkey, AppError> {
-    let bytes = bs58::decode(s).into_vec().map_err(|_| {
-        AppError::bad_request(format!("invalid base58 public key: {s}"))
-    })?;
+    let bytes = bs58::decode(s)
+        .into_vec()
+        .map_err(|_| AppError::bad_request(format!("invalid base58 public key: {s}")))?;
     if bytes.len() != 32 {
         return Err(AppError::bad_request(
             "public key must be 32 bytes".to_string(),
         ));
     }
-    let arr: [u8; 32] = bytes.try_into().map_err(|_| {
-        AppError::bad_request("public key must be 32 bytes".to_string())
-    })?;
+    let arr: [u8; 32] = bytes
+        .try_into()
+        .map_err(|_| AppError::bad_request("public key must be 32 bytes".to_string()))?;
     Ok(Pubkey::new_from_array(arr))
 }
 
@@ -233,10 +236,8 @@ async fn create_institutional_identity(
 ) -> Result<Json<CreateInstitutionalIdentityResponse>, AppError> {
     let _ = auth;
     let identity_hash_hex = &payload.identity_hash;
-    let identity_hash_bytes =
-        hex::decode(identity_hash_hex).map_err(|_| {
-            AppError::bad_request("identity_hash must be valid hex".to_string())
-        })?;
+    let identity_hash_bytes = hex::decode(identity_hash_hex)
+        .map_err(|_| AppError::bad_request("identity_hash must be valid hex".to_string()))?;
     if identity_hash_bytes.len() != 32 {
         return Err(AppError::bad_request(
             "identity_hash must be 32 bytes".to_string(),
@@ -280,9 +281,8 @@ async fn add_institutional_member(
     Json(payload): Json<AddRemoveMemberRequest>,
 ) -> Result<Json<AddRemoveMemberResponse>, AppError> {
     let _ = auth;
-    let identity_hash_bytes = hex::decode(&payload.identity_hash).map_err(|_| {
-        AppError::bad_request("identity_hash must be valid hex".to_string())
-    })?;
+    let identity_hash_bytes = hex::decode(&payload.identity_hash)
+        .map_err(|_| AppError::bad_request("identity_hash must be valid hex".to_string()))?;
     if identity_hash_bytes.len() != 32 {
         return Err(AppError::bad_request(
             "identity_hash must be 32 bytes".to_string(),
@@ -317,9 +317,8 @@ async fn remove_institutional_member(
     Json(payload): Json<AddRemoveMemberRequest>,
 ) -> Result<Json<AddRemoveMemberResponse>, AppError> {
     let _ = auth;
-    let identity_hash_bytes = hex::decode(&payload.identity_hash).map_err(|_| {
-        AppError::bad_request("identity_hash must be valid hex".to_string())
-    })?;
+    let identity_hash_bytes = hex::decode(&payload.identity_hash)
+        .map_err(|_| AppError::bad_request("identity_hash must be valid hex".to_string()))?;
     if identity_hash_bytes.len() != 32 {
         return Err(AppError::bad_request(
             "identity_hash must be 32 bytes".to_string(),
@@ -354,9 +353,8 @@ async fn institutional_sign(
     Json(payload): Json<InstitutionalSignRequest>,
 ) -> Result<Json<InstitutionalSignResponse>, AppError> {
     let _ = auth;
-    let identity_hash_bytes = hex::decode(&payload.identity_hash).map_err(|_| {
-        AppError::bad_request("identity_hash must be valid hex".to_string())
-    })?;
+    let identity_hash_bytes = hex::decode(&payload.identity_hash)
+        .map_err(|_| AppError::bad_request("identity_hash must be valid hex".to_string()))?;
     if identity_hash_bytes.len() != 32 {
         return Err(AppError::bad_request(
             "identity_hash must be 32 bytes".to_string(),
@@ -365,9 +363,8 @@ async fn institutional_sign(
     let mut identity_hash = [0u8; 32];
     identity_hash.copy_from_slice(&identity_hash_bytes);
 
-    let action_hash_bytes = hex::decode(&payload.action_hash).map_err(|_| {
-        AppError::bad_request("action_hash must be valid hex".to_string())
-    })?;
+    let action_hash_bytes = hex::decode(&payload.action_hash)
+        .map_err(|_| AppError::bad_request("action_hash must be valid hex".to_string()))?;
     if action_hash_bytes.len() != 32 {
         return Err(AppError::bad_request(
             "action_hash must be 32 bytes".to_string(),
@@ -400,9 +397,8 @@ async fn verify_institutional_signature(
     State(_state): State<AppState>,
     Path((identity_hash, action_hash)): Path<(String, String)>,
 ) -> Result<Json<VerifyInstitutionalSignatureResponse>, AppError> {
-    let identity_hash_bytes = hex::decode(&identity_hash).map_err(|_| {
-        AppError::bad_request("identity_hash must be valid hex".to_string())
-    })?;
+    let identity_hash_bytes = hex::decode(&identity_hash)
+        .map_err(|_| AppError::bad_request("identity_hash must be valid hex".to_string()))?;
     if identity_hash_bytes.len() != 32 {
         return Err(AppError::bad_request(
             "identity_hash must be 32 bytes".to_string(),
@@ -411,9 +407,8 @@ async fn verify_institutional_signature(
     let mut identity_hash_arr = [0u8; 32];
     identity_hash_arr.copy_from_slice(&identity_hash_bytes);
 
-    let action_hash_bytes = hex::decode(&action_hash).map_err(|_| {
-        AppError::bad_request("action_hash must be valid hex".to_string())
-    })?;
+    let action_hash_bytes = hex::decode(&action_hash)
+        .map_err(|_| AppError::bad_request("action_hash must be valid hex".to_string()))?;
     if action_hash_bytes.len() != 32 {
         return Err(AppError::bad_request(
             "action_hash must be 32 bytes".to_string(),
@@ -444,9 +439,8 @@ async fn get_institutional_identity(
     State(_state): State<AppState>,
     Path(identity_hash): Path<String>,
 ) -> Result<Json<InstitutionalIdentityView>, AppError> {
-    let identity_hash_bytes = hex::decode(&identity_hash).map_err(|_| {
-        AppError::bad_request("identity_hash must be valid hex".to_string())
-    })?;
+    let identity_hash_bytes = hex::decode(&identity_hash)
+        .map_err(|_| AppError::bad_request("identity_hash must be valid hex".to_string()))?;
     if identity_hash_bytes.len() != 32 {
         return Err(AppError::bad_request(
             "identity_hash must be 32 bytes".to_string(),

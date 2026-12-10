@@ -119,12 +119,7 @@ async fn ingest_osm(
     auth: SignedRequest,
     OriginalUri(uri): OriginalUri,
 ) -> Result<Json<Value>, AppError> {
-    auth.verify_authority_or_wallet(
-        state.api_authority.0.as_ref(),
-        None,
-        "POST",
-        uri.path(),
-    )?;
+    auth.verify_authority_or_wallet(state.api_authority.0.as_ref(), None, "POST", uri.path())?;
     let geo = state
         .geo
         .as_ref()

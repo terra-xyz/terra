@@ -121,12 +121,7 @@ pub async fn create_manifest(
     OriginalUri(uri): OriginalUri,
     Json(req): Json<CreateManifestRequest>,
 ) -> Result<(axum::http::StatusCode, Json<ManifestRow>), AppError> {
-    auth.verify_authority_or_wallet(
-        state.api_authority.0.as_ref(),
-        None,
-        "POST",
-        uri.path(),
-    )?;
+    auth.verify_authority_or_wallet(state.api_authority.0.as_ref(), None, "POST", uri.path())?;
     // Determine next version for the region.
     let next_version: i32 = sqlx::query_scalar(
         "SELECT COALESCE(MAX(version), 0) + 1 FROM world_manifests WHERE region_id = $1",
@@ -217,12 +212,7 @@ pub async fn store_signed_manifest(
     OriginalUri(uri): OriginalUri,
     Json(manifest): Json<SignedManifest>,
 ) -> Result<(axum::http::StatusCode, Json<StoreSignedManifestResponse>), AppError> {
-    auth.verify_authority_or_wallet(
-        state.api_authority.0.as_ref(),
-        None,
-        "POST",
-        uri.path(),
-    )?;
+    auth.verify_authority_or_wallet(state.api_authority.0.as_ref(), None, "POST", uri.path())?;
     let address = manifest
         .verify()
         .map_err(|e| AppError::bad_request(format!("invalid signed manifest: {e}")))?;
@@ -443,12 +433,7 @@ pub async fn update_manifest_objects(
     Path(id): Path<Uuid>,
     Json(req): Json<UpdateManifestObjectsRequest>,
 ) -> Result<Json<Vec<ManifestObjectRow>>, AppError> {
-    auth.verify_authority_or_wallet(
-        state.api_authority.0.as_ref(),
-        None,
-        "PUT",
-        uri.path(),
-    )?;
+    auth.verify_authority_or_wallet(state.api_authority.0.as_ref(), None, "PUT", uri.path())?;
     // Verify manifest exists.
     let exists: bool =
         sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM world_manifests WHERE id = $1)")
@@ -676,8 +661,8 @@ mod tests {
             OriginalUri(axum::http::Uri::from_static("/api/v1/manifests/signed")),
             Json(manifest.clone()),
         )
-            .await
-            .unwrap();
+        .await
+        .unwrap();
         assert_eq!(status, axum::http::StatusCode::CREATED);
         assert_eq!(stored.content_address, address);
         assert!(stored.created);
@@ -688,8 +673,8 @@ mod tests {
             OriginalUri(axum::http::Uri::from_static("/api/v1/manifests/signed")),
             Json(manifest.clone()),
         )
-            .await
-            .unwrap();
+        .await
+        .unwrap();
         assert_eq!(status, axum::http::StatusCode::OK);
         assert!(!repeated.created);
 

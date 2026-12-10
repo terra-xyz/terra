@@ -113,10 +113,7 @@ pub fn cast_quorum_vote(ctx: Context<crate::CastQuorumVote>, vote_choice: u8) ->
         .ok_or_else(|| error!(TerraError::NotValidator))?;
     // The reputation PDA must belong to the voting validator — prevents
     // a registered validator from voting with another validator's reputation.
-    require!(
-        reputation.validator == voter_key,
-        TerraError::NotValidator
-    );
+    require!(reputation.validator == voter_key, TerraError::NotValidator);
     require!(
         reputation.status == validator_status::ACTIVE,
         TerraError::ValidatorJailed

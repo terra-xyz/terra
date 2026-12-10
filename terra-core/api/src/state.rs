@@ -15,6 +15,8 @@ pub struct AppState {
     pub geo: Option<Arc<GeoData>>,
     /// Ed25519 authority for privileged API endpoints (reconcile, forfeiture).
     pub api_authority: ApiAuthority,
+    /// ML-DSA-65 authority public key for post-quantum privileged requests.
+    pub api_pq_authority: Option<Vec<u8>>,
     /// Ed25519 public key of the Switchboard/Pyth VRF oracle authority.
     /// When set, `prove_replica` verifies that the submitted proof is a valid
     /// signature from this authority; when absent, the legacy SHA-256 comparison

@@ -361,12 +361,7 @@ pub async fn execute_shard_rotation(
     OriginalUri(uri): OriginalUri,
     Path((vault_pubkey, rotation_pubkey)): Path<(String, String)>,
 ) -> Result<Json<VaultRow>, AppError> {
-    auth.verify_authority_or_wallet(
-        state.api_authority.0.as_ref(),
-        None,
-        "POST",
-        uri.path(),
-    )?;
+    auth.verify_authority_or_wallet(state.api_authority.0.as_ref(), None, "POST", uri.path())?;
     // Verify the rotation is pending and effective.
     let rot = sqlx::query_as::<_, RotationRow>(
         "SELECT id, rotation_pubkey, vault_pubkey, encode(old_ciphertext_hash, 'hex') AS old_ciphertext_hash,
