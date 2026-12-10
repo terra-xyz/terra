@@ -14,10 +14,13 @@ pub mod fusion;
 pub mod geo;
 pub mod health;
 pub mod identities;
+pub mod institutional_signing;
 pub mod manifests;
 pub mod mirror;
 pub mod parcels;
 pub mod pilot_zones;
+pub mod pq;
+pub mod privacy;
 pub mod providers;
 pub mod reconstruction;
 pub mod recovery;
@@ -41,6 +44,7 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .nest("/parcels", parcels::router())
         .nest("/identities", identities::router())
+        .nest("/institutional", institutional_signing::router())
         .nest("/assemblies", assemblies::router())
         .nest("/authority-registry", authority_registry::router())
         .nest("/components", components::router())
@@ -64,6 +68,8 @@ pub fn router() -> Router<AppState> {
         .nest("/geo", geo::router())
         .nest("/fusion", fusion::router())
         .nest("/pilot-zones", pilot_zones::router())
+        .nest("/pq", pq::router())
+        .nest("/privacy", privacy::router())
         .nest("/world-registry", world_registry::router())
         .nest("/recovery", recovery::router())
         .nest("/credentials", threshold_credentials::router())

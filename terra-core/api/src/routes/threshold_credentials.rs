@@ -1,6 +1,7 @@
 use axum::{
     Json, Router,
     extract::{OriginalUri, Path, State},
+    http::HeaderMap,
     routing::{get, post},
 };
 use serde::{Deserialize, Serialize};
@@ -97,12 +98,17 @@ async fn list_credential_requests(
 async fn create_credential_request(
     State(state): State<AppState>,
     auth: SignedRequest,
+    headers: HeaderMap,
     OriginalUri(uri): OriginalUri,
     Json(req): Json<CreateCredentialRequestRequest>,
 ) -> Result<(axum::http::StatusCode, Json<CredentialRequestRow>), AppError> {
-    auth.verify_authority_or_wallet(
+    crate::auth::verify_authority_or_wallet_or_pq(
+        &auth,
+        &headers,
         state.api_authority.0.as_ref(),
         Some(&req.holder_pubkey),
+        state.api_pq_authority.as_ref(),
+        state.api_slh_dsa_authority.as_ref(),
         "POST",
         uri.path(),
     )?;
@@ -123,12 +129,17 @@ async fn create_credential_request(
 async fn finalize_credential(
     State(state): State<AppState>,
     auth: SignedRequest,
+    headers: HeaderMap,
     OriginalUri(uri): OriginalUri,
     Json(req): Json<FinalizeCredentialRequest>,
 ) -> Result<Json<ThresholdCredentialRow>, AppError> {
-    auth.verify_authority_or_wallet(
+    crate::auth::verify_authority_or_wallet_or_pq(
+        &auth,
+        &headers,
         state.api_authority.0.as_ref(),
         Some(&req.holder_pubkey),
+        state.api_pq_authority.as_ref(),
+        state.api_slh_dsa_authority.as_ref(),
         "POST",
         uri.path(),
     )?;
@@ -179,12 +190,17 @@ async fn get_credential(
 async fn nullify_credential(
     State(state): State<AppState>,
     auth: SignedRequest,
+    headers: HeaderMap,
     OriginalUri(uri): OriginalUri,
     Json(req): Json<NullifyCredentialRequest>,
 ) -> Result<(axum::http::StatusCode, Json<CredentialNullifierRow>), AppError> {
-    auth.verify_authority_or_wallet(
+    crate::auth::verify_authority_or_wallet_or_pq(
+        &auth,
+        &headers,
         state.api_authority.0.as_ref(),
         Some(&req.nullifier_pubkey),
+        state.api_pq_authority.as_ref(),
+        state.api_slh_dsa_authority.as_ref(),
         "POST",
         uri.path(),
     )?;

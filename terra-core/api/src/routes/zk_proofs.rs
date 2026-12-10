@@ -1,6 +1,6 @@
 use ark_ff::{PrimeField, Zero};
 use axum::extract::{ConnectInfo, OriginalUri, Path, State};
-use axum::http::StatusCode;
+use axum::http::{HeaderMap, StatusCode};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use chrono::{DateTime, Utc};
@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use std::net::SocketAddr;
 use uuid::Uuid;
 
-use crate::auth::SignedRequest;
+use crate::auth::{SignedRequest, verify_pq_from_headers};
 use crate::error::AppError;
 use crate::state::AppState;
 
@@ -225,12 +225,17 @@ async fn get_zone_set(
 async fn register_zone_set(
     State(state): State<AppState>,
     auth: SignedRequest,
+    headers: HeaderMap,
     OriginalUri(uri): OriginalUri,
     Json(req): Json<RegisterZoneSetRequest>,
 ) -> Result<(StatusCode, Json<ZoneSet>), AppError> {
-    auth.verify_authority_or_wallet(
+    crate::auth::verify_authority_or_wallet_or_pq(
+        &auth,
+        &headers,
         state.api_authority.0.as_ref(),
         Some(&req.authority),
+        state.api_pq_authority.as_ref(),
+        state.api_slh_dsa_authority.as_ref(),
         "POST",
         uri.path(),
     )?;
@@ -797,15 +802,27 @@ async fn list_nullifiers(
 async fn invalidate_version(
     State(state): State<AppState>,
     auth: SignedRequest,
+    headers: HeaderMap,
     OriginalUri(uri): OriginalUri,
     Path((id, version)): Path<(Uuid, i32)>,
 ) -> Result<Json<ZoneSet>, AppError> {
-    auth.verify_authority_or_wallet(
-        state.api_authority.0.as_ref(),
-        None,
-        "POST",
-        uri.path(),
-    )?;
+    let method = "POST";
+    let path = uri.path();
+    let ed25519_ok = auth
+        .verify_authority_or_wallet(state.api_authority.0.as_ref(), None, method, path)
+        .is_ok();
+    let pq_ok = verify_pq_from_headers(
+        &headers,
+        state.api_pq_authority.as_ref(),
+        state.api_slh_dsa_authority.as_ref(),
+        method,
+        path,
+    );
+    if !ed25519_ok && !pq_ok {
+        return Err(AppError::unauthorized(
+            "signature does not match the API authority, an authorised wallet, or the PQ authority",
+        ));
+    }
     if version <= 0 {
         return Err(AppError::bad_request(
             "cannot invalidate the genesis version",

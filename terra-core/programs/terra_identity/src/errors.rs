@@ -82,4 +82,6 @@ pub enum IdentityError {
     TooManyMembers,
     /// Required signatures exceed member count.
     InvalidInstitutionalThreshold,
+    /// The supplied PQ keyset root is all zeros or otherwise invalid.
+    PqKeysetRootInvalid,
 }

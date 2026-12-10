@@ -18,8 +18,9 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
-use crate::auth::{OptionalSignedRequest, SignedRequest};
+use crate::auth::{OptionalSignedRequest, SignedRequest, verify_pq_from_headers};
 use crate::error::AppError;
+use crate::privacy::{self, PrivacyState};
 use crate::state::AppState;
 
 use terra_geo::ContentAddress;
@@ -83,16 +84,22 @@ pub struct SubmitComponent {
 pub async fn submit_component(
     State(state): State<AppState>,
     auth: SignedRequest,
+    headers: HeaderMap,
     Json(input): Json<SubmitComponent>,
 ) -> Result<(axum::http::StatusCode, Json<ComponentRow>), AppError> {
     let pkg = &input.package;
 
-    // Ed25519 signature verification — fail-closed when authority is not configured.
-    let key = state
-        .api_authority
-        .0
-        .ok_or_else(|| AppError::unauthorized("API authority not configured"))?;
-    auth.verify(&key, "POST", "/api/v1/components")?;
+    // Classical authority, ML-DSA-65, or SLH-DSA root-of-trust signature.
+    crate::auth::verify_authority_or_wallet_or_pq(
+        &auth,
+        &headers,
+        state.api_authority.0.as_ref(),
+        None,
+        state.api_pq_authority.as_ref(),
+        state.api_slh_dsa_authority.as_ref(),
+        "POST",
+        "/api/v1/components",
+    )?;
 
     // RFC-015 §4 conformance. Rule 1 (digest integrity) is checked when the
     // caller submits the geometry document inline; otherwise only structural
@@ -221,6 +228,45 @@ pub async fn get_component(
     headers: axum::http::HeaderMap,
 ) -> Result<Json<ComponentRow>, AppError> {
     let row = fetch_component(&state, id).await?;
+    let path = format!("/api/v1/components/{id}");
+
+    // RFC-016 Phase 3: a finalized protocol privacy state always applies.
+    let verdict = privacy::verdict_for(
+        &state.pool,
+        &[&id.to_string(), &row.component_id, &row.physical_entity_id],
+    )
+    .await?;
+    match verdict.state {
+        PrivacyState::Tombstoned => {
+            return Err(AppError::not_found("component has been tombstoned"));
+        }
+        privacy_state if privacy_state.redacts() => {
+            privacy::record_audit(
+                &state.pool,
+                &row.component_id,
+                "public_read_redacted",
+                "anonymous",
+                None,
+                None,
+                None,
+                serde_json::json!({ "route": "component" }),
+            )
+            .await?;
+            return Ok(Json(redact_component(row)));
+        }
+        privacy_state if privacy_state.hides_from_public() => {
+            // Owners may still read their protected content; the public may not.
+            enforce_component_access(
+                "private",
+                &row.access_policy,
+                auth.0.as_ref(),
+                &headers,
+                "GET",
+                &path,
+            )?;
+        }
+        _ => {}
+    }
 
     enforce_component_access(
         &row.privacy_classification,
@@ -228,10 +274,23 @@ pub async fn get_component(
         auth.0.as_ref(),
         &headers,
         "GET",
-        &format!("/api/v1/components/{id}"),
+        &path,
     )?;
 
     Ok(Json(row))
+}
+
+/// Return a placeholder that preserves the record's existence but never the
+/// protected geometry or access policy.
+fn redact_component(mut row: ComponentRow) -> ComponentRow {
+    row.geometry_digest = "redacted".into();
+    row.bounding_volume = serde_json::Value::Null;
+    row.spatial_extent = serde_json::Value::Null;
+    row.access_policy = serde_json::json!({ "redacted": true });
+    row.version_lineage = serde_json::Value::Null;
+    row.privacy_classification = "redacted".into();
+    row.physical_entity_id = "redacted".into();
+    row
 }
 
 async fn fetch_component(state: &AppState, id: Uuid) -> Result<ComponentRow, AppError> {
@@ -346,7 +405,21 @@ pub async fn upload_component_artifact(
     let key = state.api_authority.0.ok_or_else(|| {
         AppError::unauthorized("privileged endpoint: API_AUTHORITY_PUBKEY not configured")
     })?;
-    auth.verify(&key, "PUT", &format!("/api/v1/components/{id}/artifact"))?;
+    let method = "PUT";
+    let path = &format!("/api/v1/components/{id}/artifact");
+    let ed25519_ok = auth.verify(&key, method, path).is_ok();
+    let pq_ok = verify_pq_from_headers(
+        &headers,
+        state.api_pq_authority.as_ref(),
+        state.api_slh_dsa_authority.as_ref(),
+        method,
+        path,
+    );
+    if !ed25519_ok && !pq_ok {
+        return Err(AppError::unauthorized(
+            "signature does not match the API authority, an authorised wallet, or the PQ authority",
+        ));
+    }
 
     // Verify the signed body hash matches the actual request body so that a
     // captured signature cannot be replayed with a swapped body.
@@ -451,13 +524,44 @@ pub async fn get_component_artifact(
     let package_id = resolve_package_id(&state, &id).await?;
 
     let component = fetch_component(&state, package_id).await?;
+    let path = format!("/api/v1/components/{id}/artifact");
+    let verdict = privacy::verdict_for(
+        &state.pool,
+        &[
+            &package_id.to_string(),
+            &component.component_id,
+            &component.physical_entity_id,
+        ],
+    )
+    .await?;
+    match verdict.state {
+        PrivacyState::Tombstoned => {
+            return Err(AppError::not_found("component has been tombstoned"));
+        }
+        privacy_state if privacy_state.redacts() => {
+            return Err(AppError::Forbidden(
+                "component artifact has been redacted by a protocol privacy decision".into(),
+            ));
+        }
+        privacy_state if privacy_state.hides_from_public() => {
+            enforce_component_access(
+                "private",
+                &component.access_policy,
+                auth.0.as_ref(),
+                &headers,
+                "GET",
+                &path,
+            )?;
+        }
+        _ => {}
+    }
     enforce_component_access(
         &component.privacy_classification,
         &component.access_policy,
         auth.0.as_ref(),
         &headers,
         "GET",
-        &format!("/api/v1/components/{id}/artifact"),
+        &path,
     )?;
 
     let artifact = fetch_artifact(&state, package_id)
@@ -501,10 +605,16 @@ pub async fn get_component_artifact(
     if component
         .privacy_classification
         .eq_ignore_ascii_case("public")
+        && verdict.state.is_public()
     {
         headers_mut.insert(
             header::CACHE_CONTROL,
             header::HeaderValue::from_static("public, max-age=31536000, immutable"),
+        );
+    } else {
+        headers_mut.insert(
+            header::CACHE_CONTROL,
+            header::HeaderValue::from_static("no-store"),
         );
     }
     Ok(response)
@@ -606,23 +716,50 @@ pub async fn list_components(
         .get("x-wallet")
         .and_then(|value| value.to_str().ok());
     let signed = auth.0.as_ref();
+    let candidate_keys: Vec<String> = rows
+        .iter()
+        .flat_map(|row| {
+            [
+                row.id.to_string(),
+                row.component_id.clone(),
+                row.physical_entity_id.clone(),
+            ]
+        })
+        .collect();
+    let privacy_map = privacy::effective_many(&state.pool, &candidate_keys).await?;
 
     let rows = rows
         .into_iter()
-        .filter(|row| {
-            if row.privacy_classification.eq_ignore_ascii_case("public") {
-                return true;
+        .filter_map(|row| {
+            let privacy_state = [
+                row.id.to_string(),
+                row.component_id.clone(),
+                row.physical_entity_id.clone(),
+            ]
+            .iter()
+            .filter_map(|key| privacy_map.get(&privacy::normalize_subject(key)))
+            .map(|entry| entry.state)
+            .max_by_key(|state| state.severity())
+            .unwrap_or(PrivacyState::Public);
+
+            if privacy_state == PrivacyState::Tombstoned {
+                return None;
             }
-            let Some(wallet) = wallet else {
-                return false;
-            };
-            let Some(signed) = signed else {
-                return false;
-            };
-            signed
+            if privacy_state.redacts() {
+                return Some(redact_component(row));
+            }
+
+            let public = row.privacy_classification.eq_ignore_ascii_case("public");
+            if public && !privacy_state.hides_from_public() {
+                return Some(row);
+            }
+            let wallet = wallet?;
+            let signed = signed?;
+            (signed
                 .verify_wallet(wallet, "GET", "/api/v1/components")
                 .is_ok()
-                && wallet_authorized(&row.access_policy, wallet)
+                && wallet_authorized(&row.access_policy, wallet))
+            .then_some(row)
         })
         .collect();
 
@@ -764,6 +901,8 @@ mod tests {
             api_authority: ApiAuthority(Some(VerifyingKey::from(&SigningKey::from_bytes(
                 &[13u8; 32],
             )))),
+            api_pq_authority: None,
+            api_slh_dsa_authority: None,
             vrf_oracle_pubkey: None,
             storage: Arc::new(StorageBackend::Local {
                 root: dir.path().to_path_buf(),
@@ -776,6 +915,7 @@ mod tests {
         let (status, Json(row)) = submit_component(
             State(state.clone()),
             signed_submit_request(&pkg),
+            HeaderMap::new(),
             Json(SubmitComponent {
                 package: pkg,
                 geometry: None,
@@ -874,6 +1014,8 @@ mod tests {
             api_authority: ApiAuthority(Some(VerifyingKey::from(&SigningKey::from_bytes(
                 &[13u8; 32],
             )))),
+            api_pq_authority: None,
+            api_slh_dsa_authority: None,
             vrf_oracle_pubkey: None,
             storage: Arc::new(StorageBackend::Local {
                 root: dir.path().to_path_buf(),
@@ -886,6 +1028,7 @@ mod tests {
         let (_, Json(row)) = submit_component(
             State(state.clone()),
             signed_submit_request(&pkg),
+            HeaderMap::new(),
             Json(SubmitComponent {
                 package: pkg,
                 geometry: None,
@@ -938,6 +1081,8 @@ mod tests {
             api_authority: ApiAuthority(Some(VerifyingKey::from(&SigningKey::from_bytes(
                 &[13u8; 32],
             )))),
+            api_pq_authority: None,
+            api_slh_dsa_authority: None,
             vrf_oracle_pubkey: None,
             storage: Arc::new(StorageBackend::Local {
                 root: dir.path().to_path_buf(),
@@ -951,6 +1096,7 @@ mod tests {
         let (_, Json(row)) = submit_component(
             State(state.clone()),
             signed_submit_request(&pkg),
+            HeaderMap::new(),
             Json(SubmitComponent {
                 package: pkg,
                 geometry: None,
@@ -1015,6 +1161,8 @@ mod tests {
             api_authority: ApiAuthority(Some(VerifyingKey::from(&SigningKey::from_bytes(
                 &[13u8; 32],
             )))),
+            api_pq_authority: None,
+            api_slh_dsa_authority: None,
             vrf_oracle_pubkey: None,
             storage: Arc::new(StorageBackend::Local {
                 root: dir.path().to_path_buf(),
@@ -1030,6 +1178,7 @@ mod tests {
         let result = submit_component(
             State(state.clone()),
             signed_submit_request(&pkg),
+            HeaderMap::new(),
             Json(SubmitComponent {
                 package: pkg,
                 geometry: None,
@@ -1069,6 +1218,8 @@ mod tests {
             api_authority: ApiAuthority(Some(VerifyingKey::from(&SigningKey::from_bytes(
                 &[13u8; 32],
             )))),
+            api_pq_authority: None,
+            api_slh_dsa_authority: None,
             vrf_oracle_pubkey: None,
             storage: Arc::new(StorageBackend::Local {
                 root: dir.path().to_path_buf(),
@@ -1092,6 +1243,7 @@ mod tests {
         let result = submit_component(
             State(state.clone()),
             signed_submit_request(&pkg),
+            HeaderMap::new(),
             Json(SubmitComponent {
                 package: pkg,
                 geometry: Some(geometry.to_string()),
@@ -1132,6 +1284,8 @@ mod tests {
             api_authority: ApiAuthority(Some(VerifyingKey::from(&SigningKey::from_bytes(
                 &[13u8; 32],
             )))),
+            api_pq_authority: None,
+            api_slh_dsa_authority: None,
             vrf_oracle_pubkey: None,
             storage: Arc::new(StorageBackend::Local {
                 root: dir.path().to_path_buf(),
@@ -1155,6 +1309,7 @@ mod tests {
         let result = submit_component(
             State(state.clone()),
             signed_submit_request(&pkg),
+            HeaderMap::new(),
             Json(SubmitComponent {
                 package: pkg,
                 geometry: Some(geometry.to_string()),

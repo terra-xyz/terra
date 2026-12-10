@@ -243,6 +243,13 @@ async fn mirror_account(
     }
     let provenance = resolve_provenance(client, pubkey);
     upsert_chain_account(pool, pubkey, account_name, &fields, &provenance).await?;
+    // RFC-016 Phase 3: typed privacy projection. Only a real on-chain
+    // `PrivacyState` reaches this table; the API never writes protocol states.
+    if account_name == "PrivacyState"
+        && let Some(privacy_state) = parse_privacy_state(data)
+    {
+        upsert_privacy_state(pool, pubkey, &privacy_state, &provenance).await?;
+    }
     let Some(decoded) = specialized else {
         return Ok(true);
     };
@@ -567,6 +574,63 @@ async fn upsert_chain_account(
     .execute(pool)
     .await
     .with_context(|| format!("generic chain mirror failed for {pubkey} ({account_name})"))?;
+    Ok(())
+}
+
+/// RFC-016 Phase 3: mirror a `PrivacyState` PDA into the typed privacy table.
+///
+/// The on-chain account is authoritative. Provenance follows ADR-026: only a
+/// resolved transaction signature sets `chain_verified = TRUE`.
+async fn upsert_privacy_state(
+    pool: &PgPool,
+    pubkey: &Pubkey,
+    state: &ParsedPrivacyState,
+    provenance: &AccountProvenance,
+) -> Result<()> {
+    let subject = hex::encode(state.subject);
+    let restriction_request = state.restriction_request.map(hex::encode);
+    let expires_at = state
+        .expires_at
+        .and_then(|seconds| DateTime::<Utc>::from_timestamp(seconds, 0));
+    let protocol_updated_at = DateTime::<Utc>::from_timestamp(state.updated_at, 0);
+    let verified = provenance.is_verified();
+    let chain_slot = provenance.slot.map(|slot| slot as i64);
+    let chain_signature = provenance.signature.as_deref();
+
+    sqlx::query(
+        r#"
+        INSERT INTO privacy_states (
+            subject, version, state, remedy, restriction_request, expires_at,
+            protocol_updated_at, chain_verified, chain_slot, chain_signature,
+            source_pubkey, observed_at
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, now())
+        ON CONFLICT (subject, version) DO UPDATE SET
+            state = EXCLUDED.state,
+            remedy = EXCLUDED.remedy,
+            restriction_request = EXCLUDED.restriction_request,
+            expires_at = EXCLUDED.expires_at,
+            protocol_updated_at = EXCLUDED.protocol_updated_at,
+            chain_verified = EXCLUDED.chain_verified,
+            chain_slot = EXCLUDED.chain_slot,
+            chain_signature = EXCLUDED.chain_signature,
+            source_pubkey = EXCLUDED.source_pubkey,
+            observed_at = now()
+        "#,
+    )
+    .bind(&subject)
+    .bind(state.version as i64)
+    .bind(state.state as i16)
+    .bind(state.remedy as i16)
+    .bind(restriction_request)
+    .bind(expires_at)
+    .bind(protocol_updated_at)
+    .bind(verified)
+    .bind(chain_slot)
+    .bind(chain_signature)
+    .bind(pubkey.to_string())
+    .execute(pool)
+    .await
+    .with_context(|| format!("privacy state mirror failed for {pubkey}"))?;
     Ok(())
 }
 

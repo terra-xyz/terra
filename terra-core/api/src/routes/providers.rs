@@ -8,6 +8,7 @@
 //!   POST   /providers/{id}/replicas            register a component replica
 
 use axum::extract::{Path, Query, State};
+use axum::http::HeaderMap;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use ed25519_dalek::Verifier;
@@ -661,20 +662,24 @@ pub struct ProveRequest {
 pub async fn prove_replica(
     State(state): State<AppState>,
     auth: SignedRequest,
+    headers: HeaderMap,
     Path((_provider_id, replica_id)): Path<(Uuid, Uuid)>,
     Json(req): Json<ProveRequest>,
 ) -> Result<Json<serde_json::Value>, AppError> {
-    // Only the API authority may submit PoP proofs — prevents anyone who can
-    // read the replica row from forging a SHA-256 legacy proof.
-    if let Some(key) = &state.api_authority.0 {
-        auth.verify(
-            key,
-            "POST",
-            &format!("/api/v1/providers/{_provider_id}/replicas/{replica_id}/prove"),
-        )?;
-    } else {
-        return Err(AppError::unauthorized("API authority not configured"));
-    }
+    // Only the API authority (classical, ML-DSA-65, or SLH-DSA) may submit
+    // PoP proofs — prevents anyone who can read the replica row from forging
+    // a SHA-256 legacy proof.
+    let path = format!("/api/v1/providers/{_provider_id}/replicas/{replica_id}/prove");
+    crate::auth::verify_authority_or_wallet_or_pq(
+        &auth,
+        &headers,
+        state.api_authority.0.as_ref(),
+        None,
+        state.api_pq_authority.as_ref(),
+        state.api_slh_dsa_authority.as_ref(),
+        "POST",
+        &path,
+    )?;
 
     // Verify replica exists and has a pending challenge.
     let (provider_id, content_address, last_challenge): (Uuid, Option<String>, Option<String>) =
@@ -1086,6 +1091,8 @@ mod tests {
             api_authority: ApiAuthority(Some(VerifyingKey::from(&SigningKey::from_bytes(
                 &[13u8; 32],
             )))),
+            api_pq_authority: None,
+            api_slh_dsa_authority: None,
             vrf_oracle_pubkey: None,
             storage: Arc::new(StorageBackend::Local {
                 root: dir.path().to_path_buf(),
@@ -1215,6 +1222,8 @@ mod tests {
             api_authority: ApiAuthority(Some(VerifyingKey::from(&SigningKey::from_bytes(
                 &[13u8; 32],
             )))),
+            api_pq_authority: None,
+            api_slh_dsa_authority: None,
             vrf_oracle_pubkey: Some(oracle_verifying_key),
             storage: Arc::new(StorageBackend::Local {
                 root: dir.path().to_path_buf(),
@@ -1246,6 +1255,7 @@ mod tests {
         let result = prove_replica(
             State(state.clone()),
             auth,
+            HeaderMap::new(),
             Path((provider.id, replica.id)),
             Json(ProveRequest {
                 proof: expected_proof.clone(),
@@ -1309,6 +1319,8 @@ mod tests {
             pool: pool.clone(),
             geo: None,
             api_authority: ApiAuthority(None),
+            api_pq_authority: None,
+            api_slh_dsa_authority: None,
             vrf_oracle_pubkey: Some(VerifyingKey::from(&SigningKey::from_bytes(&[42u8; 32]))),
             storage: Arc::new(StorageBackend::Local {
                 root: dir.path().to_path_buf(),
@@ -1396,6 +1408,8 @@ mod tests {
             pool,
             geo: None,
             api_authority: ApiAuthority(None),
+            api_pq_authority: None,
+            api_slh_dsa_authority: None,
             vrf_oracle_pubkey: None,
             storage: Arc::new(StorageBackend::Local {
                 root: dir.path().to_path_buf(),
@@ -1431,6 +1445,8 @@ mod tests {
             pool,
             geo: None,
             api_authority: ApiAuthority(None),
+            api_pq_authority: None,
+            api_slh_dsa_authority: None,
             vrf_oracle_pubkey: None,
             storage: Arc::new(StorageBackend::Local {
                 root: dir.path().to_path_buf(),

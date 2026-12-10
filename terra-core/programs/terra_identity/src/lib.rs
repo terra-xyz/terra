@@ -137,10 +137,7 @@ pub mod terra_identity_program {
     ) -> Result<()> {
         require!(member != Pubkey::default(), IdentityError::NotAuthorized);
         let inst = &ctx.accounts.institutional_identity;
-        require!(
-            inst.status == 0,
-            IdentityError::InstitutionalNotActive
-        );
+        require!(inst.status == 0, IdentityError::InstitutionalNotActive);
         require!(
             ctx.accounts.authority.key() == inst.authority_wallet,
             IdentityError::NotInstitutionalAuthority
@@ -227,10 +224,7 @@ pub mod terra_identity_program {
             IdentityError::EmptyIdentityHash
         );
         let inst = &ctx.accounts.institutional_identity;
-        require!(
-            inst.status == 0,
-            IdentityError::InstitutionalNotActive
-        );
+        require!(inst.status == 0, IdentityError::InstitutionalNotActive);
 
         let signer = ctx.accounts.member.key();
         let mut is_member = false;
@@ -277,10 +271,7 @@ pub mod terra_identity_program {
             ctx.accounts.authority.key() == inst.authority_wallet,
             IdentityError::NotInstitutionalAuthority
         );
-        require!(
-            inst.status == 0,
-            IdentityError::InstitutionalNotActive
-        );
+        require!(inst.status == 0, IdentityError::InstitutionalNotActive);
         inst.status = 1; // SUSPENDED
         inst.updated_at = Clock::get()?.unix_timestamp;
 
@@ -291,9 +282,7 @@ pub mod terra_identity_program {
         Ok(())
     }
 
-    pub fn revoke_institutional_identity(
-        ctx: Context<RevokeInstitutionalIdentity>,
-    ) -> Result<()> {
+    pub fn revoke_institutional_identity(ctx: Context<RevokeInstitutionalIdentity>) -> Result<()> {
         let inst = &mut ctx.accounts.institutional_identity;
         require!(
             ctx.accounts.authority.key() == inst.authority_wallet,
@@ -314,16 +303,17 @@ pub mod terra_identity_program {
         _action_hash: [u8; 32],
     ) -> Result<()> {
         let inst = &ctx.accounts.institutional_identity;
-        require!(
-            inst.status == 0,
-            IdentityError::InstitutionalNotActive
-        );
+        require!(inst.status == 0, IdentityError::InstitutionalNotActive);
         let sig = &ctx.accounts.institutional_signature;
         require!(
             sig.signer_count >= inst.required_signatures,
             IdentityError::InsufficientInstitutionalSignatures
         );
         Ok(())
+    }
+
+    pub fn pq_keyset_rotate(ctx: Context<PqRotateKeyset>, new_keyset_root: [u8; 32]) -> Result<()> {
+        instructions::pq_rotation::pq_keyset_rotate(ctx, new_keyset_root)
     }
 }
 
@@ -581,6 +571,19 @@ pub struct VerifyInstitutionalSignature<'info> {
     pub institutional_signature: Account<'info, state::InstitutionalSignature>,
 }
 
+#[derive(Accounts)]
+#[instruction(new_keyset_root: [u8; 32])]
+pub struct PqRotateKeyset<'info> {
+    #[account(
+        mut,
+        seeds = [b"identity".as_ref(), identity.identity_hash.as_ref()],
+        bump
+    )]
+    pub identity: Account<'info, state::Identity>,
+    /// Owner or recovery authority of the identity.
+    pub authority: Signer<'info>,
+}
+
 // ---------------------------------------------------------------------------
 // SDK metadata (directive §3 / §12): declares the Terra Identity SDK
 // identity, capabilities, schema versions, dependencies, security
@@ -606,6 +609,7 @@ pub mod sdk_meta {
             "succession: request/endorse/cancel/claim identity succession",
             "guardianship: request/execute/revoke court-appointed guardianship",
             "institutional-signing: create/add/remove/sign/verify institutional identities",
+            "pq-keyset: pq_keyset_rotate (rotate post-quantum keyset commitment)",
         ]
     }
 

@@ -1,12 +1,12 @@
 use axum::extract::{OriginalUri, Path, State};
-use axum::http::StatusCode;
+use axum::http::{HeaderMap, StatusCode};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::auth::SignedRequest;
+use crate::auth::{SignedRequest, verify_pq_from_headers};
 use crate::error::AppError;
 use crate::state::AppState;
 
@@ -153,12 +153,17 @@ async fn list_jurisdictions(
 async fn register_jurisdiction(
     State(state): State<AppState>,
     auth: SignedRequest,
+    headers: HeaderMap,
     OriginalUri(uri): OriginalUri,
     Json(req): Json<RegisterJurisdictionRequest>,
 ) -> Result<(StatusCode, Json<Jurisdiction>), AppError> {
-    auth.verify_authority_or_wallet(
+    crate::auth::verify_authority_or_wallet_or_pq(
+        &auth,
+        &headers,
         state.api_authority.0.as_ref(),
         Some(&req.authority),
+        state.api_pq_authority.as_ref(),
+        state.api_slh_dsa_authority.as_ref(),
         "POST",
         uri.path(),
     )?;
@@ -213,16 +218,28 @@ async fn get_jurisdiction(
 async fn update_jurisdiction(
     State(state): State<AppState>,
     auth: SignedRequest,
+    headers: HeaderMap,
     OriginalUri(uri): OriginalUri,
     Path(id): Path<Uuid>,
     Json(req): Json<UpdateJurisdictionRequest>,
 ) -> Result<Json<Jurisdiction>, AppError> {
-    auth.verify_authority_or_wallet(
-        state.api_authority.0.as_ref(),
-        None,
-        "PATCH",
-        uri.path(),
-    )?;
+    let method = "PATCH";
+    let path = uri.path();
+    let ed25519_ok = auth
+        .verify_authority_or_wallet(state.api_authority.0.as_ref(), None, method, path)
+        .is_ok();
+    let pq_ok = verify_pq_from_headers(
+        &headers,
+        state.api_pq_authority.as_ref(),
+        state.api_slh_dsa_authority.as_ref(),
+        method,
+        path,
+    );
+    if !ed25519_ok && !pq_ok {
+        return Err(AppError::unauthorized(
+            "signature does not match the API authority, an authorised wallet, or the PQ authority",
+        ));
+    }
     let existing: Jurisdiction = sqlx::query_as(&format!("{JURISDICTION_SELECT} WHERE id = $1"))
         .bind(id)
         .fetch_optional(&state.pool)
@@ -270,15 +287,27 @@ async fn list_bindings(State(state): State<AppState>) -> Result<Json<Vec<Binding
 async fn bind_identity(
     State(state): State<AppState>,
     auth: SignedRequest,
+    headers: HeaderMap,
     OriginalUri(uri): OriginalUri,
     Json(req): Json<BindIdentityRequest>,
 ) -> Result<(StatusCode, Json<Binding>), AppError> {
-    auth.verify_authority_or_wallet(
-        state.api_authority.0.as_ref(),
-        None,
-        "POST",
-        uri.path(),
-    )?;
+    let method = "POST";
+    let path = uri.path();
+    let ed25519_ok = auth
+        .verify_authority_or_wallet(state.api_authority.0.as_ref(), None, method, path)
+        .is_ok();
+    let pq_ok = verify_pq_from_headers(
+        &headers,
+        state.api_pq_authority.as_ref(),
+        state.api_slh_dsa_authority.as_ref(),
+        method,
+        path,
+    );
+    if !ed25519_ok && !pq_ok {
+        return Err(AppError::unauthorized(
+            "signature does not match the API authority, an authorised wallet, or the PQ authority",
+        ));
+    }
     if req.identity_hash.is_empty() {
         return Err(AppError::bad_request("identity_hash is required"));
     }
@@ -335,13 +364,18 @@ pub struct VerifyMembershipRequest {
 async fn verify_membership(
     State(state): State<AppState>,
     auth: SignedRequest,
+    headers: HeaderMap,
     OriginalUri(uri): OriginalUri,
     Path(id): Path<Uuid>,
     Json(req): Json<VerifyMembershipRequest>,
 ) -> Result<Json<Binding>, AppError> {
-    auth.verify_authority_or_wallet(
+    crate::auth::verify_authority_or_wallet_or_pq(
+        &auth,
+        &headers,
         state.api_authority.0.as_ref(),
         Some(&req.validator),
+        state.api_pq_authority.as_ref(),
+        state.api_slh_dsa_authority.as_ref(),
         "POST",
         uri.path(),
     )?;
@@ -386,16 +420,28 @@ async fn verify_membership(
 async fn revoke_binding(
     State(state): State<AppState>,
     auth: SignedRequest,
+    headers: HeaderMap,
     OriginalUri(uri): OriginalUri,
     Path(id): Path<Uuid>,
     Json(req): Json<RevokeBindingRequest>,
 ) -> Result<Json<Binding>, AppError> {
-    auth.verify_authority_or_wallet(
-        state.api_authority.0.as_ref(),
-        None,
-        "POST",
-        uri.path(),
-    )?;
+    let method = "POST";
+    let path = uri.path();
+    let ed25519_ok = auth
+        .verify_authority_or_wallet(state.api_authority.0.as_ref(), None, method, path)
+        .is_ok();
+    let pq_ok = verify_pq_from_headers(
+        &headers,
+        state.api_pq_authority.as_ref(),
+        state.api_slh_dsa_authority.as_ref(),
+        method,
+        path,
+    );
+    if !ed25519_ok && !pq_ok {
+        return Err(AppError::unauthorized(
+            "signature does not match the API authority, an authorised wallet, or the PQ authority",
+        ));
+    }
     if req.reason.is_empty() {
         return Err(AppError::bad_request("reason is required"));
     }
@@ -431,16 +477,28 @@ async fn revoke_binding(
 async fn rebind_identity(
     State(state): State<AppState>,
     auth: SignedRequest,
+    headers: HeaderMap,
     OriginalUri(uri): OriginalUri,
     Path(id): Path<Uuid>,
     Json(req): Json<RebindRequest>,
 ) -> Result<(StatusCode, Json<Binding>), AppError> {
-    auth.verify_authority_or_wallet(
-        state.api_authority.0.as_ref(),
-        None,
-        "POST",
-        uri.path(),
-    )?;
+    let method = "POST";
+    let path = uri.path();
+    let ed25519_ok = auth
+        .verify_authority_or_wallet(state.api_authority.0.as_ref(), None, method, path)
+        .is_ok();
+    let pq_ok = verify_pq_from_headers(
+        &headers,
+        state.api_pq_authority.as_ref(),
+        state.api_slh_dsa_authority.as_ref(),
+        method,
+        path,
+    );
+    if !ed25519_ok && !pq_ok {
+        return Err(AppError::unauthorized(
+            "signature does not match the API authority, an authorised wallet, or the PQ authority",
+        ));
+    }
     let existing: Binding = sqlx::query_as(&format!("{BINDING_SELECT} WHERE b.id = $1"))
         .bind(id)
         .fetch_optional(&state.pool)

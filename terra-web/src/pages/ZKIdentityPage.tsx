@@ -11,7 +11,7 @@ import {
   Terminal,
 } from 'lucide-react'
 import { useWallet } from '../lib/wallet'
-import { api } from '../lib/api'
+import { api, type IdentityView } from '../lib/api'
 import { useLocale } from '../lib/locale'
 
 // ============================================================================
@@ -72,8 +72,7 @@ const CREDENTIALS: InstitutionalCredential[] = [
 export default function ZKIdentityPage() {
   const { t } = useLocale()
   const { publicKey, signMessage } = useWallet()
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const [identity, setIdentity] = useState<any>(null)
+  const [identity, setIdentity] = useState<IdentityView | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [zkModalOpen, setZkModalOpen] = useState(false)
@@ -126,8 +125,29 @@ export default function ZKIdentityPage() {
   }, [publicKey, handleApiError])
 
   useEffect(() => {
-    loadIdentity()
-  }, [loadIdentity])
+    if (!publicKey) return
+    let cancelled = false
+    ;(async () => {
+      setLoading(true)
+      setError(null)
+      try {
+        const id = await api.getIdentityByWallet(publicKey.toBase58())
+        if (!cancelled) setIdentity(id)
+      } catch (err) {
+        if (!cancelled) {
+          // 404 = no identity yet — not an error, just empty state
+          if (err instanceof Error && err.message.includes('404')) {
+            setIdentity(null)
+          } else {
+            setError(handleApiError(err))
+          }
+        }
+      } finally {
+        if (!cancelled) setLoading(false)
+      }
+    })()
+    return () => { cancelled = true }
+  }, [publicKey, handleApiError])
 
   // ---- Polygon ID-style: ZK Proof Generation Modal ----
   const openZkModal = (type: CredentialType) => {

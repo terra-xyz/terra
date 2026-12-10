@@ -1157,10 +1157,14 @@ pub async fn create_export(
     auth.verify_wallet(&wallet, "POST", &format!("/api/v1/stories/{id}/exports"))?;
     let existing = story_row(&state.pool, &id).await?;
     let Some(author) = &existing.story.author_wallet else {
-        return Err(AppError::unauthorized("unattributed stories cannot receive exports"));
+        return Err(AppError::unauthorized(
+            "unattributed stories cannot receive exports",
+        ));
     };
     if author != &wallet {
-        return Err(AppError::unauthorized("only the story author may create exports"));
+        return Err(AppError::unauthorized(
+            "only the story author may create exports",
+        ));
     }
     validate_export(&input)?;
     let export_id = Uuid::new_v4().to_string();
@@ -1221,10 +1225,14 @@ pub async fn update_export(
     .ok_or_else(|| AppError::not_found("export not found"))?;
     let existing = story_row(&state.pool, &export.story_id).await?;
     let Some(author) = &existing.story.author_wallet else {
-        return Err(AppError::unauthorized("unattributed stories cannot receive exports"));
+        return Err(AppError::unauthorized(
+            "unattributed stories cannot receive exports",
+        ));
     };
     if author != &wallet {
-        return Err(AppError::unauthorized("only the story author may update exports"));
+        return Err(AppError::unauthorized(
+            "only the story author may update exports",
+        ));
     }
     let touched = sqlx::query_scalar::<_, String>(
         "UPDATE story_exports

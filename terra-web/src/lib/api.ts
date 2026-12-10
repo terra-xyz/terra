@@ -763,6 +763,88 @@ export interface ZoneParcelCount {
   total_area_m2: number
 }
 
+// ---- Post-quantum root of trust (RFC-016 Phase 3) -------------------------
+
+export interface PqCheckpointSummary {
+  id: number
+  keyset_root: string
+  keyset_epoch: number
+  authorizes: string
+  message_digest: string
+  algorithm: string
+  issued_at: string
+  created_at: string
+  signature_bytes: number
+}
+
+export interface PqStatus {
+  configured: boolean
+  algorithm: string
+  algorithm_id: number
+  nist_level: number | null
+  public_key_bytes: number | null
+  signature_bytes: number | null
+  checkpoint_count: number
+  latest: PqCheckpointSummary | null
+  note: string
+}
+
+export interface PqKeysetEntry {
+  algorithm_id: number
+  public_key_hex: string
+}
+
+export interface PqKeysetRoot {
+  keyset_root: string
+  leaf_count: number
+  algorithms: string[]
+}
+
+// ---- Privacy enforcement mirrors (RFC-016 Phase 3) ------------------------
+
+export interface PrivacyStateView {
+  subject: string
+  state: string
+  state_code: number
+  version: number
+  remedy: number | null
+  restriction_request: string | null
+  expires_at: string | null
+  protocol_updated_at: string | null
+  chain_verified: boolean
+  source_pubkey: string | null
+  observed_at: string
+}
+
+export interface PrivacyVerdict {
+  subject: string
+  state: string
+  state_code: number
+  version: number
+  allowed: boolean
+  redacted: boolean
+  protocol_backed: boolean
+  chain_verified: boolean
+  expires_at: string | null
+  local_measure_id: number | null
+  reason: string
+}
+
+export interface PrivacySubjectState {
+  effective: PrivacyVerdict
+  versions: PrivacyStateView[]
+  protocol_backed: boolean
+}
+
+export interface PrivacyStatus {
+  mirrored_subjects: number
+  restricted_subjects: number
+  active_local_measures: number
+  audit_events: number
+  slh_dsa_root_checkpoints: number
+  max_local_measure_secs: number
+}
+
 // ---- client ---------------------------------------------------------------
 
 async function requestUrl<T>(
@@ -890,6 +972,26 @@ export interface ActivityResponse {
 
 export const api = {
   serviceHealth: () => requestUrl<{ status: string; database: string; osm_loaded: boolean }>('/health'),
+
+  // ---- Post-quantum root of trust (RFC-016 Phase 3) ------------------------
+  pqStatus: () => request<PqStatus>('/pq/root/status'),
+  pqCheckpoints: (limit = 50) =>
+    request<PqCheckpointSummary[]>(`/pq/root/checkpoints?limit=${limit}`),
+  pqLatestCheckpoint: () => request<PqCheckpointSummary | null>('/pq/root/checkpoints/latest'),
+  pqKeysetRoot: (entries: PqKeysetEntry[]) =>
+    request<PqKeysetRoot>('/pq/root/keyset', {
+      method: 'POST',
+      body: JSON.stringify(entries),
+    }),
+
+  // ---- Privacy mirrors / enforcement (RFC-016 Phase 3) ---------------------
+  privacyStatus: () => request<PrivacyStatus>('/privacy/status'),
+  privacyStates: (limit = 100, nonPublic = false) =>
+    request<PrivacyStateView[]>(
+      `/privacy/states?limit=${limit}${nonPublic ? '&non_public=true' : ''}`,
+    ),
+  privacySubject: (subject: string) =>
+    request<PrivacySubjectState>(`/privacy/states/${encodeURIComponent(subject)}`),
   consoleRequest: (
     path: string,
     method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE',

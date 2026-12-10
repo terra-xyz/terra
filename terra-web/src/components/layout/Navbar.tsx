@@ -12,6 +12,7 @@ import {
   Moon,
   Network,
   BriefcaseBusiness,
+  KeyRound,
   ShieldCheck,
   Sun,
   Terminal,
@@ -36,6 +37,7 @@ const navigation: { to: string; label: TranslationKey; icon: typeof Compass; end
   { to: '/portfolio', label: 'portfolio', icon: BriefcaseBusiness },
   { to: '/lab', label: 'studio', icon: FlaskConical },
   { to: '/status', label: 'status', icon: ShieldCheck },
+  { to: '/pq', label: 'postQuantum', icon: KeyRound },
   { to: '/console', label: 'console', icon: Terminal },
 ]
 

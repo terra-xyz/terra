@@ -1,5 +1,5 @@
 use axum::extract::{OriginalUri, Path, State};
-use axum::http::StatusCode;
+use axum::http::{HeaderMap, StatusCode};
 use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 use chrono::{DateTime, Utc};
@@ -155,6 +155,7 @@ async fn create_registry(
 async fn add_validator(
     State(state): State<AppState>,
     auth: SignedRequest,
+    headers: HeaderMap,
     OriginalUri(uri): OriginalUri,
     Path(pubkey): Path<String>,
     Json(req): Json<AddValidatorRequest>,
@@ -169,9 +170,13 @@ async fn add_validator(
     .await?
     .ok_or_else(|| AppError::not_found("authority registry not found"))?;
 
-    auth.verify_authority_or_wallet(
+    crate::auth::verify_authority_or_wallet_or_pq(
+        &auth,
+        &headers,
         state.api_authority.0.as_ref(),
         Some(&row.admin),
+        state.api_pq_authority.as_ref(),
+        state.api_slh_dsa_authority.as_ref(),
         "POST",
         uri.path(),
     )?;
@@ -199,6 +204,7 @@ async fn add_validator(
 async fn remove_validator(
     State(state): State<AppState>,
     auth: SignedRequest,
+    headers: HeaderMap,
     OriginalUri(uri): OriginalUri,
     Path((pubkey, validator)): Path<(String, String)>,
 ) -> Result<Json<AuthorityRegistryView>, AppError> {
@@ -211,9 +217,13 @@ async fn remove_validator(
     .await?
     .ok_or_else(|| AppError::not_found("authority registry not found"))?;
 
-    auth.verify_authority_or_wallet(
+    crate::auth::verify_authority_or_wallet_or_pq(
+        &auth,
+        &headers,
         state.api_authority.0.as_ref(),
         Some(&row.admin),
+        state.api_pq_authority.as_ref(),
+        state.api_slh_dsa_authority.as_ref(),
         "DELETE",
         uri.path(),
     )?;
@@ -238,6 +248,7 @@ async fn remove_validator(
 async fn endorse_validator_add(
     State(state): State<AppState>,
     auth: SignedRequest,
+    headers: HeaderMap,
     OriginalUri(uri): OriginalUri,
     Path(pubkey): Path<String>,
     Json(req): Json<AddValidatorRequest>,
@@ -252,9 +263,13 @@ async fn endorse_validator_add(
     .await?
     .ok_or_else(|| AppError::not_found("authority registry not found"))?;
 
-    auth.verify_authority_or_wallet(
+    crate::auth::verify_authority_or_wallet_or_pq(
+        &auth,
+        &headers,
         state.api_authority.0.as_ref(),
         Some(&row.admin),
+        state.api_pq_authority.as_ref(),
+        state.api_slh_dsa_authority.as_ref(),
         "POST",
         uri.path(),
     )?;

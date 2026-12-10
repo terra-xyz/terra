@@ -12,6 +12,7 @@
 //!   POST   /runtime/cache                     record cached asset
 
 use axum::extract::{OriginalUri, Path, Query, State};
+use axum::http::HeaderMap;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
@@ -19,7 +20,7 @@ use terra_geo::{ContentAddress, SignedManifest, ValidationState};
 use uuid::Uuid;
 
 use super::components::enforce_component_access;
-use crate::auth::{OptionalSignedRequest, SignedRequest};
+use crate::auth::{OptionalSignedRequest, SignedRequest, verify_pq_from_headers};
 use crate::error::AppError;
 use crate::state::AppState;
 
@@ -607,15 +608,27 @@ pub async fn retrieve_asset(
 pub async fn record_cache(
     State(state): State<AppState>,
     auth: SignedRequest,
+    headers: HeaderMap,
     OriginalUri(uri): OriginalUri,
     Json(req): Json<RecordCacheRequest>,
 ) -> Result<(axum::http::StatusCode, Json<CacheRow>), AppError> {
-    auth.verify_authority_or_wallet(
-        state.api_authority.0.as_ref(),
-        None,
-        "POST",
-        uri.path(),
-    )?;
+    let method = "POST";
+    let path = uri.path();
+    let ed25519_ok = auth
+        .verify_authority_or_wallet(state.api_authority.0.as_ref(), None, method, path)
+        .is_ok();
+    let pq_ok = verify_pq_from_headers(
+        &headers,
+        state.api_pq_authority.as_ref(),
+        state.api_slh_dsa_authority.as_ref(),
+        method,
+        path,
+    );
+    if !ed25519_ok && !pq_ok {
+        return Err(AppError::unauthorized(
+            "signature does not match the API authority, an authorised wallet, or the PQ authority",
+        ));
+    }
     let row = sqlx::query_as::<_, CacheRow>(
         r#"
         INSERT INTO asset_cache (
@@ -769,6 +782,8 @@ mod tests {
             pool,
             geo: None,
             api_authority: ApiAuthority(None),
+            api_pq_authority: None,
+            api_slh_dsa_authority: None,
             vrf_oracle_pubkey: None,
             storage: Arc::new(StorageBackend::Local { root }),
             zk: None,

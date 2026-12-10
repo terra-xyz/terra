@@ -1,5 +1,5 @@
 use axum::extract::{OriginalUri, Path, State};
-use axum::http::StatusCode;
+use axum::http::{HeaderMap, StatusCode};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
@@ -288,7 +288,13 @@ pub async fn get_identity_by_wallet(
     // Disclose sensitive fields (owner, recovery, national_id, phone) only to
     // the API authority or the identity owner. Never to the recovery wallet
     // holder or anonymous callers.
-    let disclose = crate::auth::disclose_wallet(&signed, state.api_authority.0.as_ref(), &identity.owner, method, path);
+    let disclose = crate::auth::disclose_wallet(
+        &signed,
+        state.api_authority.0.as_ref(),
+        &identity.owner,
+        method,
+        path,
+    );
     if !disclose {
         identity.owner = String::new();
         identity.recovery = String::new();
@@ -314,6 +320,7 @@ pub async fn get_identity_by_wallet(
 pub async fn request_succession(
     State(state): State<AppState>,
     auth: SignedRequest,
+    headers: HeaderMap,
     OriginalUri(uri): OriginalUri,
     Path(identity_hash): Path<String>,
     Json(req): Json<RequestSuccession>,
@@ -331,9 +338,13 @@ pub async fn request_succession(
     let Some((owner, recovery)) = owner else {
         return Err(AppError::not_found("identity not found"));
     };
-    auth.verify_authority_or_any_wallet(
+    crate::auth::verify_authority_or_any_wallet_or_pq(
+        &auth,
+        &headers,
         state.api_authority.0.as_ref(),
         &[&owner, &recovery],
+        state.api_pq_authority.as_ref(),
+        state.api_slh_dsa_authority.as_ref(),
         "POST",
         uri.path(),
     )?;
@@ -482,6 +493,7 @@ pub async fn cancel_succession(
 pub async fn endorse_succession(
     State(state): State<AppState>,
     auth: SignedRequest,
+    headers: HeaderMap,
     OriginalUri(uri): OriginalUri,
     Path((identity_hash, successor)): Path<(String, String)>,
     Json(req): Json<EndorseSuccession>,
@@ -493,9 +505,13 @@ pub async fn endorse_succession(
     // The declared validator must sign its own endorsement (or the trusted
     // indexer may mirror an on-chain endorsement). A JSON `validator` field by
     // itself must never increment the quorum.
-    auth.verify_authority_or_wallet(
+    crate::auth::verify_authority_or_wallet_or_pq(
+        &auth,
+        &headers,
         state.api_authority.0.as_ref(),
         Some(&req.validator),
+        state.api_pq_authority.as_ref(),
+        state.api_slh_dsa_authority.as_ref(),
         "POST",
         uri.path(),
     )?;
@@ -567,6 +583,7 @@ pub async fn endorse_succession(
 pub async fn claim_succession(
     State(state): State<AppState>,
     auth: SignedRequest,
+    headers: HeaderMap,
     OriginalUri(uri): OriginalUri,
     Path((identity_hash, successor)): Path<(String, String)>,
 ) -> Result<Json<IdentityRow>, AppError> {
@@ -575,9 +592,13 @@ pub async fn claim_succession(
 
     // The successor must prove ownership of the destination wallet (or the
     // trusted indexer mirrors the on-chain claim).
-    auth.verify_authority_or_wallet(
+    crate::auth::verify_authority_or_wallet_or_pq(
+        &auth,
+        &headers,
         state.api_authority.0.as_ref(),
         Some(&successor),
+        state.api_pq_authority.as_ref(),
+        state.api_slh_dsa_authority.as_ref(),
         "POST",
         uri.path(),
     )?;
@@ -630,6 +651,7 @@ pub async fn claim_succession(
 pub async fn revoke_guardianship(
     State(state): State<AppState>,
     auth: SignedRequest,
+    headers: HeaderMap,
     OriginalUri(uri): OriginalUri,
     Path(identity_hash): Path<String>,
     Json(req): Json<RevokeGuardianship>,
@@ -642,14 +664,24 @@ pub async fn revoke_guardianship(
     // admin revocation must be signed by the trusted API authority. The
     // `is_admin` flag alone is not proof of anything.
     if req.is_admin {
-        let key = state.api_authority.0.ok_or_else(|| {
-            AppError::unauthorized("privileged endpoint: API_AUTHORITY_PUBKEY not configured")
-        })?;
-        auth.verify(&key, "POST", uri.path())?;
+        crate::auth::verify_authority_or_wallet_or_pq(
+            &auth,
+            &headers,
+            state.api_authority.0.as_ref(),
+            None,
+            state.api_pq_authority.as_ref(),
+            state.api_slh_dsa_authority.as_ref(),
+            "POST",
+            uri.path(),
+        )?;
     } else {
-        auth.verify_authority_or_wallet(
+        crate::auth::verify_authority_or_wallet_or_pq(
+            &auth,
+            &headers,
             state.api_authority.0.as_ref(),
             Some(&req.revoked_by),
+            state.api_pq_authority.as_ref(),
+            state.api_slh_dsa_authority.as_ref(),
             "POST",
             uri.path(),
         )?;

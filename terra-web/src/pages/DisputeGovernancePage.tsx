@@ -98,8 +98,43 @@ export default function DisputeGovernancePage() {
   }, [t])
 
   useEffect(() => {
-    loadDisputes()
-  }, [loadDisputes])
+    let cancelled = false
+    ;(async () => {
+      setLoading(true)
+      setError(null)
+      try {
+        const list = await api.listDisputes()
+        if (!cancelled) {
+          setDisputes(list.map((d) => ({
+            id: d.id,
+            parcelId: d.parcel_id,
+            filedBy: d.filed_by,
+            caseHash: d.case_hash,
+            status: d.status as DisputeCardData['status'],
+            required: d.required,
+            count: d.count,
+            validators: d.validators,
+            filedAt: d.filed_at,
+            frozenAt: d.frozen_at,
+            adjudicatedAt: d.adjudicated_at,
+            outcome: d.outcome,
+            newOwner: d.new_owner,
+          })))
+        }
+      } catch (err) {
+        if (!cancelled) {
+          if (err instanceof Error) {
+            setError(err.message.includes('404') ? t('noDisputes') : err.message)
+          } else {
+            setError(t('errUnknown'))
+          }
+        }
+      } finally {
+        if (!cancelled) setLoading(false)
+      }
+    })()
+    return () => { cancelled = true }
+  }, [t])
 
   // ---- Tally-style quorum progress: % of required endorsements met ----
   const quorumPct = (d: DisputeCardData): number => {

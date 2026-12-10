@@ -1,9 +1,11 @@
 use std::path::{Path, PathBuf};
 
+use aes_gcm::{Aes256Gcm, KeyInit, Nonce, aead::Aead};
 use anyhow::{Context, Result};
 use hmac::Mac;
 use reqwest::multipart;
 use sha2::{Digest, Sha256};
+use terra_crypto::{KeyEncapsulation, MlKem768Kem};
 
 // ---------------------------------------------------------------------------
 // ---------------------------------------------------------------------------
@@ -238,7 +240,12 @@ impl StorageBackend {
                 Box::pin(s3.store_content_addressed(content_type, data)).await?;
                 Ok(StoredArtifact {
                     content_hash,
-                    storage_ref: format!("content/sha256/{}/{}/{}", &hex::encode(content_hash)[..2], &hex::encode(content_hash)[2..4], hex::encode(content_hash)),
+                    storage_ref: format!(
+                        "content/sha256/{}/{}/{}",
+                        &hex::encode(content_hash)[..2],
+                        &hex::encode(content_hash)[2..4],
+                        hex::encode(content_hash)
+                    ),
                     size_bytes: data.len() as u64,
                     backend_name: self.backend_name().to_string(),
                 })
@@ -315,6 +322,190 @@ impl StorageBackend {
             }
         }
     }
+
+    /// Load raw bytes and decrypt with ML-KEM-768 + AES-256-GCM hybrid.
+    /// Returns `Ok(None)` when the ref no longer resolves.
+    pub async fn load_encrypted(
+        &self,
+        storage_ref: &str,
+        ml_kem_secret_key: &[u8],
+    ) -> Result<Option<Vec<u8>>> {
+        let encrypted = self.load(storage_ref).await?;
+        let Some(encrypted) = encrypted else {
+            return Ok(None);
+        };
+        let payload: EncryptedPayload =
+            serde_json::from_slice(&encrypted).context("deserializing encrypted payload")?;
+        let plaintext =
+            decrypt_with_ml_kem(ml_kem_secret_key, &payload).context("decrypting payload")?;
+        Ok(Some(plaintext))
+    }
+
+    /// Store `plaintext` encrypted with ML-KEM-768 key encapsulation +
+    /// AES-256-GCM hybrid encryption. `randomness` must be 32 fresh CSPRNG
+    /// bytes; the caller is responsible for providing them.
+    pub async fn store_encrypted(
+        &self,
+        filename: &str,
+        content_type: &str,
+        ml_kem_public_key: &[u8],
+        randomness: &[u8; 32],
+        plaintext: &[u8],
+    ) -> Result<StoredArtifact> {
+        let payload = encrypt_with_ml_kem(ml_kem_public_key, randomness, plaintext)
+            .context("ML-KEM hybrid encryption failed")?;
+        let serialized = serde_json::to_vec(&payload).context("serializing encrypted payload")?;
+        let content_hash: [u8; 32] = Sha256::digest(&serialized).into();
+
+        match self {
+            StorageBackend::Local { root } => {
+                let storage_ref = store_local(root, filename, content_type, &serialized).await?;
+                Ok(StoredArtifact {
+                    content_hash,
+                    storage_ref,
+                    size_bytes: serialized.len() as u64,
+                    backend_name: self.backend_name().to_string(),
+                })
+            }
+            StorageBackend::Ipfs {
+                api_url,
+                gateway_url,
+            } => {
+                let (storage_ref, size_bytes) = store_ipfs(
+                    api_url,
+                    gateway_url.as_deref(),
+                    filename,
+                    content_type,
+                    &serialized,
+                )
+                .await?;
+                Ok(StoredArtifact {
+                    content_hash,
+                    storage_ref,
+                    size_bytes,
+                    backend_name: self.backend_name().to_string(),
+                })
+            }
+            StorageBackend::S3 {
+                bucket,
+                region,
+                endpoint,
+                access_key,
+                secret_key,
+            } => {
+                let hex = hex::encode(content_hash);
+                let storage_ref = format!("content/sha256/{}/{}/{}", &hex[..2], &hex[2..4], hex);
+                let s3_key = storage_ref.clone();
+                let (_stored_ref, size_bytes) = store_s3(
+                    bucket,
+                    region,
+                    endpoint,
+                    access_key,
+                    secret_key,
+                    &s3_key,
+                    content_type,
+                    &serialized,
+                )
+                .await?;
+                Ok(StoredArtifact {
+                    content_hash,
+                    storage_ref: _stored_ref,
+                    size_bytes,
+                    backend_name: self.backend_name().to_string(),
+                })
+            }
+            StorageBackend::Hybrid { ipfs, s3 } => {
+                let hex = hex::encode(content_hash);
+                let _storage_ref = format!("content/sha256/{}/{}/{}", &hex[..2], &hex[2..4], hex);
+
+                let ipfs_ref = ipfs
+                    .store_content_addressed("artifact", &serialized)
+                    .await?;
+                let _s3_ref = s3.store_content_addressed("artifact", &serialized).await?;
+
+                Ok(StoredArtifact {
+                    content_hash,
+                    storage_ref: ipfs_ref.storage_ref,
+                    size_bytes: serialized.len() as u64,
+                    backend_name: self.backend_name().to_string(),
+                })
+            }
+        }
+    }
+}
+
+/// ML-KEM-768 + AES-256-GCM hybrid envelope for confidential storage.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub struct EncryptedPayload {
+    /// ML-KEM-768 ciphertext (encapsulation of a random session key).
+    pub kem_ciphertext: Vec<u8>,
+    /// AES-GCM nonce (12 bytes).
+    pub nonce: Vec<u8>,
+    /// AES-256-GCM ciphertext (encrypted payload).
+    pub ciphertext: Vec<u8>,
+}
+
+/// Encrypt `plaintext` using ML-KEM-768 key encapsulation + AES-256-GCM.
+/// The `ml_kem_public_key` must be 1184 bytes. `randomness` must be 32 fresh
+/// CSPRNG bytes.
+pub fn encrypt_with_ml_kem(
+    ml_kem_public_key: &[u8],
+    randomness: &[u8; 32],
+    plaintext: &[u8],
+) -> Result<EncryptedPayload> {
+    let kem = MlKem768Kem;
+    let (kem_ciphertext, shared_secret) = kem
+        .encapsulate(ml_kem_public_key, randomness)
+        .context("ML-KEM encapsulation failed")?;
+
+    // Derive AES-256 key from shared secret via SHA-256.
+    let mut hasher = Sha256::new();
+    hasher.update(&shared_secret);
+    let key_bytes: [u8; 32] = hasher.finalize().into();
+
+    let cipher = Aes256Gcm::new_from_slice(&key_bytes).context("AES-256-GCM key setup failed")?;
+
+    let nonce_bytes: [u8; 12] = randomness[..12]
+        .try_into()
+        .context("nonce slice conversion")?;
+    let nonce = Nonce::from_slice(&nonce_bytes);
+
+    let ciphertext = cipher
+        .encrypt(nonce, plaintext)
+        .map_err(|e| anyhow::anyhow!("AES-256-GCM encryption failed: {e:?}"))?;
+
+    Ok(EncryptedPayload {
+        kem_ciphertext,
+        nonce: nonce.to_vec(),
+        ciphertext,
+    })
+}
+
+/// Decrypt an `EncryptedPayload` using ML-KEM-768 decapsulation +
+/// AES-256-GCM. The `ml_kem_secret_key` must be 64 bytes (seed) or
+/// 2400 bytes (expanded).
+pub fn decrypt_with_ml_kem(
+    ml_kem_secret_key: &[u8],
+    payload: &EncryptedPayload,
+) -> Result<Vec<u8>> {
+    let kem = MlKem768Kem;
+    let shared_secret = kem
+        .decapsulate(ml_kem_secret_key, &payload.kem_ciphertext)
+        .context("ML-KEM decapsulation failed")?;
+
+    let mut hasher = Sha256::new();
+    hasher.update(&shared_secret);
+    let key_bytes: [u8; 32] = hasher.finalize().into();
+
+    let cipher = Aes256Gcm::new_from_slice(&key_bytes).context("AES-256-GCM key setup failed")?;
+
+    let nonce = Nonce::from_slice(&payload.nonce);
+
+    let plaintext = cipher
+        .decrypt(nonce, payload.ciphertext.as_slice())
+        .map_err(|e| anyhow::anyhow!("AES-256-GCM decryption failed: {e:?}"))?;
+
+    Ok(plaintext)
 }
 
 pub struct StoredArtifact {
@@ -495,7 +686,7 @@ async fn load_ipfs(
 
 fn hmac_sha256(key: &[u8], data: &[u8]) -> Vec<u8> {
     type HmacSha256 = hmac::Hmac<Sha256>;
-    let mut mac = HmacSha256::new_from_slice(key).expect("HMAC key length");
+    let mut mac = <HmacSha256 as hmac::Mac>::new_from_slice(key).expect("HMAC key length");
     mac.update(data);
     mac.finalize().into_bytes().to_vec()
 }

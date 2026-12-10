@@ -5,6 +5,8 @@ mod error;
 mod geoutil;
 mod indexer;
 mod indexer_decoders;
+mod pq_root;
+mod privacy;
 mod routes;
 mod state;
 mod storage;
@@ -93,6 +95,8 @@ async fn main() -> Result<()> {
         pool,
         geo,
         api_authority: auth::ApiAuthority(config.api_authority_pubkey),
+        api_pq_authority: config.api_pq_authority_pubkey,
+        api_slh_dsa_authority: config.api_slh_dsa_authority_pubkey,
         vrf_oracle_pubkey: config.vrf_oracle_pubkey,
         storage,
         zk,
@@ -171,6 +175,8 @@ async fn main() -> Result<()> {
     Ok(())
 }
 
+use axum::body::Body;
+use axum::http::Request as HttpRequest;
 /// Security response headers applied to every API response (Sprint 012).
 ///
 /// Defense-in-depth on the unauthenticated mirror: browsers must not be able to
@@ -179,8 +185,6 @@ async fn main() -> Result<()> {
 /// the product does not use (`Permissions-Policy`). The API surface is JSON-only
 /// (plus multipart evidence/OSM ingest), so no Content-Security-Policy applies.
 use sha2::{Digest, Sha256};
-use axum::body::Body;
-use axum::http::Request as HttpRequest;
 
 async fn body_hash_guard(req: HttpRequest<Body>, next: Next) -> Response {
     let (parts, body) = req.into_parts();
@@ -188,13 +192,18 @@ async fn body_hash_guard(req: HttpRequest<Body>, next: Next) -> Response {
         Ok(b) => b,
         Err(_) => return StatusCode::BAD_REQUEST.into_response(),
     };
-    if let Some(hdr) = parts.headers.get("x-body-hash").and_then(|v| v.to_str().ok()) {
+    if let Some(hdr) = parts
+        .headers
+        .get("x-body-hash")
+        .and_then(|v| v.to_str().ok())
+    {
         let actual = format!("{:x}", Sha256::digest(&bytes));
         if hdr != actual {
             return StatusCode::BAD_REQUEST.into_response();
         }
     }
-    next.run(HttpRequest::from_parts(parts, Body::from(bytes))).await
+    next.run(HttpRequest::from_parts(parts, Body::from(bytes)))
+        .await
 }
 
 async fn security_headers(req: Request, next: Next) -> Response {
@@ -287,6 +296,8 @@ mod tests {
             pool,
             geo: None,
             api_authority: ApiAuthority(None),
+            api_pq_authority: None,
+            api_slh_dsa_authority: None,
             vrf_oracle_pubkey: None,
             storage: Arc::new(StorageBackend::Local {
                 root: std::path::PathBuf::from("/tmp/terra-test"),
