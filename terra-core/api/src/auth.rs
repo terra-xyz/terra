@@ -203,6 +203,24 @@ impl PqSignedRequest {
     }
 }
 
+/// Verify a PQ signed request against the ML-DSA-65 authority public key.
+///
+/// Returns `Ok(())` when the signature is valid and registered in the PQ
+/// replay cache. Returns `Err` when the PQ authority is not configured or the
+/// signature fails verification (fail-closed).
+pub fn verify_pq_authority(
+    req: &PqSignedRequest,
+    pq_authority: Option<&Vec<u8>>,
+    method: &str,
+    path: &str,
+) -> Result<(), AppError> {
+    let Some(pubkey) = pq_authority else {
+        return Err(AppError::unauthorized("PQ authority not configured"));
+    };
+    let verifier = MlDsa65Verifier;
+    req.verify(&verifier, pubkey, method, path)
+}
+
 impl<S> FromRequestParts<S> for PqSignedRequest
 where
     S: Send + Sync,

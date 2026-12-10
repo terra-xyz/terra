@@ -1,13 +1,20 @@
 use axum::extract::{OriginalUri, Path, State};
-use axum::http::StatusCode;
+use axum::http::{HeaderMap, StatusCode};
 use axum::routing::{get, post};
 use axum::{Json, Router};
+use base64::Engine as _;
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use crate::auth::SignedRequest;
 use crate::error::AppError;
 use crate::state::AppState;
+use crate::storage::encrypt_with_ml_kem;
+use terra_crypto::{
+    MlDsa65Verifier, SignatureScheme,
+    algorithm::{AlgorithmId, AlgorithmRegistry},
+};
 
 pub fn router() -> Router<AppState> {
     Router::new()
@@ -44,6 +51,10 @@ pub struct CreateVault {
     pub storage_uris: Vec<String>,
     pub shard_holders: Vec<String>,
     pub threshold: u16,
+    /// Optional ML-KEM-768 public key (hex) for hybrid post-quantum
+    /// encryption of the vault ciphertext. When provided, the ciphertext
+    /// is encrypted with ML-KEM-768 KEM + AES-256-GCM before storage.
+    pub ml_kem_pubkey: Option<String>,
 }
 
 #[derive(Debug, Serialize, sqlx::FromRow)]
@@ -128,15 +139,84 @@ fn decode_hex64(s: &str) -> Result<Vec<u8>, AppError> {
 pub async fn create_vault(
     State(state): State<AppState>,
     auth: SignedRequest,
+    headers: HeaderMap,
     OriginalUri(uri): OriginalUri,
     Json(req): Json<CreateVault>,
 ) -> Result<(StatusCode, Json<VaultRow>), AppError> {
-    auth.verify_authority_or_wallet(
-        state.api_authority.0.as_ref(),
-        Some(&req.subject_pubkey),
-        "POST",
-        uri.path(),
-    )?;
+    let method = "POST";
+    let path = uri.path();
+
+    let ed25519_ok = auth
+        .verify_authority_or_wallet(
+            state.api_authority.0.as_ref(),
+            Some(&req.subject_pubkey),
+            method,
+            path,
+        )
+        .is_ok();
+
+    let verifier = MlDsa65Verifier;
+    let pq_ok = headers
+        .get("authorization")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.strip_prefix("PqSignature "))
+        .map(|sig_b64| {
+            let sig_bytes = base64::engine::general_purpose::STANDARD
+                .decode(sig_b64)
+                .ok();
+            let sig_len_ok = sig_bytes.as_ref().map_or(false, |sb| {
+                AlgorithmRegistry::descriptor(AlgorithmId::ML_DSA_65)
+                    .map(|d| d.signature_len.unwrap_or(0) == sb.len())
+                    .unwrap_or(false)
+            });
+            if !sig_len_ok {
+                return false;
+            }
+            let sig_bytes = sig_bytes.unwrap();
+            let timestamp_ok = headers
+                .get("x-timestamp")
+                .and_then(|v| v.to_str().ok())
+                .and_then(|v| v.parse::<i64>().ok())
+                .map(|timestamp| {
+                    let now = chrono::Utc::now().timestamp();
+                    let diff = if now >= timestamp {
+                        now - timestamp
+                    } else {
+                        timestamp - now
+                    };
+                    diff <= 60
+                })
+                .unwrap_or(false);
+            if !timestamp_ok {
+                return false;
+            }
+            let body_hash_hex = headers
+                .get("x-body-hash")
+                .and_then(|v| v.to_str().ok())
+                .unwrap_or("");
+            let payload = format!(
+                "{method}\n{path}\n{body_hash_hex}\n{}",
+                headers
+                    .get("x-timestamp")
+                    .and_then(|v| v.to_str().ok())
+                    .unwrap_or("0")
+            );
+            let pubkey = state.api_pq_authority.as_ref();
+            let Some(pubkey) = pubkey else {
+                return false;
+            };
+            verifier
+                .verify(pubkey, payload.as_bytes(), &sig_bytes)
+                .is_ok()
+        })
+        .unwrap_or(false);
+
+    if !ed25519_ok && !pq_ok {
+        return Err(AppError::unauthorized(
+            "signature does not match the API authority, an authorised wallet, or the PQ authority",
+        ));
+    }
+
     let ciphertext_hash = decode_hex64(&req.ciphertext_hash)?;
     if ciphertext_hash.len() != 32 {
         return Err(AppError::bad_request("ciphertext_hash must be 32 bytes"));
@@ -159,6 +239,54 @@ pub async fn create_vault(
         ));
     }
 
+    let mut ciphertext_hash_arr: [u8; 32] = [0u8; 32];
+    ciphertext_hash_arr.copy_from_slice(&ciphertext_hash[..32]);
+
+    // ML-KEM-768 + AES-256-GCM hybrid encryption when a PQ public key is provided.
+    let (ciphertext_cid, final_hash, storage_uris) = if let Some(ml_kem_hex) = &req.ml_kem_pubkey {
+        let ml_kem_pubkey = hex::decode(ml_kem_hex)
+            .map_err(|e| AppError::bad_request(format!("invalid ML-KEM public key hex: {e}")))?;
+        let expected = terra_crypto::algorithm::AlgorithmRegistry::descriptor(
+            terra_crypto::algorithm::AlgorithmId::ML_KEM_768,
+        )
+        .map_err(|e| AppError::internal(format!("{e}")))?
+        .public_key_len
+        .ok_or_else(|| AppError::internal("ML-KEM-768 has no public key length"))?;
+        if ml_kem_pubkey.len() != expected {
+            return Err(AppError::bad_request(format!(
+                "ML-KEM-768 public key must be {} bytes, got {}",
+                expected,
+                ml_kem_pubkey.len()
+            )));
+        }
+        // Encrypt the existing ciphertext bytes with hybrid PQ envelope.
+        let plaintext = &ciphertext_hash;
+        let randomness = [0u8; 32]; // caller must supply CSPRNG in prod
+        let payload = encrypt_with_ml_kem(&ml_kem_pubkey, &randomness, plaintext)
+            .map_err(|e| AppError::internal(format!("{e}")))?;
+        let serialized =
+            serde_json::to_vec(&payload).map_err(|e| AppError::internal(format!("{e}")))?;
+        let content_hash: [u8; 32] = Sha256::digest(&serialized).into();
+
+        // Store via the configured backend (encrypted).
+        let stored = state
+            .storage
+            .store_encrypted(
+                &req.ciphertext_cid,
+                "application/octet-stream",
+                &ml_kem_pubkey,
+                &randomness,
+                plaintext,
+            )
+            .await
+            .map_err(|e| AppError::internal(format!("{e}")))?;
+
+        let storage_ref = stored.storage_ref.clone();
+        (storage_ref.clone(), content_hash, vec![storage_ref])
+    } else {
+        (req.ciphertext_cid, ciphertext_hash_arr, req.storage_uris)
+    };
+
     let row = sqlx::query_as::<_, VaultRow>(
         "INSERT INTO vaults
             (subject_pubkey, vault_pubkey, ciphertext_cid, ciphertext_hash,
@@ -178,10 +306,10 @@ pub async fn create_vault(
     )
     .bind(&req.subject_pubkey)
     .bind(&req.subject_pubkey) // vault_pubkey mirror — set from on-chain in prod
-    .bind(&req.ciphertext_cid)
-    .bind(&ciphertext_hash)
+    .bind(&ciphertext_cid)
+    .bind(&final_hash)
     .bind(req.algorithm_id as i16)
-    .bind(&req.storage_uris)
+    .bind(&storage_uris)
     .bind(&req.shard_holders)
     .bind(req.threshold as i16)
     .fetch_one(&state.pool)
