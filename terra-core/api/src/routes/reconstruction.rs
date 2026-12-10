@@ -9,7 +9,7 @@
 //! through EvidenceManifest artifacts.
 
 use axum::extract::{Path, Query, State};
-use axum::http::StatusCode;
+use axum::http::{HeaderMap, StatusCode};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
@@ -181,13 +181,19 @@ pub async fn list_capture_sessions(
 pub async fn create_reconstruction_job(
     State(state): State<AppState>,
     auth: SignedRequest,
+    headers: HeaderMap,
     Json(input): Json<NewReconstructionJob>,
 ) -> Result<(StatusCode, Json<ReconstructionJob>), AppError> {
-    // Ed25519 signature verification — fail-closed when authority is not configured.
-    let key = state.api_authority.0.ok_or_else(|| {
-        AppError::unauthorized("privileged endpoint: API_AUTHORITY_PUBKEY not configured")
-    })?;
-    auth.verify(&key, "POST", "/api/v1/reconstruction/jobs")?;
+    crate::auth::verify_authority_or_wallet_or_pq(
+        &auth,
+        &headers,
+        state.api_authority.0.as_ref(),
+        None,
+        state.api_pq_authority.as_ref(),
+        state.api_slh_dsa_authority.as_ref(),
+        "POST",
+        "/api/v1/reconstruction/jobs",
+    )?;
     // Session must exist (foreign key would also catch this, but a clear 404
     // beats a database error surface).
     let exists: Option<String> =
@@ -659,17 +665,20 @@ pub async fn lease_reconstruction_job(
 pub async fn job_progress(
     State(state): State<AppState>,
     auth: SignedRequest,
+    headers: HeaderMap,
     Path(id): Path<String>,
     Json(input): Json<ProgressInput>,
 ) -> Result<Json<ReconstructionJob>, AppError> {
-    // Ed25519 signature verification — fail-closed when authority is not configured.
-    let key = state.api_authority.0.ok_or_else(|| {
-        AppError::unauthorized("privileged endpoint: API_AUTHORITY_PUBKEY not configured")
-    })?;
-    auth.verify(
-        &key,
+    let path = format!("/api/v1/reconstruction/jobs/{id}/progress");
+    crate::auth::verify_authority_or_wallet_or_pq(
+        &auth,
+        &headers,
+        state.api_authority.0.as_ref(),
+        None,
+        state.api_pq_authority.as_ref(),
+        state.api_slh_dsa_authority.as_ref(),
         "POST",
-        &format!("/api/v1/reconstruction/jobs/{id}/progress"),
+        &path,
     )?;
     if !(0.0..=1.0).contains(&input.progress) {
         return Err(AppError::bad_request("progress must be within 0.0..=1.0"));
@@ -963,17 +972,20 @@ pub async fn get_job_draft(
 pub async fn draft_anchor_confirmed(
     State(state): State<AppState>,
     auth: SignedRequest,
+    headers: HeaderMap,
     Path(id): Path<String>,
     Json(input): Json<AnchorConfirmedInput>,
 ) -> Result<Json<GeometryDraft>, AppError> {
-    // Ed25519 signature verification — fail-closed when authority is not configured.
-    let key = state.api_authority.0.ok_or_else(|| {
-        AppError::unauthorized("privileged endpoint: API_AUTHORITY_PUBKEY not configured")
-    })?;
-    auth.verify(
-        &key,
+    let path = format!("/api/v1/reconstruction/drafts/{id}/anchor");
+    crate::auth::verify_authority_or_wallet_or_pq(
+        &auth,
+        &headers,
+        state.api_authority.0.as_ref(),
+        None,
+        state.api_pq_authority.as_ref(),
+        state.api_slh_dsa_authority.as_ref(),
         "POST",
-        &format!("/api/v1/reconstruction/drafts/{id}/anchor"),
+        &path,
     )?;
     if input.signature.trim().is_empty() {
         return Err(AppError::bad_request("signature must not be empty"));

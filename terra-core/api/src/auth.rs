@@ -1,13 +1,13 @@
 use crate::error::AppError;
 use axum::extract::FromRequestParts;
-use axum::http::StatusCode;
 use axum::http::request::Parts;
+use axum::http::{HeaderMap, StatusCode};
 use ed25519_dalek::{Signature, Verifier, VerifyingKey};
 use std::collections::HashSet;
 use std::convert::Infallible;
 use std::sync::Mutex;
 use terra_crypto::{
-    MlDsa65Verifier,
+    MlDsa65Verifier, SlhDsaSha2_256sVerifier,
     algorithm::{AlgorithmId, AlgorithmRegistry},
     signature::SignatureScheme,
 };
@@ -24,11 +24,6 @@ pub use axum::http::request::Parts as RequestParts;
 pub struct ApiAuthority(pub Option<VerifyingKey>);
 
 /// Post-quantum authority key loaded from `API_PQ_AUTHORITY_PUBKEY` env var.
-/// ML-DSA-65 (FIPS 204, NIST category 3) public key, base58-encoded.
-/// When `None`, PQ privileged endpoints reject all requests (fail-closed).
-#[derive(Clone, Debug, Default)]
-pub struct PqApiAuthority(pub Option<Vec<u8>>);
-
 /// Parsed and verified Ed25519-signed request.
 ///
 /// Expected `Authorization` header format:
@@ -169,12 +164,12 @@ pub struct PqSignedRequest {
 }
 
 impl PqSignedRequest {
-    /// Verify the signature against the ML-DSA-65 authority verifier and the
-    /// expected authority public key. On success, registers the signature in
-    /// the replay cache so it cannot be reused.
-    pub fn verify(
+    /// Verify the signature against a PQ authority verifier and the expected
+    /// authority public key. On success, registers the signature in the replay
+    /// cache so it cannot be reused.
+    pub fn verify<V: SignatureScheme>(
         &self,
-        verifier: &MlDsa65Verifier,
+        verifier: &V,
         expected_pubkey: &[u8],
         method: &str,
         path: &str,
@@ -218,6 +213,119 @@ pub fn verify_pq_authority(
         return Err(AppError::unauthorized("PQ authority not configured"));
     };
     let verifier = MlDsa65Verifier;
+    req.verify(&verifier, pubkey, method, path)
+}
+
+/// Parse PQ-signed headers (`Authorization: PqSignature <b64>`, `x-timestamp`,
+/// `x-body-hash`) and verify against the ML-DSA-65 authority public key.
+/// Returns `true` when the signature is valid and registered in the replay
+/// cache; `false` when headers are missing, malformed, or verification fails.
+pub fn verify_pq_from_headers(
+    headers: &HeaderMap,
+    pq_authority: Option<&Vec<u8>>,
+    slh_dsa_authority: Option<&Vec<u8>>,
+    method: &str,
+    path: &str,
+) -> bool {
+    let Some(sig_b64) = headers
+        .get("authorization")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.strip_prefix("PqSignature "))
+    else {
+        return false;
+    };
+    let Ok(sig_bytes) = base64::engine::general_purpose::STANDARD.decode(sig_b64) else {
+        return false;
+    };
+    let Some(timestamp) = headers
+        .get("x-timestamp")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.parse::<i64>().ok())
+    else {
+        return false;
+    };
+    let Some(body_hash_hex) = headers.get("x-body-hash").and_then(|v| v.to_str().ok()) else {
+        return false;
+    };
+    let req = PqSignedRequest {
+        signature: sig_bytes,
+        timestamp,
+        body_hash_hex: body_hash_hex.to_string(),
+    };
+    // Try ML-DSA-65 first (cheaper, day-to-day PQ), then SLH-DSA as the
+    // irreversible root-of-trust anchor for epoch checkpoints / keyset commits.
+    verify_pq_authority(&req, pq_authority, method, path).is_ok()
+        || verify_slh_dsa_authority(&req, slh_dsa_authority, method, path).is_ok()
+}
+
+/// Accept an Ed25519 authority/wallet signature **or** a post-quantum
+/// ML-DSA-65 / SLH-DSA signature from the configured authority keys.
+///
+/// This is the shared gate for privileged mirror mutations: classical callers
+/// keep working during migration, while PQ-only operators can already sign the
+/// same request with ML-DSA-65 (day-to-day) or SLH-DSA-SHA2-256s (root of trust).
+#[allow(clippy::too_many_arguments)]
+pub fn verify_authority_or_wallet_or_pq(
+    auth: &SignedRequest,
+    headers: &HeaderMap,
+    authority: Option<&ed25519_dalek::VerifyingKey>,
+    wallet_b58: Option<&str>,
+    pq_authority: Option<&Vec<u8>>,
+    slh_dsa_authority: Option<&Vec<u8>>,
+    method: &str,
+    path: &str,
+) -> Result<(), AppError> {
+    if auth
+        .verify_authority_or_wallet(authority, wallet_b58, method, path)
+        .is_ok()
+    {
+        return Ok(());
+    }
+    if verify_pq_from_headers(headers, pq_authority, slh_dsa_authority, method, path) {
+        return Ok(());
+    }
+    Err(AppError::unauthorized(
+        "signature does not match the API authority, an authorised wallet, or the PQ authority",
+    ))
+}
+
+/// Multi-wallet variant of [`verify_authority_or_wallet_or_pq`].
+#[allow(clippy::too_many_arguments)]
+pub fn verify_authority_or_any_wallet_or_pq(
+    auth: &SignedRequest,
+    headers: &HeaderMap,
+    authority: Option<&ed25519_dalek::VerifyingKey>,
+    wallets: &[&str],
+    pq_authority: Option<&Vec<u8>>,
+    slh_dsa_authority: Option<&Vec<u8>>,
+    method: &str,
+    path: &str,
+) -> Result<(), AppError> {
+    if auth
+        .verify_authority_or_any_wallet(authority, wallets, method, path)
+        .is_ok()
+    {
+        return Ok(());
+    }
+    if verify_pq_from_headers(headers, pq_authority, slh_dsa_authority, method, path) {
+        return Ok(());
+    }
+    Err(AppError::unauthorized(
+        "signature does not match the API authority, an authorised wallet, or the PQ authority",
+    ))
+}
+
+/// Verify a PQ-signed request against the SLH-DSA-SHA2-256s root-of-trust key.
+pub fn verify_slh_dsa_authority(
+    req: &PqSignedRequest,
+    slh_dsa_authority: Option<&Vec<u8>>,
+    method: &str,
+    path: &str,
+) -> Result<(), AppError> {
+    let Some(pubkey) = slh_dsa_authority else {
+        return Err(AppError::unauthorized("SLH-DSA authority not configured"));
+    };
+    let verifier = SlhDsaSha2_256sVerifier;
     req.verify(&verifier, pubkey, method, path)
 }
 

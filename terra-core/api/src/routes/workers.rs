@@ -10,12 +10,13 @@
 //!   POST   /assignments/{job_id}/complete    mark an assignment complete with resource receipt
 
 use axum::extract::{OriginalUri, Path, Query, State};
+use axum::http::HeaderMap;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::auth::SignedRequest;
+use crate::auth::{SignedRequest, verify_pq_from_headers};
 use crate::error::AppError;
 use crate::state::AppState;
 
@@ -244,10 +245,27 @@ pub async fn update_worker(
 pub async fn heartbeat_worker(
     State(state): State<AppState>,
     auth: SignedRequest,
+    headers: HeaderMap,
     OriginalUri(uri): OriginalUri,
     Path(id): Path<Uuid>,
 ) -> Result<Json<WorkerRow>, AppError> {
-    auth.verify_authority_or_wallet(state.api_authority.0.as_ref(), None, "POST", uri.path())?;
+    let method = "POST";
+    let path = uri.path();
+    let ed25519_ok = auth
+        .verify_authority_or_wallet(state.api_authority.0.as_ref(), None, method, path)
+        .is_ok();
+    let pq_ok = verify_pq_from_headers(
+        &headers,
+        state.api_pq_authority.as_ref(),
+        state.api_slh_dsa_authority.as_ref(),
+        method,
+        path,
+    );
+    if !ed25519_ok && !pq_ok {
+        return Err(AppError::unauthorized(
+            "signature does not match the API authority, an authorised wallet, or the PQ authority",
+        ));
+    }
     let row = sqlx::query_as::<_, WorkerRow>(
         r#"
         UPDATE worker_registrations
@@ -272,10 +290,27 @@ pub async fn heartbeat_worker(
 pub async fn reap_stale_workers(
     State(state): State<AppState>,
     auth: SignedRequest,
+    headers: HeaderMap,
     OriginalUri(uri): OriginalUri,
     Query(params): Query<StaleWorkerParams>,
 ) -> Result<Json<serde_json::Value>, AppError> {
-    auth.verify_authority_or_wallet(state.api_authority.0.as_ref(), None, "POST", uri.path())?;
+    let method = "POST";
+    let path = uri.path();
+    let ed25519_ok = auth
+        .verify_authority_or_wallet(state.api_authority.0.as_ref(), None, method, path)
+        .is_ok();
+    let pq_ok = verify_pq_from_headers(
+        &headers,
+        state.api_pq_authority.as_ref(),
+        state.api_slh_dsa_authority.as_ref(),
+        method,
+        path,
+    );
+    if !ed25519_ok && !pq_ok {
+        return Err(AppError::unauthorized(
+            "signature does not match the API authority, an authorised wallet, or the PQ authority",
+        ));
+    }
     let stale_minutes: i64 = params.minutes.unwrap_or(30);
     let result = sqlx::query(
         r#"
@@ -328,6 +363,7 @@ pub async fn list_worker_assignments(
 pub async fn complete_assignment(
     State(state): State<AppState>,
     auth: SignedRequest,
+    headers: HeaderMap,
     Path(job_id): Path<String>,
     Json(req): Json<CompleteAssignmentRequest>,
 ) -> Result<Json<AssignmentRow>, AppError> {
@@ -335,7 +371,21 @@ pub async fn complete_assignment(
     let key = state.api_authority.0.ok_or_else(|| {
         AppError::unauthorized("privileged endpoint: API_AUTHORITY_PUBKEY not configured")
     })?;
-    auth.verify(&key, "POST", &format!("/assignments/{job_id}/complete"))?;
+    let method = "POST";
+    let path = &format!("/assignments/{job_id}/complete");
+    let ed25519_ok = auth.verify(&key, method, path).is_ok();
+    let pq_ok = verify_pq_from_headers(
+        &headers,
+        state.api_pq_authority.as_ref(),
+        state.api_slh_dsa_authority.as_ref(),
+        method,
+        path,
+    );
+    if !ed25519_ok && !pq_ok {
+        return Err(AppError::unauthorized(
+            "signature does not match the API authority, an authorised wallet, or the PQ authority",
+        ));
+    }
 
     // Validate the resource receipt if one was provided, before writing.
     if let Some(ref receipt) = req.resource_receipt {

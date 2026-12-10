@@ -25,6 +25,7 @@
 //! address, the proof still stands and can be honoured over another rail.
 
 use axum::extract::{Path, State};
+use axum::http::HeaderMap;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
@@ -273,13 +274,19 @@ async fn fetch_asset(
 pub async fn close_epoch(
     State(state): State<AppState>,
     auth: SignedRequest,
+    headers: HeaderMap,
     Json(req): Json<CloseEpochRequest>,
 ) -> Result<(axum::http::StatusCode, Json<CloseEpochResponse>), AppError> {
-    let key = state
-        .api_authority
-        .0
-        .ok_or_else(|| AppError::unauthorized("API authority not configured"))?;
-    auth.verify(&key, "POST", "/api/v1/providers/settlement/epochs")?;
+    crate::auth::verify_authority_or_wallet_or_pq(
+        &auth,
+        &headers,
+        state.api_authority.0.as_ref(),
+        None,
+        state.api_pq_authority.as_ref(),
+        state.api_slh_dsa_authority.as_ref(),
+        "POST",
+        "/api/v1/providers/settlement/epochs",
+    )?;
 
     let response = close_epoch_inner(
         &state,
@@ -791,6 +798,7 @@ mod tests {
             geo: None,
             api_authority: ApiAuthority(None),
             api_pq_authority: None,
+            api_slh_dsa_authority: None,
             vrf_oracle_pubkey: None,
             storage: Arc::new(StorageBackend::Local {
                 root: dir.path().to_path_buf(),

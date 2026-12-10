@@ -558,6 +558,7 @@ mod tests {
             geo: None,
             api_authority: ApiAuthority(None),
             api_pq_authority: None,
+            api_slh_dsa_authority: None,
             vrf_oracle_pubkey: None,
             storage: Arc::new(StorageBackend::Local {
                 root: std::path::PathBuf::from("/tmp/terra-test-evidence"),
@@ -759,6 +760,7 @@ mod tests {
             geo: None,
             api_authority: crate::auth::ApiAuthority(None),
             api_pq_authority: None,
+            api_slh_dsa_authority: None,
             vrf_oracle_pubkey: None,
             storage: Arc::new(crate::storage::StorageBackend::Local {
                 root: dir.path().to_path_buf(),

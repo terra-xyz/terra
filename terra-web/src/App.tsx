@@ -21,6 +21,7 @@ const WorkerConsolePage = lazy(() => import('./pages/WorkerConsolePage'))
 const StoriesPage = lazy(() => import('./pages/StoriesPage'))
 const StoryPage = lazy(() => import('./pages/StoryPage'))
 const VerifierPage = lazy(() => import('./pages/VerifierPage'))
+const PqPage = lazy(() => import('./pages/PqPage'))
 
 const TITLES: Record<string, TranslationKey> = {
   '/': 'titleHome',
@@ -37,6 +38,7 @@ const TITLES: Record<string, TranslationKey> = {
   '/story': 'titleStory',
   '/worker': 'titleWorker',
   '/verify': 'titleStatus',
+  '/pq': 'titlePq',
 }
 
 function DocumentTitle() {
@@ -101,6 +103,7 @@ function App() {
               <Route path="/network" element={<NetworkPage />} />
               <Route path="/portfolio" element={<PortfolioPage />} />
               <Route path="/status" element={<StatusPage />} />
+              <Route path="/pq" element={<PqPage />} />
               <Route path="/transactions" element={<TransactionsPage />} />
               <Route path="/console" element={<ProtocolConsolePage />} />
               <Route path="/worker" element={<WorkerConsolePage />} />

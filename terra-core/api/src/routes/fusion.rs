@@ -1,6 +1,7 @@
 use axum::Json;
 use axum::Router;
 use axum::extract::{OriginalUri, Query, State};
+use axum::http::HeaderMap;
 use axum::routing::{get, post};
 use chrono::{DateTime, Utc};
 use geo::LineString;
@@ -8,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sqlx::{Postgres, QueryBuilder};
 
-use crate::auth::SignedRequest;
+use crate::auth::{SignedRequest, verify_pq_from_headers};
 use crate::error::AppError;
 use crate::geoutil::geojson_polygon;
 use crate::state::AppState;
@@ -117,9 +118,26 @@ async fn reachability(
 async fn ingest_osm(
     State(state): State<AppState>,
     auth: SignedRequest,
+    headers: HeaderMap,
     OriginalUri(uri): OriginalUri,
 ) -> Result<Json<Value>, AppError> {
-    auth.verify_authority_or_wallet(state.api_authority.0.as_ref(), None, "POST", uri.path())?;
+    let method = "POST";
+    let path = uri.path();
+    let ed25519_ok = auth
+        .verify_authority_or_wallet(state.api_authority.0.as_ref(), None, method, path)
+        .is_ok();
+    let pq_ok = verify_pq_from_headers(
+        &headers,
+        state.api_pq_authority.as_ref(),
+        state.api_slh_dsa_authority.as_ref(),
+        method,
+        path,
+    );
+    if !ed25519_ok && !pq_ok {
+        return Err(AppError::unauthorized(
+            "signature does not match the API authority, an authorised wallet, or the PQ authority",
+        ));
+    }
     let geo = state
         .geo
         .as_ref()

@@ -1,5 +1,5 @@
 use axum::extract::{OriginalUri, Path, State};
-use axum::http::StatusCode;
+use axum::http::{HeaderMap, StatusCode};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use chrono::{DateTime, Utc};
@@ -177,12 +177,17 @@ async fn get_escrow(
 async fn create_escrow(
     State(state): State<AppState>,
     auth: SignedRequest,
+    headers: HeaderMap,
     OriginalUri(uri): OriginalUri,
     Json(req): Json<CreateEscrowRequest>,
 ) -> Result<(StatusCode, Json<Escrow>), AppError> {
-    auth.verify_authority_or_wallet(
+    crate::auth::verify_authority_or_wallet_or_pq(
+        &auth,
+        &headers,
         state.api_authority.0.as_ref(),
         Some(&req.seller),
+        state.api_pq_authority.as_ref(),
+        state.api_slh_dsa_authority.as_ref(),
         "POST",
         uri.path(),
     )?;
@@ -266,13 +271,18 @@ async fn create_escrow(
 async fn deposit_escrow(
     State(state): State<AppState>,
     auth: SignedRequest,
+    headers: HeaderMap,
     OriginalUri(uri): OriginalUri,
     Path(id): Path<Uuid>,
     Json(req): Json<DepositEscrowRequest>,
 ) -> Result<Json<Escrow>, AppError> {
-    auth.verify_authority_or_wallet(
+    crate::auth::verify_authority_or_wallet_or_pq(
+        &auth,
+        &headers,
         state.api_authority.0.as_ref(),
         Some(&req.buyer),
+        state.api_pq_authority.as_ref(),
+        state.api_slh_dsa_authority.as_ref(),
         "POST",
         uri.path(),
     )?;
@@ -329,13 +339,18 @@ async fn deposit_escrow(
 async fn accept_escrow(
     State(state): State<AppState>,
     auth: SignedRequest,
+    headers: HeaderMap,
     OriginalUri(uri): OriginalUri,
     Path(id): Path<Uuid>,
     Json(req): Json<AcceptEscrowRequest>,
 ) -> Result<Json<Escrow>, AppError> {
-    auth.verify_authority_or_wallet(
+    crate::auth::verify_authority_or_wallet_or_pq(
+        &auth,
+        &headers,
         state.api_authority.0.as_ref(),
         Some(&req.seller),
+        state.api_pq_authority.as_ref(),
+        state.api_slh_dsa_authority.as_ref(),
         "POST",
         uri.path(),
     )?;
@@ -381,6 +396,7 @@ async fn accept_escrow(
 async fn settle_escrow(
     State(state): State<AppState>,
     auth: SignedRequest,
+    headers: HeaderMap,
     OriginalUri(uri): OriginalUri,
     Path(id): Path<Uuid>,
     Json(_req): Json<SettleEscrowRequest>,
@@ -393,9 +409,13 @@ async fn settle_escrow(
         .await?
         .ok_or_else(|| AppError::not_found("escrow not found"))?;
 
-    auth.verify_authority_or_wallet(
+    crate::auth::verify_authority_or_wallet_or_pq(
+        &auth,
+        &headers,
         state.api_authority.0.as_ref(),
         Some(&escrow.buyer),
+        state.api_pq_authority.as_ref(),
+        state.api_slh_dsa_authority.as_ref(),
         "POST",
         uri.path(),
     )?;
@@ -453,6 +473,7 @@ async fn settle_escrow(
 async fn cancel_escrow(
     State(state): State<AppState>,
     auth: SignedRequest,
+    headers: HeaderMap,
     OriginalUri(uri): OriginalUri,
     Path(id): Path<Uuid>,
     Json(req): Json<CancelEscrowRequest>,
@@ -465,9 +486,13 @@ async fn cancel_escrow(
         .await?
         .ok_or_else(|| AppError::not_found("escrow not found"))?;
 
-    auth.verify_authority_or_any_wallet(
+    crate::auth::verify_authority_or_any_wallet_or_pq(
+        &auth,
+        &headers,
         state.api_authority.0.as_ref(),
         &[&escrow.seller, &escrow.buyer],
+        state.api_pq_authority.as_ref(),
+        state.api_slh_dsa_authority.as_ref(),
         "POST",
         uri.path(),
     )?;
@@ -534,13 +559,18 @@ async fn cancel_escrow(
 async fn dispute_escrow(
     State(state): State<AppState>,
     auth: SignedRequest,
+    headers: HeaderMap,
     OriginalUri(uri): OriginalUri,
     Path(id): Path<Uuid>,
     Json(req): Json<DisputeEscrowRequest>,
 ) -> Result<Json<Escrow>, AppError> {
-    auth.verify_authority_or_wallet(
+    crate::auth::verify_authority_or_wallet_or_pq(
+        &auth,
+        &headers,
         state.api_authority.0.as_ref(),
         Some(&req.filer),
+        state.api_pq_authority.as_ref(),
+        state.api_slh_dsa_authority.as_ref(),
         "POST",
         uri.path(),
     )?;
@@ -600,13 +630,18 @@ async fn dispute_escrow(
 async fn expire_escrow(
     State(state): State<AppState>,
     auth: SignedRequest,
+    headers: HeaderMap,
     OriginalUri(uri): OriginalUri,
     Path(id): Path<Uuid>,
     Json(req): Json<ExpireEscrowRequest>,
 ) -> Result<Json<Escrow>, AppError> {
-    auth.verify_authority_or_wallet(
+    crate::auth::verify_authority_or_wallet_or_pq(
+        &auth,
+        &headers,
         state.api_authority.0.as_ref(),
         Some(&req.caller),
+        state.api_pq_authority.as_ref(),
+        state.api_slh_dsa_authority.as_ref(),
         "POST",
         uri.path(),
     )?;

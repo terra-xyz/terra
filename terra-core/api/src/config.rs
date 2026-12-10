@@ -42,6 +42,11 @@ pub struct Config {
     /// When set, PQ-signed requests (`Authorization: PqSignature ...`) are
     /// accepted against this key. When absent, PQ endpoints fail-closed.
     pub api_pq_authority_pubkey: Option<Vec<u8>>,
+    /// SLH-DSA-SHA2-256s public key (hex) for post-quantum root-of-trust
+    /// operations (epoch checkpoints, keyset commitments). This is the
+    /// irreversible hash-based anchor at the top of the PQ key hierarchy.
+    /// When absent, root-of-trust operations fail-closed.
+    pub api_slh_dsa_authority_pubkey: Option<Vec<u8>>,
     /// Maximum accepted request body size in bytes (tower-http limit).
     /// Default 64 MiB: covers multipart OSM ingest (PBF extracts) and photo
     /// evidence uploads; JSON API payloads are far smaller. Override via env.
@@ -105,6 +110,27 @@ impl Config {
             }
             Err(_) => None,
         };
+        let api_slh_dsa_authority_pubkey = match std::env::var("API_SLH_DSA_AUTHORITY_PUBKEY") {
+            Ok(key_hex) => {
+                let bytes = hex::decode(&key_hex)
+                    .context("API_SLH_DSA_AUTHORITY_PUBKEY is not valid hex")?;
+                let expected = terra_crypto::algorithm::AlgorithmRegistry::descriptor(
+                    terra_crypto::algorithm::AlgorithmId::SLH_DSA_SHA2_256S,
+                )
+                .context("SLH-DSA-SHA2-256S not in algorithm registry")?
+                .public_key_len
+                .context("SLH-DSA-SHA2-256S has no public key length")?;
+                if bytes.len() != expected {
+                    return Err(anyhow::anyhow!(
+                        "API_SLH_DSA_AUTHORITY_PUBKEY must be {} bytes (SLH-DSA-SHA2-256S), got {}",
+                        expected,
+                        bytes.len()
+                    ));
+                }
+                Some(bytes)
+            }
+            Err(_) => None,
+        };
         Ok(Self {
             database_url: std::env::var("DATABASE_URL")
                 .unwrap_or_else(|_| "postgres://terra:terra@localhost:5432/terra_dev".to_string()),
@@ -138,6 +164,7 @@ impl Config {
             api_authority_pubkey,
             vrf_oracle_pubkey,
             api_pq_authority_pubkey,
+            api_slh_dsa_authority_pubkey,
             rpc_url: std::env::var("TERRA_RPC_URL")
                 .unwrap_or_else(|_| "http://127.0.0.1:8899".to_string()),
             indexer_enabled: parse_bool_env("TERRA_INDEXER_ENABLED", true),

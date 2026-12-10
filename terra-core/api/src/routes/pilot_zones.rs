@@ -1,4 +1,5 @@
 use axum::extract::{OriginalUri, Path, State};
+use axum::http::HeaderMap;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use chrono::{DateTime, Utc};
@@ -6,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use crate::auth::SignedRequest;
+use crate::auth::{SignedRequest, verify_pq_from_headers};
 use crate::error::AppError;
 use crate::state::AppState;
 
@@ -68,10 +69,27 @@ pub fn router() -> Router<AppState> {
 async fn create_pilot_zone(
     State(state): State<AppState>,
     auth: SignedRequest,
+    headers: HeaderMap,
     OriginalUri(uri): OriginalUri,
     Json(params): Json<NewPilotZone>,
 ) -> Result<(axum::http::StatusCode, Json<PilotZoneRow>), AppError> {
-    auth.verify_authority_or_wallet(state.api_authority.0.as_ref(), None, "POST", uri.path())?;
+    let method = "POST";
+    let path = uri.path();
+    let ed25519_ok = auth
+        .verify_authority_or_wallet(state.api_authority.0.as_ref(), None, method, path)
+        .is_ok();
+    let pq_ok = verify_pq_from_headers(
+        &headers,
+        state.api_pq_authority.as_ref(),
+        state.api_slh_dsa_authority.as_ref(),
+        method,
+        path,
+    );
+    if !ed25519_ok && !pq_ok {
+        return Err(AppError::unauthorized(
+            "signature does not match the API authority, an authorised wallet, or the PQ authority",
+        ));
+    }
     let geojson = params.geometry.to_string();
     let zone = sqlx::query_as::<_, PilotZoneRow>(
         "INSERT INTO pilot_zones (name, description, geometry)
@@ -141,11 +159,28 @@ async fn list_assets(
 async fn create_asset(
     State(state): State<AppState>,
     auth: SignedRequest,
+    headers: HeaderMap,
     OriginalUri(uri): OriginalUri,
     Path(id): Path<Uuid>,
     Json(params): Json<NewAsset>,
 ) -> Result<(axum::http::StatusCode, Json<AssetRow>), AppError> {
-    auth.verify_authority_or_wallet(state.api_authority.0.as_ref(), None, "POST", uri.path())?;
+    let method = "POST";
+    let path = uri.path();
+    let ed25519_ok = auth
+        .verify_authority_or_wallet(state.api_authority.0.as_ref(), None, method, path)
+        .is_ok();
+    let pq_ok = verify_pq_from_headers(
+        &headers,
+        state.api_pq_authority.as_ref(),
+        state.api_slh_dsa_authority.as_ref(),
+        method,
+        path,
+    );
+    if !ed25519_ok && !pq_ok {
+        return Err(AppError::unauthorized(
+            "signature does not match the API authority, an authorised wallet, or the PQ authority",
+        ));
+    }
     if !ASSET_TYPES.contains(&params.asset_type.as_str()) {
         return Err(AppError::bad_request(format!(
             "asset_type must be one of: {}",

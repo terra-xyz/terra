@@ -6,10 +6,11 @@ maintained continuously and must stay sufficient context for a competent AI
 agent or human to continue the project without the founder repeating
 instructions.
 
-**Audit basis:** repository state at commit `1d495d5` (dev = main),
-re-verified 2026-11-23 (API 166/166, geo-engine 45 passed +1 ignored, vitest
-138/138, tsc clean, build + bundle PASS; BPF count re-confirmed in source:
-308 — CI run `41474466105` green; ZK E2E prover→verifier added).
+**Audit basis:** repository state at commit `f86ddd6` (dev),
+re-verified 2026-12-10 (API 277/277, geo-engine 45 passed +1 ignored, vitest
+143/143, tsc clean, build + bundle PASS; BPF count re-confirmed in source:
+312 `#[tokio::test]` in `tests/integration.rs`; CI run `41474466105` green;
+ZK E2E prover→verifier added).
 
 ## Canonical trust principle
 
@@ -148,10 +149,12 @@ chapters (02, 06, 08, 15) are founder-review-gated research specifications.
 ## Executive summary
 
 **What does Terra already have?**
-- On-chain: parcel registry + transfer (RRR rights-as-PDA), vault shard protocol, escrow settlement, dispute lifecycle, staking/slashing, validator registry + profiles + reputation, verification sessions/claims/attestations, evidence manifests, **ZK ownership proofs (Groth16, end-to-end prover→verifier proven locally; trusted-setup ceremony dev-only)**, time-bound credentials, cross-border identity, world registry (249 ISO codes), spatial assets + versioned geometry + spatial snapshots, 3D model registration, subdivision/amalgamation/succession/forfeiture, identity program (bind/succession/guardianship). All `IMPLEMENTED AND VERIFIED` (A1–A21), **308 BPF tests**, local-only (never on devnet).
-- Backend API: ~26 routers including reconstruction, derived compute, stories (replay/GeoJSON/schema), spatial, geo, evidence, ZK, tx. `IMPLEMENTED AND VERIFIED` (B1–B5, B8–B13), API 133/133. Derived compute dedup cache (`processing_key` UNIQUE, recursive-CTE invalidation) is a cache, not a fact. Privileged endpoints fail-closed on Ed25519 signature (R-016/R-017 fixed). AI provenance fields on geometry drafts (REQ-024/R-014).
+- On-chain: parcel registry + transfer (RRR rights-as-PDA), vault shard protocol, escrow settlement, dispute lifecycle, staking/slashing, validator registry + profiles + reputation, verification sessions/claims/attestations, evidence manifests, **ZK ownership proofs (Groth16, end-to-end prover→verifier proven locally; trusted-setup ceremony dev-only)**, time-bound credentials, cross-border identity, world registry (249 ISO codes), spatial assets + versioned geometry + spatial snapshots, 3D model registration, subdivision/amalgamation/succession/forfeiture, identity program (bind/succession/guardianship). All `IMPLEMENTED AND VERIFIED` (A1–A21), **312 BPF tests**, local-only (never on devnet).
+- Backend API: ~26 routers including reconstruction, derived compute, stories (replay/GeoJSON/schema), spatial, geo, evidence, ZK, tx. `IMPLEMENTED AND VERIFIED` (B1–B5, B8–B13), API 277/277. Derived compute dedup cache (`processing_key` UNIQUE, recursive-CTE invalidation) is a cache, not a fact. Privileged endpoints fail-closed on Ed25519 signature (R-016/R-017 fixed). AI provenance fields on geometry drafts (REQ-024/R-014).
+- Post-quantum / privacy (partial): ML-DSA-65 request auth can replace Ed25519 on privileged mirror writes; SLH-DSA-SHA2-256s root checkpoints are verified off-chain (`/pq/root/*`, migration 0064) with only the 32-byte keyset root and digest published; on-chain `PrivacyState` is mirrored and enforced on component reads, with expiring audited local safety measures (`/privacy/*`). See `docs/rfc-016-phase3-offchain-enforcement.md`.
+- Frontend also exposes `/pq` for root status, checkpoints, keyset-root calculation and privacy-state lookup.
 - Geo-engine: sealed-road reachability (Dijkstra), canonical geometry digest `terra-geom-v2` (v1 removed Sprint 053), OSM road-graph structures (partial — no server-side route), nearest-roads/pois/buildings/stats. C1 verified, C2 verified, C3 partial.
-- Frontend: Cesium globe + Leaflet fallback, story engine (timeline/roads/demo/export), video export, road-graph navigation client-side, i18n, LOD_LEVELS (8 levels), terrain loading with retry, bundle discipline gate. D1–D11 verified, vitest 65/65.
+- Frontend: Cesium globe + Leaflet fallback, story engine (timeline/roads/demo/export), video export, road-graph navigation client-side, i18n, LOD_LEVELS (8 levels), terrain loading with retry, bundle discipline gate. D1–D11 verified, vitest 143/143.
 
 **What is currently missing?**
 - World Representation Manifest / central coordination object (REQ-027).
@@ -166,12 +169,16 @@ chapters (02, 06, 08, 15) are founder-review-gated research specifications.
 - Reconstruction marketplace: task manifests, offers/bids, scheduling, escrow, settlement (task_economics applies to verification tasks only).
 - Coverage investment program, jurisdictional profiles.
 - On-chain institutional identity (`register_institutional_identity`), residency credential, lien encumbrance (all `SPECIFIED ONLY`, founder-gated).
+- Privacy enforcement is route-by-route, not a global middleware; storage-provider notification, automatic object deletion/cache invalidation, and full route coverage remain missing.
+- SLH-DSA signing/ceremony and on-chain publication of the PQ keyset root remain founder-gated; the API is verify-only.
 
 **What is incorrectly described or implemented?**
 - `terra-geom-v2`/`canonical3d.rs` is the only canonical digest (ADR-016, Sprint 025; `terra-geom-v1` removed Sprint 053). Do not treat historical v1 values as the 3D component digest.
 - `ThreeDModel` registration ≠ verified physical object; `GeometryDraft` ≠ complete 3D representation; anchor_prep builds a transaction but never executed on devnet.
 - `task_economics.rs` reward/escrow applies to verification tasks, not reconstruction; it is not a reconstruction marketplace.
 - A registered model reference on-chain is not a reconstruction engine; a Cesium globe displaying a model is not a distributed synchronized rendering runtime.
+- Terra does **not** verify ML-DSA/SLH-DSA signatures on-chain. Only 32-byte `pq_keyset_root`/`pq_keyset_epoch` commitments can be stored; full PQ keys and the 29,792-byte SLH-DSA signature are verified off-chain.
+- The privacy page/API mirrors on-chain decisions; it is not itself a privacy court or decision authority.
 
 **How will independently stored spatial objects become one synchronized world representation?**
 Via the World Representation Manifest (Chapter 12): a logical, versioned reference structure storing object IDs, current component versions, assembly versions, spatial extents, dependencies, storage references, LODs, and validation states — references and relationships, not geometry. Components stay on independent storage providers; the runtime resolves versions, discovers providers, fetches only needed components, verifies digests, transforms coordinates, assembles a scene graph, and renders. Immutable versions + explicit manifest transitions keep clients on a consistent assembly until they safely transition. The `terra-geo` library now implements the artifact contract (ADR-020): SHA-256 content addresses, Ed25519 signatures, and quadtree discovery cells. The API still has to serve and persist those envelopes.

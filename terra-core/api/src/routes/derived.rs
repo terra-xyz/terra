@@ -10,14 +10,14 @@
 //! changes. Nothing here is on-chain state.
 
 use axum::extract::{Path, State};
-use axum::http::StatusCode;
+use axum::http::{HeaderMap, StatusCode};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
-use crate::auth::SignedRequest;
+use crate::auth::{SignedRequest, verify_pq_from_headers};
 use crate::error::AppError;
 use crate::state::AppState;
 
@@ -326,6 +326,7 @@ pub async fn list_jobs(
 pub async fn complete_job(
     State(state): State<AppState>,
     auth: SignedRequest,
+    headers: HeaderMap,
     Path(id): Path<String>,
     Json(input): Json<CompleteInput>,
 ) -> Result<Json<DerivedJob>, AppError> {
@@ -333,7 +334,21 @@ pub async fn complete_job(
     let key = state.api_authority.0.ok_or_else(|| {
         AppError::unauthorized("privileged endpoint: API_AUTHORITY_PUBKEY not configured")
     })?;
-    auth.verify(&key, "POST", &format!("/api/v1/derived/jobs/{id}/complete"))?;
+    let method = "POST";
+    let path = &format!("/api/v1/derived/jobs/{id}/complete");
+    let ed25519_ok = auth.verify(&key, method, path).is_ok();
+    let pq_ok = verify_pq_from_headers(
+        &headers,
+        state.api_pq_authority.as_ref(),
+        state.api_slh_dsa_authority.as_ref(),
+        method,
+        path,
+    );
+    if !ed25519_ok && !pq_ok {
+        return Err(AppError::unauthorized(
+            "signature does not match the API authority, an authorised wallet, or the PQ authority",
+        ));
+    }
     if let Some(h) = &input.result_hash
         && !is_hex64(h)
     {
@@ -384,13 +399,28 @@ pub async fn complete_job(
 pub async fn fail_job(
     State(state): State<AppState>,
     auth: SignedRequest,
+    headers: HeaderMap,
     Path(id): Path<String>,
     Json(input): Json<FailInput>,
 ) -> Result<Json<DerivedJob>, AppError> {
     let key = state.api_authority.0.ok_or_else(|| {
         AppError::unauthorized("privileged endpoint: API_AUTHORITY_PUBKEY not configured")
     })?;
-    auth.verify(&key, "POST", &format!("/api/v1/derived/jobs/{id}/fail"))?;
+    let method = "POST";
+    let path = &format!("/api/v1/derived/jobs/{id}/fail");
+    let ed25519_ok = auth.verify(&key, method, path).is_ok();
+    let pq_ok = verify_pq_from_headers(
+        &headers,
+        state.api_pq_authority.as_ref(),
+        state.api_slh_dsa_authority.as_ref(),
+        method,
+        path,
+    );
+    if !ed25519_ok && !pq_ok {
+        return Err(AppError::unauthorized(
+            "signature does not match the API authority, an authorised wallet, or the PQ authority",
+        ));
+    }
     if input.error.trim().is_empty() {
         return Err(AppError::bad_request("error must not be empty"));
     }
@@ -428,15 +458,19 @@ pub async fn fail_job(
 pub async fn invalidate_job(
     State(state): State<AppState>,
     auth: SignedRequest,
+    headers: HeaderMap,
     Path(id): Path<String>,
 ) -> Result<Json<InvalidateResponse>, AppError> {
-    let key = state.api_authority.0.ok_or_else(|| {
-        AppError::unauthorized("privileged endpoint: API_AUTHORITY_PUBKEY not configured")
-    })?;
-    auth.verify(
-        &key,
+    let path = format!("/api/v1/derived/jobs/{id}/invalidate");
+    crate::auth::verify_authority_or_wallet_or_pq(
+        &auth,
+        &headers,
+        state.api_authority.0.as_ref(),
+        None,
+        state.api_pq_authority.as_ref(),
+        state.api_slh_dsa_authority.as_ref(),
         "POST",
-        &format!("/api/v1/derived/jobs/{id}/invalidate"),
+        &path,
     )?;
     let exists = sqlx::query_as::<_, (String,)>("SELECT id FROM derived_jobs WHERE id = $1")
         .bind(&id)

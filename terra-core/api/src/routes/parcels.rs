@@ -10,7 +10,7 @@ use solana_sdk::pubkey::Pubkey;
 use std::str::FromStr;
 use uuid::Uuid;
 
-use crate::auth::{self, RequestParts, SignedRequest};
+use crate::auth::{self, RequestParts, SignedRequest, verify_pq_from_headers};
 use crate::error::AppError;
 use crate::geoutil::geojson_polygon;
 use crate::routes::{disputes, identities, rights};
@@ -340,6 +340,7 @@ pub struct ReconcileRequest {
 async fn reconcile(
     State(state): State<AppState>,
     auth: crate::auth::SignedRequest,
+    headers: HeaderMap,
     Path(id): Path<Uuid>,
     Json(req): Json<ReconcileRequest>,
 ) -> Result<Json<Parcel>, AppError> {
@@ -347,7 +348,21 @@ async fn reconcile(
     let key = state.api_authority.0.ok_or_else(|| {
         AppError::unauthorized("privileged endpoint: API_AUTHORITY_PUBKEY not configured")
     })?;
-    auth.verify(&key, "POST", &format!("/api/v1/parcels/{id}/reconcile"))?;
+    let method = "POST";
+    let path = &format!("/api/v1/parcels/{id}/reconcile");
+    let ed25519_ok = auth.verify(&key, method, path).is_ok();
+    let pq_ok = verify_pq_from_headers(
+        &headers,
+        state.api_pq_authority.as_ref(),
+        state.api_slh_dsa_authority.as_ref(),
+        method,
+        path,
+    );
+    if !ed25519_ok && !pq_ok {
+        return Err(AppError::unauthorized(
+            "signature does not match the API authority, an authorised wallet, or the PQ authority",
+        ));
+    }
 
     let onchain_id = decode_hex32(&req.onchain_id)?;
     let geo_hash = decode_hex32(&req.geometry_hash)?;
@@ -481,6 +496,7 @@ const MIN_FORFEIT_VALIDATORS: u16 = 2;
 async fn judicial_forfeiture(
     State(state): State<AppState>,
     auth: crate::auth::SignedRequest,
+    headers: HeaderMap,
     Path(id): Path<Uuid>,
     Json(req): Json<JudicialForfeiture>,
 ) -> Result<(StatusCode, Json<serde_json::Value>), AppError> {
@@ -488,7 +504,21 @@ async fn judicial_forfeiture(
     let key = state.api_authority.0.ok_or_else(|| {
         AppError::unauthorized("privileged endpoint: API_AUTHORITY_PUBKEY not configured")
     })?;
-    auth.verify(&key, "POST", &format!("/api/v1/parcels/{id}/forfeiture"))?;
+    let method = "POST";
+    let path = &format!("/api/v1/parcels/{id}/forfeiture");
+    let ed25519_ok = auth.verify(&key, method, path).is_ok();
+    let pq_ok = verify_pq_from_headers(
+        &headers,
+        state.api_pq_authority.as_ref(),
+        state.api_slh_dsa_authority.as_ref(),
+        method,
+        path,
+    );
+    if !ed25519_ok && !pq_ok {
+        return Err(AppError::unauthorized(
+            "signature does not match the API authority, an authorised wallet, or the PQ authority",
+        ));
+    }
 
     let ih = decode_hex32(&req.case_hash)?;
     identities::decode_wallet(&req.new_owner)?;

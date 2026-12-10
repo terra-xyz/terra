@@ -5,6 +5,8 @@ mod error;
 mod geoutil;
 mod indexer;
 mod indexer_decoders;
+mod pq_root;
+mod privacy;
 mod routes;
 mod state;
 mod storage;
@@ -94,6 +96,7 @@ async fn main() -> Result<()> {
         geo,
         api_authority: auth::ApiAuthority(config.api_authority_pubkey),
         api_pq_authority: config.api_pq_authority_pubkey,
+        api_slh_dsa_authority: config.api_slh_dsa_authority_pubkey,
         vrf_oracle_pubkey: config.vrf_oracle_pubkey,
         storage,
         zk,
@@ -294,6 +297,7 @@ mod tests {
             geo: None,
             api_authority: ApiAuthority(None),
             api_pq_authority: None,
+            api_slh_dsa_authority: None,
             vrf_oracle_pubkey: None,
             storage: Arc::new(StorageBackend::Local {
                 root: std::path::PathBuf::from("/tmp/terra-test"),
