@@ -764,6 +764,7 @@ mod tests {
             pool,
             geo: None,
             api_authority: ApiAuthority(None),
+            api_pq_authority: None,
             vrf_oracle_pubkey: None,
             storage: Arc::new(StorageBackend::Local { root }),
             zk: None,

@@ -395,7 +395,7 @@ export default function PortfolioPage() {
         <div className="portfolio-section-head portfolio-assets-head">
           <div className="portfolio-section-icon"><BriefcaseBusiness size={17} /></div>
           <div className="portfolio-assets-title">
-            <span className="portfolio-eyebrow">{t('landRegistryEyebrow')}</span>
+            <span className="portfolio-eyebrow">{t('physicalWorldEyebrow')}</span>
             <h2>{t('assetsHeading')}</h2>
           </div>
           <div className="land-viewer-seg" role="group" aria-label={t('assetListFilter')}>

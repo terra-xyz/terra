@@ -1086,6 +1086,7 @@ mod tests {
             api_authority: ApiAuthority(Some(VerifyingKey::from(&SigningKey::from_bytes(
                 &[13u8; 32],
             )))),
+            api_pq_authority: None,
             vrf_oracle_pubkey: None,
             storage: Arc::new(StorageBackend::Local {
                 root: dir.path().to_path_buf(),
@@ -1215,6 +1216,7 @@ mod tests {
             api_authority: ApiAuthority(Some(VerifyingKey::from(&SigningKey::from_bytes(
                 &[13u8; 32],
             )))),
+            api_pq_authority: None,
             vrf_oracle_pubkey: Some(oracle_verifying_key),
             storage: Arc::new(StorageBackend::Local {
                 root: dir.path().to_path_buf(),
@@ -1309,6 +1311,7 @@ mod tests {
             pool: pool.clone(),
             geo: None,
             api_authority: ApiAuthority(None),
+            api_pq_authority: None,
             vrf_oracle_pubkey: Some(VerifyingKey::from(&SigningKey::from_bytes(&[42u8; 32]))),
             storage: Arc::new(StorageBackend::Local {
                 root: dir.path().to_path_buf(),
@@ -1396,6 +1399,7 @@ mod tests {
             pool,
             geo: None,
             api_authority: ApiAuthority(None),
+            api_pq_authority: None,
             vrf_oracle_pubkey: None,
             storage: Arc::new(StorageBackend::Local {
                 root: dir.path().to_path_buf(),
@@ -1431,6 +1435,7 @@ mod tests {
             pool,
             geo: None,
             api_authority: ApiAuthority(None),
+            api_pq_authority: None,
             vrf_oracle_pubkey: None,
             storage: Arc::new(StorageBackend::Local {
                 root: dir.path().to_path_buf(),
