@@ -38,7 +38,7 @@ international investors before any backend deployment. Scope: frontend only.
   artifact. Pages was enabled with `build_type=workflow`; the `github-pages`
   environment branch policy now allows `main` **and** `dev`.
 
-**Live:** <https://mrobadiahej.github.io/terra/> — deploy runs `43263687324`
+**Live:** <https://terra-xyz.github.io/terra/> — deploy runs `43263687324`
 (initial) and `43265003528` (asset-path fix), both green.
 
 ## Verification (live site, headless Chrome)

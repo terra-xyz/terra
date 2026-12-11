@@ -375,7 +375,7 @@ pnpm dev
 - [x] Devnet deployer funded and programs deployed (2026-11-24): deployer `AK3LmJmQijTJbsqj1PGt1hfXtdHirhNZybhPrYeRPvs3`; registry `GaEDbktvpZ3qiqp4PmFgHwDSa6JsFfVjXFqNb2nTbage`, identity `HyjpaHY9yQg1KneLZGjpLDQfP9WV4LUEbNZcb7C4Vo6p`. Keep wallet topped up for demo txs.
 - [x] `terra_identity` deploy keypair — original `68urV9nG…` keypair lost before first deploy; program ID rotated to `HyjpaHY9…` (2026-10-01, `declare_id!` + `Anchor.toml` synced, keypair backed up in `terra-core/deploy-backup/`); `deploy.sh` verifies each `target/deploy/*-keypair.json` against `declare_id!` and aborts on mismatch
 - [x] Hosted API on Render — `https://terra-gscx.onrender.com/health` returns OK/DB up
-- [x] Frontend on GitHub Pages — `https://mrobadiahej.github.io/terra/` configured with hosted API + devnet RPC + deployed program IDs
+- [x] Frontend on GitHub Pages — `https://terra-xyz.github.io/terra/` configured with hosted API + devnet RPC + deployed program IDs
 - [ ] Browser-wallet "stranger on devnet" MVP E2E verified (connect Phantom Devnet, register parcel, upload evidence, pay verification, quorum/proof export, dispute)
 - [ ] Withdraw-after-7d-unbonding executed against real clock time
 - [ ] ZK trusted-setup ceremony + external circuit audit (RFC-006/011) — `MembershipCircuit` is implemented and proven end-to-end on-chain (`make test-zk`); `make zk-dev-setup` produces **dev-only** keys. Production still needs an arkworks MPC ceremony + audit (Q-009); the dev keys are not a production setup.

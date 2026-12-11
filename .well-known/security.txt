@@ -1,0 +1,29 @@
+# Terra Smart Contract Security Policy
+# Terra Registry Program: GaEDbktvpZ3qiqp4PmFgHwDSa6JsFfVjXFqNb2nTbage (devnet)
+# Terra Identity Program: HyjpaHY9yQg1KneLZGjpLDQfP9WV4LUEbNZcb7C4Vo6p (devnet)
+
+Contacts:
+  - Security contact: security@terra-xyz.xyz
+  - Disclosure PGP: https://terra-xyz.xyz/security/pgp.asc
+
+Preferred Languages:
+  - English
+
+Policy:
+  - Please report suspected security vulnerabilities to the contact above.
+  - Do not publicly disclose a vulnerability until we have had 90 days to
+    remediate it, or until we have explicitly confirmed that no fix will be
+    provided.
+  - We will acknowledge receipt of your report within 5 business days and
+    provide a status update within 15 business days.
+
+Hints:
+  - The on-chain programs are written in Rust using the Anchor framework.
+  - Program IDs and deploy authorities are recorded in docs/book-of-intents/work/CURRENT.md.
+  - Devnet deployments are upgradeable by the deployer authority (AK3LmJmQijTJbsqj1PGt1hfXtdHirhNZybhPrYeRPvs3).
+  - Do not send secrets, private keys, or mnemonics through the security contact channel.
+
+Audit:
+  - No external audit has been completed. See DEEP_AUDIT_REPORT.md for the
+    self-audit findings and known gaps.
+  - BPF adversarial test suite: 308/308 passing (CI run 41474466105).

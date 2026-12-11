@@ -6,7 +6,7 @@ surfaces, the scenario player, protocol consoles, and spatial stories.
 > Part of Terra — read [`../docs/VISION.md`](../docs/VISION.md) (the north star)
 > first, then the [root `../README.md`](../README.md) for repo status.
 
-**Live demo:** <https://mrobadiahej.github.io/terra/> — published from `dev`
+**Live demo:** <https://terra-xyz.github.io/terra/> — published from `dev`
 by `.github/workflows/deploy-pages.yml`. The off-chain API is not deployed with
 the site; every page degrades to its demo/empty state when `/api/v1` is
 unreachable (see [Deployment](#deployment-github-pages)).
@@ -133,7 +133,7 @@ public devnet RPC and never passes a secret.
 
 ### Presenting the public demo
 
-Live site: <https://mrobadiahej.github.io/terra/> (project site under `/terra/`).
+Live site: <https://terra-xyz.github.io/terra/> (project site under `/terra/`).
 
 | Stop | URL | What it shows |
 | --- | --- | --- |

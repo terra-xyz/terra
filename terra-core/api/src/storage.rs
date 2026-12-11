@@ -315,9 +315,9 @@ impl StorageBackend {
                     return Ok(Some(data));
                 }
                 match Box::pin(s3.load(storage_ref)).await {
-                    Ok(Some(data)) => return Ok(Some(data)),
-                    Ok(None) => return Ok(None),
-                    Err(e) => return Err(e),
+                    Ok(Some(data)) => Ok(Some(data)),
+                    Ok(None) => Ok(None),
+                    Err(e) => Err(e),
                 }
             }
         }
@@ -325,6 +325,7 @@ impl StorageBackend {
 
     /// Load raw bytes and decrypt with ML-KEM-768 + AES-256-GCM hybrid.
     /// Returns `Ok(None)` when the ref no longer resolves.
+    #[allow(dead_code)]
     pub async fn load_encrypted(
         &self,
         storage_ref: &str,
@@ -484,6 +485,7 @@ pub fn encrypt_with_ml_kem(
 /// Decrypt an `EncryptedPayload` using ML-KEM-768 decapsulation +
 /// AES-256-GCM. The `ml_kem_secret_key` must be 64 bytes (seed) or
 /// 2400 bytes (expanded).
+#[allow(dead_code)]
 pub fn decrypt_with_ml_kem(
     ml_kem_secret_key: &[u8],
     payload: &EncryptedPayload,
@@ -1109,6 +1111,7 @@ impl StorageBackend {
     /// function ensures >=2 replicas exist across backends (IPFS pin + S3
     /// upload). The exact replica set is backend-dependent; the base
     /// implementation pins to IPFS and uploads to S3 if both are available.
+    #[allow(dead_code)]
     pub async fn auto_register_replicas(&self, artifact: &StoredArtifact) -> Result<()> {
         match self {
             StorageBackend::Ipfs { api_url, .. } => {
@@ -1202,11 +1205,11 @@ pub fn from_env() -> Result<StorageBackend> {
     let s3_access_key = std::env::var("S3_ACCESS_KEY").ok();
     let s3_secret_key = std::env::var("S3_SECRET_KEY").ok();
 
-    let has_ipfs = ipfs_api.as_ref().map_or(false, |u| !u.is_empty());
-    let has_s3 = s3_bucket.as_ref().map_or(false, |b| !b.is_empty())
-        && s3_endpoint.as_ref().map_or(false, |e| !e.is_empty())
-        && s3_access_key.as_ref().map_or(false, |k| !k.is_empty())
-        && s3_secret_key.as_ref().map_or(false, |k| !k.is_empty());
+    let has_ipfs = ipfs_api.as_ref().is_some_and(|u| !u.is_empty());
+    let has_s3 = s3_bucket.as_ref().is_some_and(|b| !b.is_empty())
+        && s3_endpoint.as_ref().is_some_and(|e| !e.is_empty())
+        && s3_access_key.as_ref().is_some_and(|k| !k.is_empty())
+        && s3_secret_key.as_ref().is_some_and(|k| !k.is_empty());
 
     match (has_ipfs, has_s3) {
         (true, true) => {

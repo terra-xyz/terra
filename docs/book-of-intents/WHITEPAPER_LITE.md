@@ -149,7 +149,7 @@ owner+tenant, and presented to any verifier — without tokens, without
 speculative economics, and with zero budget.
 
 **Repository:** `github.com/terra-org/terra`
-**Live MVP:** `https://mrobadiahej.github.io/terra/mvp`
+**Live MVP:** `https://terra-xyz.github.io/terra/mvp`
 **License:** Apache 2.0
 
 ---

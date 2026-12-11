@@ -246,7 +246,7 @@ Format: date · version · what changed · evidence/why. Append-only.
   player, `/mvp` Intent 5 flow, `/verify`, `/atlas`, `/lab` all functional;
   `tsc` clean, vitest 138/138, build:check PASS (entry 303 KB gz, Cesium
   1098 KB gz, total 1908 KB gz). Built for GitHub Pages at `TERRA_BASE_PATH=/terra/`
-  (dist/ ready for gh-pages deploy to mrobadiahej.github.io/terra).
+  (dist/ ready for gh-pages deploy to terra-xyz.github.io/terra).
 - **Test baselines updated**: registry lib 164 (was 154), API 166 (was 151),
   geo 45/45+1 (was 42/42+1), identity 23/23, zk-membership 6/6 (new),
   frontend vitest 138/138 (was 134/134).
@@ -953,7 +953,7 @@ Format: date · version · what changed · evidence/why. Append-only.
 
 - **Merged** local `dev` with `origin/dev` (`92613c8`); upstream low-tier
   building fix `4eb7c5a` plus local Book commits `eef0087`; no conflicts.
-- **Published the frontend** at <https://mrobadiahej.github.io/terra/> from
+- **Published the frontend** at <https://terra-xyz.github.io/terra/> from
   `dev`: `base=/terra/` (env-driven), `%BASE_URL%` Cesium base, router
   basename, postbuild `404.html` + `.nojekyll`, new
   `.github/workflows/deploy-pages.yml`; Pages enabled with `build_type=workflow`

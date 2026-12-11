@@ -8,7 +8,7 @@ frontend assets lazy-loaded per route (Cesium stays out of initial graph).
 ## Trigger
 
 Directive TASK: Ship the investor-facing Terra Atlas experience (frontend only),
-published at `https://mrobadiahej.github.io/terra/atlas`. Strict scope:
+published at `https://terra-xyz.github.io/terra/atlas`. Strict scope:
 `terra-web/**` only + Book docs. No `terra-core/**`, no on-chain code, no RFC
 edits, no new backend dependencies. Page fully navigable with API unreachable
 (demo-data fallback). No mandatory wallet. No real transaction signing (program
@@ -87,7 +87,7 @@ engines) remain pluggable — none are bundled.
 
 ## Gates (per process)
 All green before push; pushed to `dev`; Pages workflow auto-deploys.
-Verify live: `https://mrobadiahej.github.io/terra/atlas` — deep-link refresh,
+Verify live: `https://terra-xyz.github.io/terra/atlas` — deep-link refresh,
 assets under `/terra/`, splat inspector renders, budget gate passed.
 
 ## What is still missing

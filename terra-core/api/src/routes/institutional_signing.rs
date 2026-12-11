@@ -249,7 +249,7 @@ async fn create_institutional_identity(
     let authority = base58_to_pubkey(&payload.authority)?;
 
     let required_signatures = payload.required_signatures;
-    if required_signatures < 1 || required_signatures > 1 {
+    if required_signatures != 1 {
         return Err(AppError::bad_request(
             "required_signatures must be 1".to_string(),
         ));

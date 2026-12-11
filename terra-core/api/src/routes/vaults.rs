@@ -164,7 +164,7 @@ pub async fn create_vault(
             let sig_bytes = base64::engine::general_purpose::STANDARD
                 .decode(sig_b64)
                 .ok();
-            let sig_len_ok = sig_bytes.as_ref().map_or(false, |sb| {
+            let sig_len_ok = sig_bytes.as_ref().is_some_and(|sb| {
                 AlgorithmRegistry::descriptor(AlgorithmId::ML_DSA_65)
                     .map(|d| d.signature_len.unwrap_or(0) == sb.len())
                     .unwrap_or(false)
@@ -307,7 +307,7 @@ pub async fn create_vault(
     .bind(&req.subject_pubkey)
     .bind(&req.subject_pubkey) // vault_pubkey mirror — set from on-chain in prod
     .bind(&ciphertext_cid)
-    .bind(&final_hash)
+    .bind(final_hash)
     .bind(req.algorithm_id as i16)
     .bind(&storage_uris)
     .bind(&req.shard_holders)

@@ -6,7 +6,7 @@
 set -uo pipefail
 
 API="${TERRA_API_BASE:-https://terra-gscx.onrender.com}"
-WEB="${TERRA_WEB_URL:-https://mrobadiahej.github.io/terra/}"
+WEB="${TERRA_WEB_URL:-https://terra-xyz.github.io/terra/}"
 WALLET="${TERRA_DEV_WALLET:-AK3LmJmQijTJbsqj1PGt1hfXtdHirhNZybhPrYeRPvs3}"
 REGISTRY="${TERRA_REGISTRY_PROGRAM:-GaEDbktvpZ3qiqp4PmFgHwDSa6JsFfVjXFqNb2nTbage}"
 IDENTITY="${TERRA_IDENTITY_PROGRAM:-HyjpaHY9yQg1KneLZGjpLDQfP9WV4LUEbNZcb7C4Vo6p}"
