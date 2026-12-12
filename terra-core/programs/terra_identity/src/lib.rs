@@ -312,8 +312,27 @@ pub mod terra_identity_program {
         Ok(())
     }
 
-    pub fn pq_keyset_rotate(ctx: Context<PqRotateKeyset>, new_keyset_root: [u8; 32]) -> Result<()> {
-        instructions::pq_rotation::pq_keyset_rotate(ctx, new_keyset_root)
+    pub fn request_pq_rotation(
+        ctx: Context<RequestPqRotation>,
+        new_root: [u8; 32],
+        new_epoch: u64,
+    ) -> Result<()> {
+        instructions::pq_rotation::request_pq_rotation(ctx, new_root, new_epoch)
+    }
+
+    pub fn cancel_pq_rotation(ctx: Context<CancelPqRotation>) -> Result<()> {
+        instructions::pq_rotation::cancel_pq_rotation(ctx)
+    }
+
+    pub fn apply_pq_rotation(ctx: Context<ApplyPqRotation>) -> Result<()> {
+        instructions::pq_rotation::apply_pq_rotation(ctx)
+    }
+
+    pub fn migrate_identity_pq(
+        ctx: Context<MigrateIdentityPq>,
+        identity_hash: [u8; 32],
+    ) -> Result<()> {
+        instructions::pq_rotation::migrate_identity_pq(ctx, identity_hash)
     }
 }
 
@@ -572,16 +591,82 @@ pub struct VerifyInstitutionalSignature<'info> {
 }
 
 #[derive(Accounts)]
-#[instruction(new_keyset_root: [u8; 32])]
-pub struct PqRotateKeyset<'info> {
+#[instruction(new_root: [u8; 32], new_epoch: u64)]
+pub struct RequestPqRotation<'info> {
     #[account(
         mut,
         seeds = [b"identity".as_ref(), identity.identity_hash.as_ref()],
         bump
     )]
     pub identity: Account<'info, state::Identity>,
+    #[account(
+        init,
+        payer = owner,
+        space = 8 + state::PqRotation::INIT_SPACE,
+        seeds = [b"pq_rotation".as_ref(), identity.key().as_ref()],
+        bump
+    )]
+    pub pq_rotation: Account<'info, state::PqRotation>,
+    #[account(mut)]
+    pub owner: Signer<'info>,
+    pub system_program: Program<'info, System>,
+}
+
+#[derive(Accounts)]
+pub struct CancelPqRotation<'info> {
+    #[account(
+        seeds = [b"identity".as_ref(), identity.identity_hash.as_ref()],
+        bump
+    )]
+    pub identity: Account<'info, state::Identity>,
+    #[account(
+        mut,
+        close = authority,
+        seeds = [b"pq_rotation".as_ref(), identity.key().as_ref()],
+        bump
+    )]
+    pub pq_rotation: Account<'info, state::PqRotation>,
     /// Owner or recovery authority of the identity.
     pub authority: Signer<'info>,
+}
+
+#[derive(Accounts)]
+pub struct ApplyPqRotation<'info> {
+    #[account(
+        mut,
+        seeds = [b"identity".as_ref(), identity.identity_hash.as_ref()],
+        bump
+    )]
+    pub identity: Account<'info, state::Identity>,
+    #[account(
+        mut,
+        close = caller,
+        seeds = [b"pq_rotation".as_ref(), identity.key().as_ref()],
+        bump
+    )]
+    pub pq_rotation: Account<'info, state::PqRotation>,
+    /// Anyone may apply a matured rotation; receives the rent refund.
+    #[account(mut)]
+    pub caller: Signer<'info>,
+}
+
+#[derive(Accounts)]
+#[instruction(identity_hash: [u8; 32])]
+pub struct MigrateIdentityPq<'info> {
+    /// Loaded unchecked: legacy accounts are shorter than the current
+    /// `Identity` layout and would fail Anchor deserialization. The
+    /// handler validates discriminator + owner against the raw prefix
+    /// (layout is append-only) before reallocating.
+    #[account(
+        mut,
+        seeds = [b"identity".as_ref(), identity_hash.as_ref()],
+        bump
+    )]
+    pub identity: UncheckedAccount<'info>,
+    /// Identity owner; pays the rent top-up for the appended 40 B.
+    #[account(mut)]
+    pub owner: Signer<'info>,
+    pub system_program: Program<'info, System>,
 }
 
 // ---------------------------------------------------------------------------
@@ -609,7 +694,7 @@ pub mod sdk_meta {
             "succession: request/endorse/cancel/claim identity succession",
             "guardianship: request/execute/revoke court-appointed guardianship",
             "institutional-signing: create/add/remove/sign/verify institutional identities",
-            "pq-keyset: pq_keyset_rotate (rotate post-quantum keyset commitment)",
+            "pq-keyset: request_pq_rotation/cancel_pq_rotation/apply_pq_rotation (timelocked, ADR-030) + migrate_identity_pq",
         ]
     }
 

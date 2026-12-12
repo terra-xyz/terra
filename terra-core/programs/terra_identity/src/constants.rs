@@ -32,3 +32,12 @@ pub const MAX_VALIDATORS: usize = 8;
 
 /// Maximum scope-notes length for court guardianship.
 pub const MAX_SCOPE_NOTES_LEN: usize = 128;
+
+// ---------------------------------------------------------------------------
+// Post-quantum keyset rotation (ADR-030 Phase 2)
+// ---------------------------------------------------------------------------
+
+/// Timelock between `request_pq_rotation` and `apply_pq_rotation` (72 h).
+/// Protects against a compromised classical owner key silently swapping the
+/// committed PQ keyset root: monitors have 72 h to cancel via recovery.
+pub const PQ_ROTATION_DELAY_SECS: i64 = 72 * 3600;

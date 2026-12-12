@@ -1,7 +1,7 @@
 # Current Work Ledger
 
 Authoritative record of active execution. Phase derives from evidence here.
-Last reconciled: 2026-11-27. Previous ledger archived at
+Last reconciled: 2026-12-12. Previous ledger archived at
 `work/archive/CURRENT-2026-11-16.md` (sprints 001–062).
 
 ## Objective
@@ -38,6 +38,10 @@ with no “SIMULATION” chips on any step of that path.
 - **Edition 2024 migration** (`1d495d5`): all 5 workspace crates migrated from Rust edition 2021 to 2024 — `terra-core/Cargo.toml` (workspace.package), `programs/terra_registry/Cargo.toml`, `programs/terra_identity/Cargo.toml`, `api/Cargo.toml`, `geo-engine/Cargo.toml`, `zk-membership/Cargo.toml`. `cargo check --workspace` clean; all tests green (registry lib 167/167, API 288/288, identity 7/7, geo 45/45+1, zk-membership 6/6).
 - **MVP demo release** (`15af9fc`): terra-web v0.1.0 — `/demo` scenario player, `/mvp` Intent 5 flow, `/verify`, `/atlas`, `/lab` all functional; `tsc` clean, vitest 138/138, build:check PASS (entry 303 KB gz, Cesium 1098 KB gz, total 1908 KB gz). Built for GitHub Pages at `TERRA_BASE_PATH=/terra/`.
 - **Branch sync + public-demo bundle hygiene** (2026-11-27): `dev` upstream corrected to `origin/dev` and `2cbfb55..dfc65de` pushed; `main` untouched. Frontend now strips loopback API bases and keyed RPC URLs from production (`lib/constants.ts` + 5 tests), `check-bundle.mjs` §5 fails leaking bundles, and the Pages workflow uses public devnet RPC with `pnpm build:check`. Gates: `tsc -b` clean, vitest 143/143, `build:check` PASS. Site: <https://terra-xyz.github.io/terra/> (Pages run `45941285816` green); browser-checked `/welcome`, `/atlas`, `/demo`, `/mvp`, `/verify`, `/stories` — all render, demo runs 12 events via API engine; live `/geo/buildings` 400 and `/manifests` 500 confirm R-035 while the frontend degrades cleanly. Old bundles contain a Helius key — founder must rotate it (R-034). ESLint: 27 pre-existing errors, not a CI gate.
+- **Sprint 066 — Quantum hardening fixes (2026-12-11, uncommitted)**: auth replay-cache test lock (flake fixed, ×3 green); PQ checkpoint submit rate limit 5/60 s before SLH-DSA verify; vault ML-KEM encryption now covers real ciphertext bytes with CSPRNG randomness (was placeholder hash + zero randomness); envelope nonce domain-separated from AES key (key KDF unchanged, stored envelopes still decrypt); `compute_reputation` in `u128`; `zeroize` on `ml-dsa`/`slh-dsa`. Gates: API serial 291/291 vs Supabase (parallel vs shared DB 257/291 — contention, pre-existing), registry lib 169/169, crypto 33, geo 45+1, clippy `-D warnings` clean. Detail: `sprints/066-quantum-hardening-fixes.md`.
+- **Sprint 067 — Validator-audit fixes (2026-12-11, uncommitted)**: conditional rights store deadline/description on-chain; `expire_escrow` drains vault rent to caller; `CancelDispute` refunds rent to signer; `distribute_rewards` treasury guard (`InsufficientTreasury` 6275); `verify_and_slash` accepts `PENDING`/`APPEALED` in their windows; cross-border membership actually checked; dispute-bond comments corrected (bond recorded, never collected — gap remains); guardianship self-assign forbidden; same-country enforcement in validator nomination (self-declared profiles; legacy `add_validator` retained pending founder decision); IDL/decoders resynced. Gates: registry lib 169, identity lib 7, clippy clean, tsc/vitest 143. Detail: `sprints/067-validator-audit-fixes.md`.
+- **Sprint 068 — PQ Phase 1 signing + manifest routes (2026-12-11, uncommitted)**: `terra-crypto` ML-DSA-44/65/87 + SLH-DSA-256s sign-from-seed publisher helpers (256s round-trip release-only); API `POST/GET /manifests/signed/pq` on migration 0062 with canonical verify + algorithm floor, reads re-verify, `verified_at` NULL pending Phase 2. Gates: crypto 29+5+1 (1 ignored), PQ DB round-trip passed, clippy clean. Detail: `sprints/068-pq-phase1-signing-and-manifest-routes.md`.
+- **Sprint 069 — ADR-030 Phase 2 (2026-12-12, uncommitted, NOT deployed)**: timelocked `PqRotation` request/cancel/apply (72 h) replaces immediate rotate; `migrate_identity_pq` for legacy 163 B → 203 B accounts; IDL/TS/decoder sync; migration 0065 identity PQ mirror (applied to Supabase); `POST /identities/{wallet}/pq-rotation`; `verified_at` pinning on PQ manifest store; frontend client. Caught+fixed at runtime: migrate CPI lamport spend, `jurisdiction_of` discriminator bug. Gates: identity integration 27/27, registry targeted pass, **API serial 300/300**, clippy/fmt clean, tsc/vitest 143. Detail: `sprints/069-pq-phase2-timelocked-rotation.md`.
 
 ## Deep-audit report
 
@@ -51,7 +55,7 @@ with no “SIMULATION” chips on any step of that path.
   `terra_identity` `HyjpaHY9yQg1KneLZGjpLDQfP9WV4LUEbNZcb7C4Vo6p`).
   Hosted API live on Render (`https://terra-gscx.onrender.com`, `/health` OK, DB up),
   frontend on GitHub Pages (`https://terra-xyz.github.io/terra/`),
-  Supabase project `qgtstweelyankeqftepx` migrated through 0061.
+  Supabase project `qgtstweelyankeqftepx` migrated through 0065 (0062 PQ manifests, 0063 read-speed, 0064 PQ root/privacy, 0065 identity PQ mirror applied 2026-12-12). **ADR-030 Phase 2 code is NOT deployed**: devnet upgrade rehearsal (program upgrade + `migrate_identity_pq` over accounts + rotation drill) still pending funded deployer/upgrade authority.
   E2E test infrastructure is devnet-ready (`tests/localnet_e2e.ts`): `TERRA_DEPLOY_KEYPAIR` selects
   the deployer keypair, run-unique PDA seeds prevent collisions on shared clusters, balance-aware
   funding replaces the closed public faucet, `safeRpc` ignores "already in use" errors, and tests
@@ -127,6 +131,16 @@ with no “SIMULATION” chips on any step of that path.
    matching `chain_slot`, check geometry/rights/3D/snapshot mirrors are
    `chain_verified`, register a parcel through the panel and confirm the
    geometry-hash gate, and watch RPC error logs for rate limiting at the new
-   60 s cadence. Also exercise the Q-035 upload→register→materialize flow with
-   a real tx. Founder authorization for commit + `dev`→`main` merge is granted;
-   verify local gates and CI BPF/localnet results before publishing.
+60 s cadence. Also exercise the Q-035 upload→register→materialize flow with
+a real tx. Founder authorization for commit + `dev`→`main` merge is granted;
+verify local gates and CI BPF/localnet results before publishing.
+9. Sprint 067 (fully-quantum direction, founder instruction 2026-12-11):
+   triaged on-chain audit fixes — conditional-rights condition storage
+   (`time_bound.rs`), jurisdiction-verify registry-membership constraint,
+   slashing appeal-uphold path, treasury-balance guard, escrow vault /
+   dispute account closure, guardianship self-assignment guard — plus
+   validator-onboarding convergence onto the founder's sequential model
+   (the sequential path already exists in `validator_registry.rs`; the
+   legacy admin/ceil(2n/3) paths and same-country enforcement are the
+   remaining gaps). Audit claims #10/#11/#16/#21/#25 verified already-safe
+   or fixed; see `sprints/067-*.md`.

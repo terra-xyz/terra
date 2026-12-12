@@ -66,8 +66,10 @@ pub struct Dispute {
     pub outcome: u8,
     /// New owner if outcome is OWNER_LOSES. Set at adjudication.
     pub new_owner: Pubkey,
-    /// Bond lamports posted by the filer at filing (permissionless gate).
-    /// Refunded on filer win / partial remedy; slashed on filer loss.
+    /// Bond lamports recorded by the filer at filing (permissionless gate).
+    /// Recorded only — collection into on-chain custody is not yet
+    /// implemented; refunds/slashes are flag-tracked until the bond-vault
+    /// follow-up lands.
     pub bond_lamports: u64,
     /// Wallet to receive the bond refund (defaults to filer at filing).
     pub bond_refund_to: Pubkey,
@@ -283,8 +285,10 @@ pub fn adjudicate_dispute(
     dispute.present_count = present.min(MAX_VALIDATORS as u8);
     if dispute.bond_lamports > 0 && !dispute.bond_resolved {
         dispute.bond_resolved = true;
-        // Bond refund/slash is executed off-chain via the bond vault PDA;
-        // on-chain we mark it resolved so it cannot be resolved twice.
+        // Bond lamports are recorded at filing but not yet collected into
+        // custody on-chain (no bond-vault PDA exists); settlement is
+        // tracked by this flag only. Collecting and refunding real
+        // lamports is tracked as follow-up work — see Sprint 067 notes.
     }
 
     let parcel = &mut ctx.accounts.parcel;
@@ -394,7 +398,9 @@ pub fn cancel_dispute(ctx: Context<super::CancelDispute>) -> Result<()> {
 
     let dispute = &mut ctx.accounts.dispute;
     dispute.status = dispute_status::CANCELLED;
-    // Refund the bond to the filer when the dispute is cancelled.
+    // Marks the recorded bond resolved. No lamports were collected at
+    // filing, so there is nothing to refund here; the account itself is
+    // closed by the `close = signer` constraint (rent → signer).
     if dispute.bond_lamports > 0 && !dispute.bond_resolved {
         dispute.bond_resolved = true;
     }

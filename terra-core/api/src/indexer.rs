@@ -1990,6 +1990,8 @@ mod tests {
         put_str(&mut body, &long_note);
         body.push(4); // status
         body.extend_from_slice(&3_600i64.to_le_bytes());
+        body.extend_from_slice(&1_700_000_200i64.to_le_bytes()); // condition_deadline
+        put_str(&mut body, "permit approved"); // condition_desc
         assert_eq!(
             parse_rights(&account(RIGHTS_DISCRIMINATOR, body)),
             Some(ParsedRights {
@@ -2002,6 +2004,8 @@ mod tests {
                 notes: long_note,
                 status: 4,
                 grace_period_secs: 3_600,
+                condition_deadline: 1_700_000_200,
+                condition_desc: "permit approved".to_string(),
             })
         );
 
@@ -2545,6 +2549,8 @@ mod tests {
             notes: "usage right".to_string(),
             status: 0,
             grace_period_secs: 0,
+            condition_deadline: 0,
+            condition_desc: String::new(),
         };
         let provenance = AccountProvenance::verified(1500, "test-rights-sig".to_string());
         upsert_rights(&pool, &rights_pda, &rights, parcel_id, &provenance)

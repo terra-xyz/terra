@@ -14,7 +14,9 @@
 use axum::extract::{Path, Query, State};
 use axum::routing::{get, post};
 use axum::{Json, Router};
+use once_cell::sync::Lazy;
 use serde::{Deserialize, Serialize};
+use std::sync::Mutex;
 
 use crate::error::AppError;
 use crate::pq_root::{
@@ -23,6 +25,27 @@ use crate::pq_root::{
 };
 use crate::state::AppState;
 use terra_crypto::{AlgorithmId, AlgorithmRegistry};
+
+/// Global rate limit on checkpoint submission (expensive SLH-DSA verify).
+static PQ_SUBMIT_TIMES: Lazy<Mutex<Vec<i64>>> = Lazy::new(|| Mutex::new(Vec::new()));
+
+/// Maximum checkpoint submissions per 60-second window.
+const PQ_SUBMIT_RATE_LIMIT_MAX: usize = 5;
+
+fn rate_limit_allows(times: &mut Vec<i64>, now: i64) -> bool {
+    times.retain(|&t| now - t < 60);
+    if times.len() >= PQ_SUBMIT_RATE_LIMIT_MAX {
+        return false;
+    }
+    times.push(now);
+    true
+}
+
+fn check_pq_submit_rate_limit() -> bool {
+    let now = chrono::Utc::now().timestamp();
+    let mut times = PQ_SUBMIT_TIMES.lock().unwrap_or_else(|e| e.into_inner());
+    rate_limit_allows(&mut times, now)
+}
 
 pub fn router() -> Router<AppState> {
     Router::new()
@@ -45,6 +68,11 @@ async fn submit(
     State(state): State<AppState>,
     Json(submission): Json<RootCheckpointSubmission>,
 ) -> Result<(axum::http::StatusCode, Json<SubmitResponse>), AppError> {
+    if !check_pq_submit_rate_limit() {
+        return Err(AppError::too_many_requests(
+            "checkpoint submission rate limit exceeded",
+        ));
+    }
     let checkpoint = crate::pq_root::submit_checkpoint(
         &state.pool,
         state.api_slh_dsa_authority.as_ref(),
@@ -134,4 +162,20 @@ async fn keyset_root(
     Json(entries): Json<Vec<KeysetEntryInput>>,
 ) -> Result<Json<KeysetRootResponse>, AppError> {
     Ok(Json(crate::pq_root::compute_keyset_root(&entries)?))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pq_submit_rate_limit_allows_max_then_blocks_until_window_expires() {
+        let mut times = Vec::new();
+        for _ in 0..PQ_SUBMIT_RATE_LIMIT_MAX {
+            assert!(rate_limit_allows(&mut times, 1_000));
+        }
+        assert!(!rate_limit_allows(&mut times, 1_000));
+        assert!(!rate_limit_allows(&mut times, 1_059));
+        assert!(rate_limit_allows(&mut times, 1_060));
+    }
 }

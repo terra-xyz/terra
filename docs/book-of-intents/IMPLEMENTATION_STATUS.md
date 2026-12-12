@@ -8,11 +8,12 @@
 PQ wiring into create_vault `7c3de93`; doc/physical-world alignment + test
 compilation fix `f86ddd6`.
 **Method:** source inspection + test execution where machine limits allow.
-Vitest **143/143** executed 2026-12-10 (all passed). BPF suite **312**
+Vitest **143/143** executed 2026-12-10 and re-executed 2026-12-12 (all passed). BPF suite **312**
 `#[tokio::test]` attributes in `tests/integration.rs` (CI run `41474466105`
 green (Solana `v3.1.14`, `anchor build --skip-lint`, single-threaded);
-local SBF execution unavailable on this machine (no AVX/SBF),
-CI is authoritative. All Rust workspace crates migrated to **edition 2024**.
+local SBF builds verified 2026-12-12 via Agave `cargo build-sbf` (Sprint 069:
+both programs build locally, identity integration 27/27 executed locally);
+CI remains authoritative for the full BPF suite. All Rust workspace crates migrated to **edition 2024**. API serial vs shared Supabase **300/300** (2026-12-12, Sprint 069).
 
 **Status vocabulary:** see [BOOK_OF_INTENTS.md](BOOK_OF_INTENTS.md) (7 levels,
 1 = best).
@@ -153,24 +154,24 @@ CI is authoritative. All Rust workspace crates migrated to **edition 2024**.
 | C3 | sprints/064-sprint-pq-migration-idl.md — 40-byte Identity append + off-chain v2 envelopes | 1 – IMPLEMENTED AND VERIFIED (plan) | `docs/book-of-intents/sprints/064-sprint-pq-migration-idl.md`; 40-byte `pq_keyset_root`/`pq_keyset_epoch` append (~0.000203 SOL at mainnet rent vs ~0.000894 for sibling PDA); Solana packet limit 1,232 B (not 4,096); off-chain `signed_manifests_pq` Postgres table (migration 0062, additive, unused); timelocked `PqRotation` PDA; phased rollout Phase 1 (off-chain) → Phase 2 (on-chain commitment) → Phase 3 (root-of-trust dual signatures) → Phase 4 (confidentiality/X25519+MLKEM); rollback + mainnet checklist. |
 | C4 | ADR-030 corrected — packet limit, two manifest surfaces, R-051 | 1 – IMPLEMENTED AND VERIFIED (correction) | `docs/book-of-intents/ARCHITECTURAL_DECISIONS.md`; packet limit 1,232 B (`solana-packet 3.0.0`); `terra.manifest.pq.v2` distinct from on-chain `EvidenceManifest`; new risk R-051 (unaudited PQ supply chain + classical on-chain authorization). |
 | C5 | No on-chain PQ verification; commitments only | 1 – IMPLEMENTED AND VERIFIED (design) | Solana's 1,232-byte packet limit makes on-chain FIPS 204/205 signature verification infeasible (smallest sig 2,420 B; SLH-DSA-SHA2-256s 29,792 B). On-chain stores `pq_keyset_root` [u8;32] + `pq_keyset_epoch` u64 only; full keys/signatures verified off-chain. No per-transaction PQ cost. |
-| C6 | ADR-030 remains `Proposed (candidate)`; no verifier wired | 1 – IMPLEMENTED AND VERIFIED (governance) | Founder ratification required before any PQ verifier or `IMPLEMENTED` claim. `main` untouched; no push. Commit on `dev` only. Gates: `cargo test -p terra-crypto` 33/33; clippy clean; fmt clean. |
+| C6 | ADR-030 remains `Proposed (candidate)`; Phase 1+2 verifier/pinning now wired (working tree) | 1 – IMPLEMENTED AND VERIFIED (governance) | ADR-030 status in `ARCHITECTURAL_DECISIONS.md` is still **Proposed (candidate)** — founder ratification required before `Accepted`; agents do not edit DECISIONS. Since Sprint 068/069 the verifier **is** wired: `terra-crypto` sign-from-seed publisher helpers + API `/manifests/signed/pq` routes (068) and on-chain timelocked rotation + mirror pinning of `verified_at` (069), all uncommitted. `main` untouched; no push. Gates: `cargo test -p terra-crypto` 29+5+1 (1 ignored); API serial 300/300; clippy/fmt clean. |
 
 ## ADR-030 and post-quantum confidentiality extensions (dev only, committed 2026-12-08)
 
 | # | Capability | Status | Evidence | Gap / note |
 | --- | --- | --- | --- | --- |
-| C7 | R-049 — Confidentiality track: zeroize + X25519MLKEM768 envelope | 4 – SPECIFIED ONLY | `terra-crypto` ML-KEM-768 adapters verified and ACVP-KAT'd; `VaultRecord.algorithm_id` registration point exists; `zeroize` feature on `ml-kem`/`module-lattice` not yet enabled (R-049). X25519MLKEM768 → HKDF → AES-256-GCM-SIV envelope for vault/private evidence pending (Phase 4). Without zeroize, captured ciphertext is irrecoverably compromised if the KEM exchange breaks — the one irreversible item in the quantum readiness plan. | Agents + Founder (storage); enable `zeroize` feature on `ml-kem`/`module-lattice` before API holds decapsulation keys. |
-| C8 | Phase 3 — Root-of-trust dual/multi-signatures | 3 – PARTIALLY IMPLEMENTED | `WorldRegistry` admin + `ValidatorRegistry` bootstrap admin epoch checkpoints signed by ML-DSA-87 + SLH-DSA-SHA2-256s (Option B). Envelope carries both signatures; API verifies both before root action. Off-chain root checkpoints are now stored and verified by `api/src/pq_root.rs` + `routes/pq.rs` (migration 0064), with the 29,792-byte signature kept off-chain and a 32-byte keyset root/digest published. SLH-DSA signing is publisher-side, not yet in `terra-crypto` (verify-only). Founder ceremony + ADR amendment required. | Founder-run ceremony; on-chain publication of the keyset root; SLH-DSA signing implementation in terra-crypto; ADR amendment. |
-| C9 | Phase 4 — Confidentiality track (R-049, time-critical) | 4 – SPECIFIED ONLY | `X25519MLKEM768` → HKDF → AES-256-GCM-SIV for vault/private evidence, registered on `VaultRecord.algorithm_id`. PQ TLS at API/storage edge. **Zeroize enforcement:** enable `zeroize` feature on `ml-kem`/`module-lattice` before API holds decapsulation keys. Without zeroize, plaintext captured today under classical exchange is irremediably exposed after quantum computers arrive — no later migration can repair it. | Enable `zeroize` feature; register algorithm; rotate existing classical ciphertext under X25519MLKEM768 scheme. This is the one item where retained evidence cannot undo exposure. |
+| C7 | R-049 — Confidentiality track: zeroize + X25519MLKEM768 envelope | 4 – SPECIFIED ONLY | `terra-crypto` ML-KEM-768 adapters verified and ACVP-KAT'd; `zeroize` feature enabled on `ml-kem`, `ml-dsa` and `slh-dsa` (Sprint 066; KATs green). X25519MLKEM768 → HKDF → AES-256-GCM-SIV envelope for vault/private evidence pending (Phase 4). Without zeroize, captured ciphertext is irrecoverably compromised if the KEM exchange breaks — the one irreversible item in the quantum readiness plan. | Agents + Founder (storage); zeroize enabled (Sprint 066) — API `decrypt_with_ml_kem` remains test-only until decapsulation-key custody design lands. |
+| C8 | Phase 3 — Root-of-trust dual/multi-signatures | 3 – PARTIALLY IMPLEMENTED | `WorldRegistry` admin + `ValidatorRegistry` bootstrap admin epoch checkpoints signed by ML-DSA-87 + SLH-DSA-SHA2-256s (Option B). Envelope carries both signatures; API verifies both before root action. Off-chain root checkpoints are now stored and verified by `api/src/pq_root.rs` + `routes/pq.rs` (migration 0064), with the 29,792-byte signature kept off-chain and a 32-byte keyset root/digest published. SLH-DSA publisher signing implemented in `terra-crypto` (Sprint 068, `slh_dsa_sha2_256s_sign_from_seed`; Sha2-128s fast-path round-trips in tests, 256s round-trip is release-profile/ignored in debug). Founder ceremony + ADR amendment required. | Founder-run ceremony; on-chain publication of the keyset root; ADR amendment. |
+| C9 | Phase 4 — Confidentiality track (R-049, time-critical) | 4 – SPECIFIED ONLY | `X25519MLKEM768` → HKDF → AES-256-GCM-SIV for vault/private evidence, registered on `VaultRecord.algorithm_id`. PQ TLS at API/storage edge. **Zeroize enforcement (done, Sprint 066):** `zeroize` enabled on `ml-kem`/`ml-dsa`/`slh-dsa` in `terra-crypto`. Without zeroize, plaintext captured today under classical exchange is irremediably exposed after quantum computers arrive — no later migration can repair it. | Zeroize done; register X25519MLKEM768 algorithm; rotate existing classical ciphertext under X25519MLKEM768 scheme. This is the one item where retained evidence cannot undo exposure. |
 
 ## Verification baselines (last verified runs)
 
 | Suite | Baseline | Last verified | Re-verify due |
 | --- | --- | --- | --- |
 | BPF integration (`cargo test -p terra-registry --test integration -- --test-threads=1`) | **308/308** | **CI run `41474466105` green (Solana `v3.1.14`)** | CI authoritative (local SBF unavailable — no AVX/SBF) |
-| Registry lib | **167** | **2026-12-11 (executed locally, edition 2024)** | before release |
-| API (`cargo test -p terra-api`) | **288** | **2026-12-11 (executed with `DATABASE_URL` against Supabase)** | before release |
-| Geo-engine (`cargo test -p terra-geo`) | **45 (+1 ignored)** | **2026-11-23 (executed, edition 2024)** | before release |
+| Registry lib | **169** | **2026-12-11 (executed locally, edition 2024)** | before release |
+| API (`cargo test -p terra-api`) | **291** | **2026-12-11 (executed locally serial `--test-threads=1` with `DATABASE_URL` vs Supabase: 291/291; parallel vs shared DB 257/291 — DB contention, CI ephemeral DB authoritative)** | before release |
+| Geo-engine (`cargo test -p terra-geo`) | **45 (+1 ignored)** | **2026-12-11 (executed locally, edition 2024)** | before release |
 | Identity BPF | **23** | **2026-11-23 (executed, edition 2024)** | before release |
 | ZK membership (`cargo test -p terra-zk-membership`) | **6** | **2026-11-23 (executed, edition 2024)** | before release |
 | Frontend vitest (`pnpm exec vitest run`) | **143/143** | **2026-12-10 (executed)** | each story change |

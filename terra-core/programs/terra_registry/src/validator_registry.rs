@@ -648,8 +648,9 @@ impl ValidatorNomination {
 /// genesis validator for a country.
 pub fn bootstrap_self_proclaim(
     ctx: Context<super::BootstrapSelfProclaim>,
-    _country_code: [u8; 2],
+    country_code: [u8; 2],
 ) -> Result<()> {
+    require!(country_code != [0, 0], super::TerraError::InvalidId);
     let registry = &mut ctx.accounts.registry;
     require!(
         registry.validators.is_empty(),
@@ -761,15 +762,26 @@ pub fn nominate_validator(
         !registry.validators.contains(&candidate),
         super::TerraError::AlreadyEndorsedRotation
     );
+    require!(country_code != [0, 0], super::TerraError::InvalidId);
 
-    // Select physical confirmer randomly from the validator pool, excluding
-    // the sponsor (who cannot confirm their own nomination).
+    // Select physical confirmer randomly from the same-country validator
+    // pool, excluding the sponsor (who cannot confirm their own
+    // nomination). Same-country is enforced against each pool member's
+    // ValidatorProfile jurisdiction, supplied via remaining_accounts;
+    // validators without a matching-country profile are not eligible.
     // Uses the transaction's recent blockhash for randomness instead of
     // predictable slot numbers — makes grinding significantly harder.
     let nearby_validators: Vec<Pubkey> = registry
         .validators
         .iter()
         .filter(|v| **v != ctx.accounts.sponsor.key())
+        .filter(|v| {
+            ctx.remaining_accounts.iter().any(|info| {
+                crate::validator_profile::jurisdiction_of(info, v)
+                    .map(|j| j == country_code)
+                    .unwrap_or(false)
+            })
+        })
         .cloned()
         .collect();
 
@@ -846,6 +858,22 @@ pub fn confirm_nomination(ctx: Context<super::ConfirmNomination>) -> Result<()> 
         require!(
             !nomination.confirmers.contains(&confirmer),
             super::TerraError::AlreadyEndorsedRotation
+        );
+
+        // Same-country enforcement: the confirmer must supply their own
+        // ValidatorProfile PDA (remaining_accounts[0]) declaring the
+        // candidate's country. No profile or a different jurisdiction
+        // cannot confirm — the founder's "2 unknown validators of the
+        // same country" rule.
+        require!(
+            !ctx.remaining_accounts.is_empty(),
+            super::TerraError::JurisdictionMismatch
+        );
+        let confirmer_jurisdiction =
+            crate::validator_profile::jurisdiction_of(&ctx.remaining_accounts[0], &confirmer)?;
+        require!(
+            confirmer_jurisdiction == nomination.country_code,
+            super::TerraError::JurisdictionMismatch
         );
 
         let is_physical = confirmer == nomination.assigned_physical_confirmer;

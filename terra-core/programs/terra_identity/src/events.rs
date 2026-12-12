@@ -122,9 +122,24 @@ pub struct InstitutionalIdentityRevoked {
 }
 
 #[event]
-pub struct PqKeysetRotated {
+pub struct PqRotationRequested {
+    pub identity: Pubkey,
+    pub new_root: [u8; 32],
+    pub new_epoch: u64,
+    pub effective_at: i64,
+    pub requested_by: Pubkey,
+}
+
+#[event]
+pub struct PqRotationApplied {
     pub identity: Pubkey,
     pub keyset_root: [u8; 32],
     pub keyset_epoch: u64,
-    pub rotated_by: Pubkey,
+    pub applied_by: Pubkey,
+}
+
+#[event]
+pub struct PqRotationCancelled {
+    pub identity: Pubkey,
+    pub cancelled_by: Pubkey,
 }

@@ -5878,6 +5878,39 @@ export const terraRegistry = {
           }
         },
         {
+          "name": "escrow_vault",
+          "docs": [
+            "CHECK: escrow vault PDA \u2014 drained to the caller on expiry so its",
+            "rent lamports are never stranded."
+          ],
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  101,
+                  115,
+                  99,
+                  114,
+                  111,
+                  119,
+                  95,
+                  118,
+                  97,
+                  117,
+                  108,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "escrow_record"
+              }
+            ]
+          }
+        },
+        {
           "name": "parcel",
           "writable": true,
           "pda": {
@@ -22245,6 +22278,11 @@ export const terraRegistry = {
       "code": 6274,
       "name": "GeometryArtifactMismatch",
       "msg": "Geometry artifact does not match the parcel, digest, or approved URI"
+    },
+    {
+      "code": 6275,
+      "name": "InsufficientTreasury",
+      "msg": "Treasury balance is below the period reward"
     }
   ],
   "types": [
@@ -28772,6 +28810,22 @@ export const terraRegistry = {
               "Grace period in seconds after expiry (0 = no grace). Set at grant time."
             ],
             "type": "i64"
+          },
+          {
+            "name": "condition_deadline",
+            "docs": [
+              "Conditional-rights deadline (0 = unconditional). Only",
+              "`grant_conditional_right` sets this; the condition is recorded",
+              "on-chain so it can never be silently dropped at grant time."
+            ],
+            "type": "i64"
+          },
+          {
+            "name": "condition_desc",
+            "docs": [
+              "Human-readable condition (empty for unconditional rights)."
+            ],
+            "type": "string"
           }
         ]
       }

@@ -84,4 +84,12 @@ pub enum IdentityError {
     InvalidInstitutionalThreshold,
     /// The supplied PQ keyset root is all zeros or otherwise invalid.
     PqKeysetRootInvalid,
+    #[msg("Recovery wallet cannot assign ownership to itself")]
+    RecoveryCannotSelfAssign,
+    #[msg("PQ keyset rotation timelock has not elapsed")]
+    PqRotationNotReady,
+    #[msg("PQ rotation epoch must equal the current epoch plus one")]
+    PqRotationEpochMismatch,
+    #[msg("PQ rotation root must differ from the current root")]
+    PqRotationRootUnchanged,
 }

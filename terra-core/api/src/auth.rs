@@ -545,6 +545,14 @@ mod tests {
     use super::*;
     use ed25519_dalek::{Signer, SigningKey};
 
+    /// Serializes tests that touch the global replay cache so one test's
+    /// `clear_cache()` cannot race another test's cache assertions.
+    static CACHE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    fn lock_cache_tests() -> std::sync::MutexGuard<'static, ()> {
+        CACHE_LOCK.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
     fn clear_cache() {
         REPLAY_SEEN.lock().unwrap().clear();
     }
@@ -566,6 +574,7 @@ mod tests {
 
     #[test]
     fn valid_signed_request_verifies() {
+        let _guard = lock_cache_tests();
         clear_cache();
         let key = SigningKey::from_bytes(&[42u8; 32]);
         let verifying_key = key.verifying_key();
@@ -580,6 +589,7 @@ mod tests {
 
     #[test]
     fn modified_body_hash_invalidates_signature() {
+        let _guard = lock_cache_tests();
         clear_cache();
         let key = SigningKey::from_bytes(&[43u8; 32]);
         let verifying_key = key.verifying_key();
@@ -609,6 +619,7 @@ mod tests {
 
     #[test]
     fn modified_path_invalidates_signature() {
+        let _guard = lock_cache_tests();
         clear_cache();
         let key = SigningKey::from_bytes(&[44u8; 32]);
         let verifying_key = key.verifying_key();
@@ -624,6 +635,7 @@ mod tests {
 
     #[test]
     fn modified_method_invalidates_signature() {
+        let _guard = lock_cache_tests();
         clear_cache();
         let key = SigningKey::from_bytes(&[45u8; 32]);
         let verifying_key = key.verifying_key();
@@ -639,6 +651,7 @@ mod tests {
 
     #[test]
     fn replayed_request_is_rejected() {
+        let _guard = lock_cache_tests();
         clear_cache();
         let key = SigningKey::from_bytes(&[46u8; 32]);
         let verifying_key = key.verifying_key();

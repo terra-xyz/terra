@@ -646,6 +646,304 @@
           "type": "pubkey"
         }
       ]
+    },
+    {
+      "name": "request_pq_rotation",
+      "discriminator": [
+        107,
+        222,
+        154,
+        202,
+        233,
+        170,
+        75,
+        79
+      ],
+      "accounts": [
+        {
+          "name": "identity",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  105,
+                  100,
+                  101,
+                  110,
+                  116,
+                  105,
+                  116,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "identity.identity_hash"
+              }
+            ]
+          }
+        },
+        {
+          "name": "pq_rotation",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  113,
+                  95,
+                  114,
+                  111,
+                  116,
+                  97,
+                  116,
+                  105,
+                  111,
+                  110
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "identity"
+              }
+            ]
+          }
+        },
+        {
+          "name": "owner",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "new_root",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        },
+        {
+          "name": "new_epoch",
+          "type": "u64"
+        }
+      ]
+    },
+    {
+      "name": "cancel_pq_rotation",
+      "discriminator": [
+        30,
+        80,
+        147,
+        137,
+        224,
+        247,
+        24,
+        86
+      ],
+      "accounts": [
+        {
+          "name": "identity",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  105,
+                  100,
+                  101,
+                  110,
+                  116,
+                  105,
+                  116,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "identity.identity_hash"
+              }
+            ]
+          }
+        },
+        {
+          "name": "pq_rotation",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  113,
+                  95,
+                  114,
+                  111,
+                  116,
+                  97,
+                  116,
+                  105,
+                  111,
+                  110
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "identity"
+              }
+            ]
+          }
+        },
+        {
+          "name": "authority",
+          "signer": true
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "apply_pq_rotation",
+      "discriminator": [
+        32,
+        56,
+        169,
+        86,
+        185,
+        176,
+        64,
+        117
+      ],
+      "accounts": [
+        {
+          "name": "identity",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  105,
+                  100,
+                  101,
+                  110,
+                  116,
+                  105,
+                  116,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "identity.identity_hash"
+              }
+            ]
+          }
+        },
+        {
+          "name": "pq_rotation",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  113,
+                  95,
+                  114,
+                  111,
+                  116,
+                  97,
+                  116,
+                  105,
+                  111,
+                  110
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "identity"
+              }
+            ]
+          }
+        },
+        {
+          "name": "caller",
+          "writable": true,
+          "signer": true
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "migrate_identity_pq",
+      "discriminator": [
+        126,
+        69,
+        238,
+        236,
+        156,
+        255,
+        172,
+        141
+      ],
+      "accounts": [
+        {
+          "name": "identity",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  105,
+                  100,
+                  101,
+                  110,
+                  116,
+                  105,
+                  116,
+                  121
+                ]
+              },
+              {
+                "kind": "arg",
+                "path": "identity_hash"
+              }
+            ]
+          }
+        },
+        {
+          "name": "owner",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "identity_hash",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        }
+      ]
     }
   ],
   "accounts": [
@@ -673,6 +971,19 @@
         19,
         68,
         109
+      ]
+    },
+    {
+      "name": "PqRotation",
+      "discriminator": [
+        137,
+        13,
+        201,
+        103,
+        173,
+        47,
+        202,
+        181
       ]
     }
   ],
@@ -779,6 +1090,45 @@
         61,
         206,
         98
+      ]
+    },
+    {
+      "name": "PqRotationRequested",
+      "discriminator": [
+        82,
+        212,
+        87,
+        225,
+        99,
+        49,
+        100,
+        183
+      ]
+    },
+    {
+      "name": "PqRotationApplied",
+      "discriminator": [
+        207,
+        114,
+        164,
+        8,
+        9,
+        228,
+        67,
+        186
+      ]
+    },
+    {
+      "name": "PqRotationCancelled",
+      "discriminator": [
+        245,
+        213,
+        170,
+        206,
+        12,
+        86,
+        133,
+        199
       ]
     }
   ],
@@ -927,6 +1277,71 @@
       "code": 6028,
       "name": "DuplicateValidator",
       "msg": "Duplicate validator in the declared validator set"
+    },
+    {
+      "code": 6029,
+      "name": "InstitutionalIdentityExists",
+      "msg": "Institutional identity is already created for this name."
+    },
+    {
+      "code": 6030,
+      "name": "InstitutionalNotActive",
+      "msg": "Institutional identity is not active (SUSPENDED or REVOKED)."
+    },
+    {
+      "code": 6031,
+      "name": "NotInstitutionalMember",
+      "msg": "Wallet is not a member of this institutional identity."
+    },
+    {
+      "code": 6032,
+      "name": "NotInstitutionalAuthority",
+      "msg": "Wallet is not the authority wallet of this institutional identity."
+    },
+    {
+      "code": 6033,
+      "name": "InsufficientInstitutionalSignatures",
+      "msg": "Institutional signature threshold not met."
+    },
+    {
+      "code": 6034,
+      "name": "AlreadySigned",
+      "msg": "Institutional signature already recorded for this member and action."
+    },
+    {
+      "code": 6035,
+      "name": "TooManyMembers",
+      "msg": "Member count exceeds maximum."
+    },
+    {
+      "code": 6036,
+      "name": "InvalidInstitutionalThreshold",
+      "msg": "Required signatures exceed member count."
+    },
+    {
+      "code": 6037,
+      "name": "PqKeysetRootInvalid",
+      "msg": "The supplied PQ keyset root is all zeros or otherwise invalid."
+    },
+    {
+      "code": 6038,
+      "name": "RecoveryCannotSelfAssign",
+      "msg": "Recovery wallet cannot assign ownership to itself"
+    },
+    {
+      "code": 6039,
+      "name": "PqRotationNotReady",
+      "msg": "PQ keyset rotation timelock has not elapsed"
+    },
+    {
+      "code": 6040,
+      "name": "PqRotationEpochMismatch",
+      "msg": "PQ rotation epoch must equal the current epoch plus one"
+    },
+    {
+      "code": 6041,
+      "name": "PqRotationRootUnchanged",
+      "msg": "PQ rotation root must differ from the current root"
     }
   ],
   "types": [
@@ -1080,6 +1495,19 @@
           {
             "name": "revoke_after",
             "type": "i64"
+          },
+          {
+            "name": "pq_keyset_root",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "pq_keyset_epoch",
+            "type": "u64"
           }
         ]
       }
@@ -1282,6 +1710,121 @@
           {
             "name": "effective_at",
             "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "PqRotation",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "identity",
+            "type": "pubkey"
+          },
+          {
+            "name": "new_root",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "new_epoch",
+            "type": "u64"
+          },
+          {
+            "name": "requested_at",
+            "type": "i64"
+          },
+          {
+            "name": "effective_at",
+            "type": "i64"
+          },
+          {
+            "name": "requested_by",
+            "type": "pubkey"
+          }
+        ]
+      }
+    },
+    {
+      "name": "PqRotationRequested",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "identity",
+            "type": "pubkey"
+          },
+          {
+            "name": "new_root",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "new_epoch",
+            "type": "u64"
+          },
+          {
+            "name": "effective_at",
+            "type": "i64"
+          },
+          {
+            "name": "requested_by",
+            "type": "pubkey"
+          }
+        ]
+      }
+    },
+    {
+      "name": "PqRotationApplied",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "identity",
+            "type": "pubkey"
+          },
+          {
+            "name": "keyset_root",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "keyset_epoch",
+            "type": "u64"
+          },
+          {
+            "name": "applied_by",
+            "type": "pubkey"
+          }
+        ]
+      }
+    },
+    {
+      "name": "PqRotationCancelled",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "identity",
+            "type": "pubkey"
+          },
+          {
+            "name": "cancelled_by",
+            "type": "pubkey"
           }
         ]
       }

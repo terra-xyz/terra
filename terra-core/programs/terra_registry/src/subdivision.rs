@@ -155,6 +155,8 @@ pub fn subdivide_parcel(
     sub_ownership.notes = String::new();
     sub_ownership.status = crate::right_status::ACTIVE;
     sub_ownership.grace_period_secs = 0;
+    sub_ownership.condition_deadline = 0;
+    sub_ownership.condition_desc = String::new();
 
     // Create the subdivision record.
     let record = &mut ctx.accounts.subdivision_record;
@@ -324,6 +326,8 @@ pub fn migrate_rights<'a>(ctx: Context<'a, super::MigrateRights<'a>>) -> Result<
         let notes = old_rights.notes;
         let status = old_rights.status;
         let grace_period_secs = old_rights.grace_period_secs;
+        let condition_deadline = old_rights.condition_deadline;
+        let condition_desc = old_rights.condition_desc;
 
         let new_nonce = new_parcel.rights_count;
         require!(new_nonce != u8::MAX, TerraError::RightsLimitExceeded);
@@ -375,6 +379,8 @@ pub fn migrate_rights<'a>(ctx: Context<'a, super::MigrateRights<'a>>) -> Result<
             notes,
             status,
             grace_period_secs,
+            condition_deadline,
+            condition_desc,
         };
         {
             let mut target_data = new_target.try_borrow_mut_data()?;

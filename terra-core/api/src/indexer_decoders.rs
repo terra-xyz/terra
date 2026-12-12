@@ -2446,6 +2446,8 @@ pub struct ParsedRights {
     pub notes: String,
     pub status: u8,
     pub grace_period_secs: i64,
+    pub condition_deadline: i64,
+    pub condition_desc: String,
 }
 
 /// Read `Rights` fields (no discriminator) from a Borsh reader.
@@ -2460,6 +2462,8 @@ fn read_rights(mut r: &mut Reader) -> Option<ParsedRights> {
         notes: r.string()?,
         status: r.u8()?,
         grace_period_secs: r.i64()?,
+        condition_deadline: r.i64()?,
+        condition_desc: r.string()?,
     })
 }
 
@@ -6628,14 +6632,14 @@ mod idl_acceptance_tests {
             7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7,
             7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7,
             7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 0, 0, 0, 0, 0, 0, 0, 7, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0,
-            0, 120, 7, 7, 0, 0, 0, 0, 0, 0, 0,
+            0, 120, 7, 7, 0, 0, 0, 0, 0, 0, 0, 7, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 120,
         ]);
         let parsed = parse_rights(&data).expect("Rights IDL fixture must decode");
         let _ = parsed;
         let (decoded_name, json) = decode_any(&data).expect("decode_any must classify Rights");
         assert_eq!(decoded_name, "Rights");
         let object = json.as_object().expect("JSON object");
-        assert_eq!(object.len(), 9);
+        assert_eq!(object.len(), 11);
         for field in [
             "parcel",
             "rights_kind",
@@ -6646,6 +6650,8 @@ mod idl_acceptance_tests {
             "notes",
             "status",
             "grace_period_secs",
+            "condition_deadline",
+            "condition_desc",
         ] {
             assert!(object.contains_key(field), "missing field {field}");
         }

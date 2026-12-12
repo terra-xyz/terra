@@ -108,6 +108,10 @@ pub fn revoke_guardianship(
 
     let is_recovery = revoker == identity.recovery;
     require!(is_recovery, IdentityError::NotAuthorized);
+    require!(
+        new_owner != revoker,
+        IdentityError::RecoveryCannotSelfAssign
+    );
 
     let now = Clock::get()?.unix_timestamp;
     let identity = &mut ctx.accounts.identity;

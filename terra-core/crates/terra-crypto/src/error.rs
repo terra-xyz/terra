@@ -87,4 +87,7 @@ pub enum CryptoError {
 
     #[error("JSON error: {0}")]
     Json(String),
+
+    #[error("signing failed")]
+    SigningFailed,
 }

@@ -1067,7 +1067,7 @@ mod tests {
         .await
         .expect("insert replica");
 
-        retrieve_asset(
+        let _ = retrieve_asset(
             State(state.clone()),
             Path((component_id.clone(), "v1".to_string())),
             Query(RetrieveAssetParams {
@@ -1078,7 +1078,7 @@ mod tests {
         )
         .await
         .expect("retrieve asset");
-        retrieve_asset(
+        let _ = retrieve_asset(
             State(state.clone()),
             Path((component_id.clone(), "v1".to_string())),
             Query(RetrieveAssetParams {
@@ -1090,7 +1090,7 @@ mod tests {
         .await
         .expect("second retrieve");
 
-        record_asset_access(
+        let _ = record_asset_access(
             State(state.clone()),
             Path((component_id.clone(), "v1".to_string())),
             Json(RecordAssetAccessRequest {

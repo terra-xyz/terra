@@ -2,6 +2,38 @@
 
 Format: date · version · what changed · evidence/why. Append-only.
 
+## 2026-12-12 — Sprint 069: ADR-030 Phase 2 — timelocked PQ rotation, identity mirror, manifest pinning (uncommitted)
+
+- `terra_identity`: immediate `pq_keyset_rotate` replaced by timelocked trio `request_pq_rotation` (owner, epoch+1, `effective_at = now+72h`) / `cancel_pq_rotation` (owner-or-recovery) / `apply_pq_rotation` (anyone after timelock) on a temporary `PqRotation` PDA; events replaced accordingly; errors appended (6039–6041). `migrate_identity_pq` reallocates legacy 163 B identities to 203 B (unchecked load + prefix owner check, CPI rent top-up, zeroed append, idempotent). `bind_identity` explicitly zero-inits PQ/pending fields.
+- Runtime exercise caught two real bugs: direct lamport debit in migrate (`ExternalAccountLamportSpend` → system-transfer CPI) and the Sprint 067 `jurisdiction_of` discriminator bug (pool always empty → `NoValidators`; fixed to deserialize full account data).
+- IDL/TS hand-synced (identity: +2 Identity fields, `PqRotation`, 4 instructions, 3 events, errors to 6041); decoders regenerated, `--check` green. Both programs build locally via Agave `cargo build-sbf` (Anchor CLI build unreliable here).
+- API: migration `0065` (applied to shared Supabase) mirrors `pq_keyset_root/epoch` on `identities`; `POST /identities/{wallet}/pq-rotation` (owner-signed, monotonic) records rotations; `POST /manifests/signed/pq` now pins `verified_at` when the mirror matches root+epoch and the caller is API authority (`pq_pin_matches` + tests). Frontend: `recordPqRotation` client + types.
+- Gates: identity integration **27/27** (incl. 4 new PQ tests), registry targeted (expire_escrow 2/2, nominate 1/1), registry lib 169, identity lib 7, crypto 29+5+1 (1 ignored), **API serial 300/300** (412.6 s; earlier bg-chain failures traced to a shell-mangled `DATABASE_URL`, `sslmode=equie`), clippy/fmt clean, tsc clean, vitest 143/143. Detail: `sprints/069-pq-phase2-timelocked-rotation.md`.
+
+## 2026-12-11 — Sprint 068: Phase 1 PQ publisher signing + `/manifests/signed/pq` routes (uncommitted)
+
+- `terra-crypto`: ML-DSA-44/65/87 `*_sign_from_seed` + SLH-DSA-SHA2-256s sign-from-seed (domain-separated seed expansion, keygen-internal; no `verifying_key()` accessor in `slh-dsa 0.2`); `SigningFailed` error appended. Round-trip tests (SLH-256s ignored in debug — release/ceremony only).
+- API Phase 1 PQ manifest store/list/get on migration `0062`: canonical verification with algorithm floor (`NATIVE_PQ_FIRST`), auth mirroring v1, `201/200` idempotent store, re-verify on read; `verified_at` NULL until Phase 2 (landed in 069).
+- Gates: crypto 29 unit + 5 + 1 ACVP (1 ignored), PQ DB round-trip passed individually, clippy/fmt clean. Detail: `sprints/068-pq-phase1-signing-and-manifest-routes.md`.
+
+## 2026-12-11 — Sprint 067: validator-audit fixes (conditional rights stored, escrow drain, treasury guard, same-country nomination) (uncommitted)
+
+- Conditional rights now store deadline/description on-chain (`Rights.condition_deadline/condition_desc`); migrate copies, sub-ownership zeroes. Enforcement/sweep lifecycle still deferred.
+- `expire_escrow` drains vault PDA lamports to caller (`escrow_vault` account added); `CancelDispute` closes dispute to signer; `distribute_rewards` guarded by new `InsufficientTreasury` (6275); `verify_and_slash` accepts `PENDING` (post-review) and `APPEALED` (post-appeal-deadline); cross-border checks require actual validator membership.
+- Dispute bond comments corrected to reality: bond lamports are recorded, never collected (design gap remains).
+- Identity: `RecoveryCannotSelfAssign`; guardianship revoke forbids self-assignment. Validator nomination enforces same-country pool + confirmer jurisdiction (self-declared profiles); legacy `add_validator` retained pending founder decision.
+- IDL/TS/decoders resynced (registry + identity). Gates: registry lib 169, identity lib 7, clippy clean, tsc/vitest 143. Detail: `sprints/067-validator-audit-fixes.md` (incl. the `jurisdiction_of` correction found in 069).
+
+## 2026-12-11 — Sprint 066: quantum hardening fixes
+
+- Auth replay-cache tests serialized behind a test lock (flaky `replayed_request_is_rejected` fixed; 3 consecutive green runs).
+- `POST /pq/root/checkpoints` rate-limited (5/60 s) before SLH-DSA verification; pure helper + unit test.
+- Vault `create_vault` ML-KEM branch now encrypts the real stored ciphertext bytes with fresh CSPRNG randomness (was: hash of ciphertext, zero randomness); fails closed when bytes are gone.
+- ML-KEM envelope nonce domain-separated from the AES key (never a key prefix); key KDF unchanged so stored envelopes still decrypt. Round-trip + tamper tests added.
+- `compute_reputation` rewritten in `u128` (was truncating `u64` counters to `u16`); tests at 70k and 2^40 scale.
+- `zeroize` enabled on `ml-dsa`/`slh-dsa` in `terra-crypto` (`ml-kem` already had it); ACVP KATs green. C7/C9 updated.
+- Gates: API serial 291/291 vs Supabase (parallel vs shared DB 257/291, DB contention — pre-existing), registry lib 169/169, crypto 33, geo 45+1, workspace clippy `-D warnings` clean, fmt clean. Detail: `sprints/066-quantum-hardening-fixes.md`.
+
 ## 2026-12-08 — ADR-030 candidate: PQ supply-chain review + migration/IDL plan
 
 - **Supply-chain review (new):** `CRYPTO_SUPPLY_CHAIN_REVIEW.md` audits the

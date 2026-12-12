@@ -13,6 +13,7 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .route("/", post(bind_identity))
         .route("/{wallet}", get(get_identity_by_wallet))
+        .route("/{wallet}/pq-rotation", post(record_pq_rotation))
         .route("/{identity_hash}/successions", post(request_succession))
         .route(
             "/{identity_hash}/successions/{successor}/cancel",
@@ -64,6 +65,11 @@ pub struct IdentityRow {
     pub recovery: String,
     pub parcel_count: i16,
     pub created_at: chrono::DateTime<chrono::Utc>,
+    /// Mirror of the on-chain PQ keyset commitment (ADR-030 Phase 2):
+    /// hex(64) Merkle root, '' while unbound. On-chain Identity is the
+    /// source of truth; this is written by `record_pq_rotation`.
+    pub pq_keyset_root: String,
+    pub pq_keyset_epoch: i64,
 }
 
 #[derive(Debug, Serialize)]
@@ -219,7 +225,7 @@ pub async fn bind_identity(
             owner    = EXCLUDED.owner,
             recovery = EXCLUDED.recovery,
             updated_at = now()
-         RETURNING id, identity_hash, owner, recovery, parcel_count, created_at",
+         RETURNING id, identity_hash, owner, recovery, parcel_count, created_at, pq_keyset_root, pq_keyset_epoch",
     )
     .bind(hex::encode(identity_hash))
     .bind(&req.owner)
@@ -267,7 +273,7 @@ pub async fn get_identity_by_wallet(
 ) -> Result<Json<IdentityView>, AppError> {
     let _ = decode_wallet(&wallet)?;
     let row = sqlx::query_as::<_, IdentityRow>(
-        "SELECT id, identity_hash, owner, recovery, parcel_count, created_at
+        "SELECT id, identity_hash, owner, recovery, parcel_count, created_at, pq_keyset_root, pq_keyset_epoch
          FROM identities WHERE LOWER(owner) = LOWER($1) OR LOWER(recovery) = LOWER($1)",
     )
     .bind(&wallet)
@@ -310,6 +316,70 @@ pub async fn get_identity_by_wallet(
         national_id,
         phone,
     }))
+}
+
+#[derive(Debug, Deserialize)]
+pub struct RecordPqRotation {
+    /// hex(64) 32-byte Merkle root over the owner's PQ keyset (ADR-030).
+    pub new_root: String,
+    /// Epoch committed on-chain by the timelocked rotation; must increase.
+    pub new_epoch: i64,
+}
+
+/// Mirror an on-chain PQ keyset rotation (ADR-030 Phase 2) into the API
+/// identities row so PQ manifest stores can pin `verified_at` against it.
+/// The on-chain `Identity` account remains the source of truth: this route
+/// only records what the owner wallet reports after `apply_pq_rotation`
+/// (there is no indexer path for identity accounts yet). Signed by the
+/// owner wallet over `POST /api/v1/identities/{wallet}/pq-rotation`.
+pub async fn record_pq_rotation(
+    State(state): State<AppState>,
+    signed: SignedRequest,
+    Path(wallet): Path<String>,
+    Json(req): Json<RecordPqRotation>,
+) -> Result<Json<IdentityRow>, AppError> {
+    let _ = decode_wallet(&wallet)?;
+    let root = decode_hex32(&req.new_root)?;
+    if root.iter().all(|b| *b == 0) {
+        return Err(AppError::bad_request("pq keyset root must be non-zero"));
+    }
+    if req.new_epoch < 1 {
+        return Err(AppError::bad_request("pq keyset epoch must be >= 1"));
+    }
+    let path = format!("/api/v1/identities/{wallet}/pq-rotation");
+    signed
+        .verify_wallet(&wallet, "POST", &path)
+        .map_err(|_| AppError::unauthorized("caller must sign with the owner wallet"))?;
+
+    let row = sqlx::query_as::<_, IdentityRow>(
+        "UPDATE identities
+         SET pq_keyset_root = $1, pq_keyset_epoch = $2, updated_at = now()
+         WHERE LOWER(owner) = LOWER($3) AND pq_keyset_epoch < $2
+         RETURNING id, identity_hash, owner, recovery, parcel_count, created_at, pq_keyset_root, pq_keyset_epoch",
+    )
+    .bind(hex::encode(root))
+    .bind(req.new_epoch)
+    .bind(&wallet)
+    .fetch_optional(&state.pool)
+    .await?;
+
+    match row {
+        Some(row) => Ok(Json(row)),
+        None => {
+            let existing: Option<(i64,)> = sqlx::query_as(
+                "SELECT pq_keyset_epoch FROM identities WHERE LOWER(owner) = LOWER($1)",
+            )
+            .bind(&wallet)
+            .fetch_optional(&state.pool)
+            .await?;
+            match existing {
+                Some((current,)) => Err(AppError::conflict(format!(
+                    "pq epoch {current} already recorded; rotations must increase"
+                ))),
+                None => Err(AppError::not_found("no identity for wallet")),
+            }
+        }
+    }
 }
 
 /// Request a wallet passation. Creates a mirror of the on-chain Succession
@@ -631,7 +701,7 @@ pub async fn claim_succession(
         "UPDATE identities
          SET owner = $2, recovery = '', parcel_count = 0, updated_at = now()
          WHERE identity_hash = $1
-         RETURNING id, identity_hash, owner, recovery, parcel_count, created_at",
+         RETURNING id, identity_hash, owner, recovery, parcel_count, created_at, pq_keyset_root, pq_keyset_epoch",
     )
     .bind(hex::encode(ih))
     .bind(&successor)
@@ -715,7 +785,7 @@ pub async fn revoke_guardianship(
         "UPDATE identities
          SET owner = $2, recovery = '', parcel_count = 0, updated_at = now()
          WHERE identity_hash = $1
-         RETURNING id, identity_hash, owner, recovery, parcel_count, created_at",
+         RETURNING id, identity_hash, owner, recovery, parcel_count, created_at, pq_keyset_root, pq_keyset_epoch",
     )
     .bind(hex::encode(ih))
     .bind(&req.new_owner)
@@ -952,5 +1022,91 @@ mod tests {
     fn revocation_rejects_noop_transfer() {
         let guardian = bs58::encode([9u8; 32]).into_string();
         assert!(guardian.eq_ignore_ascii_case(&guardian));
+    }
+
+    #[tokio::test]
+    async fn record_pq_rotation_mirrors_root_and_rejects_stale_epoch() {
+        use crate::auth::ApiAuthority;
+        use crate::storage::StorageBackend;
+        use std::sync::Arc;
+
+        let Ok(database_url) = std::env::var("DATABASE_URL") else {
+            eprintln!("skipping DB-backed pq rotation test: DATABASE_URL is not set");
+            return;
+        };
+        let pool = sqlx::PgPool::connect(&database_url)
+            .await
+            .expect("connect test database");
+        let state = AppState {
+            pool: pool.clone(),
+            geo: None,
+            api_authority: ApiAuthority(None),
+            api_pq_authority: None,
+            api_slh_dsa_authority: None,
+            vrf_oracle_pubkey: None,
+            storage: Arc::new(StorageBackend::Local {
+                root: std::path::PathBuf::from("/tmp/terra-test-identities-pq"),
+            }),
+            zk: None,
+        };
+
+        let owner = SigningKey::from_bytes(&[11u8; 32]);
+        let wallet = bs58::encode(owner.verifying_key().as_bytes()).into_string();
+        let identity_hash = hex::encode([11u8; 32]);
+        let signed_for = |timestamp: i64| {
+            let digest = hex::encode([9u8; 32]);
+            let payload =
+                format!("POST\n/api/v1/identities/{wallet}/pq-rotation\n{digest}\n{timestamp}");
+            SignedRequest {
+                signature: owner.sign(payload.as_bytes()),
+                timestamp,
+                body_hash_hex: digest,
+            }
+        };
+
+        sqlx::query(
+            "INSERT INTO identities (identity_hash, owner, recovery) VALUES ($1, $2, '') \
+             ON CONFLICT (identity_hash) DO UPDATE SET owner = EXCLUDED.owner, \
+                 pq_keyset_root = '', pq_keyset_epoch = 0",
+        )
+        .bind(&identity_hash)
+        .bind(&wallet)
+        .execute(&pool)
+        .await
+        .expect("seed identity row");
+
+        let new_root = hex::encode([3u8; 32]);
+        let Json(row) = record_pq_rotation(
+            State(state.clone()),
+            signed_for(1_800_000_000),
+            Path(wallet.clone()),
+            Json(RecordPqRotation {
+                new_root: new_root.clone(),
+                new_epoch: 1,
+            }),
+        )
+        .await
+        .expect("record pq rotation");
+        assert_eq!(row.pq_keyset_root, new_root);
+        assert_eq!(row.pq_keyset_epoch, 1);
+
+        // Same epoch again must be rejected (mirror is monotonic).
+        let stale = record_pq_rotation(
+            State(state.clone()),
+            signed_for(1_800_000_100),
+            Path(wallet.clone()),
+            Json(RecordPqRotation {
+                new_root: hex::encode([4u8; 32]),
+                new_epoch: 1,
+            }),
+        )
+        .await;
+        assert!(stale.is_err(), "stale epoch must be rejected");
+
+        sqlx::query("DELETE FROM identities WHERE identity_hash = $1")
+            .bind(&identity_hash)
+            .execute(&pool)
+            .await
+            .expect("clean up test identity row");
     }
 }

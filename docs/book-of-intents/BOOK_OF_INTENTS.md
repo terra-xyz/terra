@@ -132,6 +132,10 @@ Never inflate a status. When evidence is unavailable, say so.
 - [sprints/034-ci-format-and-clippy-gates.md](sprints/034-ci-format-and-clippy-gates.md) — restored the `cargo fmt` and `cargo clippy -D warnings` gates without behavior changes.
 - [sprints/035-signed-manifest-persistence.md](sprints/035-signed-manifest-persistence.md) — signed manifest envelopes persist and retrieve by content address; API is not a signer (ADR-021).
 - [sprints/036-signed-manifest-discovery.md](sprints/036-signed-manifest-discovery.md) — `GET /manifests/signed` discovers stored envelopes by region and exact quadtree cell; 143 API tests.
+- [sprints/066-quantum-hardening-fixes.md](sprints/066-quantum-hardening-fixes.md) — auth replay flake lock, PQ checkpoint rate limit, real ML-KEM vault encryption with domain-separated nonce, `u128` reputation, `zeroize` on ml-dsa/slh-dsa (2026-12-11). Later sprint notes (037–065) exist in `sprints/` but predate this index catch-up.
+- [sprints/067-validator-audit-fixes.md](sprints/067-validator-audit-fixes.md) — conditional rights stored on-chain, escrow vault drain, treasury guard, appealable slashing, same-country validator nomination, IDL resync (2026-12-11, uncommitted).
+- [sprints/068-pq-phase1-signing-and-manifest-routes.md](sprints/068-pq-phase1-signing-and-manifest-routes.md) — terra-crypto ML-DSA/SLH-DSA sign-from-seed publisher helpers; API `POST/GET /manifests/signed/pq` on migration 0062 (2026-12-11, uncommitted).
+- [sprints/069-pq-phase2-timelocked-rotation.md](sprints/069-pq-phase2-timelocked-rotation.md) — ADR-030 Phase 2: timelocked `PqRotation` trio + `migrate_identity_pq`, identity PQ mirror (migration 0065, applied), `verified_at` pinning; API serial 300/300 (2026-12-12, uncommitted).
 
 ## Planned volumes (not yet written; see ROADMAP Stage 3–4)
 

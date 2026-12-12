@@ -101,6 +101,13 @@ pub struct Rights {
     pub status: u8,
     /// Grace period in seconds after expiry (0 = no grace). Set at grant time.
     pub grace_period_secs: i64,
+    /// Conditional-rights deadline (0 = unconditional). Only
+    /// `grant_conditional_right` sets this; the condition is recorded
+    /// on-chain so it can never be silently dropped at grant time.
+    pub condition_deadline: i64,
+    /// Human-readable condition (empty for unconditional rights).
+    #[max_len(128)]
+    pub condition_desc: String,
 }
 
 pub mod right_status {
@@ -955,6 +962,8 @@ pub mod terra_registry {
         rights.notes = notes;
         rights.status = right_status::ACTIVE;
         rights.grace_period_secs = 0;
+        rights.condition_deadline = 0;
+        rights.condition_desc = String::new();
 
         parcel.rights_count += 1;
 
@@ -3305,6 +3314,7 @@ pub struct CancelDispute<'info> {
         mut,
         seeds = [b"dispute", parcel.key().as_ref(), dispute.case_hash.as_ref()],
         bump,
+        close = signer,
     )]
     pub dispute: Account<'info, dispute::Dispute>,
     #[account(
@@ -3543,6 +3553,14 @@ pub struct ExpireEscrow<'info> {
         close = caller,
     )]
     pub escrow_record: Account<'info, escrow::EscrowRecord>,
+    /// CHECK: escrow vault PDA — drained to the caller on expiry so its
+    /// rent lamports are never stranded.
+    #[account(
+        mut,
+        seeds = [b"escrow_vault", escrow_record.key().as_ref()],
+        bump
+    )]
+    pub escrow_vault: SystemAccount<'info>,
     #[account(
         mut,
         seeds = [b"parcel".as_ref(), parcel.id.as_ref()],
@@ -8261,6 +8279,8 @@ pub enum TerraError {
     // Q-035(a) — content-addressed parcel geometry artifacts
     #[msg("Geometry artifact does not match the parcel, digest, or approved URI")]
     GeometryArtifactMismatch,
+    #[msg("Treasury balance is below the period reward")]
+    InsufficientTreasury,
 }
 
 #[cfg(test)]

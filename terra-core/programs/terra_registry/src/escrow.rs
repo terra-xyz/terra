@@ -540,6 +540,32 @@ pub fn expire_escrow(ctx: Context<super::ExpireEscrow>) -> Result<()> {
     );
     require!(escrow.deposit_amount == 0, TerraError::DepositExists);
 
+    // Drain any vault lamports (its rent-exempt balance) to the caller so
+    // expiry never strands SOL in the vault PDA.
+    let vault_info = ctx.accounts.escrow_vault.to_account_info();
+    let vault_lamports = vault_info.lamports();
+    if vault_lamports > 0 {
+        let escrow_key = escrow.key();
+        let (vault_pda, bump) =
+            Pubkey::find_program_address(&[b"escrow_vault", escrow_key.as_ref()], &crate::ID);
+        let bump_seed = [bump];
+        let signer_seeds: &[&[u8]] = &[b"escrow_vault", escrow_key.as_ref(), &bump_seed];
+        let transfer_ix = anchor_lang::solana_program::system_instruction::transfer(
+            &vault_pda,
+            &ctx.accounts.caller.key(),
+            vault_lamports,
+        );
+        anchor_lang::solana_program::program::invoke_signed(
+            &transfer_ix,
+            &[
+                vault_info,
+                ctx.accounts.caller.to_account_info(),
+                ctx.accounts.system_program.to_account_info(),
+            ],
+            &[signer_seeds],
+        )?;
+    }
+
     // Reset parcel status.
     let parcel = &mut ctx.accounts.parcel;
     parcel.status = parcel_status::FOR_SALE;

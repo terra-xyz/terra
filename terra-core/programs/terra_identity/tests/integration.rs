@@ -1781,3 +1781,279 @@ async fn p0_1_succession_quorum_cannot_be_reached_by_one_validator() {
     assert_eq!(s.validations_count, 1);
     assert!(s.validations_count < s.required);
 }
+
+// ---------------------------------------------------------------------------
+// PQ keyset rotation (ADR-030 Phase 2, timelocked)
+// ---------------------------------------------------------------------------
+
+fn pq_rotation_pda(identity: &Pubkey) -> (Pubkey, u8) {
+    Pubkey::find_program_address(&[b"pq_rotation".as_ref(), identity.as_ref()], &PROGRAM_ID)
+}
+
+fn request_pq_rotation_ix(
+    identity: &Pubkey,
+    new_root: &[u8; 32],
+    new_epoch: u64,
+    owner: &Pubkey,
+) -> Instruction {
+    let (rot_pk, _) = pq_rotation_pda(identity);
+    let mut data = discriminator("global", "request_pq_rotation").to_vec();
+    data.extend_from_slice(new_root);
+    data.extend_from_slice(&new_epoch.to_le_bytes());
+    Instruction {
+        program_id: PROGRAM_ID,
+        accounts: vec![
+            AccountMeta::new(*identity, false),
+            AccountMeta::new(rot_pk, false),
+            AccountMeta::new(*owner, true),
+            AccountMeta::new_readonly(system_program_id(), false),
+        ],
+        data,
+    }
+}
+
+fn cancel_pq_rotation_ix(identity: &Pubkey, authority: &Pubkey) -> Instruction {
+    let (rot_pk, _) = pq_rotation_pda(identity);
+    Instruction {
+        program_id: PROGRAM_ID,
+        accounts: vec![
+            AccountMeta::new(*identity, false),
+            AccountMeta::new(rot_pk, false),
+            AccountMeta::new(*authority, true),
+        ],
+        data: discriminator("global", "cancel_pq_rotation").to_vec(),
+    }
+}
+
+fn apply_pq_rotation_ix(identity: &Pubkey, caller: &Pubkey) -> Instruction {
+    let (rot_pk, _) = pq_rotation_pda(identity);
+    Instruction {
+        program_id: PROGRAM_ID,
+        accounts: vec![
+            AccountMeta::new(*identity, false),
+            AccountMeta::new(rot_pk, false),
+            AccountMeta::new(*caller, true),
+        ],
+        data: discriminator("global", "apply_pq_rotation").to_vec(),
+    }
+}
+
+fn migrate_identity_pq_ix(
+    identity: &Pubkey,
+    identity_hash: &[u8; 32],
+    owner: &Pubkey,
+) -> Instruction {
+    let mut data = discriminator("global", "migrate_identity_pq").to_vec();
+    data.extend_from_slice(identity_hash);
+    Instruction {
+        program_id: PROGRAM_ID,
+        accounts: vec![
+            AccountMeta::new(*identity, false),
+            AccountMeta::new(*owner, true),
+            AccountMeta::new_readonly(system_program_id(), false),
+        ],
+        data,
+    }
+}
+
+#[tokio::test]
+async fn pq_rotation_request_apply_after_timelock_ok() {
+    let (mut ctx, payer) = setup().await;
+
+    let id_hash: [u8; 32] = [41u8; 32];
+    let recovery = Keypair::new();
+    let (identity_pk, _) = identity_pda(&id_hash);
+    process(
+        &mut ctx,
+        &payer,
+        bind_identity_ix(&id_hash, &recovery.pubkey(), &payer.pubkey()),
+    )
+    .await
+    .expect("bind_identity failed");
+
+    // Fresh identity starts unbound (epoch 0, zero root).
+    let bound: Identity = read_account(&ctx, identity_pk).await;
+    assert_eq!(bound.pq_keyset_epoch, 0);
+    assert_eq!(bound.pq_keyset_root, [0u8; 32]);
+
+    let new_root = [7u8; 32];
+    process(
+        &mut ctx,
+        &payer,
+        request_pq_rotation_ix(&identity_pk, &new_root, 1, &payer.pubkey()),
+    )
+    .await
+    .expect("request_pq_rotation failed");
+
+    // Apply before the 72 h timelock elapses must fail (604... NotReady).
+    let early = process(
+        &mut ctx,
+        &payer,
+        apply_pq_rotation_ix(&identity_pk, &payer.pubkey()),
+    )
+    .await;
+    assert_custom_error(early, 6039, "apply before timelock must fail");
+
+    // Warp past effective_at (72 h + 1s).
+    let clock = ctx
+        .banks_client
+        .get_sysvar::<solana_sdk::sysvar::clock::Clock>()
+        .await
+        .unwrap();
+    ctx.set_sysvar(&solana_sdk::sysvar::clock::Clock {
+        slot: clock.slot + 1_000_000,
+        epoch_start_timestamp: clock.epoch_start_timestamp,
+        epoch: clock.epoch,
+        leader_schedule_epoch: clock.leader_schedule_epoch,
+        unix_timestamp: clock.unix_timestamp + PQ_ROTATION_DELAY_SECS + 1,
+    });
+
+    process(
+        &mut ctx,
+        &payer,
+        apply_pq_rotation_ix(&identity_pk, &payer.pubkey()),
+    )
+    .await
+    .expect("apply_pq_rotation after timelock failed");
+
+    let applied: Identity = read_account(&ctx, identity_pk).await;
+    assert_eq!(applied.pq_keyset_root, new_root);
+    assert_eq!(applied.pq_keyset_epoch, 1);
+
+    // Rotation PDA closed (rent refunded to caller).
+    let (rot_pk, _) = pq_rotation_pda(&identity_pk);
+    let gone = ctx.banks_client.get_account(rot_pk).await.unwrap();
+    assert!(gone.is_none(), "pq_rotation account should be closed");
+}
+
+#[tokio::test]
+async fn pq_rotation_cancel_by_recovery_ok() {
+    let (mut ctx, payer) = setup().await;
+
+    let id_hash: [u8; 32] = [42u8; 32];
+    let recovery = Keypair::new();
+    let (identity_pk, _) = identity_pda(&id_hash);
+    process(
+        &mut ctx,
+        &payer,
+        bind_identity_ix(&id_hash, &recovery.pubkey(), &payer.pubkey()),
+    )
+    .await
+    .expect("bind_identity failed");
+
+    process(
+        &mut ctx,
+        &payer,
+        fund_ix(&payer.pubkey(), &recovery.pubkey(), 10_000_000),
+    )
+    .await
+    .unwrap();
+
+    process(
+        &mut ctx,
+        &payer,
+        request_pq_rotation_ix(&identity_pk, &[9u8; 32], 1, &payer.pubkey()),
+    )
+    .await
+    .expect("request_pq_rotation failed");
+
+    // Recovery (not owner) cancels inside the timelock window.
+    process_with(
+        &mut ctx,
+        &payer,
+        &[&recovery],
+        cancel_pq_rotation_ix(&identity_pk, &recovery.pubkey()),
+    )
+    .await
+    .expect("cancel_pq_rotation by recovery failed");
+
+    let (rot_pk, _) = pq_rotation_pda(&identity_pk);
+    let gone = ctx.banks_client.get_account(rot_pk).await.unwrap();
+    assert!(gone.is_none(), "pq_rotation account should be closed");
+
+    let id: Identity = read_account(&ctx, identity_pk).await;
+    assert_eq!(id.pq_keyset_epoch, 0);
+    assert_eq!(id.pq_keyset_root, [0u8; 32]);
+}
+
+#[tokio::test]
+async fn pq_rotation_wrong_epoch_fails() {
+    let (mut ctx, payer) = setup().await;
+
+    let id_hash: [u8; 32] = [43u8; 32];
+    let recovery = Keypair::new();
+    let (identity_pk, _) = identity_pda(&id_hash);
+    process(
+        &mut ctx,
+        &payer,
+        bind_identity_ix(&id_hash, &recovery.pubkey(), &payer.pubkey()),
+    )
+    .await
+    .expect("bind_identity failed");
+
+    // Epoch must be current (0) + 1; epoch 5 is rejected.
+    let res = process(
+        &mut ctx,
+        &payer,
+        request_pq_rotation_ix(&identity_pk, &[5u8; 32], 5, &payer.pubkey()),
+    )
+    .await;
+    assert_custom_error(res, 6040, "epoch skip must fail");
+}
+
+#[tokio::test]
+async fn migrate_identity_pq_legacy_account_ok() {
+    let (mut ctx, payer) = setup().await;
+
+    let id_hash: [u8; 32] = [44u8; 32];
+    let recovery = Keypair::new();
+    let (identity_pk, _) = identity_pda(&id_hash);
+
+    // Craft a legacy-layout Identity (163 B: discriminator + pre-PQ fields)
+    // at the PDA, owned by the program, exactly as a pre-Phase-2 account
+    // would exist on-chain.
+    let mut legacy = discriminator("account", "Identity").to_vec();
+    legacy.extend_from_slice(&id_hash);
+    legacy.extend_from_slice(&payer.pubkey().to_bytes());
+    legacy.extend_from_slice(&recovery.pubkey().to_bytes());
+    legacy.extend_from_slice(&0u16.to_le_bytes()); // parcel_count
+    legacy.extend_from_slice(&1_700_000_000i64.to_le_bytes()); // created_at
+    legacy.extend_from_slice(&1_700_000_100i64.to_le_bytes()); // updated_at
+    legacy.push(0u8); // pending_revocation
+    legacy.extend_from_slice(&Pubkey::default().to_bytes()); // pending_new_owner
+    legacy.extend_from_slice(&0i64.to_le_bytes()); // revoke_after
+    assert_eq!(legacy.len(), 163);
+
+    // Plant the legacy account directly in the test runtime (a PDA cannot
+    // sign a system CreateAccount from the client side).
+    let mut legacy_acct =
+        solana_sdk::account::AccountSharedData::new(2_000_000, legacy.len(), &PROGRAM_ID);
+    legacy_acct.set_data_from_slice(&legacy);
+    ctx.set_account(&identity_pk, &legacy_acct);
+
+    process(
+        &mut ctx,
+        &payer,
+        migrate_identity_pq_ix(&identity_pk, &id_hash, &payer.pubkey()),
+    )
+    .await
+    .expect("migrate_identity_pq failed");
+
+    // Account in the new layout now, PQ fields zero-initialized, legacy
+    // fields preserved.
+    let raw = ctx
+        .banks_client
+        .get_account(identity_pk)
+        .await
+        .unwrap()
+        .expect("identity account missing");
+    assert_eq!(raw.data.len(), 203);
+    assert_eq!(&raw.data[8..40], &id_hash);
+    assert_eq!(&raw.data[40..72], &payer.pubkey().to_bytes());
+    assert_eq!(&raw.data[163..203], &[0u8; 40]);
+
+    let migrated: Identity = read_account(&ctx, identity_pk).await;
+    assert_eq!(migrated.pq_keyset_epoch, 0);
+    assert_eq!(migrated.pq_keyset_root, [0u8; 32]);
+    assert_eq!(migrated.created_at, 1_700_000_000);
+}

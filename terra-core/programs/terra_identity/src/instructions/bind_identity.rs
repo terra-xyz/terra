@@ -23,6 +23,11 @@ pub fn bind_identity(
     identity.parcel_count = 0;
     identity.created_at = now;
     identity.updated_at = now;
+    identity.pending_revocation = false;
+    identity.pending_new_owner = Pubkey::default();
+    identity.revoke_after = 0;
+    identity.pq_keyset_root = [0; 32];
+    identity.pq_keyset_epoch = 0;
 
     emit!(IdentityBound {
         identity: identity.key(),

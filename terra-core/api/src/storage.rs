@@ -446,6 +446,20 @@ pub struct EncryptedPayload {
     pub ciphertext: Vec<u8>,
 }
 
+const MLKEM_AES_NONCE_DOMAIN: &[u8] = b"terra.mlkem.aes256gcm.nonce.v1\0";
+
+fn derive_aes_key(shared_secret: &[u8]) -> [u8; 32] {
+    Sha256::digest(shared_secret).into()
+}
+
+fn derive_aes_nonce(shared_secret: &[u8]) -> [u8; 12] {
+    let mut hasher = Sha256::new();
+    hasher.update(MLKEM_AES_NONCE_DOMAIN);
+    hasher.update(shared_secret);
+    let digest: [u8; 32] = hasher.finalize().into();
+    digest[..12].try_into().expect("12-byte nonce prefix")
+}
+
 /// Encrypt `plaintext` using ML-KEM-768 key encapsulation + AES-256-GCM.
 /// The `ml_kem_public_key` must be 1184 bytes. `randomness` must be 32 fresh
 /// CSPRNG bytes.
@@ -459,16 +473,17 @@ pub fn encrypt_with_ml_kem(
         .encapsulate(ml_kem_public_key, randomness)
         .context("ML-KEM encapsulation failed")?;
 
-    // Derive AES-256 key from shared secret via SHA-256.
-    let mut hasher = Sha256::new();
-    hasher.update(&shared_secret);
-    let key_bytes: [u8; 32] = hasher.finalize().into();
+    // Derive the AES-256 key and nonce from the shared secret via SHA-256.
+    // The key derivation is unchanged from the original envelope format so
+    // previously stored payloads still decrypt. The nonce uses a
+    // domain-separated digest so it is never a prefix of the key (the nonce
+    // is stored in plaintext in the payload), while remaining unique per
+    // fresh encapsulation.
+    let key_bytes = derive_aes_key(&shared_secret);
+    let nonce_bytes = derive_aes_nonce(&shared_secret);
 
     let cipher = Aes256Gcm::new_from_slice(&key_bytes).context("AES-256-GCM key setup failed")?;
 
-    let nonce_bytes: [u8; 12] = randomness[..12]
-        .try_into()
-        .context("nonce slice conversion")?;
     let nonce = Nonce::from_slice(&nonce_bytes);
 
     let ciphertext = cipher
@@ -495,9 +510,7 @@ pub fn decrypt_with_ml_kem(
         .decapsulate(ml_kem_secret_key, &payload.kem_ciphertext)
         .context("ML-KEM decapsulation failed")?;
 
-    let mut hasher = Sha256::new();
-    hasher.update(&shared_secret);
-    let key_bytes: [u8; 32] = hasher.finalize().into();
+    let key_bytes = derive_aes_key(&shared_secret);
 
     let cipher = Aes256Gcm::new_from_slice(&key_bytes).context("AES-256-GCM key setup failed")?;
 
@@ -1309,5 +1322,34 @@ mod tests {
 
         assert_ne!(a.content_hash, b.content_hash);
         assert_ne!(a.storage_ref, b.storage_ref);
+    }
+
+    #[test]
+    fn aes_nonce_is_not_a_prefix_of_the_aes_key() {
+        let shared_secret = [7u8; 32];
+        let key = derive_aes_key(&shared_secret);
+        let nonce = derive_aes_nonce(&shared_secret);
+        assert_ne!(&key[..12], &nonce[..]);
+        assert_eq!(nonce, derive_aes_nonce(&shared_secret));
+        assert_ne!(nonce, derive_aes_nonce(&[8u8; 32]));
+    }
+
+    #[test]
+    fn ml_kem_envelope_round_trips_and_rejects_tampering() {
+        use ml_kem::KeyExport;
+        let secret_key = [3u8; 64];
+        let seed = ml_kem::Seed::try_from(&secret_key[..]).expect("64-byte seed");
+        let decapsulation_key = ml_kem::DecapsulationKey::<ml_kem::MlKem768>::from_seed(seed);
+        let public_key = decapsulation_key.encapsulation_key().to_bytes();
+
+        let plaintext = b"vault ciphertext bytes";
+        let payload =
+            encrypt_with_ml_kem(public_key.as_ref(), &[9u8; 32], plaintext).expect("encrypt");
+        let recovered = decrypt_with_ml_kem(&secret_key, &payload).expect("decrypt round-trips");
+        assert_eq!(recovered.as_slice(), plaintext.as_slice());
+
+        let mut tampered = payload.clone();
+        tampered.ciphertext[0] ^= 0xff;
+        assert!(decrypt_with_ml_kem(&secret_key, &tampered).is_err());
     }
 }

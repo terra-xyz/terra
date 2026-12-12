@@ -652,6 +652,304 @@ export type TerraIdentityProgram = {
           "type": "pubkey"
         }
       ]
+    },
+    {
+      "name": "requestPqRotation",
+      "discriminator": [
+        107,
+        222,
+        154,
+        202,
+        233,
+        170,
+        75,
+        79
+      ],
+      "accounts": [
+        {
+          "name": "identity",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  105,
+                  100,
+                  101,
+                  110,
+                  116,
+                  105,
+                  116,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "identity.identityHash"
+              }
+            ]
+          }
+        },
+        {
+          "name": "pq_rotation",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  113,
+                  95,
+                  114,
+                  111,
+                  116,
+                  97,
+                  116,
+                  105,
+                  111,
+                  110
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "identity"
+              }
+            ]
+          }
+        },
+        {
+          "name": "owner",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "newRoot",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        },
+        {
+          "name": "newEpoch",
+          "type": "u64"
+        }
+      ]
+    },
+    {
+      "name": "cancelPqRotation",
+      "discriminator": [
+        30,
+        80,
+        147,
+        137,
+        224,
+        247,
+        24,
+        86
+      ],
+      "accounts": [
+        {
+          "name": "identity",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  105,
+                  100,
+                  101,
+                  110,
+                  116,
+                  105,
+                  116,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "identity.identityHash"
+              }
+            ]
+          }
+        },
+        {
+          "name": "pq_rotation",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  113,
+                  95,
+                  114,
+                  111,
+                  116,
+                  97,
+                  116,
+                  105,
+                  111,
+                  110
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "identity"
+              }
+            ]
+          }
+        },
+        {
+          "name": "authority",
+          "signer": true
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "applyPqRotation",
+      "discriminator": [
+        32,
+        56,
+        169,
+        86,
+        185,
+        176,
+        64,
+        117
+      ],
+      "accounts": [
+        {
+          "name": "identity",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  105,
+                  100,
+                  101,
+                  110,
+                  116,
+                  105,
+                  116,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "identity.identityHash"
+              }
+            ]
+          }
+        },
+        {
+          "name": "pq_rotation",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  113,
+                  95,
+                  114,
+                  111,
+                  116,
+                  97,
+                  116,
+                  105,
+                  111,
+                  110
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "identity"
+              }
+            ]
+          }
+        },
+        {
+          "name": "caller",
+          "writable": true,
+          "signer": true
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "migrateIdentityPq",
+      "discriminator": [
+        126,
+        69,
+        238,
+        236,
+        156,
+        255,
+        172,
+        141
+      ],
+      "accounts": [
+        {
+          "name": "identity",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  105,
+                  100,
+                  101,
+                  110,
+                  116,
+                  105,
+                  116,
+                  121
+                ]
+              },
+              {
+                "kind": "arg",
+                "path": "identityHash"
+              }
+            ]
+          }
+        },
+        {
+          "name": "owner",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "identityHash",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        }
+      ]
     }
   ],
   "accounts": [
@@ -679,6 +977,19 @@ export type TerraIdentityProgram = {
         19,
         68,
         109
+      ]
+    },
+    {
+      "name": "pqRotation",
+      "discriminator": [
+        137,
+        13,
+        201,
+        103,
+        173,
+        47,
+        202,
+        181
       ]
     }
   ],
@@ -785,6 +1096,45 @@ export type TerraIdentityProgram = {
         61,
         206,
         98
+      ]
+    },
+    {
+      "name": "pqRotationRequested",
+      "discriminator": [
+        82,
+        212,
+        87,
+        225,
+        99,
+        49,
+        100,
+        183
+      ]
+    },
+    {
+      "name": "pqRotationApplied",
+      "discriminator": [
+        207,
+        114,
+        164,
+        8,
+        9,
+        228,
+        67,
+        186
+      ]
+    },
+    {
+      "name": "pqRotationCancelled",
+      "discriminator": [
+        245,
+        213,
+        170,
+        206,
+        12,
+        86,
+        133,
+        199
       ]
     }
   ],
@@ -933,6 +1283,71 @@ export type TerraIdentityProgram = {
       "code": 6028,
       "name": "duplicateValidator",
       "msg": "Duplicate validator in the declared validator set"
+    },
+    {
+      "code": 6029,
+      "name": "institutionalIdentityExists",
+      "msg": "Institutional identity is already created for this name."
+    },
+    {
+      "code": 6030,
+      "name": "institutionalNotActive",
+      "msg": "Institutional identity is not active (SUSPENDED or REVOKED)."
+    },
+    {
+      "code": 6031,
+      "name": "notInstitutionalMember",
+      "msg": "Wallet is not a member of this institutional identity."
+    },
+    {
+      "code": 6032,
+      "name": "notInstitutionalAuthority",
+      "msg": "Wallet is not the authority wallet of this institutional identity."
+    },
+    {
+      "code": 6033,
+      "name": "insufficientInstitutionalSignatures",
+      "msg": "Institutional signature threshold not met."
+    },
+    {
+      "code": 6034,
+      "name": "alreadySigned",
+      "msg": "Institutional signature already recorded for this member and action."
+    },
+    {
+      "code": 6035,
+      "name": "tooManyMembers",
+      "msg": "Member count exceeds maximum."
+    },
+    {
+      "code": 6036,
+      "name": "invalidInstitutionalThreshold",
+      "msg": "Required signatures exceed member count."
+    },
+    {
+      "code": 6037,
+      "name": "pqKeysetRootInvalid",
+      "msg": "The supplied PQ keyset root is all zeros or otherwise invalid."
+    },
+    {
+      "code": 6038,
+      "name": "recoveryCannotSelfAssign",
+      "msg": "Recovery wallet cannot assign ownership to itself"
+    },
+    {
+      "code": 6039,
+      "name": "pqRotationNotReady",
+      "msg": "PQ keyset rotation timelock has not elapsed"
+    },
+    {
+      "code": 6040,
+      "name": "pqRotationEpochMismatch",
+      "msg": "PQ rotation epoch must equal the current epoch plus one"
+    },
+    {
+      "code": 6041,
+      "name": "pqRotationRootUnchanged",
+      "msg": "PQ rotation root must differ from the current root"
     }
   ],
   "types": [
@@ -1086,6 +1501,19 @@ export type TerraIdentityProgram = {
           {
             "name": "revokeAfter",
             "type": "i64"
+          },
+          {
+            "name": "pqKeysetRoot",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "pqKeysetEpoch",
+            "type": "u64"
           }
         ]
       }
@@ -1288,6 +1716,121 @@ export type TerraIdentityProgram = {
           {
             "name": "effectiveAt",
             "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "pqRotation",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "identity",
+            "type": "pubkey"
+          },
+          {
+            "name": "newRoot",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "newEpoch",
+            "type": "u64"
+          },
+          {
+            "name": "requestedAt",
+            "type": "i64"
+          },
+          {
+            "name": "effectiveAt",
+            "type": "i64"
+          },
+          {
+            "name": "requestedBy",
+            "type": "pubkey"
+          }
+        ]
+      }
+    },
+    {
+      "name": "pqRotationRequested",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "identity",
+            "type": "pubkey"
+          },
+          {
+            "name": "newRoot",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "newEpoch",
+            "type": "u64"
+          },
+          {
+            "name": "effectiveAt",
+            "type": "i64"
+          },
+          {
+            "name": "requestedBy",
+            "type": "pubkey"
+          }
+        ]
+      }
+    },
+    {
+      "name": "pqRotationApplied",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "identity",
+            "type": "pubkey"
+          },
+          {
+            "name": "keysetRoot",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "keysetEpoch",
+            "type": "u64"
+          },
+          {
+            "name": "appliedBy",
+            "type": "pubkey"
+          }
+        ]
+      }
+    },
+    {
+      "name": "pqRotationCancelled",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "identity",
+            "type": "pubkey"
+          },
+          {
+            "name": "cancelledBy",
+            "type": "pubkey"
           }
         ]
       }

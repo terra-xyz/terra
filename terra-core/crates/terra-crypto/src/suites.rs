@@ -1,9 +1,10 @@
 //! Concrete FIPS 204 / FIPS 203 implementations behind the trait surface.
 //!
-//! These adapters use the RustCrypto `ml-dsa` and `ml-kem` crates. They are
-//! **verification / encapsulation only**: no signing key is created here, so the
-//! API can never become a custodian (ADR-021). Signing remains a publisher-side
-//! operation.
+//! These adapters use the RustCrypto `ml-dsa` and `ml-kem` crates. The API
+//! uses them for **verification / encapsulation only** and never becomes a
+//! custodian (ADR-021): signing-key construction here is via the explicit
+//! publisher-side `*_sign_from_seed` helpers (Sprint 068) for ceremony
+//! tooling and tests, never wired into request paths.
 //!
 //! Status: implemented and unit-tested, but **not wired** into the program, API
 //! or stored records (ADR-030 is still a candidate). The ML-KEM adapter uses
@@ -266,6 +267,79 @@ impl SlhDsaSha2_256sVerifier {
     }
 }
 
+// ---------------------------------------------------------------------------
+// Publisher-side signing helpers (Sprint 068)
+//
+// Deterministic seed -> keypair -> signature helpers for publisher ceremony
+// tooling and tests. Production ceremonies should generate the seed with a
+// CSPRNG and keep it in offline custody; these helpers never run in API
+// request paths (the API verifies only).
+// ---------------------------------------------------------------------------
+
+macro_rules! ml_dsa_sign_from_seed {
+    ($name:ident, $param:ty) => {
+        /// Sign `message` with the ML-DSA signing key derived from `seed`.
+        ///
+        /// Returns `(public_key, signature)` in the encoded forms the
+        /// corresponding verifier expects.
+        pub fn $name(seed: &[u8; 32], message: &[u8]) -> Result<(Vec<u8>, Vec<u8>), CryptoError> {
+            use ml_dsa::{Keypair as _, Signer as _};
+            let seed = ml_dsa::Seed::try_from(&seed[..]).map_err(|_| {
+                CryptoError::InvalidSecretKeyLength {
+                    expected: 32,
+                    found: 32,
+                }
+            })?;
+            let signing_key = ml_dsa::SigningKey::<$param>::from_seed(&seed);
+            Ok((
+                signing_key.verifying_key().encode().to_vec(),
+                signing_key.sign(message).encode().to_vec(),
+            ))
+        }
+    };
+}
+
+ml_dsa_sign_from_seed!(ml_dsa_44_sign_from_seed, ml_dsa::MlDsa44);
+ml_dsa_sign_from_seed!(ml_dsa_65_sign_from_seed, ml_dsa::MlDsa65);
+ml_dsa_sign_from_seed!(ml_dsa_87_sign_from_seed, ml_dsa::MlDsa87);
+
+fn expand_slh_seed(seed: &[u8; 32], label: &[u8], out: &mut [u8]) {
+    use sha3::{Digest, Sha3_256};
+    let mut hasher = Sha3_256::new();
+    hasher.update(b"terra.slh-dsa.keygen.v1\0");
+    hasher.update(seed);
+    hasher.update(label);
+    let digest = hasher.finalize();
+    out.copy_from_slice(&digest[..out.len()]);
+}
+
+/// Sign `message` with SLH-DSA-SHA2-256s derived deterministically from
+/// `seed` (three independent keygen seeds expanded via SHA3-256 with domain
+/// separation). Returns `(public_key, signature)` (64 B / 29,792 B).
+///
+/// `slh-dsa` 0.2 exposes no public-key accessor on `SigningKey`; the public
+/// key is recovered from the serialized signing key, whose trailing 64
+/// bytes are the verifying key (`sk_seed ‖ sk_prf ‖ vk`).
+pub fn slh_dsa_sha2_256s_sign_from_seed(
+    seed: &[u8; 32],
+    message: &[u8],
+) -> Result<(Vec<u8>, Vec<u8>), CryptoError> {
+    let mut sk_seed = [0u8; 32];
+    let mut sk_prf = [0u8; 32];
+    let mut pk_seed = [0u8; 32];
+    expand_slh_seed(seed, b"sk-seed", &mut sk_seed);
+    expand_slh_seed(seed, b"sk-prf", &mut sk_prf);
+    expand_slh_seed(seed, b"pk-seed", &mut pk_seed);
+    let signing_key =
+        slh_dsa::SigningKey::<slh_dsa::Sha2_256s>::slh_keygen_internal(&sk_seed, &sk_prf, &pk_seed);
+    let serialized = signing_key.to_bytes();
+    let public_key = serialized[serialized.len() - SLH_DSA_SHA2_256S_PUBLIC_KEY_LEN..].to_vec();
+    let signature = signing_key
+        .try_sign_with_context(message, &[], None)
+        .map_err(|_| CryptoError::SigningFailed)?;
+    Ok((public_key, signature.to_bytes().to_vec()))
+}
+
 #[cfg(test)]
 mod tests {
     use ml_dsa::{Keypair as _, Signer as _};
@@ -396,5 +470,75 @@ mod tests {
                 .unwrap_err(),
             CryptoError::InvalidSignatureLength { .. }
         ));
+    }
+
+    #[test]
+    fn ml_dsa_sign_from_seed_roundtrips() {
+        let (pk44, sig44) = ml_dsa_44_sign_from_seed(&[11u8; 32], b"payload").expect("sign 44");
+        assert_eq!(pk44.len(), 1312);
+        assert_eq!(sig44.len(), 2420);
+        MlDsa44Verifier
+            .verify(&pk44, b"payload", &sig44)
+            .expect("verify 44");
+        assert!(MlDsa44Verifier.verify(&pk44, b"tampered", &sig44).is_err());
+
+        let (pk65, sig65) = ml_dsa_65_sign_from_seed(&[12u8; 32], b"payload").expect("sign 65");
+        assert_eq!(pk65.len(), 1952);
+        assert_eq!(sig65.len(), 3309);
+        MlDsa65Verifier
+            .verify(&pk65, b"payload", &sig65)
+            .expect("verify 65");
+
+        let (pk87, sig87) = ml_dsa_87_sign_from_seed(&[13u8; 32], b"payload").expect("sign 87");
+        assert_eq!(pk87.len(), 2592);
+        assert_eq!(sig87.len(), 4627);
+        MlDsa87Verifier
+            .verify(&pk87, b"payload", &sig87)
+            .expect("verify 87");
+    }
+
+    #[test]
+    fn slh_dsa_sign_from_seed_128s_roundtrips_fast_path() {
+        // Exercise the same seed-expansion + internal-keygen path with the
+        // fast 128s parameter set (N=16); the 256s production parameters run
+        // in the ignored ceremony test below.
+        let seed = [17u8; 32];
+        let (mut sk_seed, mut sk_prf, mut pk_seed) = ([0u8; 16], [0u8; 16], [0u8; 16]);
+        expand_slh_seed(&seed, b"sk-seed", &mut sk_seed);
+        expand_slh_seed(&seed, b"sk-prf", &mut sk_prf);
+        expand_slh_seed(&seed, b"pk-seed", &mut pk_seed);
+        let signing_key = slh_dsa::SigningKey::<slh_dsa::Sha2_128s>::slh_keygen_internal(
+            &sk_seed, &sk_prf, &pk_seed,
+        );
+        let serialized = signing_key.to_bytes();
+        let public_key = &serialized[serialized.len() - 32..];
+        let signature = signing_key
+            .try_sign_with_context(b"root checkpoint", &[], None)
+            .expect("sign 128s");
+        let verifying_key =
+            slh_dsa::VerifyingKey::<slh_dsa::Sha2_128s>::try_from(public_key).expect("vk parse");
+        let signature =
+            slh_dsa::Signature::<slh_dsa::Sha2_128s>::try_from(signature.to_bytes().as_slice())
+                .expect("sig parse");
+        verifying_key
+            .try_verify_with_context(b"root checkpoint", &[], &signature)
+            .expect("verify 128s");
+    }
+
+    #[test]
+    #[ignore = "slow: SLH-DSA-SHA2-256s signing+verification in debug profile; run in release for ceremony drills"]
+    fn slh_dsa_256s_sign_from_seed_roundtrips() {
+        let (public_key, signature) =
+            slh_dsa_sha2_256s_sign_from_seed(&[19u8; 32], b"root checkpoint").expect("sign 256s");
+        assert_eq!(public_key.len(), SLH_DSA_SHA2_256S_PUBLIC_KEY_LEN);
+        assert_eq!(signature.len(), SLH_DSA_SHA2_256S_SIGNATURE_LEN);
+        SlhDsaSha2_256sVerifier
+            .verify(&public_key, b"root checkpoint", &signature)
+            .expect("verify 256s");
+        assert!(
+            SlhDsaSha2_256sVerifier
+                .verify(&public_key, b"tampered", &signature)
+                .is_err()
+        );
     }
 }

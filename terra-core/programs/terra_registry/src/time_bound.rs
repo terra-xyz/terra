@@ -236,6 +236,8 @@ pub fn grant_conditional_right(
     rights.notes = notes;
     rights.status = right_status::ACTIVE;
     rights.grace_period_secs = grace_period_secs;
+    rights.condition_deadline = condition_deadline;
+    rights.condition_desc = condition_desc;
 
     parcel.rights_count += 1;
 

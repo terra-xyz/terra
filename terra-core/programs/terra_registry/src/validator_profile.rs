@@ -114,6 +114,28 @@ pub struct ValidatorProfile {
     pub updated_at: i64,
 }
 
+/// Load the declared jurisdiction of `wallet` from its profile PDA account.
+///
+/// The PDA derivation itself is the authenticity anchor: only this
+/// program can create the account at `["validator_profile", wallet]`, and
+/// the stored `wallet` field is cross-checked. Any mismatch (wrong PDA,
+/// wrong owner, foreign data, unset jurisdiction handled by callers
+/// comparing against a non-zero country) fails with
+/// `JurisdictionMismatch`.
+pub fn jurisdiction_of(info: &AccountInfo, wallet: &Pubkey) -> Result<[u8; 2]> {
+    use anchor_lang::AccountDeserialize as _;
+    let (expected, _) =
+        Pubkey::find_program_address(&[b"validator_profile", wallet.as_ref()], &crate::ID);
+    require_keys_eq!(info.key(), expected, TerraError::JurisdictionMismatch);
+    require!(info.owner == &crate::ID, TerraError::JurisdictionMismatch);
+    let data = info.try_borrow_data()?;
+    require!(data.len() > 8, TerraError::JurisdictionMismatch);
+    let profile = ValidatorProfile::try_deserialize(&mut &data[..])
+        .map_err(|_| error!(TerraError::JurisdictionMismatch))?;
+    require_keys_eq!(profile.wallet, *wallet, TerraError::JurisdictionMismatch);
+    Ok(profile.jurisdiction)
+}
+
 /// Dynamic geographic presence — timestamped, confidence-scored, expiring.
 ///
 /// Never treat as immutable identity. PDA: `["validator_presence", wallet]`

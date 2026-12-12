@@ -285,6 +285,13 @@ pub fn verify_jurisdiction_membership(
     _off_chain_nonce: [u8; 32],
 ) -> Result<()> {
     crate::validator_registry::require_not_paused(&ctx.accounts.registry)?;
+    require!(
+        ctx.accounts
+            .registry
+            .validators
+            .contains(&ctx.accounts.validator.key()),
+        TerraError::NotValidator
+    );
     let binding = &mut ctx.accounts.binding;
     require!(!binding.revoked, TerraError::BindingRevoked);
 

@@ -3146,6 +3146,38 @@ async fn nominate_and_confirm_validator() {
     let reg: ValidatorRegistry = read_account(&ctx, registry).await;
     assert_eq!(reg.validators.len(), 4);
 
+    // Same-country enforcement (Sprint 067): the confirmer pool must
+    // declare the candidate's country on their ValidatorProfile PDAs.
+    for confirmer in [&v2, &v3, &v4_existing] {
+        process(
+            &mut ctx,
+            &payer,
+            fund_ix(&payer.pubkey(), &confirmer.pubkey(), 10_000_000_000),
+        )
+        .await
+        .expect("fund confirmer");
+        let (profile_pk, _) = validator_profile_pda(&confirmer.pubkey());
+        let mut data = discriminator("global", "init_validator_profile").to_vec();
+        data.extend_from_slice(&[5u8; 32]);
+        data.extend_from_slice(&borsh_ser(&"nomination confirmer".to_string()));
+        process(
+            &mut ctx,
+            confirmer,
+            Instruction {
+                program_id: PROGRAM_ID,
+                accounts: vec![
+                    AccountMeta::new(profile_pk, false),
+                    AccountMeta::new(confirmer.pubkey(), true),
+                    AccountMeta::new_readonly(system_program_id(), false),
+                ],
+                data,
+            },
+        )
+        .await
+        .expect("init confirmer profile");
+        phase10_set_jurisdiction(&mut ctx, confirmer, *b"US").await;
+    }
+
     // Nominate v5 as a new validator (sponsor=payer can't confirm).
     let v5 = Keypair::new();
     let (nomination, _) = nomination_pda(&registry, &v5.pubkey());
@@ -3164,6 +3196,10 @@ async fn nominate_and_confirm_validator() {
                 AccountMeta::new(registry, false),
                 AccountMeta::new(payer.pubkey(), true),
                 AccountMeta::new_readonly(system_program_id(), false),
+                // remaining_accounts: same-country pool profiles (Sprint 067)
+                AccountMeta::new_readonly(validator_profile_pda(&v2.pubkey()).0, false),
+                AccountMeta::new_readonly(validator_profile_pda(&v3.pubkey()).0, false),
+                AccountMeta::new_readonly(validator_profile_pda(&v4_existing.pubkey()).0, false),
             ],
             data: {
                 let mut d = discriminator("global", "nominate_validator").to_vec();
@@ -3191,6 +3227,8 @@ async fn nominate_and_confirm_validator() {
                     AccountMeta::new(nomination, false),
                     AccountMeta::new(registry, false),
                     AccountMeta::new(confirmer.pubkey(), true),
+                    // remaining_accounts[0]: confirmer's own profile PDA
+                    AccountMeta::new_readonly(validator_profile_pda(&confirmer.pubkey()).0, false),
                 ],
                 data: discriminator("global", "confirm_nomination").to_vec(),
             },
@@ -6016,6 +6054,7 @@ async fn expire_escrow_rejects_before_deadline() {
             program_id: PROGRAM_ID,
             accounts: vec![
                 AccountMeta::new(escrow_pda, false),
+                AccountMeta::new(escrow_vault, false),
                 AccountMeta::new(parcel_pk, false),
                 AccountMeta::new(seller.pubkey(), true),
                 AccountMeta::new_readonly(system_program_id(), false),
@@ -13701,6 +13740,8 @@ async fn expire_escrow_rejects_wrong_status() {
     let (escrow_pk, _) = escrow_pda(&parcel_pk);
 
     // Expire on CREATED status must fail (only CREATED without deposit).
+    let (escrow_vault_pk, _) =
+        Pubkey::find_program_address(&[b"escrow_vault", escrow_pk.as_ref()], &PROGRAM_ID);
     let res = process(
         &mut ctx,
         &payer,
@@ -13708,6 +13749,7 @@ async fn expire_escrow_rejects_wrong_status() {
             program_id: PROGRAM_ID,
             accounts: vec![
                 AccountMeta::new(escrow_pk, false),
+                AccountMeta::new(escrow_vault_pk, false),
                 AccountMeta::new(parcel_pk, false),
                 AccountMeta::new(payer.pubkey(), true),
                 AccountMeta::new_readonly(system_program_id(), false),

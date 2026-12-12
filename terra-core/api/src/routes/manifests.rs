@@ -9,6 +9,9 @@
 //!   POST   /manifests/signed                   store a verified signed envelope
 //!   GET    /manifests/signed                   list stored envelopes by region/cell
 //!   GET    /manifests/signed/{address}         fetch a signed envelope by SHA-256
+//!   POST   /manifests/signed/pq                store a verified PQ v2 envelope
+//!   GET    /manifests/signed/pq                list stored PQ v2 envelopes
+//!   GET    /manifests/signed/pq/{address}      fetch + re-verify a PQ v2 envelope
 //!
 //! The manifest stores references and relationships, not geometry.
 
@@ -17,7 +20,12 @@ use axum::http::HeaderMap;
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
-use terra_geo::{ContentAddress, QuadCell, SignedManifest};
+use terra_crypto::envelope::{ManifestEnvelopeV2, ManifestEnvelopeV2Wire};
+use terra_crypto::suites::{
+    MlDsa44Verifier, MlDsa65Verifier, MlDsa87Verifier, SlhDsaSha2_256sVerifier,
+};
+use terra_crypto::{AlgorithmId, CryptoPolicy, SignatureScheme};
+use terra_geo::{ContentAddress, ManifestPayload, QuadCell, SignedManifest};
 use uuid::Uuid;
 
 use crate::auth::{SignedRequest, verify_pq_from_headers};
@@ -33,6 +41,11 @@ pub fn router() -> Router<AppState> {
             post(store_signed_manifest).get(list_signed_manifests),
         )
         .route("/signed/{address}", get(get_signed_manifest))
+        .route(
+            "/signed/pq",
+            post(store_signed_manifest_pq).get(list_signed_manifests_pq),
+        )
+        .route("/signed/pq/{address}", get(get_signed_manifest_pq))
         .route("/{id}", get(get_manifest))
         .route("/{id}/objects", put(update_manifest_objects))
 }
@@ -380,6 +393,279 @@ pub async fn get_signed_manifest(
         ));
     }
     Ok(Json(manifest))
+}
+
+// ---------------------------------------------------------------------------
+// POST /manifests/signed/pq — PQ v2 envelopes (ADR-030 Phase 1, Sprint 068)
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Deserialize)]
+pub struct StoreSignedManifestPqRequest {
+    pub payload: ManifestPayload,
+    pub envelope: ManifestEnvelopeV2Wire,
+}
+
+#[derive(Debug, Serialize)]
+pub struct StoreSignedManifestPqResponse {
+    pub content_address: String,
+    pub keyset_root: String,
+    pub algorithm_id: u8,
+    pub keyset_epoch: u64,
+    pub created: bool,
+    pub region_id: String,
+    pub version: u32,
+}
+
+#[derive(Debug, Serialize)]
+pub struct SignedManifestPqResponse {
+    pub payload: ManifestPayload,
+    pub envelope: ManifestEnvelopeV2Wire,
+}
+
+/// Verify a PQ v2 envelope against the canonical payload bytes: algorithm
+/// policy floor, SHA-256 content address, SHA3-384 payload digest,
+/// publisher-key ↔ keyset-root binding, and the PQ signature itself.
+/// The Phase 2 on-chain root/epoch pin is applied separately at store
+/// time (see `pq_pin_matches`); reads always re-verify cryptographically.
+fn verify_pq_manifest(
+    payload: &ManifestPayload,
+    wire: &ManifestEnvelopeV2Wire,
+) -> Result<ManifestEnvelopeV2, AppError> {
+    let canonical = payload
+        .to_bytes()
+        .map_err(|e| AppError::bad_request(format!("invalid manifest payload: {e}")))?;
+    let envelope = ManifestEnvelopeV2::from_wire(wire.clone())
+        .map_err(|e| AppError::bad_request(format!("invalid pq envelope: {e}")))?;
+    let verifier: &dyn SignatureScheme = if envelope.algorithm == AlgorithmId::ML_DSA_44 {
+        &MlDsa44Verifier
+    } else if envelope.algorithm == AlgorithmId::ML_DSA_65 {
+        &MlDsa65Verifier
+    } else if envelope.algorithm == AlgorithmId::ML_DSA_87 {
+        &MlDsa87Verifier
+    } else if envelope.algorithm == AlgorithmId::SLH_DSA_SHA2_256S {
+        &SlhDsaSha2_256sVerifier
+    } else {
+        return Err(AppError::bad_request(format!(
+            "unsupported pq algorithm id {}",
+            envelope.algorithm.get()
+        )));
+    };
+    envelope
+        .verify(&canonical, verifier, &CryptoPolicy::NATIVE_PQ_FIRST)
+        .map_err(|e| AppError::bad_request(format!("pq manifest verification failed: {e}")))?;
+    Ok(envelope)
+}
+
+/// Phase 2 pin predicate (ADR-030): an envelope is chain-pinned when the
+/// API identities mirror carries exactly its keyset root and epoch. The
+/// mirror reflects the on-chain `Identity.pq_keyset_root/epoch`
+/// commitment (written by `record_pq_rotation`); the publisher-leaf
+/// binding is already enforced by `verify_pq_manifest`. An empty
+/// (unbound) mirror root never matches.
+fn pq_pin_matches(
+    mirror_root: &str,
+    mirror_epoch: i64,
+    envelope_root_hex: &str,
+    envelope_epoch: u64,
+) -> bool {
+    !mirror_root.is_empty()
+        && mirror_root.eq_ignore_ascii_case(envelope_root_hex)
+        && mirror_epoch >= 0
+        && mirror_epoch as u64 == envelope_epoch
+}
+
+/// Persist a verified `terra.manifest.pq.v2` envelope (migration 0062).
+/// The full payload travels alongside the envelope inside the same JSONB
+/// document (the column's schema check still sees the v2 envelope fields).
+/// `verified_at` is set at first store only when the Phase 2 pin matches
+/// (`pq_pin_matches` against the identities mirror) and the caller
+/// authenticated as the API authority; otherwise NULL (stored but
+/// unpinned). Reads re-verify cryptographically before returning either way.
+pub async fn store_signed_manifest_pq(
+    State(state): State<AppState>,
+    auth: SignedRequest,
+    headers: HeaderMap,
+    OriginalUri(uri): OriginalUri,
+    Json(req): Json<StoreSignedManifestPqRequest>,
+) -> Result<(axum::http::StatusCode, Json<StoreSignedManifestPqResponse>), AppError> {
+    let method = "POST";
+    let path = uri.path();
+    let ed25519_ok = auth
+        .verify_authority_or_wallet(state.api_authority.0.as_ref(), None, method, path)
+        .is_ok();
+    let pq_ok = verify_pq_from_headers(
+        &headers,
+        state.api_pq_authority.as_ref(),
+        state.api_slh_dsa_authority.as_ref(),
+        method,
+        path,
+    );
+    if !ed25519_ok && !pq_ok {
+        return Err(AppError::unauthorized(
+            "signature does not match the API authority, an authorised wallet, or the PQ authority",
+        ));
+    }
+    let envelope = verify_pq_manifest(&req.payload, &req.envelope)?;
+    let envelope_root_hex = hex::encode(envelope.keyset_root);
+
+    // Phase 2 pin: only an API-authority-authenticated store can pin, and
+    // only against an identities-mirror row committing this root+epoch.
+    let pinned = if ed25519_ok {
+        let mirror: Option<(String, i64)> = sqlx::query_as(
+            "SELECT pq_keyset_root, pq_keyset_epoch FROM identities \
+             WHERE LOWER(pq_keyset_root) = LOWER($1)",
+        )
+        .bind(&envelope_root_hex)
+        .fetch_optional(&state.pool)
+        .await
+        .map_err(|e| AppError::internal(format!("lookup identity pq mirror failed: {e}")))?;
+        mirror
+            .map(|(root, epoch)| {
+                pq_pin_matches(&root, epoch, &envelope_root_hex, envelope.keyset_epoch)
+            })
+            .unwrap_or(false)
+    } else {
+        false
+    };
+    let verified_at = pinned.then_some(chrono::Utc::now());
+
+    let mut stored = serde_json::to_value(&req.envelope)
+        .map_err(|e| AppError::internal(format!("serialize pq envelope failed: {e}")))?;
+    stored["payload"] = serde_json::to_value(&req.payload)
+        .map_err(|e| AppError::internal(format!("serialize pq payload failed: {e}")))?;
+
+    let content_address = format!("sha256:{}", hex::encode(envelope.content_address));
+    let result = sqlx::query(
+        "INSERT INTO signed_manifests_pq (content_address, keyset_root, algorithm_id, \
+         keyset_epoch, region_id, region_name, version, region_cell, payload_digest, \
+         publisher_public_key, signature, envelope, verified_at) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) \
+         ON CONFLICT (content_address, keyset_root) DO NOTHING",
+    )
+    .bind(&content_address)
+    .bind(&envelope_root_hex)
+    .bind(i16::from(envelope.algorithm.get()))
+    .bind(envelope.keyset_epoch as i64)
+    .bind(&req.payload.region_id)
+    .bind(&req.payload.region_name)
+    .bind(i64::from(req.payload.version))
+    .bind(req.payload.region_cell.to_string())
+    .bind(hex::encode(envelope.payload_digest))
+    .bind(hex::encode(&envelope.publisher_public_key))
+    .bind(hex::encode(&envelope.signature))
+    .bind(stored)
+    .bind(verified_at)
+    .execute(&state.pool)
+    .await
+    .map_err(|e| AppError::internal(format!("insert signed pq manifest failed: {e}")))?;
+
+    let created = result.rows_affected() == 1;
+    Ok((
+        if created {
+            axum::http::StatusCode::CREATED
+        } else {
+            axum::http::StatusCode::OK
+        },
+        Json(StoreSignedManifestPqResponse {
+            content_address,
+            keyset_root: envelope_root_hex,
+            algorithm_id: envelope.algorithm.get(),
+            keyset_epoch: envelope.keyset_epoch,
+            created,
+            region_id: req.payload.region_id.clone(),
+            version: req.payload.version,
+        }),
+    ))
+}
+
+#[derive(Debug, Serialize, sqlx::FromRow)]
+pub struct SignedManifestPqSummary {
+    pub content_address: String,
+    pub keyset_root: String,
+    pub algorithm_id: i16,
+    pub keyset_epoch: i64,
+    pub region_id: String,
+    pub region_name: String,
+    pub version: i64,
+    pub region_cell: String,
+    pub verified: bool,
+    pub created_at: chrono::DateTime<chrono::Utc>,
+}
+
+/// `GET /manifests/signed/pq?region_id=&cell=&limit=` — discovery over
+/// persisted PQ v2 envelopes (metadata only).
+pub async fn list_signed_manifests_pq(
+    State(state): State<AppState>,
+    Query(params): Query<ListSignedManifestsParams>,
+) -> Result<Json<Vec<SignedManifestPqSummary>>, AppError> {
+    let cell = match params.cell {
+        Some(raw) => Some(
+            raw.parse::<QuadCell>()
+                .map_err(|e| AppError::bad_request(format!("invalid cell: {e}")))?
+                .to_string(),
+        ),
+        None => None,
+    };
+    let limit = params.limit.clamp(1, 100);
+
+    let rows = sqlx::query_as::<_, SignedManifestPqSummary>(
+        "SELECT content_address, keyset_root, algorithm_id, keyset_epoch, region_id, \
+         region_name, version, region_cell, (verified_at IS NOT NULL) AS verified, \
+         created_at FROM signed_manifests_pq \
+         WHERE ($1::text IS NULL OR region_id = $1) \
+         AND ($2::text IS NULL OR region_cell = $2) \
+         ORDER BY created_at DESC, content_address ASC LIMIT $3",
+    )
+    .bind(params.region_id)
+    .bind(cell)
+    .bind(limit)
+    .fetch_all(&state.pool)
+    .await
+    .map_err(|e| AppError::internal(format!("query signed pq manifests failed: {e}")))?;
+
+    Ok(Json(rows))
+}
+
+/// Retrieve a stored PQ v2 envelope by content address (latest keyset epoch
+/// wins) and re-verify it against its payload before returning.
+pub async fn get_signed_manifest_pq(
+    State(state): State<AppState>,
+    Path(address): Path<String>,
+) -> Result<Json<SignedManifestPqResponse>, AppError> {
+    let requested: ContentAddress = address
+        .parse()
+        .map_err(|e| AppError::bad_request(format!("invalid content address: {e}")))?;
+
+    let stored = sqlx::query_scalar::<_, serde_json::Value>(
+        "SELECT envelope FROM signed_manifests_pq WHERE content_address = $1 \
+         ORDER BY keyset_epoch DESC, created_at DESC LIMIT 1",
+    )
+    .bind(requested.to_string())
+    .fetch_optional(&state.pool)
+    .await
+    .map_err(|e| AppError::internal(format!("query signed pq manifest failed: {e}")))?
+    .ok_or_else(|| AppError::not_found(format!("signed pq manifest {address} not found")))?;
+
+    let payload: ManifestPayload = serde_json::from_value(
+        stored
+            .get("payload")
+            .cloned()
+            .ok_or_else(|| AppError::internal("stored pq envelope is missing its payload"))?,
+    )
+    .map_err(|e| AppError::internal(format!("stored pq payload is malformed: {e}")))?;
+    let wire: ManifestEnvelopeV2Wire = serde_json::from_value(stored)
+        .map_err(|e| AppError::internal(format!("stored pq envelope is malformed: {e}")))?;
+    let envelope = verify_pq_manifest(&payload, &wire)
+        .map_err(|_| AppError::internal("stored pq envelope failed verification".to_string()))?;
+    if format!("sha256:{}", hex::encode(envelope.content_address)) != requested.to_string() {
+        return Err(AppError::internal(
+            "stored pq envelope content address does not match its key",
+        ));
+    }
+    Ok(Json(SignedManifestPqResponse {
+        payload,
+        envelope: wire,
+    }))
 }
 
 // ---------------------------------------------------------------------------
@@ -759,5 +1045,307 @@ mod tests {
             .execute(&pool)
             .await
             .expect("clean up test manifest");
+    }
+
+    fn pq_envelope_for(payload: &ManifestPayload, seed: u8, epoch: u64) -> ManifestEnvelopeV2Wire {
+        use terra_crypto::suites::ml_dsa_65_sign_from_seed;
+        use terra_crypto::{AlgorithmId, PqKeysetEntry, pq_keyset_root};
+
+        let canonical = payload.to_bytes().expect("canonical payload bytes");
+        let (public_key, _) = ml_dsa_65_sign_from_seed(&[seed; 32], b"probe").expect("probe sign");
+        let entry = PqKeysetEntry {
+            algorithm: AlgorithmId::ML_DSA_65,
+            public_key: &public_key,
+        };
+        let keyset_root = pq_keyset_root(std::slice::from_ref(&entry)).expect("keyset root");
+        let mut envelope = ManifestEnvelopeV2::from_parts(
+            AlgorithmId::ML_DSA_65,
+            epoch,
+            keyset_root,
+            &canonical,
+            public_key,
+            Vec::new(),
+        );
+        let (_, signature) =
+            ml_dsa_65_sign_from_seed(&[seed; 32], &envelope.signing_input()).expect("sign");
+        envelope.signature = signature;
+        envelope.to_wire()
+    }
+
+    #[test]
+    fn pq_verify_accepts_valid_envelope() {
+        let payload = signed_manifest().payload;
+        let wire = pq_envelope_for(&payload, 21, 3);
+        let envelope = verify_pq_manifest(&payload, &wire).expect("valid pq envelope");
+        assert_eq!(envelope.keyset_epoch, 3);
+    }
+
+    #[test]
+    fn pq_verify_rejects_tampered_payload() {
+        let payload = signed_manifest().payload;
+        let wire = pq_envelope_for(&payload, 21, 3);
+        let mut tampered = payload.clone();
+        tampered.version += 1;
+        let err = verify_pq_manifest(&tampered, &wire).unwrap_err();
+        assert!(matches!(err, AppError::BadRequest(_)));
+    }
+
+    #[test]
+    fn pq_verify_rejects_epoch_tamper_after_signing() {
+        let payload = signed_manifest().payload;
+        let mut wire = pq_envelope_for(&payload, 21, 3);
+        wire.keyset_epoch += 1;
+        let err = verify_pq_manifest(&payload, &wire).unwrap_err();
+        assert!(matches!(err, AppError::BadRequest(_)));
+    }
+
+    #[test]
+    fn pq_verify_rejects_keyset_root_from_other_key() {
+        use terra_crypto::suites::ml_dsa_65_sign_from_seed;
+        use terra_crypto::{AlgorithmId, PqKeysetEntry, pq_keyset_root};
+
+        let payload = signed_manifest().payload;
+        let mut wire = pq_envelope_for(&payload, 21, 3);
+        let (other_public_key, _) =
+            ml_dsa_65_sign_from_seed(&[22u8; 32], b"probe").expect("other probe sign");
+        let other_entry = PqKeysetEntry {
+            algorithm: AlgorithmId::ML_DSA_65,
+            public_key: &other_public_key,
+        };
+        wire.keyset_root =
+            hex::encode(pq_keyset_root(std::slice::from_ref(&other_entry)).expect("other root"));
+        let err = verify_pq_manifest(&payload, &wire).unwrap_err();
+        assert!(matches!(err, AppError::BadRequest(_)));
+    }
+
+    #[test]
+    fn pq_verify_rejects_below_floor_ml_dsa_44() {
+        use terra_crypto::suites::ml_dsa_44_sign_from_seed;
+        use terra_crypto::{AlgorithmId, PqKeysetEntry, pq_keyset_root};
+
+        let payload = signed_manifest().payload;
+        let canonical = payload.to_bytes().expect("canonical payload bytes");
+        let (public_key, _) = ml_dsa_44_sign_from_seed(&[23u8; 32], b"probe").expect("probe 44");
+        let entry = PqKeysetEntry {
+            algorithm: AlgorithmId::ML_DSA_44,
+            public_key: &public_key,
+        };
+        let keyset_root = pq_keyset_root(std::slice::from_ref(&entry)).expect("keyset root");
+        let mut envelope = ManifestEnvelopeV2::from_parts(
+            AlgorithmId::ML_DSA_44,
+            1,
+            keyset_root,
+            &canonical,
+            public_key,
+            Vec::new(),
+        );
+        let (_, signature) =
+            ml_dsa_44_sign_from_seed(&[23u8; 32], &envelope.signing_input()).expect("sign 44");
+        envelope.signature = signature;
+        let err = verify_pq_manifest(&payload, &envelope.to_wire()).unwrap_err();
+        assert!(matches!(err, AppError::BadRequest(_)));
+    }
+
+    #[test]
+    fn pq_pin_matches_root_and_epoch_only() {
+        let root = "ab".repeat(32);
+        assert!(pq_pin_matches(&root, 2, &root, 2));
+        assert!(pq_pin_matches(&root.to_uppercase(), 2, &root, 2));
+        assert!(!pq_pin_matches(&root, 1, &root, 2), "epoch mismatch");
+        assert!(
+            !pq_pin_matches(&root, 2, &"cd".repeat(32), 2),
+            "root mismatch"
+        );
+        assert!(
+            !pq_pin_matches("", 0, &root, 0),
+            "unbound mirror never pins"
+        );
+        assert!(
+            !pq_pin_matches(&root, -1, &root, 2),
+            "negative epoch never pins"
+        );
+    }
+
+    #[tokio::test]
+    async fn pq_signed_manifest_store_and_retrieve_roundtrip() {
+        let Ok(database_url) = std::env::var("DATABASE_URL") else {
+            eprintln!("skipping DB-backed pq signed manifest test: DATABASE_URL is not set");
+            return;
+        };
+        let pool = sqlx::PgPool::connect(&database_url)
+            .await
+            .expect("connect test database");
+        let signing_key = ed25519_dalek::SigningKey::from_bytes(&[7u8; 32]);
+        let authority = signing_key.verifying_key();
+        let state = AppState {
+            pool: pool.clone(),
+            geo: None,
+            api_authority: ApiAuthority(Some(authority)),
+            api_pq_authority: None,
+            api_slh_dsa_authority: None,
+            vrf_oracle_pubkey: None,
+            storage: Arc::new(StorageBackend::Local {
+                root: std::path::PathBuf::from("/tmp/terra-test-signed-manifests"),
+            }),
+            zk: None,
+        };
+
+        let payload = signed_manifest().payload;
+        let wire = pq_envelope_for(&payload, 24, 1);
+        let address = wire.content_address.clone();
+
+        let (status, Json(stored)) = store_signed_manifest_pq(
+            State(state.clone()),
+            test_signed_request("POST", "/api/v1/manifests/signed/pq"),
+            HeaderMap::new(),
+            OriginalUri(axum::http::Uri::from_static("/api/v1/manifests/signed/pq")),
+            Json(StoreSignedManifestPqRequest {
+                payload: payload.clone(),
+                envelope: wire.clone(),
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(status, axum::http::StatusCode::CREATED);
+        assert_eq!(stored.content_address, address);
+        assert!(stored.created);
+
+        let (status, Json(repeated)) = store_signed_manifest_pq(
+            State(state.clone()),
+            test_signed_request("POST", "/api/v1/manifests/signed/pq"),
+            HeaderMap::new(),
+            OriginalUri(axum::http::Uri::from_static("/api/v1/manifests/signed/pq")),
+            Json(StoreSignedManifestPqRequest {
+                payload: payload.clone(),
+                envelope: wire.clone(),
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(status, axum::http::StatusCode::OK);
+        assert!(!repeated.created);
+
+        let Json(fetched) = get_signed_manifest_pq(State(state.clone()), Path(address.clone()))
+            .await
+            .unwrap();
+        assert_eq!(fetched.payload, payload);
+        assert_eq!(fetched.envelope, wire);
+
+        let Json(listed) = list_signed_manifests_pq(
+            State(state.clone()),
+            Query(ListSignedManifestsParams {
+                region_id: Some("cm-centre".to_string()),
+                cell: Some(payload.region_cell.to_string()),
+                limit: 10,
+            }),
+        )
+        .await
+        .unwrap();
+        let row = listed
+            .iter()
+            .find(|row| row.content_address == address)
+            .expect("pq row listed");
+        assert!(
+            !row.verified,
+            "verified_at stays NULL without a Phase 2 identity mirror pin"
+        );
+
+        sqlx::query("DELETE FROM signed_manifests_pq WHERE content_address = $1")
+            .bind(&address)
+            .execute(&pool)
+            .await
+            .expect("clean up test pq manifest");
+    }
+
+    #[tokio::test]
+    async fn pq_signed_manifest_pins_verified_at_with_identity_mirror() {
+        let Ok(database_url) = std::env::var("DATABASE_URL") else {
+            eprintln!("skipping DB-backed pq pin test: DATABASE_URL is not set");
+            return;
+        };
+        let pool = sqlx::PgPool::connect(&database_url)
+            .await
+            .expect("connect test database");
+        let signing_key = ed25519_dalek::SigningKey::from_bytes(&[7u8; 32]);
+        let authority = signing_key.verifying_key();
+        let state = AppState {
+            pool: pool.clone(),
+            geo: None,
+            api_authority: ApiAuthority(Some(authority)),
+            api_pq_authority: None,
+            api_slh_dsa_authority: None,
+            vrf_oracle_pubkey: None,
+            storage: Arc::new(StorageBackend::Local {
+                root: std::path::PathBuf::from("/tmp/terra-test-signed-manifests"),
+            }),
+            zk: None,
+        };
+
+        let payload = signed_manifest().payload;
+        let wire = pq_envelope_for(&payload, 26, 2);
+        let address = wire.content_address.clone();
+        let identity_hash = hex::encode([26u8; 32]);
+        let owner_b58 = bs58::encode(authority.to_bytes()).into_string();
+
+        // Seed the Phase 2 mirror committing this envelope's root+epoch.
+        sqlx::query(
+            "INSERT INTO identities (identity_hash, owner, recovery, pq_keyset_root, pq_keyset_epoch) \
+             VALUES ($1, $2, '', $3, $4) \
+             ON CONFLICT (identity_hash) DO UPDATE SET \
+                 pq_keyset_root = EXCLUDED.pq_keyset_root, \
+                 pq_keyset_epoch = EXCLUDED.pq_keyset_epoch",
+        )
+        .bind(&identity_hash)
+        .bind(&owner_b58)
+        .bind(&wire.keyset_root)
+        .bind(wire.keyset_epoch as i64)
+        .execute(&pool)
+        .await
+        .expect("seed identity pq mirror");
+
+        let (status, Json(stored)) = store_signed_manifest_pq(
+            State(state.clone()),
+            test_signed_request("POST", "/api/v1/manifests/signed/pq"),
+            HeaderMap::new(),
+            OriginalUri(axum::http::Uri::from_static("/api/v1/manifests/signed/pq")),
+            Json(StoreSignedManifestPqRequest {
+                payload: payload.clone(),
+                envelope: wire.clone(),
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(status, axum::http::StatusCode::CREATED);
+        assert!(stored.created);
+
+        let Json(listed) = list_signed_manifests_pq(
+            State(state.clone()),
+            Query(ListSignedManifestsParams {
+                region_id: Some("cm-centre".to_string()),
+                cell: Some(payload.region_cell.to_string()),
+                limit: 10,
+            }),
+        )
+        .await
+        .unwrap();
+        let row = listed
+            .iter()
+            .find(|row| row.content_address == address)
+            .expect("pq row listed");
+        assert!(
+            row.verified,
+            "verified_at pinned by matching identity mirror"
+        );
+
+        sqlx::query("DELETE FROM signed_manifests_pq WHERE content_address = $1")
+            .bind(&address)
+            .execute(&pool)
+            .await
+            .expect("clean up test pq manifest");
+        sqlx::query("DELETE FROM identities WHERE identity_hash = $1")
+            .bind(&identity_hash)
+            .execute(&pool)
+            .await
+            .expect("clean up test identity mirror");
     }
 }

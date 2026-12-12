@@ -58,13 +58,13 @@ impl ValidatorReputation {
         if self.total_attestations == 0 {
             return MAX_REPUTATION; // new validators start at perfect
         }
-        let base = (self.confirmed_attestations as u16)
-            .saturating_mul(MAX_REPUTATION)
-            .checked_div(self.total_attestations as u16)
-            .unwrap_or(0);
-
+        // Compute in u128 so large u64 counters are not truncated.
+        let total = self.total_attestations as u128;
+        let confirmed = self.confirmed_attestations as u128;
+        let base =
+            ((confirmed * MAX_REPUTATION as u128) / total).min(MAX_REPUTATION as u128) as u16;
         // Penalty: each dispute costs 500 bps (5%), floor at 0.
-        let penalty = (self.disputed_attestations as u16).saturating_mul(500);
+        let penalty = ((self.disputed_attestations as u128) * 500).min(base as u128) as u16;
         base.saturating_sub(penalty)
     }
 }
@@ -174,4 +174,46 @@ pub fn slash_validator(ctx: Context<crate::SlashValidator>, reputation_penalty: 
     }
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn reputation(
+        total_attestations: u64,
+        confirmed_attestations: u64,
+        disputed_attestations: u64,
+    ) -> ValidatorReputation {
+        ValidatorReputation {
+            validator: Pubkey::default(),
+            status: validator_status::ACTIVE,
+            total_attestations,
+            confirmed_attestations,
+            disputed_attestations,
+            reputation_score: MAX_REPUTATION,
+            jailed_until: 0,
+            challenges_received: 0,
+            challenges_raised: 0,
+            created_at: 0,
+            updated_at: 0,
+        }
+    }
+
+    #[test]
+    fn compute_reputation_applies_confirmation_ratio_and_dispute_penalty() {
+        assert_eq!(reputation(0, 0, 0).compute_reputation(), MAX_REPUTATION);
+        assert_eq!(reputation(100, 100, 0).compute_reputation(), 10_000);
+        assert_eq!(reputation(100, 50, 2).compute_reputation(), 4_000);
+        assert_eq!(reputation(100, 50, 1_000).compute_reputation(), 0);
+    }
+
+    #[test]
+    fn compute_reputation_does_not_truncate_large_counters() {
+        assert_eq!(reputation(70_000, 35_000, 0).compute_reputation(), 5_000);
+        assert_eq!(
+            reputation(1 << 40, 1 << 39, 1 << 30).compute_reputation(),
+            0
+        );
+    }
 }

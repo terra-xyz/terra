@@ -4,13 +4,11 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use base64::Engine as _;
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use crate::auth::SignedRequest;
 use crate::error::AppError;
 use crate::state::AppState;
-use crate::storage::encrypt_with_ml_kem;
 use terra_crypto::{
     MlDsa65Verifier, SignatureScheme,
     algorithm::{AlgorithmId, AlgorithmRegistry},
@@ -259,16 +257,19 @@ pub async fn create_vault(
                 ml_kem_pubkey.len()
             )));
         }
-        // Encrypt the existing ciphertext bytes with hybrid PQ envelope.
-        let plaintext = &ciphertext_hash;
-        let randomness = [0u8; 32]; // caller must supply CSPRNG in prod
-        let payload = encrypt_with_ml_kem(&ml_kem_pubkey, &randomness, plaintext)
-            .map_err(|e| AppError::internal(format!("{e}")))?;
-        let serialized =
-            serde_json::to_vec(&payload).map_err(|e| AppError::internal(format!("{e}")))?;
-        let content_hash: [u8; 32] = Sha256::digest(&serialized).into();
+        // Load the actual ciphertext bytes from the existing storage ref.
+        let ciphertext_bytes = state
+            .storage
+            .load(&req.ciphertext_cid)
+            .await
+            .map_err(|e| AppError::internal(format!("storage read error: {e}")))?
+            .ok_or_else(|| AppError::not_found("ciphertext bytes no longer stored"))?;
+        // Generate fresh CSPRNG randomness for ML-KEM encapsulation.
+        let mut randomness = [0u8; 32];
+        rand::fill(&mut randomness);
 
-        // Store via the configured backend (encrypted).
+        // Store via the configured backend (encrypted). This encrypts the
+        // actual ciphertext bytes with a fresh ML-KEM/AES-GCM hybrid envelope.
         let stored = state
             .storage
             .store_encrypted(
@@ -276,13 +277,13 @@ pub async fn create_vault(
                 "application/octet-stream",
                 &ml_kem_pubkey,
                 &randomness,
-                plaintext,
+                &ciphertext_bytes,
             )
             .await
             .map_err(|e| AppError::internal(format!("{e}")))?;
 
         let storage_ref = stored.storage_ref.clone();
-        (storage_ref.clone(), content_hash, vec![storage_ref])
+        (storage_ref.clone(), stored.content_hash, vec![storage_ref])
     } else {
         (req.ciphertext_cid, ciphertext_hash_arr, req.storage_uris)
     };

@@ -25,6 +25,28 @@ pub struct Identity {
     pub pq_keyset_epoch: u64,
 }
 
+/// Temporary PDA holding a pending timelocked PQ keyset rotation (ADR-030
+/// Phase 2). Created by `request_pq_rotation`, closed by
+/// `apply_pq_rotation` (after `effective_at`) or `cancel_pq_rotation`;
+/// rent is refunded to the closer, so the steady-state cost is only the
+/// +40 B on `Identity`.
+///
+/// PDA: `["pq_rotation", identity.key()]`.
+#[account]
+#[derive(InitSpace)]
+pub struct PqRotation {
+    /// The `Identity` PDA this rotation applies to.
+    pub identity: Pubkey,
+    /// Committed Merkle root over the new PQ keyset.
+    pub new_root: [u8; 32],
+    /// Must equal `Identity.pq_keyset_epoch + 1` at request time.
+    pub new_epoch: u64,
+    pub requested_at: i64,
+    /// `requested_at + PQ_ROTATION_DELAY_SECS`; apply is rejected before.
+    pub effective_at: i64,
+    pub requested_by: Pubkey,
+}
+
 #[account]
 #[derive(InitSpace)]
 pub struct Succession {

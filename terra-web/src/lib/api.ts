@@ -151,6 +151,16 @@ export interface IdentityRow {
   recovery: string
   parcel_count: number
   created_at: string
+  /** Mirror of on-chain Identity.pq_keyset_root (ADR-030 Phase 2); '' while unbound. */
+  pq_keyset_root?: string
+  /** Mirror of on-chain Identity.pq_keyset_epoch; 0 while unbound. */
+  pq_keyset_epoch?: number
+}
+
+/** Body for POST /identities/{wallet}/pq-rotation (owner-wallet signed). */
+export interface RecordPqRotationInput {
+  new_root: string // hex(64) Merkle root over the PQ keyset
+  new_epoch: number // epoch committed by the applied on-chain rotation
 }
 
 export interface IdentityView extends IdentityRow {
@@ -925,6 +935,37 @@ async function signedIdentityRequest<T>(
   })
 }
 
+/** Owner-wallet-signed mirror write for an applied on-chain PQ rotation
+ * (ADR-030 Phase 2). Signs `POST\n{API_BASE}/identities/{wallet}/pq-rotation\n…`
+ * exactly as the API verifies. */
+async function signedPqRotationRequest(
+  wallet: string,
+  input: RecordPqRotationInput,
+  signMessage: (message: Uint8Array) => Promise<Uint8Array>,
+): Promise<IdentityRow> {
+  const body = JSON.stringify(input)
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(body))
+  const bodyHash = Array.from(new Uint8Array(digest), (byte) =>
+    byte.toString(16).padStart(2, '0'),
+  ).join('')
+  const timestamp = Math.floor(Date.now() / 1000)
+  const path = `${API_BASE}/identities/${wallet}/pq-rotation`
+  const payload = `POST\n${path}\n${bodyHash}\n${timestamp}`
+  const signature = await signMessage(new TextEncoder().encode(payload))
+  const signatureBase64 = btoa(String.fromCharCode(...signature))
+
+  return request<IdentityRow>(`/identities/${wallet}/pq-rotation`, {
+    method: 'POST',
+    body,
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Signature ${signatureBase64}`,
+      'x-timestamp': String(timestamp),
+      'x-body-hash': bodyHash,
+    },
+  })
+}
+
 // ---- Demo scenario engine (B5/B6): deterministic, seeded, demo-labelled ----
 
 export interface DemoScenarioInfo {
@@ -1077,6 +1118,11 @@ export const api = {
     signedIdentityRequest<IdentityView>(input, signMessage),
   getIdentityByWallet: (wallet: string) =>
     request<IdentityView>(`/identities/${wallet}`),
+  recordPqRotation: (
+    wallet: string,
+    input: RecordPqRotationInput,
+    signMessage: (message: Uint8Array) => Promise<Uint8Array>,
+  ) => signedPqRotationRequest(wallet, input, signMessage),
   requestSuccession: (identityHash: string, input: RequestSuccessionInput) =>
     request<SuccessionRow>(`/identities/${identityHash}/successions`, {
       method: 'POST',

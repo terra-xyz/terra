@@ -571,15 +571,25 @@ pub fn verify_and_slash(ctx: Context<super::VerifyAndSlash>) -> Result<()> {
     {
         let report = &ctx.accounts.slashing_report;
         require!(
-            report.status == report_status::PENDING,
+            report.status == report_status::PENDING || report.status == report_status::APPEALED,
             TerraError::InvalidDisputeStatus
         );
 
         let now = Clock::get()?.unix_timestamp;
-        require!(
-            now >= report.filed_at + REVIEW_PERIOD_SECS,
-            TerraError::SettlementNotYetEffective
-        );
+        if report.status == report_status::APPEALED {
+            // Appeal-uphold path: the admin may execute the slash only
+            // after the appeal window closes, so filing an appeal always
+            // buys the offender the full window before funds move.
+            require!(
+                now >= report.appeal_deadline,
+                TerraError::SettlementNotYetEffective
+            );
+        } else {
+            require!(
+                now >= report.filed_at + REVIEW_PERIOD_SECS,
+                TerraError::SettlementNotYetEffective
+            );
+        }
 
         reporter_bond = report.reporter_bond;
         reporter_key = report.reporter;
@@ -729,6 +739,10 @@ pub fn distribute_rewards(ctx: Context<super::DistributeRewards>) -> Result<()> 
     // period reward into the pool. Without this, claims would be paid out of
     // other validators' deposits.
     if period_reward > 0 {
+        require!(
+            ctx.accounts.treasury.lamports() >= period_reward,
+            TerraError::InsufficientTreasury
+        );
         let ix = anchor_lang::solana_program::system_instruction::transfer(
             &ctx.accounts.treasury.key(),
             &ctx.accounts.stake_pool.key(),
