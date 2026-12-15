@@ -49,6 +49,8 @@ with no “SIMULATION” chips on any step of that path.
 
 - **Sprint 074 — Frontend lint debt cleared + ESLint CI gate (2026-12-15)**: fixed all 27 errors + 10 warnings in 9 `terra-web` files (shared `JsonValue`/`SpatialExtent`/`FetchedAsset` types replacing `any`; module-scope `parcelFocus`; async effect callbacks with cancellation guards replacing sync setState; effect-local refs/local `Set` in `TerraGlobe`; validated 16-number transform; `useMemo` wallet signer; typed Anchor account lookup; fixed `finally` return in `GlobePage`; removed unused expression in worker console). Added `pnpm lint` to the frontend CI job. Gates: eslint 0 problems, `tsc -b --noEmit` clean, vitest **143/143**, full build + `check-bundle` PASS (entry 330.5 KB gz, total 1915.4 KB gz). Detail: `sprints/074-frontend-lint-debt-cleanup.md`.
 
+- **Sprint 075 — Identity, PQ rotation, and succession chain mirrors (2026-12-15, NOT deployed)**: migration `0070` adds typed `identity_accounts`, `pq_rotations`, and `succession_accounts` mirror tables (separate from the writable app-level tables) with ADR-026 provenance and drift-hash triggers; `identity_indexer.rs` now decodes/upserts all five `terra_identity` account types with fail-closed parsers and prunes closed `PqRotation` PDAs after each complete header scan; `GET /identities/chain/{identity_hash}`, `/pq-rotation`, and `/successions` serve mirrored rows (404 when absent, never fabricated zeros); `/mirror/audit` covers the three new tables. Gates: API **329/329** with throwaway Postgres `0001`–`0070`, workspace clippy `--all-targets -D warnings` + fmt clean. Detail: `sprints/075-identity-accounts-chain-mirror.md`.
+
 ## Deep-audit report
 
 - **`DEEP_AUDIT_REPORT.md`** (updated): security architecture, dependency analysis, BPF adversarial test results (suite has since grown to **313/313**, passing locally 2026-12-14; `DEEP_AUDIT_REPORT.md` itself still cites CI run `41474466105` green at 308/308), authority/pause key map, known gaps, recommendations.
@@ -61,7 +63,7 @@ with no “SIMULATION” chips on any step of that path.
   `terra_identity` `HyjpaHY9yQg1KneLZGjpLDQfP9WV4LUEbNZcb7C4Vo6p`).
   Hosted API live on Render (`https://terra-gscx.onrender.com`, `/health` OK, DB up),
   frontend on GitHub Pages (`https://terra-xyz.github.io/terra/`),
-  Supabase project `qgtstweelyankeqftepx` migrated through 0065 (0062 PQ manifests, 0063 read-speed, 0064 PQ root/privacy, 0065 identity PQ mirror applied 2026-12-12; **0066–0069 are not yet applied to Supabase** — 0066 vault rotation, 0067 institutional PQ signing, 0068 dual root signatures, 0069 institutional mirror). **ADR-030 Phase 2/4 code is NOT deployed**: devnet upgrade rehearsal (program upgrade + `migrate_identity_pq` over accounts + rotation drill) and migration 0066 still pending funded deployer/upgrade authority.
+  Supabase project `qgtstweelyankeqftepx` migrated through 0065 (0062 PQ manifests, 0063 read-speed, 0064 PQ root/privacy, 0065 identity PQ mirror applied 2026-12-12; **0066–0070 are not yet applied to Supabase** — 0066 vault rotation, 0067 institutional PQ signing, 0068 dual root signatures, 0069 institutional mirror, 0070 identity/PQ-rotation/succession mirrors). **ADR-030 Phase 2/4 code is NOT deployed**: devnet upgrade rehearsal (program upgrade + `migrate_identity_pq` over accounts + rotation drill) and migration 0066 still pending funded deployer/upgrade authority.
   E2E test infrastructure is devnet-ready (`tests/localnet_e2e.ts`): `TERRA_DEPLOY_KEYPAIR` selects
   the deployer keypair, run-unique PDA seeds prevent collisions on shared clusters, balance-aware
   funding replaces the closed public faucet, `safeRpc` ignores "already in use" errors, and tests
@@ -106,8 +108,10 @@ with no “SIMULATION” chips on any step of that path.
    (`FALSE`/`NULL`/`NULL`), so throttling cannot fabricate chain verification.
 - **Indexer coverage + chain-only parcels (REQ-060/Q-033/Q-035)** — Q-033(b)
    and Q-035(a) resolved (ADR-028/029): every IDL account type is decoded and
-   generically mirrored with provenance; typed tables/APIs still cover only the
-   original eight (stage 2 not funded). Chain-only parcels are now materialized
+   generically mirrored with provenance; typed tables/APIs cover the original
+   eight registry accounts plus all five `terra_identity` accounts
+   (Sprints 073/075); remaining registry account types stay generic (stage 2
+   not funded). Chain-only parcels are now materialized
    only from a chain-verified content-addressed artifact whose bytes and ring
    digest both match the chain; no polygon is fabricated. Q-034 pagination and
    Q-032 hosting remain founder/vendor-gated.
@@ -175,9 +179,11 @@ verify local gates and CI BPF/localnet results before publishing.
     + `PqRootAnchor`), apply migrations `0066`–`0069` to Supabase, decide
     Q-039 PQ key rotation, run the founder root ceremony to produce a real
     dual-signed checkpoint and anchor it. The API chain mirror for
-    institutional identities + signatures landed in Sprint 073 (`0069`);
-    remaining identity read work is typed mirrors for `Identity`,
-    `PqRotation`, and `Succession`. Institutional credential semantics stay gated
-    by Q-003/Q-004. The upgrade authority keypair is
+    institutional identities + signatures landed in Sprint 073 (`0069`) and
+    typed mirrors for `Identity`, `PqRotation`, and `Succession` landed in
+    Sprint 075 (`0070`): all five `terra_identity` account types are now
+    covered by `/identities/chain/...` / institutional routes and `/mirror/audit`,
+    with migration `0070` still unapplied to Supabase. Institutional credential
+    semantics stay gated by Q-003/Q-004. The upgrade authority keypair is
     `terra-core/deploy-backup/terra-deploy.json` (devnet, funded ~20 SOL);
     the upgrade itself still needs founder authorization.

@@ -1,12 +1,24 @@
-//! Chain mirror for `terra_identity` institutional accounts (Sprint 073).
+//! Chain mirror for `terra_identity` accounts (Sprints 073/075).
 //!
-//! The `terra_identity` program stores institutional identities and their
-//! accumulated member signatures in two Anchor accounts:
-//! `InstitutionalIdentity` and `InstitutionalSignature`. The API reads them
-//! only through this indexer projection; clients never write these rows.
+//! The `terra_identity` program stores five Anchor account types: `Identity`,
+//! `PqRotation`, `Succession`, `InstitutionalIdentity`, and
+//! `InstitutionalSignature`. The API reads them only through this indexer
+//! projection; clients never write these rows.
 //!
 //! Byte layouts come from `idl/terra_identity.json` (Borsh, little-endian):
 //!
+//! * `Identity`: `identity_hash: [u8; 32]`, `owner: Pubkey`,
+//!   `recovery: Pubkey`, `parcel_count: u16`, `created_at: i64`,
+//!   `updated_at: i64`, `pending_revocation: bool`,
+//!   `pending_new_owner: Pubkey`, `revoke_after: i64`,
+//!   `pq_keyset_root: [u8; 32]`, `pq_keyset_epoch: u64`.
+//! * `PqRotation`: `identity: Pubkey`, `new_root: [u8; 32]`,
+//!   `new_epoch: u64`, `requested_at: i64`, `effective_at: i64`,
+//!   `requested_by: Pubkey`.
+//! * `Succession`: `identity: Pubkey`, `successor: Pubkey`, `kind: u8`,
+//!   `requested_at: i64`, `effective_at: i64`, `grace_secs: i64`,
+//!   `required: u8`, `validations_count: u8`, `validators: [Pubkey; 8]`,
+//!   `endorsers: [Pubkey; 8]`, `endorsers_count: u8`.
 //! * `InstitutionalIdentity`: `name: String`, `identity_hash: [u8; 32]`,
 //!   `authority_wallet: Pubkey`, `members: [Pubkey; 8]`, `member_count: u8`,
 //!   `required_signatures: u8`, `status: u8`, `created_at: i64`,
@@ -25,6 +37,7 @@ use solana_client::rpc_client::RpcClient;
 use solana_client::rpc_config::{RpcAccountInfoConfig, RpcProgramAccountsConfig};
 use solana_sdk::pubkey::Pubkey;
 use sqlx::PgPool;
+use std::collections::HashSet;
 use std::str::FromStr;
 use tracing::{info, warn};
 
@@ -33,17 +46,71 @@ use crate::indexer::{AccountProvenance, resolve_provenance};
 /// `terra_identity` program ID (mirrors routes/institutional_signing.rs).
 pub const IDENTITY_PROGRAM_ID: &str = "HyjpaHY9yQg1KneLZGjpLDQfP9WV4LUEbNZcb7C4Vo6p";
 
+/// Anchor discriminator for `Identity` (IDL account entry).
+pub const IDENTITY_DISCRIMINATOR: [u8; 8] = [58, 132, 5, 12, 176, 164, 85, 112];
+/// Anchor discriminator for `PqRotation` (IDL account entry).
+pub const PQ_ROTATION_DISCRIMINATOR: [u8; 8] = [137, 13, 201, 103, 173, 47, 202, 181];
+/// Anchor discriminator for `Succession` (IDL account entry).
+pub const SUCCESSION_DISCRIMINATOR: [u8; 8] = [51, 87, 221, 243, 105, 19, 68, 109];
 /// Anchor discriminator for `InstitutionalIdentity` (IDL account entry).
 pub const INSTITUTIONAL_IDENTITY_DISCRIMINATOR: [u8; 8] = [16, 195, 74, 158, 105, 206, 33, 215];
 /// Anchor discriminator for `InstitutionalSignature` (IDL account entry).
 pub const INSTITUTIONAL_SIGNATURE_DISCRIMINATOR: [u8; 8] = [95, 142, 123, 53, 141, 159, 147, 109];
 
+/// `terra_identity::constants::MAX_VALIDATORS` / on-chain array length.
+pub const MAX_VALIDATORS: usize = 8;
 /// `terra_identity::constants::MAX_VALIDATORS` / on-chain member array length.
-pub const MAX_INSTITUTIONAL_MEMBERS: usize = 8;
+pub const MAX_INSTITUTIONAL_MEMBERS: usize = MAX_VALIDATORS;
 /// Maximum on-chain institution status (`ACTIVE=0`, `SUSPENDED=1`, `REVOKED=2`).
 pub const MAX_INSTITUTIONAL_STATUS: u8 = 2;
+/// `terra_identity::constants::succession_kind::MAX`.
+pub const MAX_SUCCESSION_KIND: u8 = 4;
+/// Minimum validator threshold for guardianship kinds (3/4).
+pub const MIN_GUARDIANSHIP_VALIDATIONS: u8 = 3;
 /// Upper bound for the human-readable institution name read from RPC data.
 pub const MAX_INSTITUTION_NAME_LEN: usize = 4096;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ParsedIdentity {
+    pub identity_hash: [u8; 32],
+    pub owner: [u8; 32],
+    pub recovery: [u8; 32],
+    pub parcel_count: u16,
+    pub created_at: i64,
+    pub updated_at: i64,
+    pub pending_revocation: bool,
+    pub pending_new_owner: [u8; 32],
+    pub revoke_after: i64,
+    pub pq_keyset_root: [u8; 32],
+    pub pq_keyset_epoch: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ParsedPqRotation {
+    pub identity: [u8; 32],
+    pub new_root: [u8; 32],
+    pub new_epoch: u64,
+    pub requested_at: i64,
+    pub effective_at: i64,
+    pub requested_by: [u8; 32],
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ParsedSuccession {
+    pub identity: [u8; 32],
+    pub successor: [u8; 32],
+    pub kind: u8,
+    pub requested_at: i64,
+    pub effective_at: i64,
+    pub grace_secs: i64,
+    pub required: u8,
+    pub validations_count: u8,
+    /// Declared validators with default padding slots dropped.
+    pub validators: Vec<[u8; 32]>,
+    /// Endorser prefix (`endorsers_count` slots).
+    pub endorsers: Vec<[u8; 32]>,
+    pub endorsers_count: u8,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ParsedInstitutionalIdentity {
@@ -71,8 +138,11 @@ pub struct ParsedInstitutionalSignature {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ParsedIdentityAccount {
-    Identity(ParsedInstitutionalIdentity),
-    Signature(ParsedInstitutionalSignature),
+    Identity(ParsedIdentity),
+    PqRotation(ParsedPqRotation),
+    Succession(ParsedSuccession),
+    InstitutionalIdentity(ParsedInstitutionalIdentity),
+    InstitutionalSignature(ParsedInstitutionalSignature),
 }
 
 struct Reader<'a> {
@@ -96,8 +166,24 @@ impl<'a> Reader<'a> {
         Some(self.take(1)?[0])
     }
 
+    fn bool(&mut self) -> Option<bool> {
+        match self.u8()? {
+            0 => Some(false),
+            1 => Some(true),
+            _ => None,
+        }
+    }
+
+    fn u16(&mut self) -> Option<u16> {
+        Some(u16::from_le_bytes(self.take(2)?.try_into().ok()?))
+    }
+
     fn u32(&mut self) -> Option<u32> {
         Some(u32::from_le_bytes(self.take(4)?.try_into().ok()?))
+    }
+
+    fn u64(&mut self) -> Option<u64> {
+        Some(u64::from_le_bytes(self.take(8)?.try_into().ok()?))
     }
 
     fn i64(&mut self) -> Option<i64> {
@@ -128,6 +214,171 @@ impl<'a> Reader<'a> {
 
 fn is_default_pubkey(key: &[u8; 32]) -> bool {
     key.iter().all(|b| *b == 0)
+}
+
+/// Decode an Anchor `Identity` account buffer.
+///
+/// Trailing Anchor allocation padding is allowed; a wrong discriminator,
+/// truncation, invalid bool byte, zero identity hash/owner, or a pending
+/// revocation without a target wallet is rejected (fail closed). A zero
+/// recovery wallet is valid after guardianship revocation clears it.
+pub fn parse_identity(data: &[u8]) -> Option<ParsedIdentity> {
+    if !data.starts_with(&IDENTITY_DISCRIMINATOR) {
+        return None;
+    }
+    let mut r = Reader::new(data);
+    r.take(8)?;
+    let identity_hash = r.bytes32()?;
+    let owner = r.bytes32()?;
+    let recovery = r.bytes32()?;
+    let parcel_count = r.u16()?;
+    let created_at = r.i64()?;
+    let updated_at = r.i64()?;
+    let pending_revocation = r.bool()?;
+    let pending_new_owner = r.bytes32()?;
+    let revoke_after = r.i64()?;
+    let pq_keyset_root = r.bytes32()?;
+    let pq_keyset_epoch = r.u64()?;
+
+    if is_default_pubkey(&identity_hash) || is_default_pubkey(&owner) {
+        return None;
+    }
+    if pending_revocation && (is_default_pubkey(&pending_new_owner) || revoke_after <= 0) {
+        return None;
+    }
+
+    Some(ParsedIdentity {
+        identity_hash,
+        owner,
+        recovery,
+        parcel_count,
+        created_at,
+        updated_at,
+        pending_revocation,
+        pending_new_owner,
+        revoke_after,
+        pq_keyset_root,
+        pq_keyset_epoch,
+    })
+}
+
+/// Decode an Anchor `PqRotation` account buffer.
+///
+/// Rejects wrong discriminator, truncation, zero `identity`/`new_root`/
+/// `requested_by`, epoch zero, or `effective_at` before `requested_at`.
+pub fn parse_pq_rotation(data: &[u8]) -> Option<ParsedPqRotation> {
+    if !data.starts_with(&PQ_ROTATION_DISCRIMINATOR) {
+        return None;
+    }
+    let mut r = Reader::new(data);
+    r.take(8)?;
+    let identity = r.bytes32()?;
+    let new_root = r.bytes32()?;
+    let new_epoch = r.u64()?;
+    let requested_at = r.i64()?;
+    let effective_at = r.i64()?;
+    let requested_by = r.bytes32()?;
+
+    if is_default_pubkey(&identity)
+        || is_default_pubkey(&new_root)
+        || is_default_pubkey(&requested_by)
+        || new_epoch == 0
+        || effective_at < requested_at
+    {
+        return None;
+    }
+
+    Some(ParsedPqRotation {
+        identity,
+        new_root,
+        new_epoch,
+        requested_at,
+        effective_at,
+        requested_by,
+    })
+}
+
+/// Decode an Anchor `Succession` account buffer.
+///
+/// Rejects wrong discriminator, truncation, zero identity/successor, unknown
+/// kind, invalid validator/endorser counts, duplicate validators or endorsers,
+/// endorsers outside the declared validator set, and an endorser count that
+/// disagrees with `validations_count`. Default validator padding is dropped.
+pub fn parse_succession(data: &[u8]) -> Option<ParsedSuccession> {
+    if !data.starts_with(&SUCCESSION_DISCRIMINATOR) {
+        return None;
+    }
+    let mut r = Reader::new(data);
+    r.take(8)?;
+    let identity = r.bytes32()?;
+    let successor = r.bytes32()?;
+    let kind = r.u8()?;
+    let requested_at = r.i64()?;
+    let effective_at = r.i64()?;
+    let grace_secs = r.i64()?;
+    let required = r.u8()?;
+    let validations_count = r.u8()?;
+    let validator_slots = r.pubkeys(MAX_VALIDATORS)?;
+    let endorser_slots = r.pubkeys(MAX_VALIDATORS)?;
+    let endorsers_count = r.u8()?;
+
+    if is_default_pubkey(&identity)
+        || is_default_pubkey(&successor)
+        || kind > MAX_SUCCESSION_KIND
+        || effective_at < requested_at
+        || grace_secs <= 0
+    {
+        return None;
+    }
+
+    let validators: Vec<[u8; 32]> = validator_slots
+        .into_iter()
+        .filter(|key| !is_default_pubkey(key))
+        .collect();
+    let mut seen_validators = HashSet::with_capacity(validators.len());
+    for validator in &validators {
+        if !seen_validators.insert(*validator) {
+            return None;
+        }
+    }
+    if required == 0 || required as usize > validators.len() {
+        return None;
+    }
+    if (kind == 3 || kind == 4) && required < MIN_GUARDIANSHIP_VALIDATIONS {
+        return None;
+    }
+
+    let endorsers_count_usize = endorsers_count as usize;
+    if endorsers_count_usize > MAX_VALIDATORS
+        || validations_count != endorsers_count
+        || validations_count > required
+    {
+        return None;
+    }
+    let endorsers = endorser_slots[..endorsers_count_usize].to_vec();
+    let mut seen_endorsers = HashSet::with_capacity(endorsers.len());
+    for endorser in &endorsers {
+        if is_default_pubkey(endorser)
+            || !seen_validators.contains(endorser)
+            || !seen_endorsers.insert(*endorser)
+        {
+            return None;
+        }
+    }
+
+    Some(ParsedSuccession {
+        identity,
+        successor,
+        kind,
+        requested_at,
+        effective_at,
+        grace_secs,
+        required,
+        validations_count,
+        validators,
+        endorsers,
+        endorsers_count,
+    })
 }
 
 /// Decode an Anchor `InstitutionalIdentity` account buffer.
@@ -214,28 +465,43 @@ pub fn parse_institutional_signature(data: &[u8]) -> Option<ParsedInstitutionalS
     })
 }
 
-/// Decode either institutional account type by discriminator.
+/// Decode any of the five `terra_identity` account types by discriminator.
 pub fn parse_identity_account(data: &[u8]) -> Option<ParsedIdentityAccount> {
-    if let Some(identity) = parse_institutional_identity(data) {
+    if let Some(identity) = parse_identity(data) {
         Some(ParsedIdentityAccount::Identity(identity))
+    } else if let Some(rotation) = parse_pq_rotation(data) {
+        Some(ParsedIdentityAccount::PqRotation(rotation))
+    } else if let Some(succession) = parse_succession(data) {
+        Some(ParsedIdentityAccount::Succession(succession))
+    } else if let Some(identity) = parse_institutional_identity(data) {
+        Some(ParsedIdentityAccount::InstitutionalIdentity(identity))
     } else {
-        parse_institutional_signature(data).map(ParsedIdentityAccount::Signature)
+        parse_institutional_signature(data).map(ParsedIdentityAccount::InstitutionalSignature)
     }
 }
 
 fn is_identity_header(header: &[u8]) -> bool {
-    header == INSTITUTIONAL_IDENTITY_DISCRIMINATOR
+    header == IDENTITY_DISCRIMINATOR
+        || header == PQ_ROTATION_DISCRIMINATOR
+        || header == SUCCESSION_DISCRIMINATOR
+        || header == INSTITUTIONAL_IDENTITY_DISCRIMINATOR
         || header == INSTITUTIONAL_SIGNATURE_DISCRIMINATOR
 }
 
+struct IdentityScan {
+    /// Every account header that matched one of the five identity types.
+    observed_keys: Vec<Pubkey>,
+    accounts: Vec<(Pubkey, Vec<u8>)>,
+}
+
 /// Header-only discriminator scan followed by batched full-account fetch for
-/// the two institutional account types (same two-phase read as the registry
+/// the five identity account types (same two-phase read as the registry
 /// indexer; Solana RPC has no cursor pagination — Q-034).
 fn fetch_identity_accounts(
     client: &RpcClient,
     program_id: &Pubkey,
     batch_size: usize,
-) -> Result<Vec<(Pubkey, Vec<u8>)>> {
+) -> Result<IdentityScan> {
     let config = RpcProgramAccountsConfig {
         filters: None,
         account_config: RpcAccountInfoConfig {
@@ -253,20 +519,20 @@ fn fetch_identity_accounts(
         .get_program_ui_accounts_with_config(program_id, config)
         .with_context(|| "header-only identity program account scan failed")?;
 
-    let mut keys = Vec::with_capacity(headers.len());
+    let mut observed_keys = Vec::with_capacity(headers.len());
     for (pubkey, ui_account) in headers {
         if ui_account
             .data
             .decode()
             .is_some_and(|header| is_identity_header(&header))
         {
-            keys.push(pubkey);
+            observed_keys.push(pubkey);
         }
     }
 
     let batch_size = batch_size.max(1);
-    let mut accounts = Vec::with_capacity(keys.len());
-    for chunk in keys.chunks(batch_size) {
+    let mut accounts = Vec::with_capacity(observed_keys.len());
+    for chunk in observed_keys.chunks(batch_size) {
         let fetched = client
             .get_multiple_accounts(chunk)
             .with_context(|| "batched identity full-account fetch failed")?;
@@ -276,7 +542,215 @@ fn fetch_identity_accounts(
             }
         }
     }
-    Ok(accounts)
+    Ok(IdentityScan {
+        observed_keys,
+        accounts,
+    })
+}
+
+fn provenance_columns(provenance: &AccountProvenance) -> (bool, Option<i64>, Option<&str>) {
+    let verified = provenance.is_verified();
+    let chain_slot = if verified {
+        provenance.slot.map(|slot| slot as i64)
+    } else {
+        None
+    };
+    let chain_signature = if verified {
+        provenance.signature.as_deref()
+    } else {
+        None
+    };
+    (verified, chain_slot, chain_signature)
+}
+
+/// Typed mirror upsert for `Identity`.
+pub(crate) async fn upsert_identity_account(
+    pool: &PgPool,
+    pubkey: &Pubkey,
+    identity: &ParsedIdentity,
+    provenance: &AccountProvenance,
+) -> Result<()> {
+    let pda = pubkey.to_string();
+    let identity_hash = hex::encode(identity.identity_hash);
+    let owner = Pubkey::new_from_array(identity.owner).to_string();
+    let recovery = Pubkey::new_from_array(identity.recovery).to_string();
+    let pending_new_owner = Pubkey::new_from_array(identity.pending_new_owner).to_string();
+    let pq_keyset_root = hex::encode(identity.pq_keyset_root);
+    let pq_keyset_epoch = i64::try_from(identity.pq_keyset_epoch)
+        .context("identity pq_keyset_epoch exceeds BIGINT")?;
+    let (verified, chain_slot, chain_signature) = provenance_columns(provenance);
+
+    sqlx::query(
+        r#"
+        INSERT INTO identity_accounts (
+            pda, identity_hash, owner, recovery, parcel_count, created_at,
+            updated_at, pending_revocation, pending_new_owner, revoke_after,
+            pq_keyset_root, pq_keyset_epoch, chain_verified, chain_slot,
+            chain_signature, mirrored_at
+        ) VALUES (
+            $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, now()
+        )
+        ON CONFLICT (pda) DO UPDATE SET
+            identity_hash = EXCLUDED.identity_hash,
+            owner = EXCLUDED.owner,
+            recovery = EXCLUDED.recovery,
+            parcel_count = EXCLUDED.parcel_count,
+            created_at = EXCLUDED.created_at,
+            updated_at = EXCLUDED.updated_at,
+            pending_revocation = EXCLUDED.pending_revocation,
+            pending_new_owner = EXCLUDED.pending_new_owner,
+            revoke_after = EXCLUDED.revoke_after,
+            pq_keyset_root = EXCLUDED.pq_keyset_root,
+            pq_keyset_epoch = EXCLUDED.pq_keyset_epoch,
+            chain_verified = EXCLUDED.chain_verified,
+            chain_slot = EXCLUDED.chain_slot,
+            chain_signature = EXCLUDED.chain_signature,
+            mirrored_at = now()
+        "#,
+    )
+    .bind(&pda)
+    .bind(&identity_hash)
+    .bind(&owner)
+    .bind(&recovery)
+    .bind(identity.parcel_count as i32)
+    .bind(identity.created_at)
+    .bind(identity.updated_at)
+    .bind(identity.pending_revocation)
+    .bind(&pending_new_owner)
+    .bind(identity.revoke_after)
+    .bind(&pq_keyset_root)
+    .bind(pq_keyset_epoch)
+    .bind(verified)
+    .bind(chain_slot)
+    .bind(chain_signature)
+    .execute(pool)
+    .await
+    .with_context(|| format!("identity mirror failed for {pubkey}"))?;
+    Ok(())
+}
+
+/// Typed mirror upsert for `PqRotation`.
+pub(crate) async fn upsert_pq_rotation(
+    pool: &PgPool,
+    pubkey: &Pubkey,
+    rotation: &ParsedPqRotation,
+    provenance: &AccountProvenance,
+) -> Result<()> {
+    let pda = pubkey.to_string();
+    let identity = Pubkey::new_from_array(rotation.identity).to_string();
+    let new_root = hex::encode(rotation.new_root);
+    let new_epoch =
+        i64::try_from(rotation.new_epoch).context("pq rotation new_epoch exceeds BIGINT")?;
+    let requested_by = Pubkey::new_from_array(rotation.requested_by).to_string();
+    let (verified, chain_slot, chain_signature) = provenance_columns(provenance);
+
+    sqlx::query(
+        r#"
+        INSERT INTO pq_rotations (
+            pda, identity, new_root, new_epoch, requested_at, effective_at,
+            requested_by, chain_verified, chain_slot, chain_signature, mirrored_at
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, now())
+        ON CONFLICT (pda) DO UPDATE SET
+            identity = EXCLUDED.identity,
+            new_root = EXCLUDED.new_root,
+            new_epoch = EXCLUDED.new_epoch,
+            requested_at = EXCLUDED.requested_at,
+            effective_at = EXCLUDED.effective_at,
+            requested_by = EXCLUDED.requested_by,
+            chain_verified = EXCLUDED.chain_verified,
+            chain_slot = EXCLUDED.chain_slot,
+            chain_signature = EXCLUDED.chain_signature,
+            mirrored_at = now()
+        "#,
+    )
+    .bind(&pda)
+    .bind(&identity)
+    .bind(&new_root)
+    .bind(new_epoch)
+    .bind(rotation.requested_at)
+    .bind(rotation.effective_at)
+    .bind(&requested_by)
+    .bind(verified)
+    .bind(chain_slot)
+    .bind(chain_signature)
+    .execute(pool)
+    .await
+    .with_context(|| format!("pq rotation mirror failed for {pubkey}"))?;
+    Ok(())
+}
+
+/// Typed mirror upsert for `Succession`.
+pub(crate) async fn upsert_succession_account(
+    pool: &PgPool,
+    pubkey: &Pubkey,
+    succession: &ParsedSuccession,
+    provenance: &AccountProvenance,
+) -> Result<()> {
+    let pda = pubkey.to_string();
+    let identity = Pubkey::new_from_array(succession.identity).to_string();
+    let successor = Pubkey::new_from_array(succession.successor).to_string();
+    let validators: Vec<String> = succession
+        .validators
+        .iter()
+        .map(|key| Pubkey::new_from_array(*key).to_string())
+        .collect();
+    let endorsers: Vec<String> = succession
+        .endorsers
+        .iter()
+        .map(|key| Pubkey::new_from_array(*key).to_string())
+        .collect();
+    let validators_json = serde_json::to_string(&validators)?;
+    let endorsers_json = serde_json::to_string(&endorsers)?;
+    let (verified, chain_slot, chain_signature) = provenance_columns(provenance);
+
+    sqlx::query(
+        r#"
+        INSERT INTO succession_accounts (
+            pda, identity, successor, kind, requested_at, effective_at,
+            grace_secs, required, validations_count, validators, endorsers,
+            endorsers_count, chain_verified, chain_slot, chain_signature,
+            mirrored_at
+        ) VALUES (
+            $1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb, $11::jsonb,
+            $12, $13, $14, $15, now()
+        )
+        ON CONFLICT (pda) DO UPDATE SET
+            identity = EXCLUDED.identity,
+            successor = EXCLUDED.successor,
+            kind = EXCLUDED.kind,
+            requested_at = EXCLUDED.requested_at,
+            effective_at = EXCLUDED.effective_at,
+            grace_secs = EXCLUDED.grace_secs,
+            required = EXCLUDED.required,
+            validations_count = EXCLUDED.validations_count,
+            validators = EXCLUDED.validators,
+            endorsers = EXCLUDED.endorsers,
+            endorsers_count = EXCLUDED.endorsers_count,
+            chain_verified = EXCLUDED.chain_verified,
+            chain_slot = EXCLUDED.chain_slot,
+            chain_signature = EXCLUDED.chain_signature,
+            mirrored_at = now()
+        "#,
+    )
+    .bind(&pda)
+    .bind(&identity)
+    .bind(&successor)
+    .bind(succession.kind as i16)
+    .bind(succession.requested_at)
+    .bind(succession.effective_at)
+    .bind(succession.grace_secs)
+    .bind(succession.required as i16)
+    .bind(succession.validations_count as i16)
+    .bind(&validators_json)
+    .bind(&endorsers_json)
+    .bind(succession.endorsers_count as i16)
+    .bind(verified)
+    .bind(chain_slot)
+    .bind(chain_signature)
+    .execute(pool)
+    .await
+    .with_context(|| format!("succession mirror failed for {pubkey}"))?;
+    Ok(())
 }
 
 /// Typed mirror upsert for `InstitutionalIdentity`.
@@ -295,17 +769,7 @@ pub(crate) async fn upsert_institutional_identity(
         .map(|key| Pubkey::new_from_array(*key).to_string())
         .collect();
     let members_json = serde_json::to_string(&members)?;
-    let verified = provenance.is_verified();
-    let chain_slot = if verified {
-        provenance.slot.map(|slot| slot as i64)
-    } else {
-        None
-    };
-    let chain_signature = if verified {
-        provenance.signature.as_deref()
-    } else {
-        None
-    };
+    let (verified, chain_slot, chain_signature) = provenance_columns(provenance);
 
     sqlx::query(
         r#"
@@ -366,17 +830,7 @@ pub(crate) async fn upsert_institutional_signature(
         .map(|key| Pubkey::new_from_array(*key).to_string())
         .collect();
     let signer_wallets_json = serde_json::to_string(&signer_wallets)?;
-    let verified = provenance.is_verified();
-    let chain_slot = if verified {
-        provenance.slot.map(|slot| slot as i64)
-    } else {
-        None
-    };
-    let chain_signature = if verified {
-        provenance.signature.as_deref()
-    } else {
-        None
-    };
+    let (verified, chain_slot, chain_signature) = provenance_columns(provenance);
 
     sqlx::query(
         r#"
@@ -412,7 +866,23 @@ pub(crate) async fn upsert_institutional_signature(
     Ok(())
 }
 
-/// Single institutional-identity poll. Per-account failures are isolated.
+/// Delete mirrored `PqRotation` rows whose PDAs are absent from a complete
+/// identity-program scan (cancel/apply close the on-chain PDA).
+pub(crate) async fn prune_pq_rotations(pool: &PgPool, observed_keys: &[Pubkey]) -> Result<u64> {
+    let observed_pdas: Vec<String> = observed_keys.iter().map(ToString::to_string).collect();
+    let result = sqlx::query("DELETE FROM pq_rotations WHERE NOT (pda = ANY($1::text[]))")
+        .bind(&observed_pdas)
+        .execute(pool)
+        .await
+        .context("pruning closed pq rotation mirrors failed")?;
+    Ok(result.rows_affected())
+}
+
+/// Single identity-program poll. Per-account failures are isolated.
+///
+/// `PqRotation` PDAs are closed by cancel/apply; after a complete scan any
+/// mirrored rotation whose PDA is no longer present on chain is deleted so a
+/// stale pending rotation is never served.
 pub(crate) async fn poll_identity_once(
     client: &RpcClient,
     pool: &PgPool,
@@ -420,37 +890,50 @@ pub(crate) async fn poll_identity_once(
 ) -> Result<usize> {
     let program_id = Pubkey::from_str(IDENTITY_PROGRAM_ID)
         .with_context(|| format!("invalid identity program id: {IDENTITY_PROGRAM_ID}"))?;
-    let accounts = fetch_identity_accounts(client, &program_id, batch_size)?;
+    let IdentityScan {
+        observed_keys,
+        accounts,
+    } = fetch_identity_accounts(client, &program_id, batch_size)?;
     let mut upserted = 0usize;
     let mut failed = 0usize;
     for (pubkey, data) in accounts {
         let Some(parsed) = parse_identity_account(&data) else {
-            warn!(%pubkey, "institutional account failed to decode; skipping");
+            warn!(%pubkey, "identity account failed to decode; skipping");
             failed += 1;
             continue;
         };
         let provenance = resolve_provenance(client, &pubkey);
         let result = match &parsed {
             ParsedIdentityAccount::Identity(identity) => {
+                upsert_identity_account(pool, &pubkey, identity, &provenance).await
+            }
+            ParsedIdentityAccount::PqRotation(rotation) => {
+                upsert_pq_rotation(pool, &pubkey, rotation, &provenance).await
+            }
+            ParsedIdentityAccount::Succession(succession) => {
+                upsert_succession_account(pool, &pubkey, succession, &provenance).await
+            }
+            ParsedIdentityAccount::InstitutionalIdentity(identity) => {
                 upsert_institutional_identity(pool, &pubkey, identity, &provenance).await
             }
-            ParsedIdentityAccount::Signature(signature) => {
+            ParsedIdentityAccount::InstitutionalSignature(signature) => {
                 upsert_institutional_signature(pool, &pubkey, signature, &provenance).await
             }
         };
         match result {
             Ok(()) => upserted += 1,
             Err(err) => {
-                warn!(%pubkey, error = %err, "institutional mirror failed; continuing");
+                warn!(%pubkey, error = %err, "identity mirror failed; continuing");
                 failed += 1;
             }
         }
     }
+
+    // The header scan is a complete snapshot of identity-program accounts.
+    prune_pq_rotations(pool, &observed_keys).await?;
+
     if failed > 0 {
-        info!(
-            upserted,
-            failed, "institutional identity poll: isolated failures"
-        );
+        info!(upserted, failed, "identity poll: isolated failures");
     }
     Ok(upserted)
 }
@@ -470,6 +953,70 @@ mod tests {
 
     fn key(byte: u8) -> [u8; 32] {
         [byte; 32]
+    }
+
+    fn identity_account_bytes() -> Vec<u8> {
+        let mut out = IDENTITY_DISCRIMINATOR.to_vec();
+        out.extend_from_slice(&key(1)); // identity_hash
+        out.extend_from_slice(&key(2)); // owner
+        out.extend_from_slice(&key(3)); // recovery
+        out.extend_from_slice(&2u16.to_le_bytes()); // parcel_count
+        out.extend_from_slice(&1_700_000_000i64.to_le_bytes()); // created_at
+        out.extend_from_slice(&1_700_000_100i64.to_le_bytes()); // updated_at
+        out.push(1); // pending_revocation
+        out.extend_from_slice(&key(4)); // pending_new_owner
+        out.extend_from_slice(&1_700_100_000i64.to_le_bytes()); // revoke_after
+        out.extend_from_slice(&key(5)); // pq_keyset_root
+        out.extend_from_slice(&3u64.to_le_bytes()); // pq_keyset_epoch
+        out.extend_from_slice(&[0u8; 16]); // trailing Anchor padding
+        out
+    }
+
+    fn pq_rotation_bytes(
+        identity: [u8; 32],
+        new_root: [u8; 32],
+        new_epoch: u64,
+        requested_at: i64,
+        effective_at: i64,
+        requested_by: [u8; 32],
+    ) -> Vec<u8> {
+        let mut out = PQ_ROTATION_DISCRIMINATOR.to_vec();
+        out.extend_from_slice(&identity);
+        out.extend_from_slice(&new_root);
+        out.extend_from_slice(&new_epoch.to_le_bytes());
+        out.extend_from_slice(&requested_at.to_le_bytes());
+        out.extend_from_slice(&effective_at.to_le_bytes());
+        out.extend_from_slice(&requested_by);
+        out.extend_from_slice(&[0u8; 8]); // trailing padding
+        out
+    }
+
+    fn succession_bytes(
+        kind: u8,
+        required: u8,
+        validations_count: u8,
+        validators: [[u8; 32]; 8],
+        endorsers: [[u8; 32]; 8],
+        endorsers_count: u8,
+    ) -> Vec<u8> {
+        let mut out = SUCCESSION_DISCRIMINATOR.to_vec();
+        out.extend_from_slice(&key(30)); // identity
+        out.extend_from_slice(&key(31)); // successor
+        out.push(kind);
+        out.extend_from_slice(&1_700_000_000i64.to_le_bytes()); // requested_at
+        out.extend_from_slice(&1_701_000_000i64.to_le_bytes()); // effective_at
+        out.extend_from_slice(&1_000_000i64.to_le_bytes()); // grace_secs
+        out.push(required);
+        out.push(validations_count);
+        for v in validators {
+            out.extend_from_slice(&v);
+        }
+        for e in endorsers {
+            out.extend_from_slice(&e);
+        }
+        out.push(endorsers_count);
+        out.extend_from_slice(&[0u8; 12]); // trailing Anchor padding
+        out
     }
 
     fn identity_bytes(
@@ -514,8 +1061,29 @@ mod tests {
         out
     }
 
+    fn two_validators_and_one_endorser() -> ([[u8; 32]; 8], [[u8; 32]; 8]) {
+        let mut validators = [[0u8; 32]; 8];
+        validators[0] = key(20);
+        validators[1] = key(21);
+        let mut endorsers = [[0u8; 32]; 8];
+        endorsers[0] = key(20);
+        (validators, endorsers)
+    }
+
     #[test]
     fn discriminators_match_anchor_sha256_and_idl() {
+        assert_eq!(
+            anchor_account_discriminator("Identity"),
+            IDENTITY_DISCRIMINATOR
+        );
+        assert_eq!(
+            anchor_account_discriminator("PqRotation"),
+            PQ_ROTATION_DISCRIMINATOR
+        );
+        assert_eq!(
+            anchor_account_discriminator("Succession"),
+            SUCCESSION_DISCRIMINATOR
+        );
         assert_eq!(
             anchor_account_discriminator("InstitutionalIdentity"),
             INSTITUTIONAL_IDENTITY_DISCRIMINATOR
@@ -525,6 +1093,15 @@ mod tests {
             INSTITUTIONAL_SIGNATURE_DISCRIMINATOR
         );
         // Pinned from idl/terra_identity.json account entries.
+        assert_eq!(IDENTITY_DISCRIMINATOR, [58, 132, 5, 12, 176, 164, 85, 112]);
+        assert_eq!(
+            PQ_ROTATION_DISCRIMINATOR,
+            [137, 13, 201, 103, 173, 47, 202, 181]
+        );
+        assert_eq!(
+            SUCCESSION_DISCRIMINATOR,
+            [51, 87, 221, 243, 105, 19, 68, 109]
+        );
         assert_eq!(
             INSTITUTIONAL_IDENTITY_DISCRIMINATOR,
             [16, 195, 74, 158, 105, 206, 33, 215]
@@ -532,6 +1109,185 @@ mod tests {
         assert_eq!(
             INSTITUTIONAL_SIGNATURE_DISCRIMINATOR,
             [95, 142, 123, 53, 141, 159, 147, 109]
+        );
+    }
+
+    #[test]
+    fn parses_identity_and_allows_cleared_recovery() {
+        let data = identity_account_bytes();
+        let parsed = parse_identity(&data).expect("valid identity account");
+        assert_eq!(parsed.identity_hash, key(1));
+        assert_eq!(parsed.owner, key(2));
+        assert_eq!(parsed.recovery, key(3));
+        assert_eq!(parsed.parcel_count, 2);
+        assert_eq!(parsed.created_at, 1_700_000_000);
+        assert_eq!(parsed.updated_at, 1_700_000_100);
+        assert!(parsed.pending_revocation);
+        assert_eq!(parsed.pending_new_owner, key(4));
+        assert_eq!(parsed.revoke_after, 1_700_100_000);
+        assert_eq!(parsed.pq_keyset_root, key(5));
+        assert_eq!(parsed.pq_keyset_epoch, 3);
+        assert!(matches!(
+            parse_identity_account(&data),
+            Some(ParsedIdentityAccount::Identity(_))
+        ));
+
+        // Guardianship revocation clears recovery to the default pubkey.
+        let mut cleared = data.clone();
+        cleared[72..104].fill(0);
+        assert_eq!(
+            parse_identity(&cleared).expect("cleared recovery").recovery,
+            [0u8; 32]
+        );
+    }
+
+    #[test]
+    fn rejects_invalid_identity_accounts() {
+        let valid = identity_account_bytes();
+        let mut wrong_disc = valid.clone();
+        wrong_disc[0] ^= 0xff;
+        assert!(parse_identity(&wrong_disc).is_none());
+        assert!(parse_identity(&valid[..valid.len() - 20]).is_none());
+
+        // Bool byte must be exactly 0 or 1 (offset after 8 disc + 3 keys + u16 + 2 i64).
+        let mut bad_bool = valid.clone();
+        bad_bool[8 + 32 * 3 + 2 + 8 + 8] = 2;
+        assert!(parse_identity(&bad_bool).is_none());
+
+        let mut zero_hash = valid.clone();
+        zero_hash[8..40].fill(0);
+        assert!(parse_identity(&zero_hash).is_none());
+
+        let mut zero_owner = valid.clone();
+        zero_owner[40..72].fill(0);
+        assert!(parse_identity(&zero_owner).is_none());
+
+        // Pending revocation without a nonzero target wallet is invalid.
+        let mut pending_zero_target = valid.clone();
+        pending_zero_target[8 + 32 * 3 + 2 + 8 + 8] = 1;
+        pending_zero_target[8 + 32 * 3 + 2 + 8 + 8 + 1..][..32].fill(0);
+        assert!(parse_identity(&pending_zero_target).is_none());
+    }
+
+    #[test]
+    fn parses_pq_rotation_and_rejects_invalid_fields() {
+        let valid = pq_rotation_bytes(key(10), key(11), 4, 1_700_000_000, 1_700_259_200, key(12));
+        let parsed = parse_pq_rotation(&valid).expect("valid pq rotation");
+        assert_eq!(parsed.identity, key(10));
+        assert_eq!(parsed.new_root, key(11));
+        assert_eq!(parsed.new_epoch, 4);
+        assert_eq!(parsed.requested_at, 1_700_000_000);
+        assert_eq!(parsed.effective_at, 1_700_259_200);
+        assert_eq!(parsed.requested_by, key(12));
+        assert!(matches!(
+            parse_identity_account(&valid),
+            Some(ParsedIdentityAccount::PqRotation(_))
+        ));
+
+        let mut wrong_disc = valid.clone();
+        wrong_disc[0] ^= 0xff;
+        assert!(parse_pq_rotation(&wrong_disc).is_none());
+        assert!(parse_pq_rotation(&valid[..valid.len() - 12]).is_none());
+        assert!(
+            parse_pq_rotation(&pq_rotation_bytes([0u8; 32], key(11), 4, 100, 200, key(12)))
+                .is_none()
+        );
+        assert!(
+            parse_pq_rotation(&pq_rotation_bytes(key(10), [0u8; 32], 4, 100, 200, key(12)))
+                .is_none()
+        );
+        assert!(
+            parse_pq_rotation(&pq_rotation_bytes(key(10), key(11), 0, 100, 200, key(12))).is_none()
+        );
+        assert!(
+            parse_pq_rotation(&pq_rotation_bytes(key(10), key(11), 4, 200, 100, key(12))).is_none()
+        );
+        assert!(
+            parse_pq_rotation(&pq_rotation_bytes(key(10), key(11), 4, 100, 200, [0u8; 32]))
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn parses_succession_and_drops_validator_padding() {
+        let (validators, endorsers) = two_validators_and_one_endorser();
+        let data = succession_bytes(0, 2, 1, validators, endorsers, 1);
+        let parsed = parse_succession(&data).expect("valid succession");
+        assert_eq!(parsed.identity, key(30));
+        assert_eq!(parsed.successor, key(31));
+        assert_eq!(parsed.kind, 0);
+        assert_eq!(parsed.required, 2);
+        assert_eq!(parsed.validations_count, 1);
+        assert_eq!(parsed.validators, vec![key(20), key(21)]);
+        assert_eq!(parsed.endorsers, vec![key(20)]);
+        assert_eq!(parsed.endorsers_count, 1);
+        assert!(matches!(
+            parse_identity_account(&data),
+            Some(ParsedIdentityAccount::Succession(_))
+        ));
+
+        // A court-appointed guardianship with the required 3 endorsers parses.
+        let mut guardians = [[0u8; 32]; 8];
+        guardians[0] = key(40);
+        guardians[1] = key(41);
+        guardians[2] = key(42);
+        let mut no_endorsers = [[0u8; 32]; 8];
+        no_endorsers[0] = key(43);
+        let guardian_data = succession_bytes(4, 3, 0, guardians, no_endorsers, 0);
+        assert_eq!(
+            parse_succession(&guardian_data)
+                .expect("valid guardianship")
+                .kind,
+            4
+        );
+    }
+
+    #[test]
+    fn rejects_invalid_succession_accounts() {
+        let (validators, endorsers) = two_validators_and_one_endorser();
+        let valid = succession_bytes(0, 2, 1, validators, endorsers, 1);
+
+        let mut wrong_disc = valid.clone();
+        wrong_disc[0] ^= 0xff;
+        assert!(parse_succession(&wrong_disc).is_none());
+        assert!(parse_succession(&valid[..valid.len() - 20]).is_none());
+
+        // kind > MAX
+        assert!(parse_succession(&succession_bytes(5, 2, 1, validators, endorsers, 1)).is_none());
+        // zero required and required above declared validator count
+        assert!(
+            parse_succession(&succession_bytes(0, 0, 0, validators, [[0; 32]; 8], 0)).is_none()
+        );
+        assert!(parse_succession(&succession_bytes(0, 3, 1, validators, endorsers, 1)).is_none());
+        // guardianship threshold below 3
+        assert!(
+            parse_succession(&succession_bytes(3, 1, 0, validators, [[0; 32]; 8], 0)).is_none()
+        );
+        // duplicate validators
+        let mut dup_validators = validators;
+        dup_validators[1] = dup_validators[0];
+        assert!(
+            parse_succession(&succession_bytes(0, 2, 0, dup_validators, [[0; 32]; 8], 0)).is_none()
+        );
+        // endorser count and validations_count must agree
+        assert!(parse_succession(&succession_bytes(0, 2, 0, validators, endorsers, 1)).is_none());
+        // count above array length
+        assert!(parse_succession(&succession_bytes(0, 2, 9, validators, endorsers, 9)).is_none());
+        // validations cannot exceed required
+        let mut two_endorsers = endorsers;
+        two_endorsers[1] = key(21);
+        assert!(
+            parse_succession(&succession_bytes(0, 1, 2, validators, two_endorsers, 2)).is_none()
+        );
+        // endorser not in validator set
+        let mut unknown_endorser = [[0u8; 32]; 8];
+        unknown_endorser[0] = key(99);
+        assert!(
+            parse_succession(&succession_bytes(0, 2, 1, validators, unknown_endorser, 1)).is_none()
+        );
+        // zero slot inside the declared endorser prefix
+        assert!(
+            parse_succession(&succession_bytes(0, 2, 1, validators, [[0; 32]; 8], 1)).is_none()
         );
     }
 
@@ -567,7 +1323,7 @@ mod tests {
         assert_eq!(parsed.signed_at, 1_700_000_900);
         assert!(matches!(
             parse_identity_account(&data),
-            Some(ParsedIdentityAccount::Signature(_))
+            Some(ParsedIdentityAccount::InstitutionalSignature(_))
         ));
     }
 
@@ -602,5 +1358,65 @@ mod tests {
         // signature bytes are not an identity account and vice versa.
         assert!(parse_institutional_identity(&sig).is_none());
         assert!(parse_institutional_signature(&valid).is_none());
+    }
+
+    #[tokio::test]
+    async fn prune_pq_rotations_drops_closed_and_keeps_observed() {
+        let Ok(database_url) = std::env::var("DATABASE_URL") else {
+            eprintln!("skipping DB-backed pq rotation prune test: DATABASE_URL is not set");
+            return;
+        };
+        let pool = sqlx::PgPool::connect(&database_url)
+            .await
+            .expect("connect test database");
+
+        let make_pda = |tag: u8| {
+            let mut bytes = [0u8; 32];
+            bytes[0] = tag;
+            bytes[1..17].copy_from_slice(uuid::Uuid::new_v4().as_bytes());
+            Pubkey::new_from_array(bytes)
+        };
+        let kept = make_pda(0x31);
+        let closed = make_pda(0x32);
+        let root = format!("{:0>64}", uuid::Uuid::new_v4().simple());
+        for pda in [&kept, &closed] {
+            sqlx::query(
+                "INSERT INTO pq_rotations ( \
+                     pda, identity, new_root, new_epoch, requested_at, effective_at, \
+                     requested_by) \
+                 VALUES ($1, $2, $3, 1, 100, 200, 'requester')",
+            )
+            .bind(pda.to_string())
+            .bind(format!("prune-identity-{}", uuid::Uuid::new_v4()))
+            .bind(&root)
+            .execute(&pool)
+            .await
+            .expect("insert pq rotation mirror row");
+        }
+
+        let removed = prune_pq_rotations(&pool, std::slice::from_ref(&kept))
+            .await
+            .expect("prune closed pq rotation");
+        assert!(removed >= 1, "closed rotation row must be deleted");
+        let kept_exists: bool =
+            sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM pq_rotations WHERE pda = $1)")
+                .bind(kept.to_string())
+                .fetch_one(&pool)
+                .await
+                .expect("check kept pq rotation");
+        let closed_exists: bool =
+            sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM pq_rotations WHERE pda = $1)")
+                .bind(closed.to_string())
+                .fetch_one(&pool)
+                .await
+                .expect("check closed pq rotation");
+        assert!(kept_exists);
+        assert!(!closed_exists);
+
+        sqlx::query("DELETE FROM pq_rotations WHERE pda = $1")
+            .bind(kept.to_string())
+            .execute(&pool)
+            .await
+            .expect("clean kept pq rotation row");
     }
 }

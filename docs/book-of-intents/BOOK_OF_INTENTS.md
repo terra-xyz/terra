@@ -138,6 +138,9 @@ Never inflate a status. When evidence is unavailable, say so.
 - [sprints/069-pq-phase2-timelocked-rotation.md](sprints/069-pq-phase2-timelocked-rotation.md) — ADR-030 Phase 2: timelocked `PqRotation` trio + `migrate_identity_pq`, identity PQ mirror (migration 0065, applied), `verified_at` pinning; API serial 300/300 (2026-12-12, uncommitted).
 - [sprints/071-pq-phase4-confidentiality.md](sprints/071-pq-phase4-confidentiality.md) — ADR-030 Phase 4: `X25519MLKEM768 → HKDF-SHA256 → AES-256-GCM-SIV` vault/evidence envelope, algorithm id 8, vault rotation upgrade (migration 0066, unapplied), conditional HSTS; API 306/306, crypto 37+6, registry 170 (2026-12-14, uncommitted).
 - [sprints/072-institutional-signing-quantum.md](sprints/072-institutional-signing-quantum.md) — institutional multi-signature + ML-DSA member signatures; Option B dual root checkpoints
+- [sprints/073-institutional-identity-chain-mirror.md](sprints/073-institutional-identity-chain-mirror.md) — typed chain mirrors for `InstitutionalIdentity` / `InstitutionalSignature`, fail-closed reads, `/mirror/audit` coverage (migration 0069, API 321/321 with local DB).
+- [sprints/074-frontend-lint-debt-cleanup.md](sprints/074-frontend-lint-debt-cleanup.md) — cleared all frontend ESLint debt and added `pnpm lint` to CI (vitest 143/143, build:check green).
+- [sprints/075-identity-accounts-chain-mirror.md](sprints/075-identity-accounts-chain-mirror.md) — typed chain mirrors for `Identity`, `PqRotation`, and `Succession`, closed-rotation pruning, fail-closed `/identities/chain/...` reads, `/mirror/audit` coverage (migration 0070, API 329/329 with local DB).
 
 ## Planned volumes (not yet written; see ROADMAP Stage 3–4)
 

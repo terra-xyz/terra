@@ -3,6 +3,8 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
+use solana_sdk::pubkey::Pubkey;
+use std::str::FromStr;
 use uuid::Uuid;
 
 use crate::auth::SignedRequest;
@@ -14,6 +16,15 @@ pub fn router() -> Router<AppState> {
         .route("/", post(bind_identity))
         .route("/{wallet}", get(get_identity_by_wallet))
         .route("/{wallet}/pq-rotation", post(record_pq_rotation))
+        .route("/chain/{identity_hash}", get(get_identity_chain_mirror))
+        .route(
+            "/chain/{identity_hash}/pq-rotation",
+            get(get_pq_rotation_chain_mirror),
+        )
+        .route(
+            "/chain/{identity_hash}/successions",
+            get(list_succession_chain_mirrors),
+        )
         .route("/{identity_hash}/successions", post(request_succession))
         .route(
             "/{identity_hash}/successions/{successor}/cancel",
@@ -79,6 +90,126 @@ pub struct IdentityView {
     pub display_name: Option<String>,
     pub national_id: Option<String>,
     pub phone: Option<String>,
+}
+
+/// Typed chain mirror view of the on-chain `Identity` account (Sprint 075).
+#[derive(Debug, Serialize)]
+pub struct ChainIdentityView {
+    pub pda: String,
+    pub identity_hash: String,
+    pub available: bool,
+    pub note: String,
+    pub owner: String,
+    pub recovery: String,
+    pub parcel_count: i32,
+    pub created_at: i64,
+    pub updated_at: i64,
+    pub pending_revocation: bool,
+    pub pending_new_owner: String,
+    pub revoke_after: i64,
+    pub pq_keyset_root: String,
+    pub pq_keyset_epoch: i64,
+    pub chain_verified: bool,
+    pub chain_slot: Option<i64>,
+    pub chain_signature: Option<String>,
+    pub mirrored_at: chrono::DateTime<chrono::Utc>,
+}
+
+/// Typed chain mirror view of a pending on-chain `PqRotation` account.
+#[derive(Debug, Serialize)]
+pub struct ChainPqRotationView {
+    pub pda: String,
+    pub identity: String,
+    pub identity_hash: String,
+    pub available: bool,
+    pub note: String,
+    pub new_root: String,
+    pub new_epoch: i64,
+    pub requested_at: i64,
+    pub effective_at: i64,
+    pub requested_by: String,
+    pub chain_verified: bool,
+    pub chain_slot: Option<i64>,
+    pub chain_signature: Option<String>,
+    pub mirrored_at: chrono::DateTime<chrono::Utc>,
+}
+
+/// Typed chain mirror view of an on-chain `Succession` account.
+#[derive(Debug, Serialize)]
+pub struct ChainSuccessionView {
+    pub pda: String,
+    pub identity: String,
+    pub identity_hash: String,
+    pub successor: String,
+    pub kind: u8,
+    pub kind_label: String,
+    pub requested_at: i64,
+    pub effective_at: i64,
+    pub grace_secs: i64,
+    pub required: u8,
+    pub validations_count: u8,
+    pub validators: Vec<String>,
+    pub endorsers: Vec<String>,
+    pub endorsers_count: u8,
+    pub chain_verified: bool,
+    pub chain_slot: Option<i64>,
+    pub chain_signature: Option<String>,
+    pub mirrored_at: chrono::DateTime<chrono::Utc>,
+}
+
+#[derive(Debug, sqlx::FromRow)]
+struct ChainIdentityRow {
+    pda: String,
+    identity_hash: String,
+    owner: String,
+    recovery: String,
+    parcel_count: i32,
+    created_at: i64,
+    updated_at: i64,
+    pending_revocation: bool,
+    pending_new_owner: String,
+    revoke_after: i64,
+    pq_keyset_root: String,
+    pq_keyset_epoch: i64,
+    chain_verified: bool,
+    chain_slot: Option<i64>,
+    chain_signature: Option<String>,
+    mirrored_at: chrono::DateTime<chrono::Utc>,
+}
+
+#[derive(Debug, sqlx::FromRow)]
+struct ChainPqRotationRow {
+    pda: String,
+    identity: String,
+    new_root: String,
+    new_epoch: i64,
+    requested_at: i64,
+    effective_at: i64,
+    requested_by: String,
+    chain_verified: bool,
+    chain_slot: Option<i64>,
+    chain_signature: Option<String>,
+    mirrored_at: chrono::DateTime<chrono::Utc>,
+}
+
+#[derive(Debug, sqlx::FromRow)]
+struct ChainSuccessionRow {
+    pda: String,
+    identity: String,
+    successor: String,
+    kind: i16,
+    requested_at: i64,
+    effective_at: i64,
+    grace_secs: i64,
+    required: i16,
+    validations_count: i16,
+    validators: serde_json::Value,
+    endorsers: serde_json::Value,
+    endorsers_count: i16,
+    chain_verified: bool,
+    chain_slot: Option<i64>,
+    chain_signature: Option<String>,
+    mirrored_at: chrono::DateTime<chrono::Utc>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -318,6 +449,207 @@ pub async fn get_identity_by_wallet(
     }))
 }
 
+fn identity_program_id() -> Result<Pubkey, AppError> {
+    Pubkey::from_str(crate::identity_indexer::IDENTITY_PROGRAM_ID)
+        .map_err(|_| AppError::internal("invalid identity program id"))
+}
+
+fn derive_identity_chain_pda(identity_hash: &[u8; 32]) -> Result<Pubkey, AppError> {
+    let program_id = identity_program_id()?;
+    Ok(Pubkey::find_program_address(&[b"identity", identity_hash.as_ref()], &program_id).0)
+}
+
+fn succession_kind_label(kind: u8) -> &'static str {
+    match kind {
+        0 => "successor",
+        1 => "recovery",
+        2 => "transfer",
+        3 => "guardianship",
+        4 => "court-appointed-guardian",
+        _ => "unknown",
+    }
+}
+
+/// Read the typed chain mirror of an on-chain `Identity` account (Sprint 075).
+///
+/// Rows exist only from the indexer decoding the authoritative PDA. When no
+/// row is mirrored yet this fails closed with the PDA to read over RPC; it
+/// never fabricates zeroed state.
+async fn get_identity_chain_mirror(
+    State(state): State<AppState>,
+    Path(identity_hash): Path<String>,
+) -> Result<Json<ChainIdentityView>, AppError> {
+    let identity_hash = decode_hex32(&identity_hash)?;
+    let identity_hash_hex = hex::encode(identity_hash);
+    let derived_pda = derive_identity_chain_pda(&identity_hash)?;
+    let row = sqlx::query_as::<_, ChainIdentityRow>(
+        "SELECT pda, identity_hash, owner, recovery, parcel_count, created_at, \
+                updated_at, pending_revocation, pending_new_owner, revoke_after, \
+                pq_keyset_root, pq_keyset_epoch, chain_verified, chain_slot, \
+                chain_signature, mirrored_at \
+         FROM identity_accounts WHERE identity_hash = $1",
+    )
+    .bind(&identity_hash_hex)
+    .fetch_optional(&state.pool)
+    .await?;
+    let Some(row) = row else {
+        return Err(AppError::not_found(format!(
+            "identity {} is not in the chain mirror yet; read the PDA {} over RPC",
+            identity_hash_hex, derived_pda
+        )));
+    };
+    let note = if row.chain_verified {
+        "mirrored from the on-chain identity account; transaction provenance verified"
+    } else {
+        "mirrored from the on-chain identity account; transaction provenance not yet verified"
+    };
+    Ok(Json(ChainIdentityView {
+        pda: row.pda,
+        identity_hash: row.identity_hash,
+        available: true,
+        note: note.to_string(),
+        owner: row.owner,
+        recovery: row.recovery,
+        parcel_count: row.parcel_count,
+        created_at: row.created_at,
+        updated_at: row.updated_at,
+        pending_revocation: row.pending_revocation,
+        pending_new_owner: row.pending_new_owner,
+        revoke_after: row.revoke_after,
+        pq_keyset_root: row.pq_keyset_root,
+        pq_keyset_epoch: row.pq_keyset_epoch,
+        chain_verified: row.chain_verified,
+        chain_slot: row.chain_slot,
+        chain_signature: row.chain_signature,
+        mirrored_at: row.mirrored_at,
+    }))
+}
+
+/// Read the typed chain mirror of a pending on-chain `PqRotation` account.
+///
+/// The indexer deletes rows for rotations whose PDA has been closed by
+/// cancel/apply, so a 404 means no pending rotation is currently on chain.
+async fn get_pq_rotation_chain_mirror(
+    State(state): State<AppState>,
+    Path(identity_hash): Path<String>,
+) -> Result<Json<ChainPqRotationView>, AppError> {
+    let identity_hash_bytes = decode_hex32(&identity_hash)?;
+    let identity_hash_hex = hex::encode(identity_hash_bytes);
+    let program_id = identity_program_id()?;
+    let (identity_pda, _) =
+        Pubkey::find_program_address(&[b"identity", identity_hash_bytes.as_ref()], &program_id);
+    let (rotation_pda, _) =
+        Pubkey::find_program_address(&[b"pq_rotation", identity_pda.as_ref()], &program_id);
+    let row = sqlx::query_as::<_, ChainPqRotationRow>(
+        "SELECT r.pda, r.identity, r.new_root, r.new_epoch, r.requested_at, \
+                r.effective_at, r.requested_by, r.chain_verified, r.chain_slot, \
+                r.chain_signature, r.mirrored_at \
+         FROM pq_rotations r \
+         JOIN identity_accounts i ON i.pda = r.identity \
+         WHERE i.identity_hash = $1",
+    )
+    .bind(&identity_hash_hex)
+    .fetch_optional(&state.pool)
+    .await?;
+    let Some(row) = row else {
+        return Err(AppError::not_found(format!(
+            "no pending pq rotation is mirrored for identity {}; read the PDA {} over RPC",
+            identity_hash_hex, rotation_pda
+        )));
+    };
+    let note = if row.chain_verified {
+        "mirrored from the on-chain pq rotation account; transaction provenance verified"
+    } else {
+        "mirrored from the on-chain pq rotation account; transaction provenance not yet verified"
+    };
+    Ok(Json(ChainPqRotationView {
+        pda: row.pda,
+        identity: row.identity,
+        identity_hash: identity_hash_hex,
+        available: true,
+        note: note.to_string(),
+        new_root: row.new_root,
+        new_epoch: row.new_epoch,
+        requested_at: row.requested_at,
+        effective_at: row.effective_at,
+        requested_by: row.requested_by,
+        chain_verified: row.chain_verified,
+        chain_slot: row.chain_slot,
+        chain_signature: row.chain_signature,
+        mirrored_at: row.mirrored_at,
+    }))
+}
+
+/// Read the typed chain mirrors of on-chain `Succession` accounts for an
+/// identity. Fails closed (404) when the identity itself is not mirrored.
+async fn list_succession_chain_mirrors(
+    State(state): State<AppState>,
+    Path(identity_hash): Path<String>,
+) -> Result<Json<Vec<ChainSuccessionView>>, AppError> {
+    let identity_hash = decode_hex32(&identity_hash)?;
+    let identity_hash_hex = hex::encode(identity_hash);
+    let identity_pda: Option<String> =
+        sqlx::query_scalar("SELECT pda FROM identity_accounts WHERE identity_hash = $1")
+            .bind(&identity_hash_hex)
+            .fetch_optional(&state.pool)
+            .await?;
+    let Some(identity_pda) = identity_pda else {
+        return Err(AppError::not_found(format!(
+            "identity {} is not in the chain mirror yet; successions cannot be served",
+            identity_hash_hex
+        )));
+    };
+    let rows = sqlx::query_as::<_, ChainSuccessionRow>(
+        "SELECT pda, identity, successor, kind, requested_at, effective_at, \
+                grace_secs, required, validations_count, validators, endorsers, \
+                endorsers_count, chain_verified, chain_slot, chain_signature, \
+                mirrored_at \
+         FROM succession_accounts WHERE identity = $1 \
+         ORDER BY requested_at DESC, successor",
+    )
+    .bind(&identity_pda)
+    .fetch_all(&state.pool)
+    .await?;
+    let mut views = Vec::with_capacity(rows.len());
+    for row in rows {
+        let kind = u8::try_from(row.kind)
+            .ok()
+            .filter(|kind| *kind <= crate::identity_indexer::MAX_SUCCESSION_KIND)
+            .ok_or_else(|| AppError::internal("corrupt succession kind"))?;
+        let required = u8::try_from(row.required)
+            .map_err(|_| AppError::internal("corrupt succession required"))?;
+        let validations_count = u8::try_from(row.validations_count)
+            .map_err(|_| AppError::internal("corrupt succession validations_count"))?;
+        let endorsers_count = u8::try_from(row.endorsers_count)
+            .map_err(|_| AppError::internal("corrupt succession endorsers_count"))?;
+        let validators: Vec<String> = serde_json::from_value(row.validators)
+            .map_err(|_| AppError::internal("corrupt succession validators"))?;
+        let endorsers: Vec<String> = serde_json::from_value(row.endorsers)
+            .map_err(|_| AppError::internal("corrupt succession endorsers"))?;
+        views.push(ChainSuccessionView {
+            pda: row.pda,
+            identity: row.identity,
+            identity_hash: identity_hash_hex.clone(),
+            successor: row.successor,
+            kind,
+            kind_label: succession_kind_label(kind).to_string(),
+            requested_at: row.requested_at,
+            effective_at: row.effective_at,
+            grace_secs: row.grace_secs,
+            required,
+            validations_count,
+            validators,
+            endorsers,
+            endorsers_count,
+            chain_verified: row.chain_verified,
+            chain_slot: row.chain_slot,
+            chain_signature: row.chain_signature,
+            mirrored_at: row.mirrored_at,
+        });
+    }
+    Ok(Json(views))
+}
+
 #[derive(Debug, Deserialize)]
 pub struct RecordPqRotation {
     /// hex(64) 32-byte Merkle root over the owner's PQ keyset (ADR-030).
@@ -329,9 +661,10 @@ pub struct RecordPqRotation {
 /// Mirror an on-chain PQ keyset rotation (ADR-030 Phase 2) into the API
 /// identities row so PQ manifest stores can pin `verified_at` against it.
 /// The on-chain `Identity` account remains the source of truth: this route
-/// only records what the owner wallet reports after `apply_pq_rotation`
-/// (there is no indexer path for identity accounts yet). Signed by the
-/// owner wallet over `POST /api/v1/identities/{wallet}/pq-rotation`.
+/// records the owner's report in the app-level `identities` row used by PQ
+/// manifest pinning; chain-derived reads use the typed mirror routes under
+/// `/identities/chain/` (Sprint 075). Signed by the owner wallet over
+/// `POST /api/v1/identities/{wallet}/pq-rotation`.
 pub async fn record_pq_rotation(
     State(state): State<AppState>,
     signed: SignedRequest,
@@ -1109,5 +1442,232 @@ mod tests {
             .execute(&pool)
             .await
             .expect("clean up test identity row");
+    }
+
+    #[tokio::test]
+    async fn identity_chain_mirror_serves_identity_rotation_and_successions() {
+        use crate::auth::ApiAuthority;
+        use crate::identity_indexer::{
+            ParsedIdentity, ParsedPqRotation, ParsedSuccession, upsert_identity_account,
+            upsert_pq_rotation, upsert_succession_account,
+        };
+        use crate::indexer::AccountProvenance;
+        use crate::storage::StorageBackend;
+        use std::sync::Arc;
+
+        let Ok(database_url) = std::env::var("DATABASE_URL") else {
+            eprintln!("skipping DB-backed identity chain mirror test: DATABASE_URL is not set");
+            return;
+        };
+        let pool = sqlx::PgPool::connect(&database_url)
+            .await
+            .expect("connect test database");
+        let state = AppState {
+            pool: pool.clone(),
+            geo: None,
+            api_authority: ApiAuthority(None),
+            api_pq_authority: None,
+            api_slh_dsa_authority: None,
+            api_root_ml_dsa_authority: None,
+            vrf_oracle_pubkey: None,
+            storage: Arc::new(StorageBackend::Local {
+                root: std::env::temp_dir().join(format!("terra-identity-chain-{}", Uuid::new_v4())),
+            }),
+            zk: None,
+        };
+
+        let program_id = identity_program_id().expect("identity program id");
+        let mut identity_hash = [0u8; 32];
+        identity_hash[..16].copy_from_slice(Uuid::new_v4().as_bytes());
+        identity_hash[16..].copy_from_slice(Uuid::new_v4().as_bytes());
+        let identity_hash_hex = hex::encode(identity_hash);
+        let (identity_pda, _) =
+            Pubkey::find_program_address(&[b"identity", identity_hash.as_ref()], &program_id);
+
+        // Missing mirror fails closed (404), never fabricated zeros.
+        let error =
+            get_identity_chain_mirror(State(state.clone()), Path(identity_hash_hex.clone()))
+                .await
+                .unwrap_err();
+        assert!(matches!(error, AppError::NotFound(_)));
+
+        let owner = [0x11u8; 32];
+        let recovery = [0x00u8; 32];
+        let pending_new_owner = [0x12u8; 32];
+        let pq_root = [0x13u8; 32];
+        let parsed_identity = ParsedIdentity {
+            identity_hash,
+            owner,
+            recovery,
+            parcel_count: 7,
+            created_at: 1_700_000_000,
+            updated_at: 1_700_000_100,
+            pending_revocation: true,
+            pending_new_owner,
+            revoke_after: 1_700_172_800,
+            pq_keyset_root: pq_root,
+            pq_keyset_epoch: 2,
+        };
+        upsert_identity_account(
+            &pool,
+            &identity_pda,
+            &parsed_identity,
+            &AccountProvenance::verified(5001, "mirror-id-tx".to_string()),
+        )
+        .await
+        .expect("upsert identity chain mirror");
+
+        let Json(view) =
+            get_identity_chain_mirror(State(state.clone()), Path(identity_hash_hex.clone()))
+                .await
+                .expect("read identity chain mirror");
+        assert_eq!(view.pda, identity_pda.to_string());
+        assert_eq!(view.identity_hash, identity_hash_hex);
+        assert_eq!(view.owner, Pubkey::new_from_array(owner).to_string());
+        assert_eq!(view.recovery, Pubkey::new_from_array(recovery).to_string());
+        assert_eq!(view.parcel_count, 7);
+        assert!(view.pending_revocation);
+        assert_eq!(
+            view.pending_new_owner,
+            Pubkey::new_from_array(pending_new_owner).to_string()
+        );
+        assert_eq!(view.revoke_after, 1_700_172_800);
+        assert_eq!(view.pq_keyset_root, hex::encode(pq_root));
+        assert_eq!(view.pq_keyset_epoch, 2);
+        assert!(view.available && view.chain_verified);
+        assert_eq!(view.chain_slot, Some(5001));
+        assert_eq!(view.chain_signature.as_deref(), Some("mirror-id-tx"));
+
+        let (rotation_pda, _) =
+            Pubkey::find_program_address(&[b"pq_rotation", identity_pda.as_ref()], &program_id);
+        let rotation = ParsedPqRotation {
+            identity: identity_pda.to_bytes(),
+            new_root: [0x14u8; 32],
+            new_epoch: 3,
+            requested_at: 1_700_000_200,
+            effective_at: 1_700_259_400,
+            requested_by: owner,
+        };
+        upsert_pq_rotation(
+            &pool,
+            &rotation_pda,
+            &rotation,
+            &AccountProvenance::verified(5002, "mirror-rot-tx".to_string()),
+        )
+        .await
+        .expect("upsert pq rotation chain mirror");
+        let Json(rotation_view) =
+            get_pq_rotation_chain_mirror(State(state.clone()), Path(identity_hash_hex.clone()))
+                .await
+                .expect("read pq rotation chain mirror");
+        assert_eq!(rotation_view.pda, rotation_pda.to_string());
+        assert_eq!(rotation_view.identity, identity_pda.to_string());
+        assert_eq!(rotation_view.identity_hash, identity_hash_hex);
+        assert_eq!(rotation_view.new_root, hex::encode([0x14u8; 32]));
+        assert_eq!(rotation_view.new_epoch, 3);
+        assert_eq!(rotation_view.requested_at, 1_700_000_200);
+        assert_eq!(rotation_view.effective_at, 1_700_259_400);
+        assert_eq!(
+            rotation_view.requested_by,
+            Pubkey::new_from_array(owner).to_string()
+        );
+        assert!(rotation_view.available && rotation_view.chain_verified);
+        assert_eq!(
+            rotation_view.chain_signature.as_deref(),
+            Some("mirror-rot-tx")
+        );
+
+        let successor = [0x21u8; 32];
+        let (succession_pda, _) = Pubkey::find_program_address(
+            &[b"succession", identity_pda.as_ref(), successor.as_ref()],
+            &program_id,
+        );
+        let validators = vec![[0x22u8; 32], [0x23u8; 32]];
+        let parsed_succession = ParsedSuccession {
+            identity: identity_pda.to_bytes(),
+            successor,
+            kind: 0,
+            requested_at: 1_700_000_300,
+            effective_at: 1_702_592_300,
+            grace_secs: 30 * 86_400,
+            required: 2,
+            validations_count: 1,
+            validators: validators.clone(),
+            endorsers: vec![validators[0]],
+            endorsers_count: 1,
+        };
+        upsert_succession_account(
+            &pool,
+            &succession_pda,
+            &parsed_succession,
+            &AccountProvenance::verified(5003, "mirror-succ-tx".to_string()),
+        )
+        .await
+        .expect("upsert succession chain mirror");
+        let Json(successions) =
+            list_succession_chain_mirrors(State(state), Path(identity_hash_hex))
+                .await
+                .expect("list succession chain mirrors");
+        assert_eq!(successions.len(), 1);
+        let succession = &successions[0];
+        assert_eq!(succession.pda, succession_pda.to_string());
+        assert_eq!(succession.identity, identity_pda.to_string());
+        assert_eq!(
+            succession.successor,
+            Pubkey::new_from_array(successor).to_string()
+        );
+        assert_eq!(succession.kind, 0);
+        assert_eq!(succession.kind_label, "successor");
+        assert_eq!(succession.required, 2);
+        assert_eq!(succession.validations_count, 1);
+        assert_eq!(succession.endorsers_count, 1);
+        assert_eq!(
+            succession.validators,
+            validators
+                .iter()
+                .map(|key| Pubkey::new_from_array(*key).to_string())
+                .collect::<Vec<_>>()
+        );
+        assert_eq!(
+            succession.endorsers,
+            vec![Pubkey::new_from_array(validators[0]).to_string()]
+        );
+        assert!(succession.chain_verified);
+        assert_eq!(succession.chain_slot, Some(5003));
+        assert_eq!(
+            succession.chain_signature.as_deref(),
+            Some("mirror-succ-tx")
+        );
+
+        // Drift-hash triggers populate a 64-hex hash for all three mirror rows.
+        for (table, pda) in [
+            ("identity_accounts", identity_pda.to_string()),
+            ("pq_rotations", rotation_pda.to_string()),
+            ("succession_accounts", succession_pda.to_string()),
+        ] {
+            let hash: Option<String> =
+                sqlx::query_scalar(&format!("SELECT mirror_hash FROM {table} WHERE pda = $1"))
+                    .bind(&pda)
+                    .fetch_one(&pool)
+                    .await
+                    .unwrap_or_else(|e| panic!("read {table} mirror_hash: {e}"));
+            assert!(hash.as_deref().is_some_and(|h| h.len() == 64));
+        }
+
+        sqlx::query("DELETE FROM succession_accounts WHERE pda = $1")
+            .bind(succession_pda.to_string())
+            .execute(&pool)
+            .await
+            .expect("clean succession mirror row");
+        sqlx::query("DELETE FROM pq_rotations WHERE pda = $1")
+            .bind(rotation_pda.to_string())
+            .execute(&pool)
+            .await
+            .expect("clean pq rotation mirror row");
+        sqlx::query("DELETE FROM identity_accounts WHERE pda = $1")
+            .bind(identity_pda.to_string())
+            .execute(&pool)
+            .await
+            .expect("clean identity mirror row");
     }
 }

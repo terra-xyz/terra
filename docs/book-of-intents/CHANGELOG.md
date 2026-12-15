@@ -2,6 +2,13 @@
 
 Format: date · version · what changed · evidence/why. Append-only.
 
+## 2026-12-15 — Sprint 075: identity, PQ rotation, and succession chain mirrors
+
+- Migration `0070_identity_accounts_mirror.sql`: typed mirror tables `identity_accounts`, `pq_rotations`, and `succession_accounts` (separate from the writable app-level `identities`/`successions`), with ADR-026 provenance columns and trigger-computed `mirror_hash`.
+- `api/src/identity_indexer.rs` now decodes/upserts all five `terra_identity` account types; discriminators pinned to the identity IDL and verified against `sha256("account:<name>")[..8]`. Parsers fail closed on malformed `Identity`, `PqRotation`, and `Succession` fields; closed `PqRotation` PDAs are pruned after a complete header scan.
+- New read routes `GET /identities/chain/{identity_hash}`, `GET /identities/chain/{identity_hash}/pq-rotation`, and `GET /identities/chain/{identity_hash}/successions` serve only mirrored rows (404 when absent, never fabricated zeros); `/mirror/audit` covers the three new tables.
+- Gates: API **329/329** with a throwaway Postgres 16 + PostGIS (`0001`–`0070`), workspace clippy `--all-targets -D warnings` and fmt clean. Not deployed; migration `0070` not yet applied to Supabase. Detail: `sprints/075-identity-accounts-chain-mirror.md`.
+
 ## 2026-12-15 — Sprint 074: frontend lint debt cleared; ESLint becomes a CI gate
 
 - `terra-web` now passes `eslint .` with **0 errors / 0 warnings** (was 27 errors + 10 warnings across 9 files). Fixes were real type/behaviour cleanups, not disables:
