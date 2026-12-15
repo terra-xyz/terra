@@ -4,6 +4,7 @@
 // server can record the caller's wallet as uploaded_by.
 
 import { API_BASE } from './constants'
+import { canonicalSignedPath } from './signedRequest'
 
 export interface EvidenceUpload {
   id: string
@@ -82,7 +83,7 @@ export async function uploadEvidence(
 
   const bodyHash = await sha256Hex(body)
   const timestamp = Math.floor(Date.now() / 1000)
-  const payload = `POST\n${API_BASE}/evidence/upload\n${bodyHash}\n${timestamp}`
+  const payload = `POST\n${canonicalSignedPath('/evidence/upload')}\n${bodyHash}\n${timestamp}`
   const signature = await opts.signMessage(enc.encode(payload))
   const signatureBase64 = btoa(String.fromCharCode(...signature))
 

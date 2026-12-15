@@ -83,17 +83,21 @@ export default function WorkerConsolePage() {
     event.preventDefault()
     setError(null)
     setResult(null)
+    if (!publicKey || !signMessage) {
+      setError(t('connectWallet'))
+      return
+    }
     setBusy(true)
     try {
       const input: RegisterWorkerInput = {
         worker_id: workerId.trim(),
-        wallet_address: walletAddress.trim(),
+        wallet_address: publicKey.toBase58(),
         capabilities: JSON.parse(capabilities),
       }
       if (!input.worker_id || !input.wallet_address) {
         throw new Error(t('workerIdAndWalletRequired'))
       }
-      const row = await registerWorker(input)
+      const row = await registerWorker(input, signMessage)
       setResult({ operation: 'POST /workers', value: row, at: Date.now() })
       setWorkerId('')
       setWalletAddress('')
@@ -145,12 +149,21 @@ export default function WorkerConsolePage() {
     event.preventDefault()
     setError(null)
     setResult(null)
+    if (!publicKey || !signMessage) {
+      setError(t('connectWallet'))
+      return
+    }
     setBusy(true)
     try {
       const input: CompleteAssignmentInput = {}
       if (completeResultUri.trim()) input.result_uri = completeResultUri.trim()
       if (completeResourceReceipt.trim()) input.resource_receipt = JSON.parse(completeResourceReceipt)
-      const row = await completeAssignment(completeJobId.trim(), input)
+      const row = await completeAssignment(
+        completeJobId.trim(),
+        input,
+        publicKey.toBase58(),
+        signMessage,
+      )
       setResult({ operation: 'POST /assignments/:job_id/complete', value: row, at: Date.now() })
       setCompleteJobId('')
       setCompleteResultUri('')
@@ -165,9 +178,13 @@ export default function WorkerConsolePage() {
 
   const heartbeat = async (worker: WorkerRow) => {
     setError(null)
+    if (!publicKey || !signMessage) {
+      setError(t('connectWallet'))
+      return
+    }
     setBusy(true)
     try {
-      const row = await heartbeatWorker(worker.id)
+      const row = await heartbeatWorker(worker.id, publicKey.toBase58(), signMessage)
       setResult({ operation: 'POST /workers/:id/heartbeat', value: row, at: timestamp() })
       await loadWorkers()
     } catch (cause) {
@@ -242,14 +259,14 @@ export default function WorkerConsolePage() {
             </label>
             <label className="worker-field">
               <span>{t('walletAddress')}</span>
-              <input className="text-input" value={walletAddress} onChange={(e) => setWalletAddress(e.target.value)} placeholder={publicKey ? publicKey.toBase58() : 'connect wallet'} required />
+              <input className="text-input" value={publicKey ? publicKey.toBase58() : walletAddress} onChange={(e) => setWalletAddress(e.target.value)} readOnly={!!publicKey} placeholder={publicKey ? publicKey.toBase58() : 'connect wallet'} required />
             </label>
             <label className="worker-field">
               <span>{t('capabilities')}</span>
               <textarea className="worker-json-input" value={capabilities} onChange={(e) => setCapabilities(e.target.value)} spellCheck={false} placeholder='{"cpu_cores": 4, "gpu": true}' />
               {capabilitiesError && <span className="worker-field-error">{capabilitiesError}</span>}
             </label>
-            <button type="submit" className="btn btn-primary" disabled={busy || !!capabilitiesError || !workerId.trim() || !walletAddress.trim()}>
+            <button type="submit" className="btn btn-primary" disabled={busy || !!capabilitiesError || !workerId.trim() || !(publicKey || walletAddress.trim()) || !signMessage}>
               {busy ? <RefreshCw size={14} className="animate-spin" /> : <Play size={14} />}{t('workerRegisterAction')}
             </button>
           </form>
@@ -292,10 +309,10 @@ export default function WorkerConsolePage() {
                     </td>
                     <td>{worker.last_heartbeat_at ? new Date(worker.last_heartbeat_at).toLocaleTimeString() : t('workerNever')}</td>
                     <td>
-                      <button className="btn btn-ghost btn-small" onClick={() => heartbeat(worker)} disabled={busy}>
+                      <button className="btn btn-ghost btn-small" onClick={() => heartbeat(worker)} disabled={busy || !publicKey || !signMessage}>
                         <RefreshCw size={12} /> {t('workerHeartbeat')}
                       </button>
-                      <button className="btn btn-ghost btn-small" onClick={() => setSelectedWorkerId(worker.worker_id)}>
+                      <button className="btn btn-ghost btn-small" onClick={() => setSelectedWorkerId(worker.id)}>
                         <ArrowUpRight size={12} /> {t('workerViewAssignments')}
                       </button>
                     </td>
@@ -391,7 +408,7 @@ export default function WorkerConsolePage() {
                   <textarea className="worker-json-input" value={completeResourceReceipt} onChange={(e) => setCompleteResourceReceipt(e.target.value)} spellCheck={false} />
                   {receiptError && <span className="worker-field-error">{receiptError}</span>}
                 </label>
-                <button type="submit" className="btn btn-primary" disabled={busy || !!receiptError || !completeJobId.trim()} onClick={completeJob}>
+                <button type="submit" className="btn btn-primary" disabled={busy || !!receiptError || !completeJobId.trim() || !publicKey || !signMessage} onClick={completeJob}>
                   {busy ? <RefreshCw size={14} className="animate-spin" /> : <Play size={14} />}{t('workerSubmitCompletion')}
                 </button>
               </div>

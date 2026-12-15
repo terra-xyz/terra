@@ -1,4 +1,5 @@
 import { API_BASE } from './constants'
+import { canonicalSignedPath } from './signedRequest'
 
 // ---- Off-chain API: /api/v1/parcels --------------------------------------
 
@@ -924,7 +925,7 @@ async function signedIdentityRequest<T>(
     byte.toString(16).padStart(2, '0'),
   ).join('')
   const timestamp = Math.floor(Date.now() / 1000)
-  const payload = `POST\n${API_BASE}/identities\n${bodyHash}\n${timestamp}`
+  const payload = `POST\n${canonicalSignedPath('/identities')}\n${bodyHash}\n${timestamp}`
   const signature = await signMessage(new TextEncoder().encode(payload))
   const signatureBase64 = btoa(String.fromCharCode(...signature))
 
@@ -954,7 +955,7 @@ async function signedPqRotationRequest(
     byte.toString(16).padStart(2, '0'),
   ).join('')
   const timestamp = Math.floor(Date.now() / 1000)
-  const path = `${API_BASE}/identities/${wallet}/pq-rotation`
+  const path = canonicalSignedPath(`/identities/${wallet}/pq-rotation`)
   const payload = `POST\n${path}\n${bodyHash}\n${timestamp}`
   const signature = await signMessage(new TextEncoder().encode(payload))
   const signatureBase64 = btoa(String.fromCharCode(...signature))
@@ -985,7 +986,7 @@ async function signedPqManifestStoreRequest(
     byte.toString(16).padStart(2, '0'),
   ).join('')
   const timestamp = Math.floor(Date.now() / 1000)
-  const payload = `POST\n${API_BASE}/manifests/signed/pq\n${bodyHash}\n${timestamp}`
+  const payload = `POST\n${canonicalSignedPath('/manifests/signed/pq')}\n${bodyHash}\n${timestamp}`
   const signature = await signMessage(new TextEncoder().encode(payload))
   const signatureBase64 = btoa(String.fromCharCode(...signature))
 

@@ -12,8 +12,12 @@ import {
   fetchComponentAsset,
   getQuadCell,
   getQuadCover,
+  registerWorker,
+  heartbeatWorker,
+  completeAssignment,
   type AssetRetrieval,
 } from './runtime'
+import { canonicalSignedPath } from './signedRequest'
 
 // ---------------------------------------------------------------------------
 // rankProviders — pure, no network
@@ -831,5 +835,139 @@ describe('fetchComponentAsset', () => {
     await expect(
       fetchComponentAsset('comp-001', 'v1', `sha256:${correctHash}`),
     ).rejects.toThrow(/signed-manifest digest mismatch/)
+  })
+})
+// ---------------------------------------------------------------------------
+// Signed worker requests — canonical API path + wallet-signed headers
+// ---------------------------------------------------------------------------
+
+describe('signed worker requests', () => {
+  const jsonResponse = (body: unknown, status = 200): Response =>
+    new Response(JSON.stringify(body), {
+      status,
+      headers: { 'Content-Type': 'application/json' },
+    })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+  })
+
+  it('canonicalSignedPath strips an absolute API origin', () => {
+    expect(canonicalSignedPath('/workers')).toBe('/api/v1/workers')
+    expect(canonicalSignedPath('/assignments/job-1/complete')).toBe(
+      '/api/v1/assignments/job-1/complete',
+    )
+  })
+
+  it('registerWorker signs POST /workers with the worker wallet', async () => {
+    const calls: Array<{ url: string; init?: RequestInit }> = []
+    const payloads: string[] = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        calls.push({ url: String(input), init })
+        return jsonResponse(
+          {
+            id: 'uuid-1',
+            worker_id: 'worker-1',
+            wallet_address: 'wallet-1',
+            capabilities: { gpu: true },
+            status: 'active',
+            last_heartbeat_at: '2026-12-15T00:00:00Z',
+            created_at: '2026-12-15T00:00:00Z',
+            updated_at: '2026-12-15T00:00:00Z',
+          },
+          201,
+        )
+      }) as unknown as typeof fetch,
+    )
+    const signMessage = vi.fn(async (message: Uint8Array) => {
+      payloads.push(new TextDecoder().decode(message))
+      return new Uint8Array(64).fill(7)
+    })
+
+    await registerWorker(
+      { worker_id: 'worker-1', wallet_address: 'wallet-1', capabilities: { gpu: true } },
+      signMessage,
+    )
+
+    expect(calls[0].url).toMatch(/\/api\/v1\/workers$/)
+    expect(payloads[0]).toMatch(/^POST\n\/api\/v1\/workers\n[0-9a-f]{64}\n\d+$/)
+    const headers = new Headers(calls[0].init?.headers)
+    expect(headers.get('authorization')).toMatch(/^Signature /)
+    expect(headers.get('x-wallet')).toBe('wallet-1')
+    expect(headers.get('x-body-hash')).toBe(payloads[0].split('\n')[2])
+  })
+
+  it('heartbeatWorker signs the registered path and hashes the empty body', async () => {
+    const payloads: string[] = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        jsonResponse({
+          id: 'uuid-1',
+          worker_id: 'worker-1',
+          wallet_address: 'wallet-1',
+          capabilities: {},
+          status: 'active',
+          last_heartbeat_at: '2026-12-15T00:00:00Z',
+          created_at: '2026-12-15T00:00:00Z',
+          updated_at: '2026-12-15T00:00:00Z',
+        }),
+      ) as unknown as typeof fetch,
+    )
+    const signMessage = vi.fn(async (message: Uint8Array) => {
+      payloads.push(new TextDecoder().decode(message))
+      return new Uint8Array(64).fill(7)
+    })
+
+    await heartbeatWorker('uuid-1', 'wallet-1', signMessage)
+
+    const parts = payloads[0].split('\n')
+    expect(parts[0]).toBe('POST')
+    expect(parts[1]).toBe('/api/v1/workers/uuid-1/heartbeat')
+    expect(parts[2]).toBe(
+      'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
+    )
+  })
+
+  it('completeAssignment signs the top-level assignment completion path', async () => {
+    const calls: Array<{ url: string; init?: RequestInit }> = []
+    const payloads: string[] = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        calls.push({ url: String(input), init })
+        return jsonResponse({
+          id: 'assign-1',
+          job_id: 'job-1',
+          worker_id: 'wallet-1',
+          assigned_at: '2026-12-15T00:00:00Z',
+          completed_at: '2026-12-15T00:01:00Z',
+          result_uri: 'sha256:abc',
+          resource_receipt: { cpu_seconds: 12 },
+        })
+      }) as unknown as typeof fetch,
+    )
+    const signMessage = vi.fn(async (message: Uint8Array) => {
+      payloads.push(new TextDecoder().decode(message))
+      return new Uint8Array(64).fill(7)
+    })
+
+    await completeAssignment(
+      'job-1',
+      { result_uri: 'sha256:abc', resource_receipt: { cpu_seconds: 12 } },
+      'wallet-1',
+      signMessage,
+    )
+
+    expect(calls[0].url).toMatch(/\/api\/v1\/assignments\/job-1\/complete$/)
+    expect(payloads[0]).toMatch(
+      /^POST\n\/api\/v1\/assignments\/job-1\/complete\n[0-9a-f]{64}\n\d+$/,
+    )
+    expect(calls[0].init?.body).toBe(
+      JSON.stringify({ result_uri: 'sha256:abc', resource_receipt: { cpu_seconds: 12 } }),
+    )
   })
 })

@@ -72,5 +72,7 @@ kept the original wallet while accepting the conflicting caller's capabilities.
   credentials (Q-032/R-035), so live challenges/verification stay fail-closed.
 - `POST /workers` remains unauthenticated (the existing console calls it
   without signed headers); the conflict guard prevents identity takeover but
-  does not prevent a caller from registering new worker ids.
+  does not prevent a caller from registering new worker ids. *(Resolved in
+  Sprint 077: worker mutations require wallet signatures and the console signs
+  with the connected wallet.)*
 - No deployment; migrations `0066`–`0070` remain unapplied on Supabase.

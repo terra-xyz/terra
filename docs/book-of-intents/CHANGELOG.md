@@ -2,6 +2,12 @@
 
 Format: date · version · what changed · evidence/why. Append-only.
 
+## 2026-12-15 — Sprint 077: wallet-signed worker mutations + canonical signed-request paths
+
+- `api/src/routes/workers.rs` + `routes/mod.rs`: `POST /workers` requires a `SignedRequest` by the claimed worker wallet (mismatch 401 before write; conflicting wallet still 409). `PUT /workers/{id}` and heartbeat authorize the registered worker wallet or API/PQ authority; `status` is validated. `GET /workers/{id}/assignments` resolves the registration UUID to its wallet/slug for lease-created assignments. `POST /assignments/{job_id}/complete` is mounted top-level and authorizes the assignment worker wallet (or API/PQ authority). Worker routes now use absolute paths merged at the API root (`/api/v1/workers`, `/api/v1/workers/reap-stale`, `/api/v1/assignments/{job_id}/complete`), verified by a router-level signed-request test.
+- `terra-web/src/lib/signedRequest.ts`: `canonicalSignedPath` strips any origin/trailing slash so signed payloads always use `/api/v1/...` even with absolute `VITE_API_BASE`; applied to worker helpers, `leaseDerivedJob`, evidence upload, and signed identity/PQ manifest helpers. Worker API helpers now sign requests; `WorkerConsolePage` requires the connected signer and uses registration UUIDs for assignment lookup.
+- Gates: API **337/337** with throwaway Postgres 16 + PostGIS (`0001`–`0070`), fmt/clippy clean; frontend `tsc`/`eslint` clean, vitest **147/147**, build + bundle check PASS. Not deployed. Detail: `sprints/077-wallet-signed-worker-routes.md`.
+
 ## 2026-12-15 — Sprint 076: evidence verification status + worker re-registration guard
 
 - `api/src/routes/evidence.rs`: evidence reads now derive `verified` / `verification_status` / `verified_replica_count` live from `provider_replicas` + `storage_providers`: two distinct provider classes, available replicas on active providers, fresh PoP (`last_proof_at` within 24 h), content-address matched; quarantine takes precedence. New `GET /api/v1/evidence/{id}/verification` returns the status, counts, qualifying classes and per-replica proof verdicts (404 when absent). No schema migration required.

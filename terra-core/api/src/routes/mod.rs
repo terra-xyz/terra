@@ -75,7 +75,7 @@ pub fn router() -> Router<AppState> {
         .nest("/credentials", threshold_credentials::router())
         .nest("/evidence", evidence::router())
         .nest("/reconstruction", reconstruction::router())
-        .nest("/workers", workers::router())
+        .merge(workers::router())
         .nest("/derived", derived::router())
         .nest("/demo", demo_scenarios::router())
         .nest("/activity", activity::router())

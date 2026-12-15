@@ -7,6 +7,7 @@
 
 import { API_BASE } from './constants'
 import { lodFromHeight } from './lod'
+import { canonicalSignedPath } from './signedRequest'
 
 // ---------------------------------------------------------------------------
 // Types (mirror the backend route schemas)
@@ -231,7 +232,7 @@ export async function leaseDerivedJob(
 ): Promise<LeasedDerivedJob> {
   const bodyHash = await sha256Hex(new TextEncoder().encode('{}'))
   const timestamp = Math.floor(Date.now() / 1000)
-  const payload = `POST\n${API_BASE}/derived/jobs/lease\n${bodyHash}\n${timestamp}`
+  const payload = `POST\n${canonicalSignedPath('/derived/jobs/lease')}\n${bodyHash}\n${timestamp}`
   const signature = await signMessage(new TextEncoder().encode(payload))
   const signatureBase64 = btoa(String.fromCharCode(...signature))
   return requestUrl<LeasedDerivedJob>(
@@ -720,12 +721,42 @@ export interface CompleteAssignmentInput {
 // Worker API functions
 // ---------------------------------------------------------------------------
 
+async function signedWorkerHeaders(
+  method: string,
+  path: string,
+  body: string,
+  wallet: string,
+  signMessage: (message: Uint8Array) => Promise<Uint8Array>,
+): Promise<Record<string, string>> {
+  const bodyHash = await sha256Hex(new TextEncoder().encode(body))
+  const timestamp = Math.floor(Date.now() / 1000)
+  const payload = `${method}\n${canonicalSignedPath(path)}\n${bodyHash}\n${timestamp}`
+  const signature = await signMessage(new TextEncoder().encode(payload))
+  const signatureBase64 = btoa(String.fromCharCode(...signature))
+  return {
+    'Content-Type': 'application/json',
+    Authorization: `Signature ${signatureBase64}`,
+    'x-timestamp': String(timestamp),
+    'x-body-hash': bodyHash,
+    'x-wallet': wallet,
+  }
+}
+
 export async function registerWorker(
   input: RegisterWorkerInput,
+  signMessage: (message: Uint8Array) => Promise<Uint8Array>,
 ): Promise<WorkerRow> {
+  const body = JSON.stringify(input)
   return request<WorkerRow>(`/workers`, {
     method: 'POST',
-    body: JSON.stringify(input),
+    body,
+    headers: await signedWorkerHeaders(
+      'POST',
+      '/workers',
+      body,
+      input.wallet_address,
+      signMessage,
+    ),
   })
 }
 
@@ -745,16 +776,27 @@ export async function getWorker(id: string): Promise<WorkerRow> {
 export async function updateWorker(
   id: string,
   input: UpdateWorkerInput,
+  wallet: string,
+  signMessage: (message: Uint8Array) => Promise<Uint8Array>,
 ): Promise<WorkerRow> {
-  return request<WorkerRow>(`/workers/${encodeURIComponent(id)}`, {
+  const path = `/workers/${encodeURIComponent(id)}`
+  const body = JSON.stringify(input)
+  return request<WorkerRow>(path, {
     method: 'PUT',
-    body: JSON.stringify(input),
+    body,
+    headers: await signedWorkerHeaders('PUT', path, body, wallet, signMessage),
   })
 }
 
-export async function heartbeatWorker(id: string): Promise<WorkerRow> {
-  return request<WorkerRow>(`/workers/${encodeURIComponent(id)}/heartbeat`, {
+export async function heartbeatWorker(
+  id: string,
+  wallet: string,
+  signMessage: (message: Uint8Array) => Promise<Uint8Array>,
+): Promise<WorkerRow> {
+  const path = `/workers/${encodeURIComponent(id)}/heartbeat`
+  return request<WorkerRow>(path, {
     method: 'POST',
+    headers: await signedWorkerHeaders('POST', path, '', wallet, signMessage),
   })
 }
 
@@ -765,10 +807,15 @@ export async function listWorkerAssignments(workerId: string): Promise<Assignmen
 export async function completeAssignment(
   jobId: string,
   input: CompleteAssignmentInput,
+  wallet: string,
+  signMessage: (message: Uint8Array) => Promise<Uint8Array>,
 ): Promise<AssignmentRow> {
-  return request<AssignmentRow>(`/assignments/${encodeURIComponent(jobId)}/complete`, {
+  const path = `/assignments/${encodeURIComponent(jobId)}/complete`
+  const body = JSON.stringify(input)
+  return request<AssignmentRow>(path, {
     method: 'POST',
-    body: JSON.stringify(input),
+    body,
+    headers: await signedWorkerHeaders('POST', path, body, wallet, signMessage),
   })
 }
 
