@@ -190,13 +190,16 @@ export class FpsWatchdog {
     const cutoff = now - (this.opts.windowMs ?? 2500)
     while (this.samples.length > 0 && this.samples[0] < cutoff) this.samples.shift()
 
-    if (this.samples.length < 2) {
+    const last = this.samples[this.samples.length - 1]
+    // Under requestRenderMode the scene renders only on demand. A handful of
+    // sparse frames after a loading burst is not a low-FPS measurement.
+    if (this.samples.length < 6 || last === undefined || now - last > 500) {
       this.opts.onFps?.(null)
       this.lowSince = null
       return
     }
 
-    const span = this.samples[this.samples.length - 1] - this.samples[0]
+    const span = last - this.samples[0]
     const fps = span > 0 ? Math.round(((this.samples.length - 1) / span) * 1000) : 0
     this.opts.onFps?.(fps)
 
