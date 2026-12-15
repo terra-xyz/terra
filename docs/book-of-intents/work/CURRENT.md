@@ -59,6 +59,8 @@ with no “SIMULATION” chips on any step of that path.
 
 - **Sprint 079 — Evidence verification UI surface (2026-12-15, NOT deployed)**: frontend `evidence.ts` types verification/quarantine fields and adds `getEvidenceVerification`; `MediaPanel` shows verified/unverified/quarantined badges, renders quarantined uploads as placeholders with their reason (no blocked-file requests), and loads replica/provider detail for non-quarantined media; locales in en/fr/ru/zh; backend console adds the verification endpoint and fixes the stale upload note. Gates: tsc/eslint clean, vitest **150/150**, build + bundle check PASS; API unchanged at 344/344. Detail: `sprints/079-evidence-verification-ui.md`.
 
+- **Sprint 080 — Online demo rollout (2026-12-15)**: hosted Supabase migrations `0066`–`0070` applied and verified; devnet programs rebuilt for SBPFv3 (SIMD-0500) with standalone `cargo-build-sbf 4.6.0` + platform-tools v1.58 and upgraded under the canonical authority (`terra_identity` slot 533475646 / sha256 `996585cd…`; `terra_registry` slot 533475873 / sha256 `e433e283…`; ProgramData dumps match local `.so`, `e_flags=3`); GitHub Pages run `49598262197` verified serving the updated bundle; smoke script/build.sh/runbook updated for SBPFv3 and origin/timeout/redaction. Current API verified locally against hosted Supabase (health/mirror audit/evidence/providers/stories/workers; smoke 14/14 with live Pages/devnet). **Blocked on Render API still 503 “Application loading” + no Render key/deploy hook; GitHub token 401 for pushing the tooling/doc changes.** Detail: `sprints/080-online-demo-rollout.md`.
+
 ## Deep-audit report
 
 - **`DEEP_AUDIT_REPORT.md`** (updated): security architecture, dependency analysis, BPF adversarial test results (suite has since grown to **313/313**, passing locally 2026-12-14; `DEEP_AUDIT_REPORT.md` itself still cites CI run `41474466105` green at 308/308), authority/pause key map, known gaps, recommendations.
@@ -66,18 +68,28 @@ with no “SIMULATION” chips on any step of that path.
 ## Known blockers
 
 - **Q-001 devnet funding / Sprint D hosting** — deployer `AK3LmJmQijTJbsqj1PGt1hfXtdHirhNZybhPrYeRPvs3`
-  had ~0.09 SOL on devnet at last check (now drained by repeated E2E runs; needs faucet top-up).
+  held **45.25 SOL** on devnet at 2026-12-15 (upgraded both programs to SBPFv3).
   Programs are deployed (`terra_registry` `GaEDbktvpZ3qiqp4PmFgHwDSa6JsFfVjXFqNb2nTbage`,
-  `terra_identity` `HyjpaHY9yQg1KneLZGjpLDQfP9WV4LUEbNZcb7C4Vo6p`).
-  Hosted API live on Render (`https://terra-gscx.onrender.com`, `/health` OK, DB up),
-  frontend on GitHub Pages (`https://terra-xyz.github.io/terra/`),
-  Supabase project `qgtstweelyankeqftepx` migrated through 0065 (0062 PQ manifests, 0063 read-speed, 0064 PQ root/privacy, 0065 identity PQ mirror applied 2026-12-12; **0066–0070 are not yet applied to Supabase** — 0066 vault rotation, 0067 institutional PQ signing, 0068 dual root signatures, 0069 institutional mirror, 0070 identity/PQ-rotation/succession mirrors). **ADR-030 Phase 2/4 code is NOT deployed**: devnet upgrade rehearsal (program upgrade + `migrate_identity_pq` over accounts + rotation drill) and migration 0066 still pending funded deployer/upgrade authority.
+  `terra_identity` `HyjpaHY9yQg1KneLZGjpLDQfP9WV4LUEbNZcb7C4Vo6p`; last deployed
+  2026-12-15 at slots 533475873 / 533475646, SBPFv3 `e_flags=3`).
+  Frontend on GitHub Pages (`https://terra-xyz.github.io/terra/`, run
+  `49598262197` verified serving the Sprint 079 bundle).
+  Supabase project `qgtstweelyankeqftepx` is migrated through **0070** (applied
+  2026-12-15; all of `0066`–`0070` success, new tables present).
+  **Render API status is unresolved:** `https://terra-gscx.onrender.com/health`
+  returns Render's 503 “Application loading / Service waking up” page and
+  direct HTTPS from this workspace times out; no Render API key/deploy hook is
+  available, so the new API build/env is not deployed/verified there yet.
+  Current API code was verified locally against hosted Supabase (`/health`
+  database up, `/mirror/audit`, `/evidence`, `/providers`, `/stories`,
+  `/workers` 200; new worker routes 401/200 as expected) and the hosted smoke
+  script passed 14/14 against that local API + live Pages/devnet.
   E2E test infrastructure is devnet-ready (`tests/localnet_e2e.ts`): `TERRA_DEPLOY_KEYPAIR` selects
   the deployer keypair, run-unique PDA seeds prevent collisions on shared clusters, balance-aware
   funding replaces the closed public faucet, `safeRpc` ignores "already in use" errors, and tests
   skip gracefully when validator/reputation/VRF preconditions aren't met. 6/9 lifecycle steps pass;
   3 blocked only by insufficient SOL for rent-exempt account creation on validator/buyer accounts.
-  Remaining: top up deployer wallet on devnet, re-run E2E for 9/9, then browser-wallet E2E validation.
+  Remaining: top up deployer wallet on devnet if needed, re-run E2E for 9/9, then browser-wallet E2E validation.
   Keep faucet balance topped up for demo txs.
 - **Supabase project** — `qgtstweelyankeqftepx`; enable `postgis` + `pgcrypto`
   extensions, copy pooled `DATABASE_URL` + `?sslmode=require` into Render.
@@ -88,12 +100,12 @@ with no “SIMULATION” chips on any step of that path.
 - **Q-005 securities hard gate** — no token, fee-yield, or profit-sharing work;
   no code before a written legal memo and counsel sign-off.
 - **Local SBF / validator availability** — SBF artifacts and the full BPF
-  suite run locally (`cargo build-sbf --manifest-path
-  programs/terra_registry/Cargo.toml`, same for `terra_identity`, then
-  `cargo test -p terra-registry --test integration -- --test-threads=1`; a
-  stale `.so` is refused). Surfpool 1.7.0 runs the localnet lifecycle
-  offline (9/9) without AVX; CI remains authoritative for the published
-  artifacts.
+  suite run locally. Devnet SIMD-0500 requires SBPFv3 upgrades: standalone
+  `cargo-build-sbf` 4.6.0 + platform-tools v1.58, `cargo build-sbf --arch v3`
+  (`build.sh` updated; `target/deploy/*.so` now `e_flags=3`). CI still pins
+  Solana 3.1.14 for the `solana-program-test` runtime/BPF tests; migrating CI
+  artifacts to v3 remains a toolchain-upgrade task. Surfpool 1.7.0 runs the
+  localnet lifecycle offline (9/9) without AVX.
 - **Disk headroom** — keep `target/debug` pruned (`make prune`); CI artifacts
   are the source of `.so` files for local E2E.
 - **Hosted production provisioning (Q-032 / R-035–R-038)** — live `/health`
@@ -153,8 +165,10 @@ with no “SIMULATION” chips on any step of that path.
 4. Sprint F remainder: scheduled PoP challenges and TTL purge were already wired in the API's 15-minute maintenance loop (`purge_expired_evidence` + `schedule_pop_challenges`, DB-backed tests); the derived ≥2-provider-class “verified” evidence rule and `/evidence/{id}/verification` read landed in Sprint 076 with no migration. Remaining is founder-gated provisioning only (Q-032/R-035: `VRF_ORACLE_PUBKEY`, durable object store with ≥2 replicas, always-on maintenance loop).
 5. Docs/book-of-intents fully synced to code reality (edition 2024, test baselines, MVP demo).
 6. Confirm the Pages deployment triggered by the frontend commit serves the
-   config-clean bundle at <https://terra-xyz.github.io/terra/>, then rotate
-   the exposed Helius key (R-034).
+   config-clean bundle at <https://terra-xyz.github.io/terra/> (done 2026-12-15:
+   run `49598262197`, bundle verified), then rotate the exposed Helius key
+   (R-034) and redeploy the current API on Render (503 “Application loading”;
+   needs Render key/deploy hook) then re-run the hosted smoke test.
 7. Investor demo walkthrough: `/welcome` → `/atlas` → `/demo` → `/mvp` →
    `/verify` → `/stories`, with demo labels visible and no live-chain claim.
 8. Verify the P0 + 1d/1e indexer fixes on hosted devnet: create a real Claim
@@ -178,20 +192,17 @@ verify local gates and CI BPF/localnet results before publishing.
 10. ADR-030 Phase 4 residual (R-049): the `DATABASE_URL` hybrid vault
     create/rotation tests now exist and pass on a throwaway local Postgres
     with migrations `0001`–`0066`. Remaining: rotate existing classical
-    vault ciphertext with `new_algorithm_id = 8`, apply migration 0066 to
-    Supabase, and configure hybrid PQ TLS at the edge. Decapsulation-key
+    vault ciphertext with `new_algorithm_id = 8` and configure hybrid PQ TLS
+    at the edge. Migration 0066 is now applied to hosted Supabase (2026-12-15)
+    and the registry program is upgraded to SBPFv3; decapsulation-key
     custody/rotation and the independent crypto audit of the new
-    `aes-gcm-siv`/`x25519-dalek` path remain open; nothing is deployed.
-11. Sprint 072 residual: deploy **both** program upgrades (identity:
-    institutional threshold/multi-signature; registry: `publish_pq_root_anchor`
-    + `PqRootAnchor`), apply migrations `0066`–`0069` to Supabase, decide
+    `aes-gcm-siv`/`x25519-dalek` path remain open; Render API deployment pending.
+11. Sprint 072 residual: both devnet programs are now upgraded to SBPFv3
+    (2026-12-15: identity slot 533475646, registry slot 533475873) and
+    migrations `0066`–`0070` are applied to Supabase. Remaining: deploy the
+    current API build to Render and verify against the hosted DB, decide
     Q-039 PQ key rotation, run the founder root ceremony to produce a real
-    dual-signed checkpoint and anchor it. The API chain mirror for
-    institutional identities + signatures landed in Sprint 073 (`0069`) and
-    typed mirrors for `Identity`, `PqRotation`, and `Succession` landed in
-    Sprint 075 (`0070`): all five `terra_identity` account types are now
-    covered by `/identities/chain/...` / institutional routes and `/mirror/audit`,
-    with migration `0070` still unapplied to Supabase. Institutional credential
-    semantics stay gated by Q-003/Q-004. The upgrade authority keypair is
-    `terra-core/deploy-backup/terra-deploy.json` (devnet, funded ~20 SOL);
-    the upgrade itself still needs founder authorization.
+    dual-signed checkpoint and anchor it, and exercise `migrate_identity_pq`
+    over devnet accounts. Institutional credential semantics stay gated by
+    Q-003/Q-004. The upgrade authority keypair is
+    `terra-core/deploy-backup/terra-deploy.json` (devnet, funded 45.25 SOL).

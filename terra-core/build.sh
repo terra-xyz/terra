@@ -5,11 +5,14 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$SCRIPT_DIR"
 
-echo "==> Building terra_registry..."
-cargo build-sbf --manifest-path programs/terra_registry/Cargo.toml 2>&1
+# Solana devnet has SIMD-0500 active (rejects SBPFv0/v1/v2 upgrades).
+# Requires standalone cargo-build-sbf >= 4.2 (Agave 4.5 no longer bundles it)
+# and platform-tools >= v1.56.
+echo "==> Building terra_registry (SBPFv3)..."
+cargo build-sbf --arch v3 --manifest-path programs/terra_registry/Cargo.toml 2>&1
 
-echo "==> Building terra_identity..."
-cargo build-sbf --manifest-path programs/terra_identity/Cargo.toml 2>&1
+echo "==> Building terra_identity (SBPFv3)..."
+cargo build-sbf --arch v3 --manifest-path programs/terra_identity/Cargo.toml 2>&1
 
 echo "==> Generating IDLs..."
 mkdir -p target/idl idl

@@ -54,24 +54,66 @@ to `terra-core/deploy-backup/` (and an offline secret store) before deploying.
 
 ### 1.3 Deploy
 
+Devnet has **SIMD-0500** active: deployments/upgrades of SBPFv0/v1/v2
+programs are rejected (`Detected sbpf_version required by the executable which
+are not enabled`). Since Agave 4.5, `cargo-build-sbf` is no longer bundled with
+the Solana CLI; install the standalone toolchain and build for SBPFv3:
+
+```bash
+cargo install cargo-build-sbf --force --locked
+cargo build-sbf --version   # needs >= 4.2.0, platform-tools >= v1.56
+cd terra-core
+./build.sh                  # uses --arch v3 for both programs
+```
+
+`build.sh` builds both artifacts for SBPFv3 (`readelf -h target/deploy/*.so`
+must show `Flags: 0x3`). If an upgrade grows a program past the current
+ProgramData allocation, extend it first (the loader requires at least 10,240
+additional bytes):
+
+```bash
+solana program extend <PROGRAM_ID> 10240 --url https://api.devnet.solana.com
+```
+
+Then upgrade with the canonical keypairs (copy
+`deploy-backup/terra_*-keypair.json` into `target/deploy/` so `deploy.sh`'s
+ID check passes):
+
 ```bash
 cd terra-core
 ./deploy.sh devnet
+# or directly:
+solana program deploy --program-id HyjpaHY9yQg1KneLZGjpLDQfP9WV4LUEbNZcb7C4Vo6p \
+  --upgrade-authority deploy-backup/terra-deploy.json \
+  -k deploy-backup/terra-deploy.json --url https://api.devnet.solana.com \
+  target/deploy/terra_identity.so
+solana program deploy --program-id GaEDbktvpZ3qiqp4PmFgHwDSa6JsFfVjXFqNb2nTbage \
+  --upgrade-authority deploy-backup/terra-deploy.json \
+  -k deploy-backup/terra-deploy.json --url https://api.devnet.solana.com \
+  target/deploy/terra_registry.so
 ```
 
 Order matters: identity first, then registry (registry CPIs into identity).
 Record the transaction signatures and `solana program show <PROGRAM_ID> --url
-devnet` output in the sprint note.
+devnet` output in the sprint note (verify the dumped ProgramData hash matches
+the local `.so`).
 
 ### 1.4 Verify
 
 ```bash
 solana program show GaEDbktvpZ3qiqp4PmFgHwDSa6JsFfVjXFqNb2nTbage --url devnet
 solana program show HyjpaHY9yQg1KneLZGjpLDQfP9WV4LUEbNZcb7C4Vo6p --url devnet
+solana program dump GaEDbktvpZ3qiqp4PmFgHwDSa6JsFfVjXFqNb2nTbage /tmp/registry.so --url devnet
+sha256sum /tmp/registry.so target/deploy/terra_registry.so
 ```
 
 Publish the Explorer links for both programs and one wallet-signed transaction
 from the public site (Sprint D acceptance).
+
+> **CI note:** the GitHub CI workflow still pins Solana 3.1.14 for the
+> `solana-program-test` runtime (SBPFv0 artifacts for local tests). Deploying to
+> devnet requires the SBPFv3 build above; migrating the CI test artifacts to
+> v3 is tracked as a separate toolchain upgrade.
 
 ---
 
@@ -127,7 +169,7 @@ Set these in the Render dashboard (see
 | `DATABASE_URL` | yes | Managed PostGIS URL from Supabase + `?sslmode=require` |
 | `TERRA_RPC_URL` | yes | Devnet Helius endpoint: `https://devnet.helius-rpc.com/?api-key=<KEY>&rebate-address=AK3LmJmQijTJbsqj1PGt1hfXtdHirhNZybhPrYeRPvs3` (use your own regenerated key — revoke the old one) |
 | `API_AUTHORITY_PUBKEY` | yes for privileged routes | Base58 Ed25519 key; generate with `solana-keygen new --no-outfile`; absent = fail-closed |
-| `CORS_ALLOWED_ORIGINS` | yes | `https://mrobadiahej.github.io` (comma-separated, no trailing slash) |
+| `CORS_ALLOWED_ORIGINS` | yes | `https://terra-xyz.github.io` (comma-separated, no trailing slash; `*` only for local testing) |
 | `VRF_ORACLE_PUBKEY` | yes for storage PoP | Base58 storage-PoP oracle key; absent = fail-closed (no challenges, `prove_replica` 503) |
 | `API_SLH_DSA_AUTHORITY_PUBKEY` | at root ceremony | Hex SLH-DSA-SHA2-256s root authority (59,584-byte signatures, verify-only server-side) |
 | `API_ROOT_ML_DSA_AUTHORITY_PUBKEY` | at root ceremony | Hex ML-DSA-87 root authority (2,592 bytes). When set, root checkpoints require **both** ML-DSA-87 and SLH-DSA signatures; absent keeps legacy single-signature checkpoints readable |
@@ -288,7 +330,7 @@ Status as of 2026-11-24 (devnet demo environment):
 - [x] Both programs deployed; Explorer links recorded in sprint/deploy notes — registry `GaEDbktvpZ3qiqp4PmFgHwDSa6JsFfVjXFqNb2nTbage`, identity `HyjpaHY9yQg1KneLZGjpLDQfP9WV4LUEbNZcb7C4Vo6p`
 - [x] Migrations applied to managed PostGIS (Supabase `qgtstweelyankeqftepx`, through 0056)
 - [x] Render `/health` returns `{"status":"ok","database":"up"}`
-- [x] `CORS_ALLOWED_ORIGINS` matches the Pages origin (`https://mrobadiahej.github.io`)
+- [x] `CORS_ALLOWED_ORIGINS` matches the Pages origin (`https://terra-xyz.github.io`)
 - [ ] S3 bucket configured; evidence survives a Render restart (verify in Render env before demo)
 - [ ] UptimeRobot monitor green (verify monitor configured)
 - [ ] Pages bundle contains no `localhost` — **2026-11-24 smoke found `localhost` strings in JS bundle; inspect whether runtime fallback or benign literal before publishing as clean**

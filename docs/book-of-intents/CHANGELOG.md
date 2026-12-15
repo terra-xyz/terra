@@ -2,6 +2,13 @@
 
 Format: date · version · what changed · evidence/why. Append-only.
 
+## 2026-12-15 — Sprint 080: online demo rollout (hosted migrations, SBPFv3 devnet upgrades, Pages verification)
+
+- Applied Supabase migrations `0066`–`0070` to hosted project `qgtstweelyankeqftepx`; verified all five `_sqlx_migrations` rows successful and all new tables present (70 migrations installed).
+- Devnet SIMD-0500 active: installed standalone `cargo-build-sbf 4.6.0` + platform-tools v1.58, rebuilt both programs with `--arch v3`, restored canonical keypairs from `deploy-backup`, and upgraded `terra_identity` (slot 533475646, 352,096 B, sig `3iKLkufv…`, sha256 `996585cd…`) and `terra_registry` (slot 533475873, 2,989,368 B, sig `521nyqZJ…`, sha256 `e433e283…`); ProgramData dumps match local `.so` files and carry `e_flags=3`.
+- Verified Pages run `49598262197` success for `d85b186`; served bundle contains Sprint 079 strings, hosted API base, public devnet RPC, and no embedded RPC key. Fixed smoke script origin/timeout/RPC redaction; build.sh/README/deployment runbook now specify SBPFv3 builds.
+- Current API built from HEAD ran locally against hosted Supabase: health DB up, mirror audit/evidence/providers/stories/workers 200, new worker routes 401/200 as expected; smoke 14/14 with live Pages/devnet and local API. **Blocked on Render**: hosted API still 503 “Application loading” and no Render API key/deploy hook is available; GitHub token also now 401 for pushing these tooling/doc updates. Detail: `sprints/080-online-demo-rollout.md`.
+
 ## 2026-12-15 — Sprint 079: evidence verification read-model surface in the frontend
 
 - `terra-web/src/lib/evidence.ts`: `EvidenceUpload` gains quarantine/verification fields; added `EvidenceVerification`/`EvidenceReplicaProof` types and `getEvidenceVerification(id)` for `GET /evidence/{id}/verification`; `uploadEvidence` returns the real upload-result shape.

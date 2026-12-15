@@ -7,10 +7,13 @@ set -uo pipefail
 
 API="${TERRA_API_BASE:-https://terra-gscx.onrender.com}"
 WEB="${TERRA_WEB_URL:-https://terra-xyz.github.io/terra/}"
+WEB_ORIGIN="$(printf '%s' "$WEB" | sed -E 's#(https?://[^/]+).*#\1#')"
 WALLET="${TERRA_DEV_WALLET:-AK3LmJmQijTJbsqj1PGt1hfXtdHirhNZybhPrYeRPvs3}"
 REGISTRY="${TERRA_REGISTRY_PROGRAM:-GaEDbktvpZ3qiqp4PmFgHwDSa6JsFfVjXFqNb2nTbage}"
 IDENTITY="${TERRA_IDENTITY_PROGRAM:-HyjpaHY9yQg1KneLZGjpLDQfP9WV4LUEbNZcb7C4Vo6p}"
 RPC_URL="${TERRA_RPC_URL:-https://api.devnet.solana.com}"
+RPC_DISPLAY="$(printf '%s' "$RPC_URL" | sed -E 's/([?&]api-key=)[^&]*/\1<redacted>/')"
+HTTP_TIMEOUT="${TERRA_SMOKE_TIMEOUT:-60}"
 
 pass=0; fail=0; skip=0
 green(){ printf '\033[32mPASS\033[0m %s\n' "$1"; }
@@ -21,7 +24,7 @@ check_http() {
   local name="$1" url="$2" expect="${3:-200}"
   local code body
   body=$(mktemp)
-  code=$(curl -sS -o "$body" -w "%{http_code}" --max-time 20 "$url" || true)
+  code=$(curl -sS -o "$body" -w "%{http_code}" --max-time "$HTTP_TIMEOUT" "$url" || true)
   if [ "$code" = "$expect" ]; then green "$name ($code)"; pass=$((pass+1))
   else red "$name (got $code, want $expect)"; head -c 200 "$body"; echo; fail=$((fail+1)); fi
   rm -f "$body"
@@ -31,7 +34,7 @@ check_http_json() {
   local name="$1" url="$2" pattern="$3"
   local code body
   body=$(mktemp)
-  code=$(curl -sS -o "$body" -w "%{http_code}" --max-time 20 "$url" || true)
+  code=$(curl -sS -o "$body" -w "%{http_code}" --max-time "$HTTP_TIMEOUT" "$url" || true)
   if [ "$code" = "200" ] && grep -q "$pattern" "$body"; then green "$name"; pass=$((pass+1))
   else red "$name (code=$code)"; head -c 200 "$body"; echo; fail=$((fail+1)); fi
   rm -f "$body"
@@ -40,7 +43,7 @@ check_http_json() {
 echo "== Terra devnet/hosted smoke test =="
 echo "API=$API"
 echo "WEB=$WEB"
-echo "RPC=$RPC_URL"
+echo "RPC=$RPC_DISPLAY"
 echo
 
 echo "-- HTTP/API --"
@@ -56,13 +59,13 @@ check_http "Pages root" "$WEB"
 echo
 echo "-- Frontend bundle config --"
 if command -v curl >/dev/null 2>&1; then
-  js_paths=$(curl -sS --max-time 20 "$WEB" | grep -oE '/terra/assets/[^\"]+\.js' || true)
+  js_paths=$(curl -sS --max-time "$HTTP_TIMEOUT" "$WEB" | grep -oE '/terra/assets/[^\"]+\.js' || true)
   if [ -n "$js_paths" ]; then
     bundle=$(mktemp)
     : > "$bundle"
     while IFS= read -r js_path; do
       [ -n "$js_path" ] || continue
-      curl -sS --max-time 30 "https://mrobadiahej.github.io${js_path}" >> "$bundle" || true
+      curl -sS --max-time "$HTTP_TIMEOUT" "${WEB_ORIGIN}${js_path}" >> "$bundle" || true
     done <<< "$js_paths"
     # Production builds strip keyed RPC URLs and use public devnet (see
     # terra-web/src/lib/constants.ts), so accept either devnet host here.

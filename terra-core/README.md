@@ -78,9 +78,10 @@ make lint
 # or
 make build
 
-# Programs only (no IDL)
-cargo build-sbf --manifest-path programs/terra_registry/Cargo.toml
-cargo build-sbf --manifest-path programs/terra_identity/Cargo.toml
+# Programs only (no IDL) — devnet now requires SBPFv3 (SIMD-0500); install
+# standalone `cargo-build-sbf` >= 4.2 (Agave 4.5 no longer bundles it).
+cargo build-sbf --arch v3 --manifest-path programs/terra_registry/Cargo.toml
+cargo build-sbf --arch v3 --manifest-path programs/terra_identity/Cargo.toml
 
 # IDL only
 make idl

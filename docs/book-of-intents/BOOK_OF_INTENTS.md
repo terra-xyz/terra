@@ -145,6 +145,7 @@ Never inflate a status. When evidence is unavailable, say so.
 - [sprints/077-wallet-signed-worker-routes.md](sprints/077-wallet-signed-worker-routes.md) — wallet-signed worker mutations, canonical worker/assignment route mounts, canonical `/api/v1/...` signed paths in frontend (API 337/337, vitest 147/147).
 - [sprints/078-evidence-intake-hardening.md](sprints/078-evidence-intake-hardening.md) — magic-byte MIME sniffing, image pixel/dimension limits, ZIP/GZIP expansion limits wired into quarantined evidence intake (API 344/344 with local DB).
 - [sprints/079-evidence-verification-ui.md](sprints/079-evidence-verification-ui.md) — evidence verification/quarantine UI surface, detail client and console endpoint (vitest 150/150).
+- [sprints/080-online-demo-rollout.md](sprints/080-online-demo-rollout.md) — hosted Supabase 0066–0070 applied, SBPFv3 devnet upgrades (both programs), Pages bundle verified, smoke/build/runbook tooling updated; Render API redeploy still pending.
 
 ## Planned volumes (not yet written; see ROADMAP Stage 3–4)
 
