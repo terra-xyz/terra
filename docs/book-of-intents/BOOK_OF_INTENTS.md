@@ -143,6 +143,7 @@ Never inflate a status. When evidence is unavailable, say so.
 - [sprints/075-identity-accounts-chain-mirror.md](sprints/075-identity-accounts-chain-mirror.md) — typed chain mirrors for `Identity`, `PqRotation`, and `Succession`, closed-rotation pruning, fail-closed `/identities/chain/...` reads, `/mirror/audit` coverage (migration 0070, API 329/329 with local DB).
 - [sprints/076-evidence-verification-and-worker-guard.md](sprints/076-evidence-verification-and-worker-guard.md) — derived ≥2-provider-class evidence verification + `/evidence/{id}/verification`, worker conflicting-wallet 409 guard + DB regression tests, scheduled PoP/TTL docs reconciled (API 333/333 with local DB).
 - [sprints/077-wallet-signed-worker-routes.md](sprints/077-wallet-signed-worker-routes.md) — wallet-signed worker mutations, canonical worker/assignment route mounts, canonical `/api/v1/...` signed paths in frontend (API 337/337, vitest 147/147).
+- [sprints/078-evidence-intake-hardening.md](sprints/078-evidence-intake-hardening.md) — magic-byte MIME sniffing, image pixel/dimension limits, ZIP/GZIP expansion limits wired into quarantined evidence intake (API 344/344 with local DB).
 
 ## Planned volumes (not yet written; see ROADMAP Stage 3–4)
 

@@ -49,3 +49,12 @@ Scheduled PoP challenges and TTL purge were already wired into the API’s
 15-minute maintenance loop (`api/src/main.rs`: `purge_expired_evidence` +
 `schedule_pop_challenges`) with DB-backed tests; see
 `sprints/076-evidence-verification-and-worker-guard.md`.
+
+## Addendum (Sprint 078, 2026-12-15)
+
+Scope item 2’s intake limits were only partially present before Sprint 078
+(declared content-type allow-list + size cap). `api/src/intake.rs` now adds
+magic-byte MIME sniffing, header-only image dimension/pixel limits, and ZIP/GZIP
+expansion/entry/size limits wired into `upload_evidence`; see
+`sprints/078-evidence-intake-hardening.md`. Sandbox scanning/CDR and keyed
+commitments remain open.

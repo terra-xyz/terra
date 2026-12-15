@@ -2,6 +2,12 @@
 
 Format: date · version · what changed · evidence/why. Append-only.
 
+## 2026-12-15 — Sprint 078: evidence intake hardening (magic-byte sniffing, image and archive limits)
+
+- New `api/src/intake.rs` (dependency-free pure intake policy): leading-byte MIME sniffing for JPEG/PNG/GIF/WebP/PDF/ZIP/GZIP/SVG/HTML/JSON/text with declared-type mismatch quarantine; header-only image dimension parsing (PNG/GIF/JPEG/WebP) with pixel/dimension caps; ZIP central-directory and GZIP ISIZE expansion/size/entry limits; env-tunable `IntakePolicy` defaults (`EVIDENCE_MAX_IMAGE_PIXELS`, `EVIDENCE_MAX_IMAGE_DIMENSION`, `EVIDENCE_MAX_ARCHIVE_*`).
+- `api/src/routes/evidence.rs` upload route uses `IntakePolicy::from_env()` and the raw bytes; flagged uploads stay quarantined (stored but 403 on file GET) with the mismatch/limit reason. No migration.
+- Gates: API **344/344** with throwaway Postgres 16 + PostGIS (`0001`–`0070`), workspace clippy `--all-targets -D warnings` + fmt clean; frontend untouched (vitest 147/147 baseline remains). Not deployed. Detail: `sprints/078-evidence-intake-hardening.md`.
+
 ## 2026-12-15 — Sprint 077: wallet-signed worker mutations + canonical signed-request paths
 
 - `api/src/routes/workers.rs` + `routes/mod.rs`: `POST /workers` requires a `SignedRequest` by the claimed worker wallet (mismatch 401 before write; conflicting wallet still 409). `PUT /workers/{id}` and heartbeat authorize the registered worker wallet or API/PQ authority; `status` is validated. `GET /workers/{id}/assignments` resolves the registration UUID to its wallet/slug for lease-created assignments. `POST /assignments/{job_id}/complete` is mounted top-level and authorizes the assignment worker wallet (or API/PQ authority). Worker routes now use absolute paths merged at the API root (`/api/v1/workers`, `/api/v1/workers/reap-stale`, `/api/v1/assignments/{job_id}/complete`), verified by a router-level signed-request test.

@@ -154,42 +154,18 @@ fn evidence_status(
     }
 }
 
-/// Apply the intake quarantine policy to one upload.
+/// Apply the intake policy to one upload (see `crate::intake`).
 ///
-/// Returns `(quarantined, reason)`. Unknown content types and oversize files
-/// are stored but flagged so they cannot be served until reviewed. This is a
-/// pure function so the policy is unit-tested without multipart plumbing.
-fn quarantine_decision(content_type: &str, size: usize, max_size: usize) -> (bool, Option<String>) {
-    const ALLOWED_TYPES: &[&str] = &[
-        "image/jpeg",
-        "image/png",
-        "image/gif",
-        "image/webp",
-        "image/svg+xml",
-        "application/pdf",
-        "text/plain",
-        "text/csv",
-        "text/html",
-        "application/json",
-        "application/zip",
-        "application/gzip",
-    ];
-    let allowed = ALLOWED_TYPES
-        .iter()
-        .any(|t| content_type == *t || content_type.starts_with(&format!("{t}/")));
-    if !allowed {
-        return (
-            true,
-            Some(format!("disallowed content type: {content_type}")),
-        );
-    }
-    if size > max_size {
-        return (
-            true,
-            Some(format!("file too large: {size} bytes (max {max_size})")),
-        );
-    }
-    (false, None)
+/// Returns `(quarantined, reason)`. Unknown content types, oversize files,
+/// MIME/magic mismatches, oversized images and archive bombs are stored but
+/// flagged so they cannot be served until reviewed. This is a pure function so
+/// the policy is unit-tested without multipart plumbing.
+fn quarantine_decision(
+    content_type: &str,
+    bytes: &[u8],
+    policy: &crate::intake::IntakePolicy,
+) -> (bool, Option<String>) {
+    crate::intake::quarantine_decision(content_type, bytes, policy)
 }
 
 /// Upload evidence file. Requires authenticated request (SignedRequest).
@@ -270,17 +246,14 @@ pub async fn upload_evidence(
         return Err(AppError::bad_request("empty file"));
     }
 
-    let max_size: usize = std::env::var("EVIDENCE_MAX_SIZE_BYTES")
-        .ok()
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(50 * 1024 * 1024); // 50 MB default
+    let policy = crate::intake::IntakePolicy::from_env();
 
     // --- Quarantine checks -------------------------------------------------
-    // Content-type allow-list and size cap: failing either quarantines the
-    // upload rather than rejecting it, so the bytes are preserved as evidence
-    // while being blocked from serving until reviewed.
-    let (quarantined, quarantine_reason) =
-        quarantine_decision(&content_type, bytes.len(), max_size);
+    // Allow-list, size cap, magic-byte MIME match, image pixel/dimension caps
+    // and archive expansion limits: failing any check quarantines the upload
+    // rather than rejecting it, so the bytes are preserved as evidence while
+    // being blocked from serving until reviewed.
+    let (quarantined, quarantine_reason) = quarantine_decision(&content_type, &bytes, &policy);
 
     // Store the artifact regardless (quarantined bytes are still stored but
     // flagged; they cannot be served via GET /evidence/{id}/file until
@@ -809,17 +782,34 @@ mod tests {
     #[test]
     fn quarantine_policy_flags_bad_type_and_oversize() {
         let max = 1024;
-        assert_eq!(quarantine_decision("image/png", 10, max), (false, None));
+        let policy = crate::intake::IntakePolicy {
+            max_size_bytes: max,
+            ..Default::default()
+        };
+        assert!(quarantine_decision("image/png", b"not-a-png", &policy).0);
+        let png = {
+            let mut bytes = vec![0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
+            bytes.extend_from_slice(&[0, 0, 0, 13]);
+            bytes.extend_from_slice(b"IHDR");
+            bytes.extend_from_slice(&1u32.to_be_bytes());
+            bytes.extend_from_slice(&1u32.to_be_bytes());
+            bytes.extend_from_slice(&[8, 2, 0, 0, 0, 0, 0, 0, 0]);
+            bytes
+        };
         assert_eq!(
-            quarantine_decision("application/pdf", max, max),
+            quarantine_decision("image/png", &png, &policy),
+            (false, None)
+        );
+        assert_eq!(
+            quarantine_decision("application/pdf", b"%PDF-1.7", &policy),
             (false, None)
         );
 
-        let (bad_type, reason) = quarantine_decision("application/x-msdownload", 10, max);
+        let (bad_type, reason) = quarantine_decision("application/x-msdownload", b"hello", &policy);
         assert!(bad_type);
         assert!(reason.unwrap().contains("disallowed content type"));
 
-        let (too_large, reason) = quarantine_decision("text/plain", max + 1, max);
+        let (too_large, reason) = quarantine_decision("text/plain", &vec![b'a'; max + 1], &policy);
         assert!(too_large);
         assert!(reason.unwrap().contains("file too large"));
     }
@@ -1207,6 +1197,102 @@ mod tests {
             .execute(&pool)
             .await
             .expect("clean up providers");
+    }
+
+    #[tokio::test]
+    async fn upload_route_quarantines_mislabeled_file_and_blocks_download() {
+        use base64::Engine as _;
+        use ed25519_dalek::{Signer, SigningKey};
+
+        let Ok(database_url) = std::env::var("DATABASE_URL") else {
+            eprintln!("skipping DB-backed intake route test: DATABASE_URL is not set");
+            return;
+        };
+        let pool = sqlx::PgPool::connect(&database_url)
+            .await
+            .expect("connect test database");
+        let dir = tempfile::tempdir().expect("temp storage dir");
+        let key = SigningKey::from_bytes(&[0x77u8; 32]);
+        let state = AppState {
+            pool: pool.clone(),
+            geo: None,
+            api_authority: crate::auth::ApiAuthority(Some(key.verifying_key())),
+            api_pq_authority: None,
+            api_slh_dsa_authority: None,
+            api_root_ml_dsa_authority: None,
+            vrf_oracle_pubkey: None,
+            storage: Arc::new(crate::storage::StorageBackend::Local {
+                root: dir.path().to_path_buf(),
+            }),
+            zk: None,
+        };
+        let app = axum::Router::new()
+            .nest("/api/v1/evidence", crate::routes::evidence::router())
+            .with_state(state.clone());
+
+        let body = build_multipart("fake.png", "image/png", b"<html>not a png</html>");
+        let body_hash = hex::encode(sha2::Sha256::digest(&body));
+        let timestamp = chrono::Utc::now().timestamp();
+        let payload = format!("POST\n/api/v1/evidence/upload\n{body_hash}\n{timestamp}");
+        let signature = base64::engine::general_purpose::STANDARD
+            .encode(key.sign(payload.as_bytes()).to_bytes());
+        let resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/evidence/upload")
+                    .header(
+                        "content-type",
+                        "multipart/form-data; boundary=----TerraTestBoundary",
+                    )
+                    .header("authorization", format!("Signature {signature}"))
+                    .header("x-timestamp", timestamp.to_string())
+                    .header("x-body-hash", body_hash)
+                    .body(Body::from(body))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::CREATED);
+        let response_bytes = axum::body::to_bytes(resp.into_body(), 1_000_000)
+            .await
+            .expect("read upload response");
+        let response: UploadResponse =
+            serde_json::from_slice(&response_bytes).expect("parse upload response");
+
+        let row: (bool, Option<String>) = sqlx::query_as(
+            "SELECT quarantined, quarantine_reason FROM evidence_uploads WHERE id = $1",
+        )
+        .bind(response.id)
+        .fetch_one(&pool)
+        .await
+        .expect("read quarantined row");
+        assert!(row.0, "mislabeled upload must be quarantined");
+        assert!(
+            row.1
+                .as_deref()
+                .is_some_and(|reason| reason.contains("content type mismatch")),
+            "unexpected reason: {:?}",
+            row.1
+        );
+
+        let resp = app
+            .oneshot(
+                Request::builder()
+                    .uri(format!("/api/v1/evidence/{}/file", response.id))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::FORBIDDEN);
+
+        sqlx::query("DELETE FROM evidence_uploads WHERE id = $1")
+            .bind(response.id)
+            .execute(&pool)
+            .await
+            .expect("clean up evidence row");
     }
 }
 
