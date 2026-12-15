@@ -88,14 +88,14 @@ impl Default for IndexerOptions {
 /// non-failing transaction. `slot` is that transaction's slot — never the
 /// slot at which the poll happened.
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct AccountProvenance {
-    slot: Option<u64>,
-    signature: Option<String>,
+pub(crate) struct AccountProvenance {
+    pub(crate) slot: Option<u64>,
+    pub(crate) signature: Option<String>,
 }
 
 impl AccountProvenance {
     /// No confirming transaction resolved: the row is not chain-verified.
-    fn unverified() -> Self {
+    pub(crate) fn unverified() -> Self {
         Self {
             slot: None,
             signature: None,
@@ -105,7 +105,7 @@ impl AccountProvenance {
     /// ADR-026: an empty (or whitespace-only) signature is not a real
     /// transaction. Normalize it to the fully-unverified state so every
     /// provenance-binding query stores FALSE/NULL/NULL, never `Some("")`.
-    fn verified(slot: u64, signature: String) -> Self {
+    pub(crate) fn verified(slot: u64, signature: String) -> Self {
         let signature = signature.trim().to_string();
         if signature.is_empty() {
             return Self::unverified();
@@ -116,7 +116,7 @@ impl AccountProvenance {
         }
     }
 
-    fn is_verified(&self) -> bool {
+    pub(crate) fn is_verified(&self) -> bool {
         self.slot.is_some()
             && self
                 .signature
@@ -142,7 +142,7 @@ fn provenance_from_signatures(
 ///
 /// RPC failures are non-fatal: they yield an unverified provenance so one
 /// rate-limited lookup cannot starve the rest of the poll.
-fn resolve_provenance(client: &RpcClient, pubkey: &Pubkey) -> AccountProvenance {
+pub(crate) fn resolve_provenance(client: &RpcClient, pubkey: &Pubkey) -> AccountProvenance {
     // Bounded lookback: enough to skip a few recent failed transactions
     // without pulling the account's entire history every poll.
     let config = GetConfirmedSignaturesForAddress2Config {
@@ -362,8 +362,24 @@ pub async fn run_indexer(
         match poll_once(&client, &program_id, &state, options.account_batch_size).await {
             Ok(count) => {
                 consecutive_failures = 0;
-                if count > 0 {
-                    info!(count, "indexer poll: accounts upserted");
+                // Sprint 073: mirror the two institutional account types from
+                // terra_identity. Failure here never blocks the registry
+                // mirror; rows keep their honest provenance columns.
+                let identity_count = match crate::identity_indexer::poll_identity_once(
+                    &client,
+                    &state.pool,
+                    options.account_batch_size,
+                )
+                .await
+                {
+                    Ok(identity_count) => identity_count,
+                    Err(err) => {
+                        warn!(%err, "institutional identity poll failed; continuing");
+                        0
+                    }
+                };
+                if count > 0 || identity_count > 0 {
+                    info!(count, identity_count, "indexer poll: accounts upserted");
                 }
                 sleep(options.poll_interval).await;
             }

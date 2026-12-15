@@ -449,6 +449,10 @@ pub struct VerifyInstitutionalSignatureResponse {
     /// Off-chain PQ signatures verified for this action (empty when no member
     /// has registered an ML-DSA key).
     pub pq_signatures: Vec<InstitutionalPqSignatureRow>,
+    /// On-chain `InstitutionalSignature` record mirrored by the indexer, when
+    /// the indexer has observed it (Sprint 073). `None` means not mirrored,
+    /// never fabricated signature state.
+    pub onchain_signature: Option<InstitutionalSignatureView>,
 }
 
 #[derive(Debug, Serialize)]
@@ -468,6 +472,45 @@ pub struct InstitutionalIdentityView {
     pub identity_hash: String,
     pub available: bool,
     pub note: String,
+    pub name: String,
+    pub authority_wallet: String,
+    pub members: Vec<String>,
+    pub member_count: u8,
+    pub required_signatures: u8,
+    /// 0 = ACTIVE, 1 = SUSPENDED, 2 = REVOKED.
+    pub status: u8,
+    pub status_label: String,
+    pub created_at: i64,
+    pub updated_at: i64,
+    /// ADR-026 provenance: TRUE only when a real transaction was resolved.
+    pub chain_verified: bool,
+    pub chain_slot: Option<i64>,
+    pub chain_signature: Option<String>,
+    pub mirrored_at: chrono::DateTime<chrono::Utc>,
+}
+
+/// Mirrored on-chain `InstitutionalSignature` record.
+#[derive(Debug, Serialize)]
+pub struct InstitutionalSignatureView {
+    pub pda: String,
+    pub institutional_identity: String,
+    pub action_hash: String,
+    pub signer_wallets: Vec<String>,
+    pub signer_count: u8,
+    pub signed_at: i64,
+    pub chain_verified: bool,
+    pub chain_slot: Option<i64>,
+    pub chain_signature: Option<String>,
+    pub mirrored_at: chrono::DateTime<chrono::Utc>,
+}
+
+fn institutional_status_label(status: u8) -> &'static str {
+    match status {
+        0 => "active",
+        1 => "suspended",
+        2 => "revoked",
+        _ => "unknown",
+    }
 }
 
 fn sign_response(
@@ -935,6 +978,63 @@ async fn verify_institutional_signature(
         )
         .collect();
 
+    type SignatureRow = (
+        String,
+        String,
+        String,
+        serde_json::Value,
+        i16,
+        i64,
+        bool,
+        Option<i64>,
+        Option<String>,
+        chrono::DateTime<chrono::Utc>,
+    );
+    let signature_row: Option<SignatureRow> = sqlx::query_as(
+        "SELECT pda, institutional_identity, action_hash, signer_wallets, signer_count, \
+                signed_at, chain_verified, chain_slot, chain_signature, mirrored_at \
+         FROM institutional_signatures \
+         WHERE institutional_identity = $1 AND action_hash = $2",
+    )
+    .bind(inst_pda.to_string())
+    .bind(hex::encode(action_hash))
+    .fetch_optional(&state.pool)
+    .await?;
+    let onchain_signature: Option<InstitutionalSignatureView> = signature_row
+        .map(
+            |(
+                pda,
+                institutional_identity,
+                action_hash,
+                signer_wallets,
+                signer_count,
+                signed_at,
+                chain_verified,
+                chain_slot,
+                chain_signature,
+                mirrored_at,
+            )|
+             -> Result<InstitutionalSignatureView, AppError> {
+                let signer_wallets: Vec<String> =
+                    serde_json::from_value(signer_wallets).unwrap_or_default();
+                let signer_count = u8::try_from(signer_count)
+                    .map_err(|_| AppError::internal("corrupt mirrored signer_count"))?;
+                Ok(InstitutionalSignatureView {
+                    pda,
+                    institutional_identity,
+                    action_hash,
+                    signer_wallets,
+                    signer_count,
+                    signed_at,
+                    chain_verified,
+                    chain_slot,
+                    chain_signature,
+                    mirrored_at,
+                })
+            },
+        )
+        .transpose()?;
+
     Ok(Json(VerifyInstitutionalSignatureResponse {
         program_id: IDENTITY_PROGRAM_ID.to_string(),
         instruction: "verify_institutional_signature".to_string(),
@@ -946,22 +1046,99 @@ async fn verify_institutional_signature(
         institutional_identity_pda: inst_pda.to_string(),
         institutional_signature_pda: sig_pda.to_string(),
         pq_signatures,
+        onchain_signature,
     }))
 }
 
-/// The API has no institutional-identity mirror yet. Returning fabricated
-/// zeroed fields (the previous behaviour) made a real institution look empty,
-/// so this fails closed and points at the PDA instead.
+/// Read the mirrored on-chain `InstitutionalIdentity` account (Sprint 073).
+///
+/// Rows exist only from the indexer decoding the authoritative PDA. When no
+/// row is mirrored yet this fails closed with the PDA to read over RPC; it
+/// never fabricates zeroed state.
 async fn get_institutional_identity(
+    State(state): State<AppState>,
     Path(identity_hash): Path<String>,
 ) -> Result<Json<InstitutionalIdentityView>, AppError> {
     let identity_hash = decode_hex32(&identity_hash, "identity_hash")?;
-    let (pda, _bump) = derive_institutional_identity_pda(&identity_hash);
-    Err(AppError::Unavailable(format!(
-        "institutional identity {} is not mirrored by the API; read the PDA {} over RPC",
-        hex::encode(identity_hash),
-        pda
-    )))
+    let identity_hash_hex = hex::encode(identity_hash);
+    let (derived_pda, _bump) = derive_institutional_identity_pda(&identity_hash);
+    type IdentityRow = (
+        String,
+        String,
+        String,
+        String,
+        serde_json::Value,
+        i16,
+        i16,
+        i16,
+        i64,
+        i64,
+        bool,
+        Option<i64>,
+        Option<String>,
+        chrono::DateTime<chrono::Utc>,
+    );
+    let row: Option<IdentityRow> = sqlx::query_as(
+        "SELECT pda, identity_hash, name, authority_wallet, members, member_count, \
+                required_signatures, status, created_at, updated_at, \
+                chain_verified, chain_slot, chain_signature, mirrored_at \
+         FROM institutional_identities WHERE identity_hash = $1",
+    )
+    .bind(&identity_hash_hex)
+    .fetch_optional(&state.pool)
+    .await?;
+    let Some((
+        pda,
+        identity_hash_hex,
+        name,
+        authority_wallet,
+        members,
+        member_count,
+        required_signatures,
+        status,
+        created_at,
+        updated_at,
+        chain_verified,
+        chain_slot,
+        chain_signature,
+        mirrored_at,
+    )) = row
+    else {
+        return Err(AppError::not_found(format!(
+            "institutional identity {} is not in the chain mirror yet; read the PDA {} over RPC",
+            identity_hash_hex, derived_pda
+        )));
+    };
+    let member_count =
+        u8::try_from(member_count).map_err(|_| AppError::internal("corrupt member_count"))?;
+    let required_signatures = u8::try_from(required_signatures)
+        .map_err(|_| AppError::internal("corrupt required_signatures"))?;
+    let status = u8::try_from(status).map_err(|_| AppError::internal("corrupt status"))?;
+    let members: Vec<String> = serde_json::from_value(members).unwrap_or_default();
+    let note = if chain_verified {
+        "mirrored from the on-chain institutional identity account; transaction provenance verified"
+    } else {
+        "mirrored from the on-chain institutional identity account; transaction provenance not yet verified"
+    };
+    Ok(Json(InstitutionalIdentityView {
+        pda,
+        identity_hash: identity_hash_hex,
+        available: true,
+        note: note.to_string(),
+        name,
+        authority_wallet,
+        members,
+        member_count,
+        required_signatures,
+        status,
+        status_label: institutional_status_label(status).to_string(),
+        created_at,
+        updated_at,
+        chain_verified,
+        chain_slot,
+        chain_signature,
+        mirrored_at,
+    }))
 }
 
 #[cfg(test)]
@@ -1221,5 +1398,169 @@ mod tests {
             .execute(&pool)
             .await
             .expect("clean pq keys");
+    }
+
+    #[tokio::test]
+    async fn institutional_mirror_serves_verified_identity_and_signature_records() {
+        use crate::identity_indexer::{
+            ParsedInstitutionalIdentity, ParsedInstitutionalSignature,
+            upsert_institutional_identity, upsert_institutional_signature,
+        };
+        use crate::indexer::AccountProvenance;
+
+        let Ok(database_url) = std::env::var("DATABASE_URL") else {
+            eprintln!("skipping DB-backed institutional mirror test: DATABASE_URL is not set");
+            return;
+        };
+        let pool = sqlx::PgPool::connect(&database_url)
+            .await
+            .expect("connect test database");
+        let state = test_state(pool.clone());
+
+        let mut identity_hash = [0u8; 32];
+        identity_hash[..16].copy_from_slice(uuid::Uuid::new_v4().as_bytes());
+        identity_hash[16..].copy_from_slice(uuid::Uuid::new_v4().as_bytes());
+        let (inst_pda, _) = derive_institutional_identity_pda(&identity_hash);
+        let mut action_hash = [0u8; 32];
+        action_hash[..16].copy_from_slice(uuid::Uuid::new_v4().as_bytes());
+        action_hash[16..].copy_from_slice(uuid::Uuid::new_v4().as_bytes());
+        let (sig_pda, _) = derive_institutional_signature_pda(&inst_pda, &action_hash);
+
+        // Mirror a two-member institution with real transaction provenance.
+        let authority = [0x11u8; 32];
+        let second_member = [0x22u8; 32];
+        let parsed_identity = ParsedInstitutionalIdentity {
+            name: "Ministry of Test".to_string(),
+            identity_hash,
+            authority_wallet: authority,
+            members: vec![authority, second_member],
+            member_count: 2,
+            required_signatures: 2,
+            status: 0,
+            created_at: 1_700_000_000,
+            updated_at: 1_700_000_500,
+        };
+        upsert_institutional_identity(
+            &pool,
+            &inst_pda,
+            &parsed_identity,
+            &AccountProvenance::verified(4321, "mirror-test-tx".to_string()),
+        )
+        .await
+        .expect("upsert institutional identity mirror row");
+
+        let Json(view) =
+            get_institutional_identity(State(state.clone()), Path(hex::encode(identity_hash)))
+                .await
+                .expect("read mirrored institutional identity");
+        assert_eq!(view.pda, inst_pda.to_string());
+        assert_eq!(view.identity_hash, hex::encode(identity_hash));
+        assert_eq!(view.name, "Ministry of Test");
+        assert_eq!(view.member_count, 2);
+        assert_eq!(view.required_signatures, 2);
+        assert_eq!(view.status, 0);
+        assert_eq!(view.status_label, "active");
+        assert_eq!(view.members.len(), 2);
+        assert_eq!(
+            view.authority_wallet,
+            Pubkey::new_from_array(authority).to_string()
+        );
+        assert!(view.available);
+        assert!(view.chain_verified);
+        assert_eq!(view.chain_slot, Some(4321));
+        assert_eq!(view.chain_signature.as_deref(), Some("mirror-test-tx"));
+
+        // The drift hash trigger must have populated a 64-hex mirror_hash.
+        let hash: Option<String> =
+            sqlx::query_scalar("SELECT mirror_hash FROM institutional_identities WHERE pda = $1")
+                .bind(inst_pda.to_string())
+                .fetch_one(&pool)
+                .await
+                .expect("read identity mirror_hash");
+        assert!(hash.is_some_and(|h| h.len() == 64));
+
+        // Mirror the shared signature record for the action.
+        let parsed_signature = ParsedInstitutionalSignature {
+            institutional_identity: inst_pda.to_bytes(),
+            action_hash,
+            signer_wallets: vec![authority, second_member],
+            signer_count: 2,
+            signed_at: 1_700_000_900,
+        };
+        upsert_institutional_signature(
+            &pool,
+            &sig_pda,
+            &parsed_signature,
+            &AccountProvenance::verified(4322, "mirror-sig-tx".to_string()),
+        )
+        .await
+        .expect("upsert institutional signature mirror row");
+
+        let Json(verify) = verify_institutional_signature(
+            State(state.clone()),
+            Path((hex::encode(identity_hash), hex::encode(action_hash))),
+        )
+        .await
+        .expect("verify view with mirrored signature");
+        let record = verify
+            .onchain_signature
+            .expect("mirrored on-chain signature present");
+        assert_eq!(record.pda, sig_pda.to_string());
+        assert_eq!(record.signer_count, 2);
+        assert_eq!(record.signer_wallets.len(), 2);
+        assert_eq!(
+            record.signer_wallets[1],
+            Pubkey::new_from_array(second_member).to_string()
+        );
+        assert_eq!(record.signed_at, 1_700_000_900);
+        assert!(record.chain_verified);
+        assert_eq!(record.chain_slot, Some(4322));
+        assert_eq!(record.chain_signature.as_deref(), Some("mirror-sig-tx"));
+
+        // A different action has no mirrored signature and must not fabricate one.
+        let mut other_action = action_hash;
+        other_action[0] ^= 0xff;
+        let Json(other) = verify_institutional_signature(
+            State(state.clone()),
+            Path((hex::encode(identity_hash), hex::encode(other_action))),
+        )
+        .await
+        .expect("verify view without mirrored signature");
+        assert!(other.onchain_signature.is_none());
+
+        // Re-mirroring without provenance stays honest (FALSE/NULL/NULL).
+        upsert_institutional_identity(
+            &pool,
+            &inst_pda,
+            &parsed_identity,
+            &AccountProvenance::unverified(),
+        )
+        .await
+        .expect("upsert unverified identity mirror row");
+        let Json(degraded) =
+            get_institutional_identity(State(state.clone()), Path(hex::encode(identity_hash)))
+                .await
+                .expect("read degraded mirror row");
+        assert!(!degraded.chain_verified);
+        assert_eq!(degraded.chain_slot, None);
+        assert_eq!(degraded.chain_signature, None);
+        assert!(degraded.note.contains("not yet verified"));
+
+        sqlx::query("DELETE FROM institutional_signatures WHERE pda = $1")
+            .bind(sig_pda.to_string())
+            .execute(&pool)
+            .await
+            .expect("clean signature mirror row");
+        sqlx::query("DELETE FROM institutional_identities WHERE pda = $1")
+            .bind(inst_pda.to_string())
+            .execute(&pool)
+            .await
+            .expect("clean identity mirror row");
+
+        // A missing identity fails closed (404), never with fabricated zeros.
+        let error = get_institutional_identity(State(state), Path(hex::encode(identity_hash)))
+            .await
+            .unwrap_err();
+        assert!(matches!(error, AppError::NotFound(_)));
     }
 }

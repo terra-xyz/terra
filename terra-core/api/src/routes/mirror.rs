@@ -169,6 +169,28 @@ async fn audit(
     }
     tables.push(artifact_audit);
 
+    // --- institutional_identities (migration 0069, Sprint 073) ---
+    let institutional_audit = audit_institutional_identities(&state, limit).await?;
+    total_drifted += institutional_audit.drifted_rows;
+    if institutional_audit.drifted_rows > 0
+        || institutional_audit.unhashed_rows > 0
+        || institutional_audit.unverified_rows > 0
+    {
+        ok = false;
+    }
+    tables.push(institutional_audit);
+
+    // --- institutional_signatures (migration 0069, Sprint 073) ---
+    let signatures_audit = audit_institutional_signatures(&state, limit).await?;
+    total_drifted += signatures_audit.drifted_rows;
+    if signatures_audit.drifted_rows > 0
+        || signatures_audit.unhashed_rows > 0
+        || signatures_audit.unverified_rows > 0
+    {
+        ok = false;
+    }
+    tables.push(signatures_audit);
+
     Ok(Json(AuditReport {
         tables,
         total_drifted,
@@ -833,6 +855,129 @@ async fn audit_parcel_geometry_artifacts(
     })
 }
 
+/// Typed mirror for `terra_identity` institutional identity PDAs (migration 0069).
+async fn audit_institutional_identities(
+    state: &AppState,
+    limit: usize,
+) -> Result<TableAudit, AppError> {
+    let total: i64 = sqlx::query_scalar("SELECT count(*) FROM institutional_identities")
+        .fetch_one(&state.pool)
+        .await?;
+    let hashed: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM institutional_identities WHERE mirror_hash IS NOT NULL",
+    )
+    .fetch_one(&state.pool)
+    .await?;
+    let unverified: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM institutional_identities WHERE chain_verified = FALSE",
+    )
+    .fetch_one(&state.pool)
+    .await?;
+
+    let drifted = sqlx::query_as::<_, DriftedRow>(
+        "SELECT pda AS id, 'hash-mismatch' AS kind, \
+                'stored mirror_hash does not match recomputed row hash' AS detail \
+         FROM institutional_identities \
+         WHERE mirror_hash IS NOT NULL \
+           AND mirror_hash <> encode(digest( \
+                 pda || '|' || identity_hash || '|' || name || '|' || \
+                 authority_wallet || '|' || coalesce(members::text, '[]') || '|' || \
+                 member_count::text || '|' || required_signatures::text || '|' || \
+                 status::text || '|' || created_at::text || '|' || updated_at::text, \
+                 'sha256'), 'hex') \
+         LIMIT $1",
+    )
+    .bind(limit as i32)
+    .fetch_all(&state.pool)
+    .await?;
+
+    let unverified_drift = sqlx::query_as::<_, DriftedRow>(
+        "SELECT pda AS id, 'chain-unverified' AS kind, \
+                'mirror row not yet confirmed against on-chain state' AS detail \
+         FROM institutional_identities WHERE chain_verified = FALSE LIMIT $1",
+    )
+    .bind(limit as i32)
+    .fetch_all(&state.pool)
+    .await?;
+
+    let drifted_rows = (drifted.len() + unverified_drift.len()) as i64;
+    let mut all_drift = drifted;
+    all_drift.extend(unverified_drift);
+
+    Ok(TableAudit {
+        table: "institutional_identities".into(),
+        total_rows: total,
+        hashed_rows: hashed,
+        unhashed_rows: total - hashed,
+        unverified_rows: unverified,
+        drifted_rows,
+        anchored_rows: 0,
+        unanchored_rows: 0,
+        drift: all_drift,
+    })
+}
+
+/// Typed mirror for `InstitutionalSignature` PDAs (migration 0069).
+async fn audit_institutional_signatures(
+    state: &AppState,
+    limit: usize,
+) -> Result<TableAudit, AppError> {
+    let total: i64 = sqlx::query_scalar("SELECT count(*) FROM institutional_signatures")
+        .fetch_one(&state.pool)
+        .await?;
+    let hashed: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM institutional_signatures WHERE mirror_hash IS NOT NULL",
+    )
+    .fetch_one(&state.pool)
+    .await?;
+    let unverified: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM institutional_signatures WHERE chain_verified = FALSE",
+    )
+    .fetch_one(&state.pool)
+    .await?;
+
+    let drifted = sqlx::query_as::<_, DriftedRow>(
+        "SELECT pda AS id, 'hash-mismatch' AS kind, \
+                'stored mirror_hash does not match recomputed row hash' AS detail \
+         FROM institutional_signatures \
+         WHERE mirror_hash IS NOT NULL \
+           AND mirror_hash <> encode(digest( \
+                 pda || '|' || institutional_identity || '|' || action_hash || '|' || \
+                 coalesce(signer_wallets::text, '[]') || '|' || signer_count::text || '|' || \
+                 signed_at::text, \
+                 'sha256'), 'hex') \
+         LIMIT $1",
+    )
+    .bind(limit as i32)
+    .fetch_all(&state.pool)
+    .await?;
+
+    let unverified_drift = sqlx::query_as::<_, DriftedRow>(
+        "SELECT pda AS id, 'chain-unverified' AS kind, \
+                'mirror row not yet confirmed against on-chain state' AS detail \
+         FROM institutional_signatures WHERE chain_verified = FALSE LIMIT $1",
+    )
+    .bind(limit as i32)
+    .fetch_all(&state.pool)
+    .await?;
+
+    let drifted_rows = (drifted.len() + unverified_drift.len()) as i64;
+    let mut all_drift = drifted;
+    all_drift.extend(unverified_drift);
+
+    Ok(TableAudit {
+        table: "institutional_signatures".into(),
+        total_rows: total,
+        hashed_rows: hashed,
+        unhashed_rows: total - hashed,
+        unverified_rows: unverified,
+        drifted_rows,
+        anchored_rows: 0,
+        unanchored_rows: 0,
+        drift: all_drift,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use uuid::Uuid;
@@ -927,6 +1072,112 @@ mod tests {
             .execute(&pool)
             .await
             .expect("delete test parcel");
+    }
+
+    #[tokio::test]
+    async fn mirror_audit_institutional_mirror_hashes_match_triggers() {
+        let Ok(database_url) = std::env::var("DATABASE_URL") else {
+            eprintln!("skipping mirror audit test: DATABASE_URL is not set");
+            return;
+        };
+        let pool = sqlx::PgPool::connect(&database_url)
+            .await
+            .expect("connect test database");
+
+        let suffix = Uuid::new_v4();
+        let pda = format!("inst-audit-pda-{suffix}");
+        let identity_hash = format!("{suffix:0>64}");
+        sqlx::query(
+            "INSERT INTO institutional_identities ( \
+                 pda, identity_hash, name, authority_wallet, members, member_count, \
+                 required_signatures, status, created_at, updated_at) \
+             VALUES ($1, $2, 'Audit Org', 'authority-wallet', $3::jsonb, \
+                 1, 1, 0, 100, 200)",
+        )
+        .bind(&pda)
+        .bind(&identity_hash)
+        .bind(serde_json::json!(["authority-wallet"]).to_string())
+        .execute(&pool)
+        .await
+        .expect("insert institutional identity mirror row");
+
+        let stored: Option<String> =
+            sqlx::query_scalar("SELECT mirror_hash FROM institutional_identities WHERE pda = $1")
+                .bind(&pda)
+                .fetch_one(&pool)
+                .await
+                .expect("fetch identity mirror_hash");
+        assert!(stored.as_deref().is_some_and(|h| h.len() == 64));
+
+        let recomputed: Option<String> = sqlx::query_scalar(
+            "SELECT encode(digest( \
+                 pda || '|' || identity_hash || '|' || name || '|' || \
+                 authority_wallet || '|' || coalesce(members::text, '[]') || '|' || \
+                 member_count::text || '|' || required_signatures::text || '|' || \
+                 status::text || '|' || created_at::text || '|' || updated_at::text, \
+                 'sha256'), 'hex') \
+             FROM institutional_identities WHERE pda = $1",
+        )
+        .bind(&pda)
+        .fetch_one(&pool)
+        .await
+        .expect("recompute identity hash");
+        assert_eq!(recomputed, stored);
+
+        sqlx::query("UPDATE institutional_identities SET name = 'Audit Org 2' WHERE pda = $1")
+            .bind(&pda)
+            .execute(&pool)
+            .await
+            .expect("update identity name");
+        let updated: Option<String> =
+            sqlx::query_scalar("SELECT mirror_hash FROM institutional_identities WHERE pda = $1")
+                .bind(&pda)
+                .fetch_one(&pool)
+                .await
+                .expect("fetch updated identity mirror_hash");
+        assert_ne!(updated, stored, "name change must change mirror_hash");
+
+        let sig_pda = format!("inst-audit-sig-{suffix}");
+        let action_hash = format!("{suffix:0>64}");
+        sqlx::query(
+            "INSERT INTO institutional_signatures ( \
+                 pda, institutional_identity, action_hash, signer_wallets, \
+                 signer_count, signed_at) \
+             VALUES ($1, $2, $3, $4::jsonb, 2, 300)",
+        )
+        .bind(&sig_pda)
+        .bind(&pda)
+        .bind(&action_hash)
+        .bind(serde_json::json!(["w1", "w2"]).to_string())
+        .execute(&pool)
+        .await
+        .expect("insert institutional signature mirror row");
+
+        let (sig_stored, sig_recomputed): (Option<String>, Option<String>) = sqlx::query_as(
+            "SELECT mirror_hash, encode(digest( \
+                 pda || '|' || institutional_identity || '|' || action_hash || '|' || \
+                 coalesce(signer_wallets::text, '[]') || '|' || signer_count::text || '|' || \
+                 signed_at::text, \
+                 'sha256'), 'hex') \
+             FROM institutional_signatures WHERE pda = $1",
+        )
+        .bind(&sig_pda)
+        .fetch_one(&pool)
+        .await
+        .expect("recompute signature hash");
+        assert!(sig_stored.is_some());
+        assert_eq!(sig_stored, sig_recomputed);
+
+        sqlx::query("DELETE FROM institutional_signatures WHERE pda = $1")
+            .bind(&sig_pda)
+            .execute(&pool)
+            .await
+            .expect("clean signature mirror row");
+        sqlx::query("DELETE FROM institutional_identities WHERE pda = $1")
+            .bind(&pda)
+            .execute(&pool)
+            .await
+            .expect("clean identity mirror row");
     }
 
     #[tokio::test]

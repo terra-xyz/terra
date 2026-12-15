@@ -2,6 +2,13 @@
 
 Format: date · version · what changed · evidence/why. Append-only.
 
+## 2026-12-15 — Sprint 073: institutional identity + signature chain mirror
+
+- Migration `0069_institutional_identity_mirror.sql`: typed `institutional_identities` and `institutional_signatures` tables with ADR-026 provenance columns and trigger-computed `mirror_hash`.
+- New `api/src/identity_indexer.rs`: decodes `InstitutionalIdentity` and `InstitutionalSignature` Anchor accounts (discriminators pinned to the identity IDL and verified against `sha256("account:<name>")[..8]`), rejects malformed buffers/fields, reads both account types via header scan + batched fetch, and upserts with real transaction provenance; `run_indexer` polls the identity program after each registry poll without letting an identity failure break the registry mirror.
+- `GET /institutional-identity/{identity_hash}` now serves the mirrored on-chain identity (404 when absent, never fabricated zeros); the verify view adds `onchain_signature` when the indexer has mirrored the signature record; `/mirror/audit` covers both new tables.
+- Gates: API **321/321** with a throwaway Postgres 16 + PostGIS (`0001`–`0069`), workspace clippy `--all-targets -D warnings` and fmt clean. Not deployed; migration `0069` not yet applied to Supabase. Detail: `sprints/073-institutional-identity-chain-mirror.md`.
+
 ## 2026-12-14 — Sprint 072: institutional signing repaired + post-quantum; Option B root checkpoints (uncommitted)
 
 - `terra_identity`: the seven institutional handlers now delegate to `instructions/institutional_signing` instead of duplicated inline copies; fixed self-referential `institutional_identity` PDA seeds in six contexts (add/remove/suspend/revoke/sign/verify), switched the shared signature record to `init_if_needed` so a second member can sign (previously always "account already in use"), bound `institutional_identity` + `action_hash` into the record, and added authority-only `set_institutional_threshold` (1..=`member_count`). New event + error appended at the end of the enum to keep existing codes stable.

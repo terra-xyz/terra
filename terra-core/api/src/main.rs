@@ -3,6 +3,7 @@ mod config;
 mod db;
 mod error;
 mod geoutil;
+mod identity_indexer;
 mod indexer;
 mod indexer_decoders;
 mod pq_root;
