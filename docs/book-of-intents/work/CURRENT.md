@@ -19,7 +19,7 @@ with no “SIMULATION” chips on any step of that path.
 | **A** | Repeatable Surfpool localnet + full lifecycle smoke (parcel → rights → claim → evidence → observation → attestation → quorum → task → fund → route → reward → geometry → snapshot → escrow → dispute) | **delivered; CI green** | `terra-core/tests/localnet_e2e.ts` 9/9 local; `scripts/run-localnet-e2e.sh`; CI run `43855396029` green (all five jobs incl. Localnet Lifecycle E2E); commit `fd89d89`; note `sprints/056-sprint-a-localnet-lifecycle.md` |
 | **B** | Real write path: delete `tx_prep.rs`, IDL/client `program.methods`, fix identity PDAs, sync IDL/types, wire full UI loop | **delivered** | `tx_prep.rs` deleted; `program.methods` write path; identity PDA fix (`identityPda` → `terra_identity`); IDL sync (`idl/terra_registry.json` 176 instructions, `idl/terra_identity.json` 8); commit `76d85df`; note `sprints/057-sprint-b-real-write-path.md` |
 | **C** | Chain indexer: `api/src/indexer.rs`, RPC in `AppState`, `chain_verified` mirror upserts, DB-vs-chain audit | **delivered; Q-033/Q-035 follow-ups complete locally** | `api/src/indexer.rs`; migrations `0051`/`0057`–`0061` applied; `GET /mirror/audit` covers typed mirrors + `chain_accounts` + `parcel_geometry_artifacts`; commits `ac754f6`/`62875fd`; ADR-026–029; notes `sprints/058-sprint-c-chain-indexer.md`, `sprints/063-sprint-q033-q035.md` |
-| **D** | Devnet hosting: real deploy, hosted API + managed PostGIS + private RPC, env-driven clients, Pages on hosted API, neutral globe focus | **in progress / partially delivered** | Render API `https://terra-gscx.onrender.com` healthy; Pages `https://terra-xyz.github.io/terra/`; devnet programs deployed (registry `GaEDbk...bage`, identity `HyjpaH...Vo6p`); Supabase `qgtstweelyankeqftepx` migrated 0001–0056; browser-wallet E2E still pending; `sprints/059-sprint-d-devnet-hosting.md` |
+| **D** | Devnet hosting: real deploy, hosted API + managed PostGIS + private RPC, env-driven clients, Pages on hosted API, neutral globe focus | **in progress / partially delivered** | Render API `https://terra-gscx.onrender.com` healthy and serving current code (`/health` 200, `/mirror/audit` 15 tables, hosted smoke 14/14); Pages `https://terra-xyz.github.io/terra/` run `49657771007` verified; devnet programs deployed (registry `GaEDbk...bage`, identity `HyjpaH...Vo6p`); Supabase `qgtstweelyankeqftepx` migrated 0001–0070; hosted provisioning (OSM/VRF/durable store/always-on loop) still Q-032; browser-wallet E2E still pending; `sprints/059-sprint-d-devnet-hosting.md`, `sprints/081-main-merge-ci-clippy-fix-render-recovery.md` |
 | **E** | Routing/economics hardening: VRF-verified routing (server-side `GET /geo/route` with `from_node_id`/`to_node_id` topology), anti-spam staging bond, premium-category routing, reliability derived from challenge results | **partially delivered** | `geo-engine/src/reach.rs` `route_between` Dijkstra; `api/migrations/0049_provider_content_address.sql`; `storage_providers.stake_bond` + `wallet_address` (migration 0053); `GET /providers/replication-audit` enforces N-of-M ≥2 provider classes; commits `8cd7aa9`, `0f0a052`; note `sprints/060-sprint-e-routing-economics.md` |
 | **F** | Evidence durability: IPFS backend option (`IPFS_API_URL`), quarantine + TTL columns on `evidence_uploads`, `StorageBackend` enum (`Local`/`Ipfs`/`S3`/`Hybrid`), scheduled PoP + TTL purge in maintenance loop, derived ≥2-provider-class “verified” status (`/evidence/{id}/verification`), magic-byte sniffing/image/archive intake limits (`intake.rs`), honest labeling until paid | **delivered (hosted provisioning founder-gated)** | `api/src/storage.rs` (IPFS/S3/Hybrid, quarantine/TTL); migration `0053_evidence_durability_and_provider_economy.sql`; `api/src/routes/evidence.rs` + `api/src/intake.rs` + `main.rs` maintenance loop; Sprint 076/078 tests; notes `sprints/061-sprint-f-evidence-durability.md`, `sprints/076-evidence-verification-and-worker-guard.md`, `sprints/078-evidence-intake-hardening.md` |
 | **G** | Ratified vision features: institutional credentials, residency attestation, lien/encumbrance, one real reconstruction job hashed on-chain | planned — **Q-003/Q-004 ratification; Q-005 hard gate** | `sprints/062-sprint-g-ratified-vision.md` |
@@ -61,6 +61,8 @@ with no “SIMULATION” chips on any step of that path.
 
 - **Sprint 080 — Online demo rollout (2026-12-15)**: hosted Supabase migrations `0066`–`0070` applied and verified; devnet programs rebuilt for SBPFv3 (SIMD-0500) with standalone `cargo-build-sbf 4.6.0` + platform-tools v1.58 and upgraded under the canonical authority (`terra_identity` slot 533475646 / sha256 `996585cd…`; `terra_registry` slot 533475873 / sha256 `e433e283…`; ProgramData dumps match local `.so`, `e_flags=3`); GitHub Pages run `49598262197` verified serving the updated bundle; smoke script/build.sh/runbook updated for SBPFv3 and origin/timeout/redaction. Current API verified locally against hosted Supabase (health/mirror audit/evidence/providers/stories/workers; smoke 14/14 with live Pages/devnet). **Blocked on Render API still 503 “Application loading” + no Render key/deploy hook; tooling/doc updates pushed to `terra-xyz dev` (`f3eda32`).** Detail: `sprints/080-online-demo-rollout.md`.
 
+- **Sprint 081 — Main merge + Rust 1.100 Clippy repair + hosted Render recovery (2026-12-15)**: merged divergent `main` into `dev` preserving the `main`-only `/disputes`, `/escrow-flow`, `/parcels-map`, `/zk-identity` routes, 1,288 CSS lines, and `deploy-pages.yml` `[dev, main]` trigger (merge `141e6ac`; post-merge frontend tsc/eslint clean, vitest **150/150**, bundle PASS entry 331.2 KB gz / total 1928.7 KB gz; pre-merge API **344/344** serial with throwaway Postgres `0001`–`0070`, Rust libs/fmt clean). First main CI run `49657771053` passed API/frontend/secrets but failed Clippy on Rust 1.100.1 `needless_range_loop`; fixed in `88982ba` (slice `contains`/`position` loops in `terra_identity` institutional signing; removed unused `zk-membership` `thiserror`), verified locally on Rust 1.100.1, fast-forwarded to `dev`+`main`, pushed to `terra-xyz`. Pages run `49657771007` verified serving the merged bundle (all four routes present, no `api-key`). Hosted Render API recovered and was verified directly: `/health` 200 DB up, `/mirror/audit` 200 with 15 tables incl. Sprint 069/073/075 identity mirrors, read routes 200, worker routes 401, hosted smoke **14/14 PASS** (wallet 45.254 SOL, both programs deployed). CI run `49663347603` **completed success across all jobs** (API Build, API Tests, Frontend Type Check + Tests, On-chain Program Tests incl. Clippy + BPF suites, Secret Scan, Localnet Lifecycle E2E). Detail: `sprints/081-main-merge-ci-clippy-fix-render-recovery.md`.
+
 ## Deep-audit report
 
 - **`DEEP_AUDIT_REPORT.md`** (updated): security architecture, dependency analysis, BPF adversarial test results (suite has since grown to **313/313**, passing locally 2026-12-14; `DEEP_AUDIT_REPORT.md` itself still cites CI run `41474466105` green at 308/308), authority/pause key map, known gaps, recommendations.
@@ -73,24 +75,29 @@ with no “SIMULATION” chips on any step of that path.
   `terra_identity` `HyjpaHY9yQg1KneLZGjpLDQfP9WV4LUEbNZcb7C4Vo6p`; last deployed
   2026-12-15 at slots 533475873 / 533475646, SBPFv3 `e_flags=3`).
   Frontend on GitHub Pages (`https://terra-xyz.github.io/terra/`, run
-  `49598262197` verified serving the Sprint 079 bundle).
+  `49657771007` verified serving the merged `141e6ac` bundle with the restored
+  `main` routes and no keyed RPC URL).
   Supabase project `qgtstweelyankeqftepx` is migrated through **0070** (applied
   2026-12-15; all of `0066`–`0070` success, new tables present).
-  **Render API status is unresolved:** `https://terra-gscx.onrender.com/health`
-  returns Render's 503 “Application loading / Service waking up” page and
-  direct HTTPS from this workspace times out; no Render API key/deploy hook is
-  available, so the new API build/env is not deployed/verified there yet.
-  Current API code was verified locally against hosted Supabase (`/health`
-  database up, `/mirror/audit`, `/evidence`, `/providers`, `/stories`,
-  `/workers` 200; new worker routes 401/200 as expected) and the hosted smoke
-  script passed 14/14 against that local API + live Pages/devnet.
-  E2E test infrastructure is devnet-ready (`tests/localnet_e2e.ts`): `TERRA_DEPLOY_KEYPAIR` selects
-  the deployer keypair, run-unique PDA seeds prevent collisions on shared clusters, balance-aware
-  funding replaces the closed public faucet, `safeRpc` ignores "already in use" errors, and tests
-  skip gracefully when validator/reputation/VRF preconditions aren't met. 6/9 lifecycle steps pass;
-  3 blocked only by insufficient SOL for rent-exempt account creation on validator/buyer accounts.
-  Remaining: top up deployer wallet on devnet if needed, re-run E2E for 9/9, then browser-wallet E2E validation.
-  Keep faucet balance topped up for demo txs.
+  **Render API is verified healthy (2026-12-15):**
+  `https://terra-gscx.onrender.com/health` returns HTTP 200
+  `{"database":"up","osm_loaded":false,"status":"ok"}`; `/api/v1/mirror/audit`
+  returns 200 with 15 tables including the Sprint 069/073/075 identity mirrors;
+  `/evidence`, `/providers`, `/stories`, `/workers` return 200; unauthorized
+  `POST /api/v1/workers/reap-stale` and
+  `POST /api/v1/assignments/demo-job/complete` return 401 (Sprint 077 mounts
+  live). `scripts/devnet-smoke-test.sh` against the live Render API, Pages, and
+  devnet passed **14/14** (wallet balance 45.254 SOL; both programs deployed).
+  E2E test infrastructure is devnet-ready (`tests/localnet_e2e.ts`):
+  `TERRA_DEPLOY_KEYPAIR` selects the deployer keypair, run-unique PDA seeds
+  prevent collisions on shared clusters, balance-aware funding replaces the
+  closed public faucet, `safeRpc` ignores "already in use" errors, and tests
+  skip gracefully when validator/reputation/VRF preconditions are not met.
+  The shared devnet registry is in peer-consensus mode with four existing
+  validators, so fresh test validators cannot be added without quorum;
+  Surfpool localnet remains the authoritative 9/9 lifecycle run (CI).
+  Remaining: browser-wallet E2E validation and Q-032 hosted provisioning;
+  do not weaken fail-closed behaviour for the demo.
 - **Supabase project** — `qgtstweelyankeqftepx`; enable `postgis` + `pgcrypto`
   extensions, copy pooled `DATABASE_URL` + `?sslmode=require` into Render.
 - **Helius devnet RPC** — use `https://devnet.helius-rpc.com/?api-key=<KEY>&rebate-address=AK3LmJmQijTJbsqj1PGt1hfXtdHirhNZybhPrYeRPvs3` (generate your own key; revoke any previously published key).
@@ -153,22 +160,24 @@ with no “SIMULATION” chips on any step of that path.
 
 ## Next up
 
-1. Confirm CI is green including the `localnet-e2e` job; if red, fix before any new work.
-2. Sprint D (founder-gated: Q-001 devnet funding): real devnet deploy on
-   `AK3LmJmQijTJbsqj1PGt1hfXtdHirhNZybhPrYeRPvs3`, hosted API + managed
-   PostGIS (Supabase `qgtstweelyankeqftepx`) + private RPC for the **backend**
-   (Helius devnet; never embed its key in the public Pages bundle),
-   env-driven `TERRA_RPC_URL`/`API_BASE`, Pages on hosted API, neutral globe
-   focus. Render settings: root `terra-core`, build `cargo build --release -p
-   terra-api`, start `./target/release/terra-api`, health `/health`.
+1. Keep `main` CI green — run `49663347603` is green for `88982ba` across all
+   jobs including Localnet Lifecycle E2E; fix any red job before new work.
+   Rust `stable` is now 1.100.1 — keep local toolchains updated before claiming
+   Clippy clean.
+2. Sprint D (founder-gated provisioning): hosted API + Pages + devnet programs
+   are live and hosted smoke passes 14/14 (Render `https://terra-gscx.onrender.com`
+   verified 2026-12-15; Pages run `49657771007`; Supabase migrated `0001`–`0070`).
+   Remaining Q-032: OSM graph (`osm_loaded:true`), `VRF_ORACLE_PUBKEY`,
+   durable object storage, always-on maintenance loop/monitor, and a
+   second funded authority key.
 3. Sprint E remainder (founder-gated partially): **on-chain** protocol-side candidate discovery (not requester-supplied) and the on-chain requested-category validator guarantee. The off-chain runtime premium-category guarantee is already implemented and CI-tested (`runtime.rs:462-491`, `premium_category_guarantees_one_reputable_replica` runs with `DATABASE_URL`); do not re-implement it in the API. Worker re-registration guard + DB-backed regression tests delivered in Sprint 076 (`POST /workers` conflicting-wallet re-registration now returns 409 and preserves the stored wallet); worker mutating routes now require wallet signatures, route mounts match docs, and frontend signed paths are canonical `/api/v1/...` paths (Sprint 077).
 4. Sprint F remainder: scheduled PoP challenges and TTL purge were already wired in the API's 15-minute maintenance loop (`purge_expired_evidence` + `schedule_pop_challenges`, DB-backed tests); the derived ≥2-provider-class “verified” evidence rule and `/evidence/{id}/verification` read landed in Sprint 076 with no migration. Remaining is founder-gated provisioning only (Q-032/R-035: `VRF_ORACLE_PUBKEY`, durable object store with ≥2 replicas, always-on maintenance loop).
 5. Docs/book-of-intents fully synced to code reality (edition 2024, test baselines, MVP demo).
-6. Confirm the Pages deployment triggered by the frontend commit serves the
-   config-clean bundle at <https://terra-xyz.github.io/terra/> (done 2026-12-15:
-   run `49598262197`, bundle verified), then rotate the exposed Helius key
-   (R-034) and redeploy the current API on Render (503 “Application loading”;
-   needs Render key/deploy hook) then re-run the hosted smoke test.
+6. Pages and hosted API are verified live (2026-12-15): Pages run
+   `49657771007` serves the merged `141e6ac` bundle with `/disputes`,
+   `/escrow-flow`, `/parcels-map`, `/zk-identity`; Render `/health` 200,
+   `/mirror/audit` 15 tables; hosted smoke **14/14**. Remaining: rotate the
+   exposed Helius key (R-034) in the Helius dashboard.
 7. Investor demo walkthrough: `/welcome` → `/atlas` → `/demo` → `/mvp` →
    `/verify` → `/stories`, with demo labels visible and no live-chain claim.
 8. Verify the P0 + 1d/1e indexer fixes on hosted devnet: create a real Claim
@@ -196,13 +205,14 @@ verify local gates and CI BPF/localnet results before publishing.
     at the edge. Migration 0066 is now applied to hosted Supabase (2026-12-15)
     and the registry program is upgraded to SBPFv3; decapsulation-key
     custody/rotation and the independent crypto audit of the new
-    `aes-gcm-siv`/`x25519-dalek` path remain open; Render API deployment pending.
+    `aes-gcm-siv`/`x25519-dalek` path remain open; hosted Render API is serving
+    current code (verified 2026-12-15).
 11. Sprint 072 residual: both devnet programs are now upgraded to SBPFv3
     (2026-12-15: identity slot 533475646, registry slot 533475873) and
-    migrations `0066`–`0070` are applied to Supabase. Remaining: deploy the
-    current API build to Render and verify against the hosted DB, decide
-    Q-039 PQ key rotation, run the founder root ceremony to produce a real
-    dual-signed checkpoint and anchor it, and exercise `migrate_identity_pq`
-    over devnet accounts. Institutional credential semantics stay gated by
-    Q-003/Q-004. The upgrade authority keypair is
+    migrations `0066`–`0070` are applied to Supabase; hosted Render API is
+    verified serving current code (health/audit/worker routes/smoke 14/14).
+    Remaining: decide Q-039 PQ key rotation, run the founder root ceremony to
+    produce a real dual-signed checkpoint and anchor it, and exercise
+    `migrate_identity_pq` over devnet accounts. Institutional credential
+    semantics stay gated by Q-003/Q-004. The upgrade authority keypair is
     `terra-core/deploy-backup/terra-deploy.json` (devnet, funded 45.25 SOL).

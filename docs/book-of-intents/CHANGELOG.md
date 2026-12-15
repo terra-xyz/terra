@@ -2,6 +2,12 @@
 
 Format: date · version · what changed · evidence/why. Append-only.
 
+## 2026-12-15 — Sprint 081: main merge, Rust 1.100 Clippy repair, hosted Render recovery
+
+- Merged divergent `main` (`7d6dd61`) into `dev` (`141e6ac`) with no conflicts: preserved `main`-only `/disputes`, `/escrow-flow`, `/parcels-map`, `/zk-identity` routes (`terra-web/src/App.tsx` +8), 1,288 CSS lines in `terra-web/src/index.css`, and `.github/workflows/deploy-pages.yml` trigger `[dev, main]`; retained all Sprint 075–080 work. Post-merge frontend gates: tsc/eslint clean, vitest **150/150**, bundle PASS (entry 331.2 KB gz, Cesium 1072.0 KB gz lazy, total 1928.7 KB gz). Pre-merge API **344/344** serial on throwaway Postgres `0001`–`0070`, Rust libs/fmt clean.
+- First main CI run (`49657771053`) failed only Clippy under Rust **1.100.1** (`needless_range_loop` in `terra_identity` institutional signing). Commit `88982ba` replaced four range-index loops with slice `contains`/`position` and removed the unused `thiserror` dependency from `zk-membership`; `cargo clippy -- -D warnings` and fmt clean locally on 1.100.1. Fast-forwarded `dev` and `main`, pushed both to `terra-xyz` at `88982ba`. CI run **`49663347603`** completed **success** across all jobs (On-chain Program Tests incl. Clippy/BPF suites, API Build Check, API Tests, Frontend, Secret Scan, Localnet Lifecycle E2E).
+- Pages run `49657771007` for `141e6ac` succeeded; live entry bundle verified to include all four restored routes and no `api-key`. Hosted Render API recovered and passed **14/14** devnet smoke (`/health` 200 DB up, `/mirror/audit` 15 tables including Sprint 069/073/075 mirrors, `/evidence`/`/providers`/`/stories`/`/workers` 200, unauthenticated worker routes 401). Hosted provisioning (OSM/VRF/durable store/always-on loop) remains Q-032. Detail: `sprints/081-main-merge-ci-clippy-fix-render-recovery.md`.
+
 ## 2026-12-15 — Sprint 080: online demo rollout (hosted migrations, SBPFv3 devnet upgrades, Pages verification)
 
 - Applied Supabase migrations `0066`–`0070` to hosted project `qgtstweelyankeqftepx`; verified all five `_sqlx_migrations` rows successful and all new tables present (70 migrations installed).
