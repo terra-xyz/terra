@@ -4,12 +4,16 @@ React 19 + Vite frontend for Terra — the public atlas, claims and verification
 surfaces, the scenario player, protocol consoles, and spatial stories.
 
 > Part of Terra — read [`../docs/VISION.md`](../docs/VISION.md) (the north star)
-> first, then the [root `../README.md`](../README.md) for repo status.
+> first, then the [root `../README.md`](../README.md) for repo status and
+> [`../docs/book-of-intents/work/CURRENT.md`](../docs/book-of-intents/work/CURRENT.md)
+> for active state.
 
-**Live demo:** <https://terra-xyz.github.io/terra/> — published from `dev`
-by `.github/workflows/deploy-pages.yml`. The off-chain API is not deployed with
-the site; every page degrades to its demo/empty state when `/api/v1` is
-unreachable (see [Deployment](#deployment-github-pages)).
+**Live site:** <https://terra-xyz.github.io/terra/> — published by
+`.github/workflows/deploy-pages.yml` on pushes to `dev` or `main` touching
+`terra-web/**`. The Pages build points at the hosted API
+`https://terra-gscx.onrender.com/api/v1` and the public devnet RPC; the site
+stays usable without the API through the explicit **Demo data** mode and
+honest empty/error states in **Live data** mode.
 
 ## Stack
 
@@ -28,33 +32,36 @@ unreachable (see [Deployment](#deployment-github-pages)).
 ```bash
 pnpm install --frozen-lockfile
 
-pnpm dev        # Vite dev server (serves at /)
-pnpm build      # tsc -b && vite build && postbuild (404.html + .nojekyll)
+pnpm dev         # Vite dev server (serves at /)
+pnpm build       # tsc -b && vite build && postbuild (404.html + .nojekyll)
 pnpm build:check # build + bundle-budget gate (R-012)
-pnpm lint       # ESLint
-pnpm test       # vitest run
-pnpm preview    # Preview production build
+pnpm lint        # ESLint (CI gate)
+pnpm test        # vitest run (154 tests)
+pnpm preview     # Preview production build
 ```
 
 If `pnpm` hangs resolving a version on your machine, call the local binaries
-directly: `./node_modules/.bin/vite build` (type check via `npx tsc --noEmit`).
+directly: `./node_modules/.bin/vite build` (type check via `./node_modules/.bin/tsc -b --noEmit`).
 
 ## Layout
 
 ```
 terra-web/src/
-├── App.tsx                 # Router shell (BrowserRouter, 14 routes)
+├── App.tsx                 # Router shell (21 routes including aliases)
 ├── main.tsx                # Entry
-├── pages/                  # 13 route pages (see Routes)
+├── pages/                  # route pages (Globe/Atlas, Demo, MvpFlow, Verifier, Portfolio, Workers, PQ, …)
 ├── components/
-│   ├── layout/             # Navbar, Sidenav (floating land panel / bottom sheet)
+│   ├── layout/             # Navbar (data-mode switch), Sidenav
 │   ├── map/                # TerraGlobe (Cesium), LeafletMap (2D), ThreeAtlasFallback, LodLadder
-│   ├── story/              # Story player / export
-│   └── lab/                # Protocol playground modules
-├── lib/                    # API clients (api, runtime, evidence, spatial, story),
-│                           # atlas layers, LOD/tier logic, locale, wallet
-├── store/                  # Zustand stores
-├── idl/                    # terra_registry.json + generated types
+│   ├── atlas/              # glass window system, inspector, layers, provenance, tour
+│   ├── panels/             # parcel list/detail, registration, media, road planning
+│   ├── console/            # ChainLifecyclePanel on-chain MVP lifecycle
+│   ├── lab/                # protocol playground modules
+│   ├── settlement/         # settlement center UI
+│   └── story/              # story player / export
+├── lib/                    # API clients, dataMode, layers/LOD/perfTier, locale, wallet, runtime
+├── store/                  # Zustand stores (appStore persists localParcels + dataMode)
+├── idl/                    # terra_registry.json + terraIdentity.ts (synced from terra-core)
 └── index.css               # hand-rolled utility classes + app styles
 ```
 
@@ -63,116 +70,116 @@ terra-web/src/
 | Route | Page | Purpose |
 |-------|------|---------|
 | `/` | → `/welcome` | Redirect |
-| `/welcome` | `WelcomePage` | Landing page with atlas preview and offline/API status |
-| `/atlas` | `GlobePage` → `TerraGlobe` | Immersive, Google-Earth-style primary atlas: full-viewport map with floating glass header, search pill, tool rail and coordinate status bar; keyless OSM / Esri World Imagery / OpenTopoMap basemaps; 2D↔3D switch that preserves the camera; layer loading by LOD; parcel/building selection; floating land panel (bottom sheet on phones, swipe-down to dismiss); collapsible WASDQE/X-Y-Z navigation pad. Deep links: `?parcel=…`, `?c=lon,lat,height`. Falls back to Leaflet (2D) or Three.js when WebGL/Cesium fails |
-| `/lab` | `LabPage` | Interactive experiments (`components/lab/`); deep-link `?tab=vault\|pipeline\|crossborder` |
+| `/welcome` | `WelcomePage` | Landing page with atlas preview and live/demo data status |
+| `/atlas` | `GlobePage` → `TerraGlobe` | Immersive atlas: full-viewport map, floating chrome, search pill, tool rail, coordinates status bar, keyless OSM / Esri World Imagery / OpenTopoMap basemaps, 2D↔3D camera preservation, LOD layer loading, parcel/building selection, floating land panel, collapsible WASDQE/X-Y-Z navigation pad. Deep links: `?parcel=…`, `?c=lon,lat,height`. Falls back to Leaflet (2D) or Three.js when WebGL/Cesium fails |
+| `/lab` | `LabPage` | Interactive experiments (`components/lab/`); deep links `?tab=vault\|pipeline\|crossborder\|playground` |
 | `/lab/land` | `LandDetailPage` | Parcel record detail / viewer |
-| `/demo` | `DemoPage` | Seeded scenario player (parcel registration, verification, cross-border, dispute, validator routing, spatial update, fraud review, recovery); deterministic browser preview when the scenario API is offline. Deep links: `?scenario=…&seed=…` |
-| `/network` | `NetworkPage` | Validator/worker network view |
-| `/portfolio` | `PortfolioPage` | Wallet holdings and spatial assets |
+| `/demo` | `DemoPage` | Seeded scenario player (parcel registration, verification, cross-border, dispute, validator routing, spatial update, fraud review, recovery); deterministic browser preview when the scenario API is offline. Clearly labelled demo |
+| `/mvp` | `MvpFlowPage` | Intent-5 flow: surveyor attestation, W3C VC, dual-signed residency, verifier |
+| `/verify` | `VerifierPage` | Public VC / residency verification surface |
+| `/network` | `NetworkPage` | Validator/worker network view (illustrative showcase labelled) |
+| `/portfolio` | `PortfolioPage` | Wallet holdings, identity linking, spatial assets (demo notes in demo mode) |
 | `/status` | `StatusPage` | Protocol + API + devnet status |
 | `/transactions` | `TransactionsPage` | Demo chain explorer: simulated tx feed, failure injection, wallet-signed txs, land-version timeline |
-| `/console` | `ProtocolConsolePage` | Protocol operation console |
-| `/worker` | `WorkerConsolePage` | Worker registration, job assignment and derived-job management |
+| `/console` | `ProtocolConsolePage` | Protocol operation / API workbench |
+| `/worker` | `WorkerConsolePage` | Wallet-signed worker registration, assignments and derived jobs |
+| `/pq` | `PqPage` | PQ root status, checkpoints, keyset-root calculation, privacy state |
 | `/stories` | `StoriesPage` | Spatial story catalogue (bundled offline demos + saved stories) |
 | `/story/:storyId` | `StoryPage` | Story playback, geometry history, replay/export |
+| `/disputes` | `DisputeGovernancePage` | Dispute quorum voting UI (restored from `main`) |
+| `/escrow-flow` | `EscrowFlowPage` | Escrow 4-step flow UI (restored from `main`) |
+| `/parcels-map` | `ParcelsMapPage` | Leaflet parcel cluster map honoring Live/Demo data mode (restored from `main`) |
+| `/zk-identity` | `ZKIdentityPage` | ZK identity / proof UI (restored from `main`) |
 
 Unknown paths and `/terra/<route>` deep links resolve through `404.html`
 (SPA fallback) and redirect to `/welcome` when unmatched.
 
-## Atlas data and basemaps
+## Data modes: Live data vs Demo data
+
+The header carries a persisted two-state switch (`terra.demo` store key
+`dataMode`, implemented in `src/lib/dataMode.ts`):
+
+- **Live data** (default): shows only records returned by the off-chain API.
+  Empty responses stay empty; API failures surface errors and a "Switch to Demo
+  data" action. There is no silent fallback to bundled sample data.
+- **Demo data**: shows bundled illustrative parcels/roads/POIs/buildings/stats
+  plus locally-created demo parcels (localStorage). It performs **no API
+  writes** and no chain writes; demo labels/banners stay visible on the map,
+  parcel list, parcels map and portfolio.
+
+`RegisterParcelPanel` requires a wallet in Live mode (on-chain registration);
+in Demo mode the offline draw is stored locally only. `WelcomePage` activity
+shows demo events only in Demo mode. `/demo`, `/lab` playground and `/stories`
+remain explicitly labelled demo/simulation surfaces regardless of map data mode.
+
+## Atlas data, basemaps and performance
 
 - Basemaps are **keyless**: Streets → OpenStreetMap, Satellite → Esri World
   Imagery, Terrain → OpenTopoMap. Cesium Ion stays disabled
   (`Cesium.Ion.defaultAccessToken = ''`); an optional token can be set per
   browser in localStorage for world terrain.
-- Layers load progressively by camera height (`lib/lod.ts`, `lib/perfTier.ts`):
-  roads/parcels/POIs/buildings appear at their own LODs, and GLB houses stream
-  in only inside 4 km on medium+ tiers (low keeps a small building budget).
-- The atlas never requires the backend: bundled demo parcels/buildings keep it
-  navigable, and API failures surface as status chips rather than blank canvases.
+- **Render-on-demand:** low/medium tiers set `scene.requestRenderMode = true`
+  and `scene.maximumRenderTimeChange = Infinity`, so Cesium sleeps while the
+  camera is idle (measured ~48–60 fps idle rAF vs ~15–18 fps before the fix on
+  the Intel HD 510 test host) instead of redrawing every frame. Manual renders
+  are requested on data changes, selection, terrain, tilesets and camera
+  commands; WASD/QE navigation runs its own rAF loop so it works under
+  request-on-demand.
+- **Progressive disclosure and budgets:** `lib/lod.ts` and `lib/perfTier.ts`
+  gate parcels/roads/POIs/buildings by camera height and graphics tier; the
+  FPS watchdog only auto-steps the tier down in `Auto` mode. Camera readouts are
+  throttled to 100 ms to reduce full-page React renders. Flat tiers keep globe
+  lighting off. Demo GLB houses load only in Demo mode, within 4 km, capped and
+  single-flight. The 2D Leaflet fallback uses canvas rendering (`preferCanvas`).
+- Demo mode derives its rows from `lib/demoData.ts`; live mode never substitutes
+  demo buildings/roads/houses.
+- **Bundle budgets:** entry 332.3 KB gz (lazy Cesium 1072.0 KB gz, total
+  1930.7 KB gz) within `scripts/check-bundle.mjs` ceilings; Cesium is never in
+  the initial graph.
 
 ## IDL
 
-`src/idl/terra_registry.json` is generated from the on-chain program. After
-changing `terra-core/programs/terra_registry`, regenerate from the repo:
+`src/idl/terra_registry.json` and `src/idl/terra_identity.json` are synced from
+`terra-core/idl/`; TS type helpers are generated alongside them.
 
-```bash
-cd ../terra-core && make idl
-```
-
-**Synced:** checked-in IDL matches source (2026-11-05):
-**165 instructions / 71 accounts / 152 events / 247 errors**. Re-run `make idl`
-(and re-sync `src/idl/` types) before shipping client changes that depend on
-new instructions, accounts, events, or error codes.
+**Synced (2026-12-15):** registry **181 instructions / 84 accounts / 169 events /
+278 errors**; identity **20 instructions / 5 accounts / 18 events / 43 errors**.
+After changing programs, regenerate from `terra-core` (`make idl` / `./build.sh`)
+and copy both JSON IDLs into `terra-web/src/idl/`.
 
 ## Deployment (GitHub Pages)
 
-The site is a project page served under `/terra/`:
-
-- `vite.config.ts` reads `TERRA_BASE_PATH` (the deploy workflow sets
-  `/terra/`); local `pnpm dev` / `pnpm preview` stay at `/`.
-- `index.html` derives `CESIUM_BASE_URL` from `%BASE_URL%`, and runtime assets
-  go through `lib/assets.ts` (`import.meta.env.BASE_URL`).
+- `vite.config.ts` reads `TERRA_BASE_PATH` (the deploy workflow sets `/terra/`);
+  local `pnpm dev` / `pnpm preview` stay at `/`.
+- `index.html` derives `CESIUM_BASE_URL` from `%BASE_URL%`, and runtime assets go
+  through `lib/assets.ts`.
 - `scripts/postbuild.mjs` copies `index.html` to `404.html` (SPA deep links) and
   writes `.nojekyll`.
-- `.github/workflows/deploy-pages.yml` builds `terra-web` on every push to
-  `dev` that touches it, then uploads and deploys the artifact. The
-  `github-pages` environment allows both `main` and `dev`.
+- `.github/workflows/deploy-pages.yml` builds `terra-web` on pushes to `dev` or
+  `main` touching `terra-web/**`, with
+  `VITE_API_BASE=https://terra-gscx.onrender.com/api/v1` and
+  `VITE_TERRA_RPC_URL=https://api.devnet.solana.com`.
 
-The published bundle has no off-chain API. Keep demo/empty-state behaviour
-working for every page: the atlas uses bundled data and keyless tiles, the
-scenario player runs its deterministic local preview, and stories fall back to
-bundled demos.
-
-Production builds are public, so `lib/constants.ts` drops loopback API bases and
-keyed RPC URLs unless `DEV=true` (Vite dev server) or the explicit
-`VITE_ALLOW_EMBEDDED_RPC_KEY=1` opt-in is set. `scripts/check-bundle.mjs` fails
-the build if either survives into `dist/`. The Pages workflow therefore uses
-public devnet RPC and never passes a secret.
-
-### Presenting the public demo
-
-Live site: <https://terra-xyz.github.io/terra/> (project site under `/terra/`).
-
-| Stop | URL | What it shows |
-| --- | --- | --- |
-| 1 | `/welcome` | Product framing, honest API status chip, activity feed (demo + live) |
-| 2 | `/atlas` | Globe with keyless basemaps, bundled parcels/roads, search and 2D↔3D |
-| 3 | `/demo` | Deterministic seeded scenario player; works with the API offline |
-| 4 | `/mvp` → `/verify` | Intent-5 flow and verifier surface |
-| 5 | `/stories` → `/story/:id` | Bundled spatial stories, no backend needed |
-
-The hosted API (`https://terra-gscx.onrender.com`) is optional for this walkthrough:
-Render's free tier can sleep and cold-start, and the API reports
-`osm_loaded:false` until OSM data is provisioned. Every page must stay usable
-with demo data and visible provenance labels — never present simulated output
-as verified on-chain evidence.
-
-## Current Status & Next Steps
-
-**Done:** router shell and 13 pages, typed API clients, keyless Cesium atlas
-with Leaflet/Three fallbacks, LOD/tier streaming, 3D model rendering, scenario
-player, protocol console, worker console, spatial stories, wallet adapter
-wiring, hand-rolled utility CSS, GitHub Pages deployment.
-
-**Next (for anyone continuing without prior context):**
-
-1. After program edits: `cd ../terra-core && make idl`, then re-sync `src/idl/`
-   types (`terraRegistry.ts` is generated from `terra_registry.json`) — do not
-   hand-edit the JSON.
-2. Deploy the off-chain API and point `API_BASE` (`lib/constants.ts`) at it;
-   until then the Pages build runs backend-less.
-3. The Three.js fallback still needs the nav HUD/flight-pad/keyboard controls
-   that Cesium has (focus and pick work already).
-4. Keep `pnpm exec tsc -b`, `pnpm test` and `pnpm build:check` green (CI runs
-   the typecheck, tests and bundle budget).
-
-Source of truth for protocol behavior: [`../docs/VISION.md`](../docs/VISION.md) →
-root `../README.md` → `../terra-core/SECURITY.md` → `docs/rfc-012-…`.
+Production bundles are public, so `lib/constants.ts` drops loopback API bases
+and keyed RPC URLs unless `DEV=true` or
+`VITE_ALLOW_EMBEDDED_RPC_KEY=1` is explicitly set. `scripts/check-bundle.mjs`
+fails the build if either survives into `dist/`; the Pages workflow never passes
+a secret.
 
 ## Environment
 
-Configure Solana cluster / program IDs via wallet adapter and env as needed for
-localnet, devnet, or mainnet. Program IDs are listed in the root README and
+Configured via Vite env vars (see `.env.example`): `VITE_API_BASE`,
+`VITE_TERRA_RPC_URL`, optional `VITE_TERRA_E2E_SECRET_KEY` (local E2E only) and
+`VITE_TERRA_VRF_ORACLE_SECRET` (local lifecycle demo only; required on
+mainnet-beta). Program IDs are listed in the root README and
 `terra-core/Anchor.toml`.
+
+## Current status
+
+- Build, lint, tsc, 154 vitest tests and bundle budget are green (local
+  2026-12-16; CI run `49663347603` for the previous code commit).
+- Live/Demo data mode and map render-on-demand shipped in Sprint 082.
+- Known limitations: browser-wallet E2E is still manual; hosted provisioning
+  (`osm_loaded:false`, VRF oracle key, durable evidence storage, always-on
+  maintenance) is Q-032; `ThreeAtlasFallback` lacks the full Cesium nav
+  HUD/flight-pad parity.

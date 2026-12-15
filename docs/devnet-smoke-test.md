@@ -1,6 +1,6 @@
 # Devnet / Hosted Smoke Test
 
-Local checklist for the Terra devnet demo environment. Last verified **2026-11-24**.
+Local checklist for the Terra devnet demo environment. Last verified **2026-12-15** (hosted Render + Pages + devnet, **14/14 PASS**).
 
 ## Quick run
 
@@ -18,7 +18,7 @@ Expected: all automated checks pass (`FAIL=0`). Requires `curl`; on-chain checks
 | API (Render) | https://terra-gscx.onrender.com |
 | API health | https://terra-gscx.onrender.com/health |
 | Supabase project | `qgtstweelyankeqftepx` |
-| Devnet RPC | Helius devnet (configured in Pages secret `VITE_TERRA_RPC_URL`; CLI smoke uses `https://api.devnet.solana.com` by default) |
+| Devnet RPC | Public `https://api.devnet.solana.com` in the Pages bundle and CLI smoke (Helius key is provisioned only for backend use where configured; never embed secrets in the public bundle) |
 | Dev wallet / deploy authority | `AK3LmJmQijTJbsqj1PGt1hfXtdHirhNZybhPrYeRPvs3` |
 | Registry program | `GaEDbktvpZ3qiqp4PmFgHwDSa6JsFfVjXFqNb2nTbage` |
 | Identity program | `HyjpaHY9yQg1KneLZGjpLDQfP9WV4LUEbNZcb7C4Vo6p` |
@@ -28,7 +28,7 @@ Expected: all automated checks pass (`FAIL=0`). Requires `curl`; on-chain checks
 | Check | Command / URL | Expected |
 |---|---|---|
 | API health | `curl -sS https://terra-gscx.onrender.com/health` | `{"status":"ok","database":"up",...}` |
-| Mirror audit | `curl -sS https://terra-gscx.onrender.com/api/v1/mirror/audit` | HTTP 200, JSON audit payload |
+| Mirror audit | `curl -sS https://terra-gscx.onrender.com/api/v1/mirror/audit` | HTTP 200, JSON audit payload (15 tables incl. identity mirrors) |
 | Parcels | `curl -sS https://terra-gscx.onrender.com/api/v1/parcels` | HTTP 200, JSON array |
 | Stories | `curl -sS https://terra-gscx.onrender.com/api/v1/stories` | HTTP 200, JSON array |
 | Providers | `curl -sS https://terra-gscx.onrender.com/api/v1/providers` | HTTP 200, JSON array |
@@ -39,18 +39,19 @@ Expected: all automated checks pass (`FAIL=0`). Requires `curl`; on-chain checks
 | Registry program | `solana program show GaEDbktvpZ3qiqp4PmFgHwDSa6JsFfVjXFqNb2nTbage --url devnet` | Program exists, executable |
 | Identity program | `solana program show HyjpaHY9yQg1KneLZGjpLDQfP9WV4LUEbNZcb7C4Vo6p --url devnet` | Program exists, executable |
 
-## Latest automated run (2026-11-24)
+## Latest automated run (2026-12-15)
 
-Result: **14/14 PASS, 0 FAIL, 0 SKIP** via `./scripts/devnet-smoke-test.sh`.
+Result: **14/14 PASS, 0 FAIL, 0 SKIP** via `./scripts/devnet-smoke-test.sh`
+against live Render API, live Pages, and devnet:
 
-- API `/health`: OK, DB up
-- Mirror audit/parcels/stories/providers/settlement assets: 200
-- Pages: 200
-- Frontend bundle contains configured API base, devnet RPC, registry program ID
-- Wallet: ~0.090390397 SOL
-- Registry/identity programs: deployed on devnet
+- API `/health`: 200, `{"database":"up","osm_loaded":false,"status":"ok"}`
+- Mirror audit (15 tables)/parcels/stories/providers/settlement assets: 200
+- New worker routes unauthenticated: 401 (`/api/v1/workers/reap-stale`, `/api/v1/assignments/demo-job/complete`)
+- Pages: 200; bundle contains hosted API base, devnet RPC, registry program ID; no `api-key`
+- Wallet: **45.254377885 SOL** on devnet
+- Registry/identity programs: deployed and SBPFv3-upgraded (2026-12-15)
 
-**Caveat:** bundle grep found `localhost`/`localhost:8080` strings in JS assets; manual inspection suggests at least some are benign cluster-detection/library literals, but verify no runtime fallback hits localhost before demo.
+**Note:** the smoke script prints a warning for benign `localhost` literals from third-party library defaults; `scripts/check-bundle.mjs` passes and the production bundle strips configured loopback API bases/keys. Inspect any new occurrence before publish.
 
 ## Manual browser-wallet MVP checklist (required)
 
@@ -71,7 +72,7 @@ These cannot be fully verified from CLI. Run on https://terra-xyz.github.io/terr
 
 - [ ] **CORS**: confirm Pages origin can call API from browser (no CORS error in console).
 - [ ] **Render cold start**: hit `/health` after idle period; confirm recovery < ~60s or UptimeRobot keeps warm.
-- [ ] **Evidence durability**: upload evidence, restart/redeploy Render (if safe), confirm evidence still resolves if S3 configured.
+- [ ] **Evidence durability**: configure S3-compatible storage first (Q-032), then upload evidence, restart/redeploy Render, confirm bytes survive.
 - [ ] **DB migrations/schema**: `mirror/audit` has no drift/unanchored unexpected rows after test actions.
 - [ ] **Write/read round trip**: create a small record through UI/API and confirm it appears in list endpoints.
 - [ ] **Wallet balance guard**: ensure demo wallet has enough SOL for all planned txs; top up via faucet if needed.
@@ -82,5 +83,5 @@ These cannot be fully verified from CLI. Run on https://terra-xyz.github.io/terr
 ## Known constraints
 
 - Full E2E requires a real browser wallet; CLI smoke only proves services/programs are reachable.
-- Dev wallet balance is low for extended demos; keep a faucet top-up plan.
+- Dev wallet held ~45.25 SOL at 2026-12-15; keep a faucet top-up plan for extended demos and separate authority keys.
 - Secrets exposed in chat must be rotated after demo (Helius key, any DB password shared in chat). Do not commit `.env` files.

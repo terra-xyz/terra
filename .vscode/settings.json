@@ -16,24 +16,5 @@
     // Rust formatting stays with cargo fmt (make / CI), not editor-on-save.
     "[rust]": {
         "editor.formatOnSave": false
-    },
-    "chat.tools.terminal.autoApprove": {
-        "cargo fmt": true,
-        "cargo test": true,
-        "npx eslint": true,
-        "cargo check": true,
-        "npm run dev": true,
-        "sha256sum": true,
-        "git remote": true,
-        "git add": true,
-        "git commit": true,
-        "git push": true,
-        "git ls-remote": true,
-        "gh": true,
-        "anchor": true,
-        "pnpm": true,
-        "rustfmt": true,
-        "exit": true,
-        "npm test": true
     }
 }

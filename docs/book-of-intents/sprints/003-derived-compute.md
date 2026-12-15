@@ -74,7 +74,7 @@
 ## Gaps found in this loop (2026-10-31 re-verification)
 
 1. **No request-signing client exists in the repo.** The live smoke scripts
-   live in `/tmp/opencode/` (ephemeral) and hand-roll Ed25519 signing. Every
+   live in `/tmp/` (ephemeral) and hand-roll Ed25519 signing. Every
    privileged endpoint is gated by `auth::SignedRequest`, which requires
    `Authorization: Signature <b64>`, `x-timestamp`, `x-body-hash` — but no
    shipped client produces those headers. Recorded as **R-016**.

@@ -82,7 +82,7 @@ terra-core/programs/terra_registry   on-chain program (instructions in lib.rs; m
 terra-core/programs/terra_identity   identity/succession/guardianship program
 terra-core/api                       Axum REST mirror + stories/geo/reconstruction routes; migrations/
 terra-core/geo-engine                road graph, sealed-reach Dijkstra, geometry digest
-terra-core/crates/terra-crypto       ADR-030 candidate: real ML-DSA-44/65/87 + SLH-DSA-SHA2-256s verify + ML-KEM-768 adapters, registry, terra.manifest.pq.v2 (not wired); CRYPTO_SUPPLY_CHAIN_REVIEW.md documents 54-package graph, audit gaps; sprint 064 records 40-byte Identity append + off-chain v2 envelopes + mainnet gate
+terra-core/crates/terra-crypto       ADR-030 candidate: real ML-DSA-44/65/87 + SLH-DSA-SHA2-256s + ML-KEM-768 adapters, algorithm registry, hybrid X25519MLKEM768 envelope (wired into API manifests/vaults and on-chain vault rotation); CRYPTO_SUPPLY_CHAIN_REVIEW.md documents 54-package graph, audit gaps; sprint 064 records 40-byte Identity append + off-chain v2 envelopes + mainnet gate
 terra-core/zk-membership             membership proofs crate (consumers: see Q-009)
 terra-web/                           React 19 + Vite + Cesium app (no Tailwind; hand-rolled CSS)
 docs/                                RFCs + VISION (historical); docs/book-of-intents/ = this Book
@@ -92,22 +92,25 @@ Gates (run before claiming green; machine is resource-constrained — sequential
 builds only, `CARGO_INCREMENTAL=0` for cargo):
 
 ```
-cd terra-web && pnpm exec tsc -b --noEmit && pnpm exec eslint . && pnpm build && pnpm exec vitest run
-CARGO_INCREMENTAL=0 cargo test -p terra-api
-cargo test -p terra-registry --lib
+cd terra-web && ./node_modules/.bin/tsc -b --noEmit && ./node_modules/.bin/eslint . && ./node_modules/.bin/vitest run && ./node_modules/.bin/tsc -b && ./node_modules/.bin/vite build && node scripts/postbuild.mjs && node scripts/check-bundle.mjs
+CARGO_INCREMENTAL=0 cargo test -p terra-api          # 344 baseline; DB cases need DATABASE_URL
+cargo test -p terra-registry --lib                    # 170 baseline
+cargo fmt --all -- --check && cargo clippy -- -D warnings   # Rust 1.100.1; keep local stable updated
 anchor build --skip-lint            # BPF suites load target/deploy/*.so and
-                                    # fail loudly on a stale/missing build
-cargo test -p terra-registry --test integration -- --test-threads=1   # 307 baseline
-cargo test -p terra-identity --test integration                       # 23 baseline
-cargo test -p terra-geo             # 45 + 1 ignored (2026-11-23)
+                                    # fail loudly on a stale/missing build (CI Solana 3.1.14 v0)
+cargo test -p terra-registry --test integration -- --test-threads=1   # 314 baseline
+cargo test -p terra-identity --test integration                       # 30 baseline
+cargo test -p terra-geo             # 45 + 1 ignored
 cargo test -p terra-zk-membership   # 6 baseline
-cargo test -p terra-crypto          # 33: 27 unit + 6 NIST ACVP KATs (ADR-030 candidate; ML-DSA, ML-KEM, SLH-DSA)
+cargo test -p terra-crypto          # 37 lib + 6 NIST ACVP KATs (+1 ignored)
 ```
 
-Local machine constraints (this dev box): ~1.6 GB free disk, 8 GB RAM, load
-~3. Prune `terra-core/target/debug/incremental` when disk < 1 GB; never run
-heavy builds in parallel. Vite :5173 and terra-api :8080 are the dev servers;
-Postgres via `PGPASSWORD=terra psql -h localhost -U terra -d terra_dev`.
+Local machine constraints (this dev box): limited disk headroom (check `df -h`
+before installs; prune `terra-core/target/debug/incremental` / run `make prune`
+when low; 8 GB RAM, load ~3). Never run heavy builds in parallel. Vite :5173
+and terra-api :8080 are the dev servers; Postgres is documented in the root
+README. Devnet deployment requires SBPFv3 (`./build.sh` uses `--arch v3`); CI
+still uses Solana 3.1.14 / SBPFv0 artifacts for the `solana-program-test` suites.
 
 ### Signed requests (privileged endpoints)
 

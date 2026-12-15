@@ -179,6 +179,6 @@ Executed 2026-12-10:
 - `cargo test -p terra-api --bins` → **288/288** passed (includes 6 privacy and
   5 PQ-root tests; the real SLH-DSA roundtrip is intentionally slow).
 - `cargo check -p terra-api --tests` → clean.
-- `pnpm test` → **143/143**.
+- `pnpm test` → **143/143** at sprint close (current baseline **154/154**).
 - `pnpm build` → PASS, including the lazy `PqPage` chunk.
 - Targeted ESLint on the new/changed frontend files → clean.

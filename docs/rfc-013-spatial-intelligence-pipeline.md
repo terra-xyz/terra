@@ -162,7 +162,7 @@ accounts are Phase E (see below).
   flips claim, non-validator reject, double-verify 6244, unverified sibling),
   `stage3_spatial_snapshot_lifecycle` (**new** — empty-history snapshot,
   cursor copies live index, later appends never rewrite earlier snapshots,
-  label > 64 bytes → 6246) — integration **307/307**
+  label > 64 bytes → 6246) — integration **307/307** at that sprint (current baseline 314/314)
 - IDL synced: **165 / 71 / 152 / 247** (`terra-web/src/idl/`)
 
 ## 9. Open questions (Phase B+)

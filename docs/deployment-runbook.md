@@ -4,6 +4,13 @@ This is the operational companion to Sprint D (`059-sprint-d-devnet-hosting.md`)
 and to `DEEP_AUDIT_REPORT.md`. It lists every credential-gated step so the
 founder can complete them in order.
 
+> **Status 2026-12-16:** programs are deployed/upgraded SBPFv3 on devnet,
+> Supabase is migrated through **0070**, Render API + Pages are live and
+> `scripts/devnet-smoke-test.sh` passes **14/14**. The remaining checklist is
+> provisioning (OSM graph, VRF key, S3-compatible durable store, always-on
+> maintenance + monitor, second authority key), browser-wallet E2E, and key
+> rotation (R-034).
+
 The code side is done: `deploy.sh` verifies deploy keypairs against
 `declare_id!`, and `preflight-devnet.sh` reports the rent estimate, balance and
 shortfall. Hosting is configured entirely through environment variables, never
@@ -31,8 +38,9 @@ committed secrets.
    AK3LmJmQijTJbsqj1PGt1hfXtdHirhNZybhPrYeRPvs3
    ```
 
-   The registry program is the large artifact (~3.4 MB); the preflight prints the
-   exact shortfall:
+   **Status:** funded and deployed 2026-12-15 (`AK3Lm...3` holds ~45.25 SOL
+   devnet at 2026-12-15). For reference, the preflight prints any future
+   shortfall; registry is the large artifact (~3.4 MB):
 
    ```bash
    cd terra-core
@@ -159,6 +167,15 @@ Create a Web Service from the repository:
 
 Render injects `PORT`; the API binds `HOST=0.0.0.0` and reads `PORT`.
 
+**Current hosted verification (2026-12-15):** `https://terra-gscx.onrender.com/health`
+returns 200 `{"database":"up","osm_loaded":false,"status":"ok"}`; `/api/v1/mirror/audit`
+returns 200 with 15 tables; `/evidence`, `/providers`, `/stories`, `/workers` return
+200; unauthenticated `POST /api/v1/workers/reap-stale` and
+`POST /api/v1/assignments/demo-job/complete` return 401. Browser smoke is
+`scripts/devnet-smoke-test.sh` (14/14 on 2026-12-15). The site exposes an
+explicit persisted **Live data / Demo data** switch; live mode never silently
+falls back to demo data.
+
 ### Environment variables
 
 Set these in the Render dashboard (see
@@ -243,7 +260,10 @@ pnpm install --frozen-lockfile
 pnpm build:check
 ```
 
-Deploy `terra-web/dist` to Pages (or Cloudflare Pages/Vercel). Ensure:
+Deploy `terra-web/dist` to Pages (or Cloudflare Pages/Vercel). The GitHub
+workflow builds on pushes to `dev` or `main` touching `terra-web/**` with
+`VITE_API_BASE=https://terra-gscx.onrender.com/api/v1` and public devnet RPC;
+run `pnpm build:check` before publishing. Ensure:
 
 - `CORS_ALLOWED_ORIGINS` on the API includes the exact Pages origin.
 - The Pages URL is HTTPS (wallet adapters require a secure context).
@@ -324,15 +344,20 @@ the debt: it can be honoured over another rail without changing the proof.
 
 ## 6. Go-live checklist
 
-Status as of 2026-11-24 (devnet demo environment):
+Status as of 2026-12-16:
 
-- [x] `./preflight-devnet.sh` reports `Preflight PASSED` (used during deploy; deployer `AK3Lm...3`)
-- [x] Both programs deployed; Explorer links recorded in sprint/deploy notes — registry `GaEDbktvpZ3qiqp4PmFgHwDSa6JsFfVjXFqNb2nTbage`, identity `HyjpaHY9yQg1KneLZGjpLDQfP9WV4LUEbNZcb7C4Vo6p`
-- [x] Migrations applied to managed PostGIS (Supabase `qgtstweelyankeqftepx`, through 0056)
-- [x] Render `/health` returns `{"status":"ok","database":"up"}`
-- [x] `CORS_ALLOWED_ORIGINS` matches the Pages origin (`https://terra-xyz.github.io`)
-- [ ] S3 bucket configured; evidence survives a Render restart (verify in Render env before demo)
-- [ ] UptimeRobot monitor green (verify monitor configured)
-- [ ] Pages bundle contains no `localhost` — **2026-11-24 smoke found `localhost` strings in JS bundle; inspect whether runtime fallback or benign literal before publishing as clean**
-- [ ] Wallet-signed devnet transaction visible from the public site (needs browser-wallet MVP pass)
-- [x] CI green on `dev` and `main` for latest code commit `1be63e8`; docs synced on `c087339`+
+- [x] `./preflight-devnet.sh` reported `Preflight PASSED`; deployer `AK3Lm...3` funded (~45.25 SOL devnet)
+- [x] Both programs deployed and upgraded to **SBPFv3** (2026-12-15): registry `GaEDbktvpZ3qiqp4PmFgHwDSa6JsFfVjXFqNb2nTbage`, identity `HyjpaHY9yQg1KneLZGjpLDQfP9WV4LUEbNZcb7C4Vo6p`; ProgramData dumps match local `.so`, `e_flags=3`
+- [x] Migrations applied to managed PostGIS (Supabase `qgtstweelyankeqftepx`, through **0070**)
+- [x] Render `/health` returns 200 `{"status":"ok","database":"up","osm_loaded":false}`; `/mirror/audit` 15 tables; read routes 200; worker routes 401
+- [x] `CORS_ALLOWED_ORIGINS` matches Pages origin (`https://terra-xyz.github.io`)
+- [x] Pages bundle verified (`49657771007` for merged `141e6ac`; live route strings present; no embedded `api-key`/credential)
+- [x] Hosted smoke **14/14** with live Render API + Pages + devnet (2026-12-15)
+- [ ] OSM graph loaded (`/health` → `osm_loaded:true`; `GET /geo/route` working) — Q-032
+- [ ] `VRF_ORACLE_PUBKEY` configured (fail-closed today: no challenges, `prove_replica` 503) — Q-032
+- [ ] S3-compatible bucket configured; evidence survives Render restart (credentials outstanding) — Q-032
+- [ ] Always-on maintenance/indexer loop + uptime monitor; epoch-close scheduler — Q-032
+- [ ] Second funded authority key with handoff plan — Q-032
+- [ ] Browser-wallet E2E: connect Phantom on live Pages, register parcel/evidence/verify/export proof/open dispute (needs browser-wallet pass)
+- [ ] Rotate exposed Helius RPC key (R-034)
+- [ ] CI green for latest `main`/`dev` commit after docs/Sprint 082 push; prior code run `49663347603` green

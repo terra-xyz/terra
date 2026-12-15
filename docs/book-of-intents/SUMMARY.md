@@ -9,10 +9,10 @@ Navigation only; never a state store. Current phase derives from evidence in
 - [TERRA_VISION.md](TERRA_VISION.md) — authoritative vision
 - [TERRA_PROTOCOL_DIRECTIVE.md](TERRA_PROTOCOL_DIRECTIVE.md) — long-term protocol architecture, Terra File `.terra` package & Rust-first SDK (`SPECIFIED ONLY`)
 - [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md) — evidence register
-- [REQUIREMENTS_TRACEABILITY.md](REQUIREMENTS_TRACEABILITY.md) — REQ-001…REQ-052
+- [REQUIREMENTS_TRACEABILITY.md](REQUIREMENTS_TRACEABILITY.md) — REQ-001…REQ-065
 - [ARCHITECTURAL_DECISIONS.md](ARCHITECTURAL_DECISIONS.md) — ADR-001…030
-- [OPEN_QUESTIONS.md](OPEN_QUESTIONS.md) — Q-001…Q-036
-- [RISK_REGISTER.md](RISK_REGISTER.md) — R-001…R-051
+- [OPEN_QUESTIONS.md](OPEN_QUESTIONS.md) — Q-001…Q-039
+- [RISK_REGISTER.md](RISK_REGISTER.md) — R-001…R-051 (register extended through R-051)
 - [RESEARCH_REFERENCES.md](RESEARCH_REFERENCES.md) — sources & dates
 - [CRYPTO_SUPPLY_CHAIN_REVIEW.md](CRYPTO_SUPPLY_CHAIN_REVIEW.md) — post-quantum crate supply-chain review with 54-package graph, licenses, audit findings and verdict
 - [sprints/064-sprint-pq-migration-idl.md](sprints/064-sprint-pq-migration-idl.md) — PQ migration/IDL plan: 40-byte Identity append, off-chain v2 envelopes, mainnet checklist, rollback, 1,232-byte packet limit math
@@ -22,8 +22,8 @@ Navigation only; never a state store. Current phase derives from evidence in
 
 ## RFCs
 
-- [rfc-015-spatial-component-package.md](../rfc-015-spatial-component-package.md) — Spatial Component Package schema & conformance (REQ-026, SPECIFIED ONLY)
-- [rfc-016-protocol-security-decentralization-privacy.md](../rfc-016-protocol-security-decentralization-privacy.md) — Protocol security, decentralization, privacy & censorship resilience (REQ-029…REQ-040, SPECIFIED ONLY)
+- [rfc-015-spatial-component-package.md](../rfc-015-spatial-component-package.md) — Spatial Component Package schema & conformance (REQ-026, IMPLEMENTED, NOT FULLY VERIFIED)
+- [rfc-016-protocol-security-decentralization-privacy.md](../rfc-016-protocol-security-decentralization-privacy.md) — Protocol security, decentralization, privacy & censorship resilience (REQ-029…REQ-040; on-chain core implemented + CI-tested, off-chain partial)
 
 
 ## Volumes
@@ -38,9 +38,9 @@ Navigation only; never a state store. Current phase derives from evidence in
 - [Chapter 8 — Institutional Identity](chapters/08-institutional-identity.md) — `SPECIFIED ONLY` (founder review flag, Q-003)
 - [Chapter 9 — External Read-Only Story Replay](chapters/09-external-replay.md) — `IMPLEMENTED AND VERIFIED` (REQ-018)
 - [Chapter 10 — Derived Compute, Request Authenticity, AI Provenance](chapters/10-derived-compute-and-provenance.md) — `IMPLEMENTED AND VERIFIED` (REQ-019/024, R-016/R-017)
-- [Chapter 11 — Distributed Spatial Reconstruction and Assembly](chapters/11-distributed-spatial-reconstruction-and-assembly.md) — `IMPLEMENTED, NOT FULLY VERIFIED` (RFC-015 validator + `components`/`assemblies` routers; gated on B6)
-- [Chapter 12 — World Runtime and Synchronized Spatial Rendering](chapters/12-world-runtime-and-synchronized-rendering.md) — `IMPLEMENTED, NOT FULLY VERIFIED` (`manifests`/`runtime` routers + quadtree/signed-manifest library + cell/cover/verify/signed-store API + frontend `runtime.ts`; data-plane storage, scene wiring and B6 still outstanding)
-- [Chapter 13 — Global Spatial Data Delivery and Progressive Visualization](chapters/13-global-spatial-data-delivery-and-progressive-visualization.md) — `IMPLEMENTED, NOT FULLY VERIFIED` (LOD 0–4, provider discovery + fallback, progressive tier loading, quadtree discovery cells + API endpoints; tiling/culling/scene wiring and B6 still outstanding)
+- [Chapter 11 — Distributed Spatial Reconstruction and Assembly](chapters/11-distributed-spatial-reconstruction-and-assembly.md) — `IMPLEMENTED, NOT FULLY VERIFIED` (RFC-015 validator + `components`/`assemblies` routers; hosted devnet live, browser-wallet/Q-032 verification pending)
+- [Chapter 12 — World Runtime and Synchronized Spatial Rendering](chapters/12-world-runtime-and-synchronized-rendering.md) — `IMPLEMENTED, NOT FULLY VERIFIED` (`manifests`/`runtime` routers + quadtree/signed-manifest library + cell/cover/verify/signed-store API + frontend `runtime.ts`; data-plane storage + scene wiring present; hosted live, browser-wallet/Q-032 verification pending)
+- [Chapter 13 — Global Spatial Data Delivery and Progressive Visualization](chapters/13-global-spatial-data-delivery-and-progressive-visualization.md) — `IMPLEMENTED, NOT FULLY VERIFIED` (LOD 0–4, provider discovery + fallback, progressive tier loading, quadtree discovery cells + API endpoints, culling/scene wiring; hosted devnet live, browser-wallet/Q-032 verification pending)
 - [Chapter 14 — Implementation Preparation](chapters/14-implementation-preparation.md) — code-area mapping for REQ-020…REQ-028, dependency order, what not to build yet (`IMPLEMENTED, NOT FULLY VERIFIED` for REQ-026/027/028; `SPECIFIED ONLY` for REQ-020/021/022)
 - [Chapter 15 — First End-to-End Implementation Prototype](chapters/15-first-end-to-end-implementation-prototype.md) — one parcel, one building, five components, two workers, manifest → assembly → runtime → progressive render (`SPECIFIED ONLY`)
 
@@ -122,3 +122,20 @@ Stage 3.
 - [sprints/060-sprint-e-routing-economics.md](sprints/060-sprint-e-routing-economics.md) — planned: staging bond, reputation throughput, candidate discovery, VRF ADR
 - [sprints/061-sprint-f-evidence-durability.md](sprints/061-sprint-f-evidence-durability.md) — planned: S3/pinning, quarantine, retention, PoP, ≥2 replicas
 - [sprints/062-sprint-g-ratified-vision.md](sprints/062-sprint-g-ratified-vision.md) — planned: ratified institutional/residency/lien features + real reconstruction hash
+- [sprints/063-sprint-q033-q035.md](sprints/063-sprint-q033-q035.md) — Q-033(b)/Q-035(a) generic chain mirrors + content-addressed geometry artifacts
+- [sprints/066-quantum-hardening-fixes.md](sprints/066-quantum-hardening-fixes.md) — quantum hardening fixes
+- [sprints/067-validator-audit-fixes.md](sprints/067-validator-audit-fixes.md) — validator-audit fixes
+- [sprints/068-pq-phase1-signing-and-manifest-routes.md](sprints/068-pq-phase1-signing-and-manifest-routes.md) — PQ Phase 1 publisher signing + manifest routes
+- [sprints/069-pq-phase2-timelocked-rotation.md](sprints/069-pq-phase2-timelocked-rotation.md) — PQ Phase 2 timelocked rotation + identity mirror
+- [sprints/071-pq-phase4-confidentiality.md](sprints/071-pq-phase4-confidentiality.md) — hybrid X25519MLKEM768 confidentiality envelope
+- [sprints/072-institutional-signing-quantum.md](sprints/072-institutional-signing-quantum.md) — institutional signing + Option B root checkpoints
+- [sprints/073-institutional-identity-chain-mirror.md](sprints/073-institutional-identity-chain-mirror.md) — institutional identity/signature chain mirrors
+- [sprints/074-frontend-lint-debt-cleanup.md](sprints/074-frontend-lint-debt-cleanup.md) — frontend ESLint gate
+- [sprints/075-identity-accounts-chain-mirror.md](sprints/075-identity-accounts-chain-mirror.md) — identity, PQ rotation, succession mirrors
+- [sprints/076-evidence-verification-and-worker-guard.md](sprints/076-evidence-verification-and-worker-guard.md) — evidence verification + worker guard
+- [sprints/077-wallet-signed-worker-routes.md](sprints/077-wallet-signed-worker-routes.md) — wallet-signed worker routes
+- [sprints/078-evidence-intake-hardening.md](sprints/078-evidence-intake-hardening.md) — evidence intake hardening
+- [sprints/079-evidence-verification-ui.md](sprints/079-evidence-verification-ui.md) — evidence verification UI
+- [sprints/080-online-demo-rollout.md](sprints/080-online-demo-rollout.md) — hosted migrations, SBPFv3 upgrades, Pages verification
+- [sprints/081-main-merge-ci-clippy-fix-render-recovery.md](sprints/081-main-merge-ci-clippy-fix-render-recovery.md) — main merge, Rust 1.100 Clippy repair, hosted Render recovery
+- [sprints/082-live-demo-data-mode-and-map-performance.md](sprints/082-live-demo-data-mode-and-map-performance.md) — explicit Live/Demo data mode, map render-on-demand performance, docs/workspace truth sync

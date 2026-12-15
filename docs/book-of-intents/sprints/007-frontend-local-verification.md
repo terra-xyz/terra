@@ -34,7 +34,7 @@ errors, no failed requests.
 ## Loop
 
 - Frontend is demoable locally with no funding. Screenshots kept in
-  `/tmp/opencode/*.png` (ephemeral, not committed).
+  `/tmp/*.png` (ephemeral, not committed).
 - Book updated: CURRENT.md next-up reordered (product work first, funding
   last); ROADMAP Stage 2 sequencing note; CHANGELOG entry.
 - Stage 2 remains available whenever the founder funds the deployer wallet;

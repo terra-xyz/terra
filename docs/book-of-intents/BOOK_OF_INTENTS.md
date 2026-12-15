@@ -7,8 +7,8 @@ agent or human to continue the project without the founder repeating
 instructions.
 
 **Audit basis:** repository state at commit `f86ddd6` (dev),
-re-verified 2026-12-10 (API 277/277, geo-engine 45 passed +1 ignored, vitest
-143/143, tsc clean, build + bundle PASS; BPF count re-confirmed in source:
+re-verified 2026-12-16 (API 344/344 with Postgres, geo-engine 45 passed +1 ignored,
+vitest 154/154, tsc/eslint clean, build + bundle PASS, CI run `49663347603` green; BPF count re-confirmed in source:
 312 `#[tokio::test]` in `tests/integration.rs`; CI run `41474466105` green;
 ZK E2E prover→verifier added).
 
@@ -74,9 +74,9 @@ Never inflate a status. When evidence is unavailable, say so.
 - [chapters/08-institutional-identity.md](chapters/08-institutional-identity.md) — `SPECIFIED ONLY` (founder review flag, Q-003)
 - [chapters/09-external-replay.md](chapters/09-external-replay.md) — verified (REQ-018)
 - [chapters/10-derived-compute-and-provenance.md](chapters/10-derived-compute-and-provenance.md) — verified (REQ-019/024, R-016/R-017)
-- [chapters/11-distributed-spatial-reconstruction-and-assembly.md](chapters/11-distributed-spatial-reconstruction-and-assembly.md) — `IMPLEMENTED, NOT FULLY VERIFIED` (RFC-015 component package validator + `components`/`assemblies` routers + migrations 0035/0038/0041; gated on B6 devnet funding)
-- [chapters/12-world-runtime-and-synchronized-rendering.md](chapters/12-world-runtime-and-synchronized-rendering.md) — `IMPLEMENTED, NOT FULLY VERIFIED` (`manifests`/`runtime` routers + migrations 0036/0039/0043 + frontend `runtime.ts`; gated on B6)
-- [chapters/13-global-spatial-data-delivery-and-progressive-visualization.md](chapters/13-global-spatial-data-delivery-and-progressive-visualization.md) — `IMPLEMENTED, NOT FULLY VERIFIED` (LOD 0–4, provider discovery + fallback, progressive tier loading via `lod.ts`/`perfTier.ts`; gated on B6)
+- [chapters/11-distributed-spatial-reconstruction-and-assembly.md](chapters/11-distributed-spatial-reconstruction-and-assembly.md) — `IMPLEMENTED, NOT FULLY VERIFIED` (RFC-015 component package validator + `components`/`assemblies` routers + migrations 0035/0038/0041; hosted devnet live, browser-wallet/Q-032 pending)
+- [chapters/12-world-runtime-and-synchronized-rendering.md](chapters/12-world-runtime-and-synchronized-rendering.md) — `IMPLEMENTED, NOT FULLY VERIFIED` (`manifests`/`runtime` routers + migrations 0036/0039/0043 + frontend `runtime.ts`; hosted devnet live, browser-wallet/Q-032 pending)
+- [chapters/13-global-spatial-data-delivery-and-progressive-visualization.md](chapters/13-global-spatial-data-delivery-and-progressive-visualization.md) — `IMPLEMENTED, NOT FULLY VERIFIED` (LOD 0–4, provider discovery + fallback, progressive tier loading via `lod.ts`/`perfTier.ts`; hosted devnet live, browser-wallet/Q-032 pending)
 - [chapters/14-implementation-preparation.md](chapters/14-implementation-preparation.md) — code-area mapping for REQ-020…REQ-028, dependency order, what not to build yet (`IMPLEMENTED, NOT FULLY VERIFIED` for REQ-026/027/028; `SPECIFIED ONLY` for REQ-020/021/022)
 - [chapters/15-first-end-to-end-implementation-prototype.md](chapters/15-first-end-to-end-implementation-prototype.md) — First end-to-end prototype: one parcel, one building, five components, two workers, manifest → assembly → runtime → progressive render (`SPECIFIED ONLY`)
 
@@ -133,10 +133,10 @@ Never inflate a status. When evidence is unavailable, say so.
 - [sprints/035-signed-manifest-persistence.md](sprints/035-signed-manifest-persistence.md) — signed manifest envelopes persist and retrieve by content address; API is not a signer (ADR-021).
 - [sprints/036-signed-manifest-discovery.md](sprints/036-signed-manifest-discovery.md) — `GET /manifests/signed` discovers stored envelopes by region and exact quadtree cell; 143 API tests.
 - [sprints/066-quantum-hardening-fixes.md](sprints/066-quantum-hardening-fixes.md) — auth replay flake lock, PQ checkpoint rate limit, real ML-KEM vault encryption with domain-separated nonce, `u128` reputation, `zeroize` on ml-dsa/slh-dsa (2026-12-11). Later sprint notes (037–065) exist in `sprints/` but predate this index catch-up.
-- [sprints/067-validator-audit-fixes.md](sprints/067-validator-audit-fixes.md) — conditional rights stored on-chain, escrow vault drain, treasury guard, appealable slashing, same-country validator nomination, IDL resync (2026-12-11, uncommitted).
-- [sprints/068-pq-phase1-signing-and-manifest-routes.md](sprints/068-pq-phase1-signing-and-manifest-routes.md) — terra-crypto ML-DSA/SLH-DSA sign-from-seed publisher helpers; API `POST/GET /manifests/signed/pq` on migration 0062 (2026-12-11, uncommitted).
-- [sprints/069-pq-phase2-timelocked-rotation.md](sprints/069-pq-phase2-timelocked-rotation.md) — ADR-030 Phase 2: timelocked `PqRotation` trio + `migrate_identity_pq`, identity PQ mirror (migration 0065, applied), `verified_at` pinning; API serial 300/300 (2026-12-12, uncommitted).
-- [sprints/071-pq-phase4-confidentiality.md](sprints/071-pq-phase4-confidentiality.md) — ADR-030 Phase 4: `X25519MLKEM768 → HKDF-SHA256 → AES-256-GCM-SIV` vault/evidence envelope, algorithm id 8, vault rotation upgrade (migration 0066, unapplied), conditional HSTS; API 306/306, crypto 37+6, registry 170 (2026-12-14, uncommitted).
+- [sprints/067-validator-audit-fixes.md](sprints/067-validator-audit-fixes.md) — conditional rights stored on-chain, escrow vault drain, treasury guard, appealable slashing, same-country validator nomination, IDL resync (2026-12-11; committed later; deployed via Sprint 080).
+- [sprints/068-pq-phase1-signing-and-manifest-routes.md](sprints/068-pq-phase1-signing-and-manifest-routes.md) — terra-crypto ML-DSA/SLH-DSA sign-from-seed publisher helpers; API `POST/GET /manifests/signed/pq` on migration 0062 (2026-12-11; committed later; deployed via Sprint 080).
+- [sprints/069-pq-phase2-timelocked-rotation.md](sprints/069-pq-phase2-timelocked-rotation.md) — ADR-030 Phase 2: timelocked `PqRotation` trio + `migrate_identity_pq`, identity PQ mirror (migration 0065, applied), `verified_at` pinning; API serial 300/300 (2026-12-12; committed and deployed via Sprint 080).
+- [sprints/071-pq-phase4-confidentiality.md](sprints/071-pq-phase4-confidentiality.md) — ADR-030 Phase 4: `X25519MLKEM768 → HKDF-SHA256 → AES-256-GCM-SIV` vault/evidence envelope, algorithm id 8, vault rotation upgrade (migration 0066, applied 2026-12-15), conditional HSTS; API 306/306, crypto 37+6, registry 170 (2026-12-14; committed and deployed via Sprint 080).
 - [sprints/072-institutional-signing-quantum.md](sprints/072-institutional-signing-quantum.md) — institutional multi-signature + ML-DSA member signatures; Option B dual root checkpoints
 - [sprints/073-institutional-identity-chain-mirror.md](sprints/073-institutional-identity-chain-mirror.md) — typed chain mirrors for `InstitutionalIdentity` / `InstitutionalSignature`, fail-closed reads, `/mirror/audit` coverage (migration 0069, API 321/321 with local DB).
 - [sprints/074-frontend-lint-debt-cleanup.md](sprints/074-frontend-lint-debt-cleanup.md) — cleared all frontend ESLint debt and added `pnpm lint` to CI (vitest 143/143, build:check green).
@@ -145,7 +145,9 @@ Never inflate a status. When evidence is unavailable, say so.
 - [sprints/077-wallet-signed-worker-routes.md](sprints/077-wallet-signed-worker-routes.md) — wallet-signed worker mutations, canonical worker/assignment route mounts, canonical `/api/v1/...` signed paths in frontend (API 337/337, vitest 147/147).
 - [sprints/078-evidence-intake-hardening.md](sprints/078-evidence-intake-hardening.md) — magic-byte MIME sniffing, image pixel/dimension limits, ZIP/GZIP expansion limits wired into quarantined evidence intake (API 344/344 with local DB).
 - [sprints/079-evidence-verification-ui.md](sprints/079-evidence-verification-ui.md) — evidence verification/quarantine UI surface, detail client and console endpoint (vitest 150/150).
-- [sprints/080-online-demo-rollout.md](sprints/080-online-demo-rollout.md) — hosted Supabase 0066–0070 applied, SBPFv3 devnet upgrades (both programs), Pages bundle verified, smoke/build/runbook tooling updated; Render API redeploy still pending.
+- [sprints/080-online-demo-rollout.md](sprints/080-online-demo-rollout.md) — hosted Supabase 0066–0070 applied, SBPFv3 devnet upgrades (both programs), Pages bundle verified, smoke/build/runbook tooling updated; Render API recovered and verified in Sprint 081; smoke 14/14.
+- [sprints/081-main-merge-ci-clippy-fix-render-recovery.md](sprints/081-main-merge-ci-clippy-fix-render-recovery.md) — main merge preserving routes/CSS/Pages trigger, Rust 1.100 Clippy fix, hosted Render recovery; CI run `49663347603` green.
+- [sprints/082-live-demo-data-mode-and-map-performance.md](sprints/082-live-demo-data-mode-and-map-performance.md) — explicit persisted Live/Demo data mode, Cesium render-on-demand performance fix, IDL JSON sync, workspace cleanup + documentation truth sync.
 
 ## Planned volumes (not yet written; see ROADMAP Stage 3–4)
 
@@ -162,63 +164,28 @@ chapters (02, 06, 08, 15) are founder-review-gated research specifications.
 
 ## Executive summary
 
-**What does Terra already have?**
-- On-chain: parcel registry + transfer (RRR rights-as-PDA), vault shard protocol, escrow settlement, dispute lifecycle, staking/slashing, validator registry + profiles + reputation, verification sessions/claims/attestations, evidence manifests, **ZK ownership proofs (Groth16, end-to-end prover→verifier proven locally; trusted-setup ceremony dev-only)**, time-bound credentials, cross-border identity, world registry (249 ISO codes), spatial assets + versioned geometry + spatial snapshots, 3D model registration, subdivision/amalgamation/succession/forfeiture, identity program (bind/succession/guardianship). All `IMPLEMENTED AND VERIFIED` (A1–A21), **312 BPF tests**, local-only (never on devnet).
-- Backend API: ~26 routers including reconstruction, derived compute, stories (replay/GeoJSON/schema), spatial, geo, evidence, ZK, tx. `IMPLEMENTED AND VERIFIED` (B1–B5, B8–B13), API 277/277. Derived compute dedup cache (`processing_key` UNIQUE, recursive-CTE invalidation) is a cache, not a fact. Privileged endpoints fail-closed on Ed25519 signature (R-016/R-017 fixed). AI provenance fields on geometry drafts (REQ-024/R-014).
-- Post-quantum / privacy (partial): ML-DSA-65 request auth can replace Ed25519 on privileged mirror writes; SLH-DSA-SHA2-256s root checkpoints are verified off-chain (`/pq/root/*`, migration 0064) with only the 32-byte keyset root and digest published; on-chain `PrivacyState` is mirrored and enforced on component reads, with expiring audited local safety measures (`/privacy/*`). See `docs/rfc-016-phase3-offchain-enforcement.md`.
-- Frontend also exposes `/pq` for root status, checkpoints, keyset-root calculation and privacy-state lookup.
-- Geo-engine: sealed-road reachability (Dijkstra), canonical geometry digest `terra-geom-v2` (v1 removed Sprint 053), OSM road-graph structures (partial — no server-side route), nearest-roads/pois/buildings/stats. C1 verified, C2 verified, C3 partial.
-- Frontend: Cesium globe + Leaflet fallback, story engine (timeline/roads/demo/export), video export, road-graph navigation client-side, i18n, LOD_LEVELS (8 levels), terrain loading with retry, bundle discipline gate. D1–D11 verified, vitest 143/143.
+**What Terra has today (verified 2026-12-16):**
+- **On-chain:** `terra_registry` + `terra_identity` implement parcel registry, RRR rights, vaults (incl. hybrid PQ envelope rotation), escrow, disputes, staking/slashing, validator registry/profiles/reputation, verification sessions/claims/attestations, evidence manifests, Groth16 ZK ownership proofs, time-bound credentials/rights, cross-border identity, world registry, spatial assets/versioned geometry/3D models/snapshots, subdivision/amalgamation/succession/forfeiture, identity/succession/guardianship, institutional signing + PQ rotation, RFC-016 privacy/security PDAs, and `PqRootAnchor`. Both programs are deployed on devnet and upgraded **SBPFv3** (2026-12-15); IDLs are synced (registry 181/84/169/278, identity 20/5/18/43). CI run `49663347603` is green (registry BPF **314**, identity BPF **30**, Localnet Lifecycle E2E).
+- **Hosted services:** Render API <https://terra-gscx.onrender.com> serves current code (`/health` 200 DB up, `/mirror/audit` 15 tables, read routes 200, worker routes 401), Pages <https://terra-xyz.github.io/terra/> serves the merged frontend, Supabase `qgtstweelyankeqftepx` is migrated through **0070**, and hosted smoke is **14/14**. Live/Demo data mode is explicit and persisted (Sprint 082).
+- **Backend API:** 38 route modules including mirror/account indexers, evidence intake/quarantine/verification, worker auth, stories replay/GeoJSON/schema, spatial/geo, ZK, settlement, PQ manifests, and derived compute. API baseline **344/344** with Postgres; privileged endpoints verify Ed25519/PQ signatures and fail closed.
+- **Crypto/privacy:** real ML-DSA/ML-KEM/SLH-DSA adapters + hybrid `X25519MLKEM768 → HKDF-SHA256 → AES-256-GCM-SIV` envelope (**37 lib + 6 ACVP**, +1 ignored); PQ manifests/institutional signatures/dual root checkpoints wired off-chain; `PrivacyState` mirrored and enforced on component reads with expiring audited local measures; route-by-route, not yet global middleware. Independent crypto audit and Q-037 custody remain open.
+- **Geo-engine:** sealed-road reachability (Dijkstra), canonical geometry digest `terra-geom-v2`, OSM road graph/parquet ingestion, server-side `/geo/route` code; **hosted `/health` currently reports `osm_loaded:false`** so OSM-backed routes are unavailable until Q-032 provisioning.
+- **Frontend:** React 19 + Vite with Cesium globe (Leaflet/Three fallbacks), explicit **Live data / Demo data** switch, progressive LOD/tier caps, Cesium request-on-demand render fix, story engine, `/lab`, `/demo`, `/mvp`, `/verify`, `/transactions`, `/portfolio`, `/worker`, `/pq`, `/parcels-map`, `/disputes`, `/escrow-flow`, `/zk-identity`, i18n (en/fr/ru/zh), hand-rolled CSS, bundle discipline gate; vitest **154/154**, bundle PASS.
 
-**What is currently missing?**
-- World Representation Manifest / central coordination object (REQ-027).
-- Spatial Component Package schema + conformance test (REQ-026).
-- Assembly system connecting independently produced components into one building (REQ-026).
-- Distributed runtime: spatial index, manifest resolver, provider discovery/fallback, scene graph, progressive streaming, cache invalidation (REQ-027/028).
-- Provider discovery and storage-node fallback (no central geometry repository).
-- 3D geometry digest `terra-geom-v2` — **integrated** (Sprint 025, 2026-11-02,
-  ADR-016 resolved): `geo-engine/src/canonical3d.rs`, consumed by the RFC-015
-  conformance validator. `terra-geom-v1` was removed in Sprint 053; existing
-  2D parcel hashes remain historical values only.
-- Reconstruction marketplace: task manifests, offers/bids, scheduling, escrow, settlement (task_economics applies to verification tasks only).
-- Coverage investment program, jurisdictional profiles.
-- On-chain institutional identity (`register_institutional_identity`), residency credential, lien encumbrance (all `SPECIFIED ONLY`, founder-gated).
-- Privacy enforcement is route-by-route, not a global middleware; storage-provider notification, automatic object deletion/cache invalidation, and full route coverage remain missing.
-- SLH-DSA signing/ceremony and on-chain publication of the PQ keyset root remain founder-gated; the API is verify-only.
+**What is still missing / founder-gated:**
+- **Q-032 hosted provisioning:** OSM PBF loaded (`osm_loaded:true`), durable evidence object store with ≥2 independent replicas, `VRF_ORACLE_PUBKEY` (fail-closed without it), always-on maintenance/indexer/monitor, epoch-close scheduler, ≥2 funded authority keys with handoff.
+- **Browser-wallet E2E** ("stranger on devnet"): connect Phantom on the live site, register parcel, upload evidence, pay/verify, see quorum-verified geometry through the indexer, export proof, open a dispute.
+- **Founder/security gates:** external protocol + ZK circuit audit and production Groth16 MPC ceremony (Q-009), RFC-005 staking governance reconfirm, bounded pause + multisig upgrade authority, Q-039 PQ member-key rotation, Q-003/Q-004/Q-005/Q-037 decisions, mainnet gate Q-006.
+- **Partial layers:** privacy enforcement is not global middleware; storage-provider notification/cache invalidation incomplete; reconstruction marketplace/coverage investment economics remain spec-only; institutional credential semantics/residency/lien chapters remain `SPECIFIED ONLY`; external audit/fuzzing/time-warp CI open; exposed Helius key must be rotated (R-034).
+- **Truth constraints:** `terra-geom-v2` is the only canonical 3D digest; on-chain stores only 32-byte PQ commitments (full PQ signatures verified off-chain); a registered `ThreeDModel` or globe render is not a verified physical object or a distributed synchronized runtime; task economics applies to verification tasks, not reconstruction; protocol records are claims/evidence, never legal title (R-005).
 
-**What is incorrectly described or implemented?**
-- `terra-geom-v2`/`canonical3d.rs` is the only canonical digest (ADR-016, Sprint 025; `terra-geom-v1` removed Sprint 053). Do not treat historical v1 values as the 3D component digest.
-- `ThreeDModel` registration ≠ verified physical object; `GeometryDraft` ≠ complete 3D representation; anchor_prep builds a transaction but never executed on devnet.
-- `task_economics.rs` reward/escrow applies to verification tasks, not reconstruction; it is not a reconstruction marketplace.
-- A registered model reference on-chain is not a reconstruction engine; a Cesium globe displaying a model is not a distributed synchronized rendering runtime.
-- Terra does **not** verify ML-DSA/SLH-DSA signatures on-chain. Only 32-byte `pq_keyset_root`/`pq_keyset_epoch` commitments can be stored; full PQ keys and the 29,792-byte SLH-DSA signature are verified off-chain.
-- The privacy page/API mirrors on-chain decisions; it is not itself a privacy court or decision authority.
+**How spatial objects become one coordinated world (target design):** World Representation Manifests are versioned, signed reference envelopes (object IDs, component versions, spatial extents, dependencies, storage references, LOD/validation state) backed by independent content-addressed component storage. The runtime discovers quadtree cells, resolves manifests with provider fallback, verifies content digests, applies transforms, culls with frustum/SSE LOD, and renders progressively. Current implementation covers the manifest/verification/persistence/discovery APIs, component artifact storage, client runtime/culling, and provider replication auditing; hosted multi-provider retrieval and 3D Tiles tiling remain partial/unverified.
 
-**How will independently stored spatial objects become one synchronized world representation?**
-Via the World Representation Manifest (Chapter 12): a logical, versioned reference structure storing object IDs, current component versions, assembly versions, spatial extents, dependencies, storage references, LODs, and validation states — references and relationships, not geometry. Components stay on independent storage providers; the runtime resolves versions, discovers providers, fetches only needed components, verifies digests, transforms coordinates, assembles a scene graph, and renders. Immutable versions + explicit manifest transitions keep clients on a consistent assembly until they safely transition. The `terra-geo` library now implements the artifact contract (ADR-020): SHA-256 content addresses, Ed25519 signatures, and quadtree discovery cells. The API still has to serve and persist those envelopes.
+**How workers and economics fit:** Workers are engine-agnostic producers of Spatial Component Packages; assembly coordinates independent components with control points/transform validation. Three economic mechanisms stay separate: payment for accepted work (task escrow/rewards), optional coverage investment, and staking/collateral for performance guarantees. No token or fee-yield without Q-005.
 
-**How will runtime discovery, lazy loading and progressive visualization work?**
-The runtime queries a hierarchical spatial index (not local filtering) for visible partitions. ADR-020 selects a deterministic quadtree over EPSG:4326 for control-plane discovery (`q/level/x/y` cells in `geo-engine/src/spatial_index.rs`); S2/H3 can later serve visualization tiles without rewriting manifest references. The runtime then resolves component versions via the manifest, discovers providers (latency, authorization, cost, reliability — not just proximity), checks local/shared caches, fetches missing components with range requests, verifies digests, applies local→global transforms, and assembles the scene graph. Loading is hierarchical: L0 globe → L1 region → L2 city → L3 parcel/building → L4 interior, driven by camera distance, screen-space error, visibility, LOD, network, and device capability. Rendering begins with parcel/terrain/footprint and replaces previews with higher-detail assets; every visual carries a status label (imported/observed/surveyed/reconstructed/inferred/validated/legally recognized).
+**What should be built first:** Q-032 hosted provisioning + browser-wallet E2E on the already deployed devnet/hosted stack, then external audits/ceremony and remaining vision-stage product layers (reconstruction pipeline, legal 3D/air-rights, country config) subject to Q-003/Q-004/Q-005/Q-006.
 
-**How will reconstruction engines and workers communicate?**
-Workers are engine-agnostic: each produces a Spatial Component Package (RFC-015 schema) with component ID, physical entity ID, relationships, geometry artifact, format/digest algorithm version, CRS, elevation reference, transform, bounding volume, resolution/LOD, evidence refs, engine identity/version, provenance, accuracy/uncertainty, validation state, version lineage. Packages go to a component registry; an assembly system registers/aligns them (control points, shared anchors, overlap, feature correspondences, local↔global transforms, residual errors) and connects accepted components into assemblies. Workers do not share an engine or machine; Terra depends on none.
-
-**How will the financial system pay for work and encourage global spatial coverage?**
-Three distinct mechanisms, never conflated: (1) payment for completed reconstruction work (task escrow → acceptance → settlement; payment never guarantees verification); (2) coverage investment — optional contributions (money/compute/storage/bandwidth/capture) toward a geographic coverage objective, with attribution and bounded, revocable revenue allocation; (3) staking/collateral — provider locks funds as a performance guarantee, slashed on verified failure, never proof of reconstruction accuracy. Existing `task_economics.rs` primitives (FeePolicy, CoverageIncentive, ResourceQuote, TaskEscrow, RewardAllocation) are verification-task primitives; reconstruction needs new task types and accounting. No speculative Terra token; no hardcoded revenue splits; no automatic property rights from compute/funding (Principle 14). Securities/crowdfunding/custody/tax research (Q-005) required before any investment product.
-
-**What should be built first?**
-Stage 1 is complete (constitution, derived compute, external replay, verification refresh, auth fix, AI provenance, bundle gate). Stage 2 (devnet) — Q-001 decision proposed: three tracks in parallel (local validator/Surfpool smoke $0; faucet rotation ~17.1 devnet SOL; shrink rent). Founder approves the exit definition: A1–A21 green on localnet/Surfpool AND registry deployed to devnet with wallet signing verified. Once satisfied: devnet smoke (register parcel → rights → geometry version → 3D model → snapshot → escrow → dispute → slash dry-run). Then Stage 4 implementation: institutional identity (REQ-020), residency credential (REQ-021), lien encumbrance (REQ-022), and the distributed reconstruction/runtime architecture (REQ-026/027/028) per Chapters 11–13 — after Q-003/Q-004/Q-005 decisions are ratified.
-
-**What should not be built yet?**
-- Fractional investment (REQ-023) — hard-gated on Q-005 securities research; no code before written legal research.
-- A speculative Terra token as a prerequisite.
-- Mainnet (Stage 5) — founder decision only (Q-006), after devnet soak, adversarial slashing simulation, external security review, mirror audit tooling.
-- `terra-geom-v2` — **integrated** (ADR-016 resolved, Sprint 025, 2026-11-02):
-  production 3D digest path in `geo-engine/src/canonical3d.rs`, consumed by the
-  RFC-015 conformance validator. `terra-geom-v1` was removed in Sprint 053;
-  existing 2D parcel hashes remain historical values only.
-- A reconstruction marketplace before task_economics primitives are extended to reconstruction task types.
-- Any feature that blurs protocol results with legal title/ownership (RISK R-005).
+**What should not be built yet:** fractional investment/securities products (Q-005), a speculative Terra token, mainnet deployment (Q-006 founder-only), reconstruction marketplace before task-type economics are extended, or any feature blurring protocol records with legal title.
 
 ---
 

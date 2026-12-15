@@ -619,7 +619,7 @@ chain-only branch of `upsert_parcel`), migrations `0061_parcel_geometry_artifact
 (applied to Supabase), DB tests `parcel_geometry_artifact_mirror_writes_transaction_provenance`
 and `chain_only_parcel_materializes_from_verified_artifact`. Gates: full API suite
 **272/272**, registry lib tests **167/167**, `cargo fmt --check`,
-`cargo clippy -- -D warnings`, frontend `tsc -b` + vitest **143/143** +
+`cargo clippy -- -D warnings`, frontend `tsc -b` + vitest **154/154** (current baseline) +
 `build:check` PASS. RISK R-044/R-048; REQ-061; Q-035 closed. The checked-in IDL
 now has 180 instructions / 83 accounts; BPF integration and localnet execution
 are CI-authoritative (no AVX locally).
@@ -809,7 +809,7 @@ additive; none replaces a working path.
      and conditional HSTS. Verified by crypto unit tests, DB-backed vault
      create/rotation tests on a throwaway Postgres with migrations
      `0001`–`0066`, and a targeted BPF rotation-upgrade test. Not deployed;
-     migration 0066 is unapplied on Supabase, PQ TLS is an edge configuration
+     migration 0066 is applied on Supabase (2026-12-15) and the hosted Render API is live (smoke 14/14); PQ TLS is an edge configuration
      item, and pre-existing ciphertext remains classical until rotated.
      Evidence: `sprints/071-pq-phase4-confidentiality.md`.
 

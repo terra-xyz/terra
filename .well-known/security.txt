@@ -26,4 +26,4 @@ Hints:
 Audit:
   - No external audit has been completed. See DEEP_AUDIT_REPORT.md for the
     self-audit findings and known gaps.
-  - BPF adversarial test suite: 308/308 passing (CI run 41474466105).
+  - BPF adversarial test suite: registry 314/314 + identity 30/30 passing; CI run 49663347603 green (2026-12-15). Hosted devnet API/Pages live with smoke 14/14; external audit still not commissioned.

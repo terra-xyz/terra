@@ -1,6 +1,6 @@
 # Terra — Infrastructure for a Verifiable Digital Representation of the Physical World
 
-[![CI](https://github.com/MrObadiahEJ/terra/actions/workflows/ci.yml/badge.svg)](https://github.com/MrObadiahEJ/terra/actions/workflows/ci.yml)
+[![CI](https://github.com/terra-xyz/terra/actions/workflows/ci.yml/badge.svg)](https://github.com/terra-xyz/terra/actions/workflows/ci.yml)
 
 > **Terra is an open physical-world trust and spatial infrastructure protocol that
 > gives real-world entities persistent spatial identity and verifiable history by
@@ -38,73 +38,17 @@ Physical world observation is a first-class layer, not an afterthought. Validato
 
 ## Status
 
-All protocol modules (RFC-003 → RFC-012) have on-chain implementations:
-Anchor programs + PostGIS mirror + REST API + frontend client + IDL, with CI
-green on `dev` and `main` (fmt, `clippy -D warnings`, registry/identity lib
-unit tests, RFC-012 structural, geo, API unit tests incl. live-PostGIS
-migration run, frontend `tsc -b` + vitest).
+**Verified 2026-12-16 (`dev` and `main` aligned on `terra-xyz`):**
 
-**Complete on `dev` (verified 2026-11-23):** RFC-012 **Phases 0–10** (architecture
-contract, security hardening, generalized validator PDAs, verification tasks,
-multi-source observations, evidence provenance, dynamic routing, reputation
-governance, economic/resource layer, **device identities**, **cross-border bindings**, **Vision Stage 3 Phase A — spatial assets & versioned geometry**), **Tier A1–A3** (security residuals, IDL
-regeneration, test/CI baseline), **RFC-012 legacy sweep**, **B6 program-boundary
-split**, **P0-2 removal-endorsement path**, and the **P0 audit (2026-09-29/30)** —
-P0-TEST-01 RRR E2E TS tests, P0-INVARIANTS, P0-REMAINING (remaining-accounts
-matrix: findings **F1–F8 all fixed**), P0-ZK real Ed25519 precompile
-verification — unique validator sets, endorsement
-action binding, account-ownership checks on `remaining_accounts` loaders,
-admin/authority constraints, M-2/C-4/L-1 session-audit guards, checked-in IDL
-synced to source (177/82/165/271), and CI covers registry/identity lib + rfc012 +
-geo + API. All Rust workspace crates migrated to **edition 2024**.
-See [`terra-core/SECURITY.md`](terra-core/SECURITY.md).
-
-**Frontend:** interactive `/lab` experiments
-(geometry vault with on-disk byte inspector + WebGL-free SVG 3D land skeleton,
-verification pipeline lifecycle, cross-border routing gate), demo chain explorer at
-`/transactions` (simulated feed, land-version timeline, wallet-signed txs verified on
-devnet), 3D Cesium globe with automatic 2D Leaflet fallback
-when WebGL is unavailable, bundled demo-data fallback so the globe works on any
-device without a wallet or running API, typed API client, wallet adapter.
-
-Verified tests on `dev` (2026-11-23):
-
-| Suite | Count |
-|-------|------:|
-| `terra-registry` lib unit tests | 164 |
-| `terra-registry` RFC-012 structural tests | 21 |
-| `terra-registry` BPF integration (incl. ZK E2E) | 308 |
-| `terra-identity` lib unit tests | 6 |
-| `terra-identity` integration (BPF) | 23 |
-| `terra-api` unit tests | 277 |
-| `terra-geo` unit tests | 45 (+1 ignored) |
-| `terra-zk-membership` unit tests | 6 |
-| `terra-web` vitest | 138 |
-
-CI runs: fmt, clippy `-D warnings`, registry/identity lib, rfc012, geo, API
-(+PostGIS migrations), and frontend `tsc -b` + vitest — mirrored locally by
-`make ci` (all four jobs). Identity BPF (23) and the long-form registry BPF
-suite (308) are run locally / on demand (full registry suite ≈ 7 min with
-`--test-threads=1`).
-
-Registry BPF integration suite (`tests/integration.rs`, 308 tests) is
-maintained and run locally; it is the long-form regression suite for all
-instruction happy paths and guard rails. Both BPF suites refuse to run
-against a stale `target/deploy/*.so` — their `setup()` guards compare
-mtimes and fail with the rebuild command (`anchor build --skip-lint`).
-
-Known limits before `main`: devnet deployment pending (see
-[Devnet checklist](#devnet-checklist)); ZK proof verification is
-framed `proof_data` v1 with on-chain Groth16/BN254 (RFC-011 §6.3.1,
-hash-pinned VK) and the real `MembershipCircuit` is proven end-to-end
-via `zk_membership_prover_verifier_e2e`; the only setup tooling is
-`make zk-dev-setup` (single-party, forgeable), so production still needs an
-arkworks MPC ceremony + external circuit audit, and the agave pairing syscall
-does not perform G2 subgroup checks; time-locked paths (7-day unbonding
-withdraw) are guard-verified, not time-executed, in the harness; checked-in IDL
-(`terra-web/src/idl/terra_registry.json`) is synced to source at
-**177/82/165/271** — re-run `make idl` / `./build.sh`
-before shipping client changes after any program edit.
+- **Hosted devnet product is live:** frontend <https://terra-xyz.github.io/terra/> (GitHub Pages run `49657771007` for merged `141e6ac`), API <https://terra-gscx.onrender.com> (`/health` 200 `{"database":"up","osm_loaded":false,"status":"ok"}`; `/mirror/audit` 200 with 15 tables; `/evidence`, `/providers`, `/stories`, `/workers` 200; unauthenticated worker mutations 401), and `scripts/devnet-smoke-test.sh` **14/14 PASS**.
+- **On-chain programs:** `terra_registry` `GaEDbktvpZ3qiqp4PmFgHwDSa6JsFfVjXFqNb2nTbage` and `terra_identity` `HyjpaHY9yQg1KneLZGjpLDQfP9WV4LUEbNZcb7C4Vo6p` are deployed on devnet and upgraded to **SBPFv3** (`--arch v3`, 2026-12-15; ProgramData dumps match local `.so` with `e_flags=3`).
+- **Database:** managed Supabase `qgtstweelyankeqftepx` migrated through **0070** (all 70 migrations applied).
+- **CI:** GitHub Actions run `49663347603` green across all jobs (On-chain Program Tests incl. Clippy/BPF suites, API Build Check, API Tests, Frontend Type Check + Tests, Secret Scan, Localnet Lifecycle E2E).
+- **Frontend data modes:** the header switch `Live data` / `Demo data` is explicit and persisted. Live mode shows API records only (no silent demo fallback); demo mode shows bundled/local records labelled as demo and performs no API writes. Map rendering uses Cesium request-on-demand (`maximumRenderTimeChange = Infinity`), progressive LOD/tier caps, throttled camera readouts, and Leaflet canvas rendering.
+- **Tests:** `terra-registry` lib **170**, `terra-identity` lib **7**, RFC-012 structural **21**, registry BPF integration **314**, identity BPF **30**, API **344** (with Postgres), geo **45 (+1 ignored)**, zk-membership **6**, crypto **37 lib + 6 ACVP (+1 ignored)**, frontend vitest **154/154**; bundle check PASS (entry 332.3 KB gz, Cesium 1072.0 KB gz lazy, total 1930.7 KB gz).
+- **Checked-in IDLs match source:** `terra_registry` **181 instructions / 84 accounts / 169 events / 278 errors**; `terra_identity` **20 / 5 / 18 / 43** — both `terra-core/idl/*.json` and `terra-web/src/idl/*.json` are synced.
+- **Remaining MVP gates:** Q-032 hosted provisioning (`osm_loaded:false`, `VRF_ORACLE_PUBKEY` unset, durable object store, always-on maintenance/indexer), browser-wallet E2E from the live site, exposed Helius key rotation (R-034), and founder-gated Q-003/Q-004/Q-005/Q-039. Protocol/RFC-016 live-cluster verification and external audit remain open as tracked in the Book.
+- All Rust workspace crates are on **edition 2024**.
 
 ### How to continue (handoff)
 
@@ -112,11 +56,11 @@ This repo is self-describing for a new contributor or agent — read in order:
 
 1. **[`docs/VISION.md`](docs/VISION.md)** — the north star: what Terra is, the 10 domains, stages 0–10, where we are today. Never work against this document.
 2. **This file** — Status, Protocol Catalog, Verification table, Devnet checklist, Roadmap.
-3. [`terra-core/SECURITY.md`](terra-core/SECURITY.md) — Phase 1 + A1 closed Critical/High/Medium and L-1; A2 refreshed IDL (119/44/108/160); Phase 2 re-synced (128/49/115/169); Phase 3 re-synced (134/52/120/182); Phase 4 re-synced (135/53/121/184); Phase 5 re-synced (137/55/123/187); Phase 6 re-synced (138/55/124/191); Phase 7 re-synced (147/59/133/206); Phase 8 re-synced (153/64/139/220); RFC-012 legacy sweep re-synced (146/62/134/220); B6 program-boundary split re-synced (147/62/135/220); P0-2 removal-endorsement path re-synced (148/62/135/220); Phase 9 device identity re-synced (154/63/141/225, 2026-09-26); Phase 10 cross-border re-synced (158/65/145/231, 2026-09-28); Stage 3A spatial re-synced (161/67/148/237, 2026-09-28); RFC-013 Phase B re-synced (162/67/149/241, 2026-10-01); RFC-013 Phase C re-synced (165/71/152/247, 2026-10-13); A3 fixed API test baseline + CI coverage. Open mainnet items: RFC-005 reconfirm, ZK audit (L-3 cosmetic).
+3. [`terra-core/SECURITY.md`](terra-core/SECURITY.md) — internal security audit (no external audit completed): RFC-012 Phases 0–10, A1–A3, P0/ZK/security hardening; current deployment/CI baseline and remaining mainnet items (external audit, ZK ceremony, bounded pause/multisig, RFC-005 reconfirm, Q-003/Q-004/Q-005/Q-032/Q-037/Q-039).
 4. [`terra-core/README.md`](terra-core/README.md) — Current Status + numbered next steps; workspace build/test commands.
 5. [`terra-core/docs/architecture.md`](terra-core/docs/architecture.md) — module map, PDAs, constants, source counts.
 6. [`docs/rfc-012-global-physical-digital-trust-architecture.md`](docs/rfc-012-global-physical-digital-trust-architecture.md) — Phases 0–10 done; start at §8.1 Handoff (next steps: devnet deployment), then §9 Migration Map and §10 PDA sketch.
-7. [`docs/rfc-013-spatial-intelligence-pipeline.md`](docs/rfc-013-spatial-intelligence-pipeline.md) — spatial intelligence (Vision Stage 3): Phase A delivered (SpatialAsset/GeometryVersion), Phases B–E planned.
+7. [`docs/rfc-013-spatial-intelligence-pipeline.md`](docs/rfc-013-spatial-intelligence-pipeline.md) — spatial intelligence (Vision Stage 3): Phases A–E delivered (SpatialAsset/GeometryVersion, evidence-linked geometry, 3D models, snapshots, API mirror); hosted devnet verification pending.
 8. Individual specs `docs/rfc-003`…`rfc-011` each end with a **Handoff — status & next steps** footer (implementation location, open items, when to run which tests / `make idl`).
 
 Do not invent instruction/account/event/error counts or test totals — regenerate
@@ -162,7 +106,7 @@ types · 165 events · 271 `TerraError` codes** in `terra_registry`; **8
 instructions · 2 accounts · 8 events · 29 `IdentityError` codes** in
 `terra_identity`. Checked-in
 [`terra-web/src/idl/terra_registry.json`](terra-web/src/idl/terra_registry.json)
-matches source (177/82/165/271); re-run `make idl` after
+matches source (181/84/169/278); re-run `make idl` after
 program edits.
 
 ---
@@ -176,7 +120,7 @@ Three layers, organized around **ISO 19152 (LADM)** concepts:
   off-chain validation. Minimal state, quorum primitives reused everywhere,
   region-scoped trust. No authority provider prerequisite.
 - **Off-chain mirror (PostGIS + Axum)** — `terra-core/api`: every on-chain
-  account has a mirror table (migrations `0001…0026`), plus the spatial engine:
+  account has a mirror table (migrations `0001…0070`), plus the spatial engine:
   maintained parcel centroids, geometry write-guards, `parcel_spatial_stats`
   and `zone_parcel_counts` views, `/spatial/*` radius/zone endpoints.
 - **Geo engine** — `terra-core/geo-engine` (`terra-geo`): pure-Rust OSM road
@@ -256,9 +200,11 @@ terra/
 ├── terra-core/                       # Rust workspace (terra-registry, terra-identity, terra-api, terra-geo)
 │   ├── programs/terra_registry/src/  # lib.rs + protocol modules + verification/
 │   ├── programs/terra_identity/src/  # identity, succession, guardianship
-│   ├── api/src/routes/               # 34 route modules (parcels, staking, zk_proofs, spatial, …)
-│   ├── api/migrations/               # 0001…0055 (PostGIS schema + mirrors)
-│   └── geo-engine/                   # OSM graph + reachability (terra-geo)
+│   ├── api/src/routes/               # 38 route modules (parcels, staking, zk_proofs, spatial, …)
+│   ├── api/migrations/               # 0001…0070 (PostGIS schema + mirrors)
+│   ├── crates/terra-crypto/          # PQ adapters + hybrid envelope (ADR-030 candidate)
+│   ├── geo-engine/                   # OSM graph + reachability (terra-geo)
+│   └── zk-membership/                # Groth16 membership circuit
 ├── docs/                             # VISION.md (north star) + rfc-003 … rfc-013
 └── .github/workflows/ci.yml          # fmt, clippy, lib/api tests (PostGIS svc), tsc
 ```
@@ -289,9 +235,9 @@ createdb -h localhost -p 5433 -U terra terra_dev
 ```bash
 cd terra-core
 cargo check -p terra-registry            # on-chain program (native)
-cargo test -p terra-registry --lib       # 164 unit tests
-cargo test -p terra-identity --lib       # 6 unit tests
-cargo test -p terra-api                  # 166 API unit tests
+cargo test -p terra-registry --lib       # 170 unit tests
+cargo test -p terra-identity --lib       # 7 unit tests
+cargo test -p terra-api                  # 344 API tests (DB-backed cases need DATABASE_URL)
 DATABASE_URL=postgres://terra@127.0.0.1:5433/terra_dev PORT=18080 \
   cargo run -p terra-api                 # serves /api/v1 (migrations auto-applied)
 ```
@@ -314,7 +260,7 @@ Set these in the Render dashboard (see `terra-core/api/.env.example`):
 | `DATABASE_URL` | `<your Supabase pooled URI>?sslmode=require` |
 | `TERRA_RPC_URL` | `https://devnet.helius-rpc.com/?api-key=<KEY>&rebate-address=AK3LmJmQijTJbsqj1PGt1hfXtdHirhNZybhPrYeRPvs3` |
 | `API_AUTHORITY_PUBKEY` | `<base58 from solana-keygen new --no-outfile>` |
-| `CORS_ALLOWED_ORIGINS` | `https://mrobadiahej.github.io` |
+| `CORS_ALLOWED_ORIGINS` | `https://terra-xyz.github.io` |
 | `PORT` | `8080` |
 | `TERRA_ZK_MODE` | `disabled` |
 
@@ -327,7 +273,7 @@ Build the BPF program (manifest parsing issue in Anchor requires direct
 cd terra-core
 cargo build-sbf --manifest-path programs/terra_registry/Cargo.toml
 cargo build-sbf --manifest-path programs/terra_identity/Cargo.toml
-# Long-form registry BPF suite (308 tests, ~7 min; needs built SBF):
+# Long-form registry BPF suite (314 tests, ~7 min; needs built SBF):
 cargo test -p terra-registry --test integration -- --test-threads=1
 # Identity BPF suite (23 tests):
 cargo test -p terra-identity --test integration
@@ -342,7 +288,7 @@ setup needed.
 cd terra-web
 pnpm install --frozen-lockfile
 pnpm exec tsc -b        # type check
-pnpm test               # story-engine unit tests (vitest, 138 pass)
+pnpm test               # unit tests (vitest, 154 pass)
 pnpm build:check        # bundle budget + SPA fallback (v0.1.0)
 pnpm dev
 ```
@@ -353,36 +299,42 @@ pnpm dev
 
 | Layer | How | Status |
 |-------|-----|--------|
-| Unit (on-chain guards/constants) | `cargo test -p terra-registry --lib` | 164/164 |
-| Unit (identity helpers) | `cargo test -p terra-identity --lib` | 6/6 |
-| RFC-012 structural | `rustc --test programs/terra_registry/tests/rfc012_structure.rs` | 21/21 |
-| Identity BPF | `cargo test -p terra-identity --test integration` | 23/23 |
-| Registry BPF (long-form) | `cargo test -p terra-registry --test integration` | 308/308 (~7 min; run locally) |
-| Unit (API validation logic) | `cargo test -p terra-api` | 277/277 |
+| Unit (on-chain guards/constants) | `cargo test -p terra-registry --lib` | 170/170 |
+| Unit (identity helpers) | `cargo test -p terra-identity --lib` | 7/7 |
+| RFC-012 structural | `cargo test -p terra-registry --test rfc012_structure` | 21/21 |
+| Identity BPF | `cargo test -p terra-identity --test integration` | 30/30 |
+| Registry BPF (long-form) | `cargo test -p terra-registry --test integration -- --test-threads=1` | 314/314 (~7 min; CI green) |
+| Unit (API validation logic) | `cargo test -p terra-api` | 344/344 with `DATABASE_URL` |
 | Geo engine pure logic | `cargo test -p terra-geo` | 45/45 (+1 ignored) |
 | ZK membership crate | `cargo test -p terra-zk-membership` | 6/6 |
-| Migrations on real PostGIS 16 | CI service + local scratch instance | 55/55 apply |
-| Frontend types + tests | `pnpm exec tsc -b` + `pnpm test` | clean / 138 pass |
-| Lints | `cargo fmt --check`, `cargo clippy -- -D warnings` | clean |
+| Crypto (ADR-030 candidate) | `cargo test -p terra-crypto` | 37 lib + 6 ACVP (+1 ignored) |
+| Migrations on real PostGIS 16 | CI service + local scratch instance | 70/70 apply |
+| Frontend types + tests | `pnpm exec tsc -b` + `pnpm lint` + `pnpm test` | clean / 154 pass |
+| Bundle budget | `pnpm build:check` | PASS (entry 332.3 KB gz, total 1930.7 KB gz) |
+| Lints | `cargo fmt --check`, `cargo clippy -- -D warnings` | clean (Rust 1.100.1) |
 
 ### Devnet checklist
 
 - [x] Permanent `SBF_OUT_DIR` config for integration tests (`.cargo/config.toml`)
-- [x] Build pipeline pinned to `cargo build-sbf` (Anchor manifest issue documented)
+- [x] Build pipeline uses `cargo build-sbf --arch v3` (SBPFv3 required by devnet SIMD-0500)
 - [x] Phase 0 — RFC-012 architecture contract + structural tests
 - [x] Phase 1 — security hardening (unique validator sets, endorsement action binding, ownership checks, admin constraints)
-- [x] Localnet lifecycle E2E (Surfpool) — `./scripts/run-localnet-e2e.sh`, CI green (see Sprint A / `terra-core/tests/localnet_e2e.ts`)
-- [x] Devnet deployer funded and programs deployed (2026-11-24): deployer `AK3LmJmQijTJbsqj1PGt1hfXtdHirhNZybhPrYeRPvs3`; registry `GaEDbktvpZ3qiqp4PmFgHwDSa6JsFfVjXFqNb2nTbage`, identity `HyjpaHY9yQg1KneLZGjpLDQfP9WV4LUEbNZcb7C4Vo6p`. Keep wallet topped up for demo txs.
-- [x] `terra_identity` deploy keypair — original `68urV9nG…` keypair lost before first deploy; program ID rotated to `HyjpaHY9…` (2026-10-01, `declare_id!` + `Anchor.toml` synced, keypair backed up in `terra-core/deploy-backup/`); `deploy.sh` verifies each `target/deploy/*-keypair.json` against `declare_id!` and aborts on mismatch
-- [x] Hosted API on Render — `https://terra-gscx.onrender.com/health` returns OK/DB up
-- [x] Frontend on GitHub Pages — `https://terra-xyz.github.io/terra/` configured with hosted API + devnet RPC + deployed program IDs
-- [ ] Browser-wallet "stranger on devnet" MVP E2E verified (connect Phantom Devnet, register parcel, upload evidence, pay verification, quorum/proof export, dispute)
+- [x] Localnet lifecycle E2E (Surfpool) — `./scripts/run-localnet-e2e.sh`; CI run `49663347603` green
+- [x] Devnet deployer funded and both programs deployed, then upgraded to SBPFv3 (2026-12-15): deployer `AK3LmJmQijTJbsqj1PGt1hfXtdHirhNZybhPrYeRPvs3` holds ~45.25 SOL; registry `GaEDbkt...`, identity `HyjpaH...`; dumps match local `.so`
+- [x] `terra_identity` deploy keypair rotated earlier to `HyjpaHY9…`; canonical keypairs backed up in `terra-core/deploy-backup/`; `deploy.sh` verifies keypairs against `declare_id!`
+- [x] Managed PostGIS (Supabase `qgtstweelyankeqftepx`, migrations through **0070**)
+- [x] Hosted API on Render — `https://terra-gscx.onrender.com` verified `/health` 200 DB up, `/mirror/audit` 15 tables, worker routes 401, hosted smoke **14/14**
+- [x] Frontend on GitHub Pages — `https://terra-xyz.github.io/terra/` verified with hosted API + devnet RPC + synced IDLs; Live/Demo data switch shipped (Sprint 082)
+- [ ] Browser-wallet "stranger on devnet" MVP E2E verified from the live site with Phantom (register parcel, upload evidence, pay verification, quorum/proof export, dispute)
+- [ ] Hosted provisioning (Q-032): OSM graph (`osm_loaded:true`), `VRF_ORACLE_PUBKEY`, durable evidence storage, always-on maintenance/indexer + monitor, second authority key
+- [ ] Rotate exposed Helius RPC key (R-034)
 - [ ] Withdraw-after-7d-unbonding executed against real clock time
-- [ ] ZK trusted-setup ceremony + external circuit audit (RFC-006/011) — `MembershipCircuit` is implemented and proven end-to-end on-chain (`make test-zk`); `make zk-dev-setup` produces **dev-only** keys. Production still needs an arkworks MPC ceremony + audit (Q-009); the dev keys are not a production setup.
-- [ ] Governance decision on RFC-005 staking (RFC says do-not-implement without one; code path exists — reconfirm before mainnet)
+- [ ] ZK trusted-setup ceremony + external circuit audit (Q-009); dev keys are not production
+- [ ] Governance decision on RFC-005 staking before mainnet
 
 ---
 
+## Roadmap
 ## Roadmap
 
 The stage map (0–10) and long-term direction live in
@@ -433,8 +385,9 @@ The stage map (0–10) and long-term direction live in
 
 **Next (in order):**
 
-- [ ] **Devnet deployment** (see checklist above) — deploy-wallet funding (~17.1 SOL) + `solana-test-validator` + wallet wiring + RFC-005 reconfirm + ZK audit gates
-- [ ] Product layers — Vision Stage 3 Phases C–E (RFC-013: ThreeDModel/SpatialSnapshot, AI/GIS loop, API mirror), Phase 5 (legal 3D/air-rights = vision Stage 5), Phase 6 (country config = vision Stage 6), regional expansion → global platform (vision Stages 9–10)
+- [ ] Hosted provisioning (Q-032) and browser-wallet E2E on the live devnet deployment
+- [ ] Mainnet gates: external audits, ZK ceremony, RFC-005 reconfirm, multisig/bounded pause, Q-006 ratification
+- [ ] Product layers — Vision Stage 3 Phases C–E are deployed in code; remaining work is live-cluster verification, regional expansion and vision Stages 5–10
 
 ---
 

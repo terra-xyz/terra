@@ -58,7 +58,17 @@ PostGIS mirror, geo-engine, story engine RFC-014 Phases 01–03.
   sprints 012/013/015); implemented and verified; REQ-025 traceability row added
   in the same change set; no stage criteria change.
 
-## Stage 2 — Devnet truth (entry: Stage 1 exit met; Q-001 decision proposed)
+## Stage 2 — Devnet truth (entry: Stage 1 exit met; partially delivered 2026-12-15)
+
+**Status (2026-12-16):** hosted devnet services are live: both programs are
+deployed and upgraded to **SBPFv3** (slots 533475646 / 533475873, ProgramData
+dumps match local `.so` with `e_flags=3`), Supabase `qgtstweelyankeqftepx` is
+migrated through **0070**, Render API `/health` is 200 DB-up with `/mirror/audit`
+15 tables, Pages run `49657771007` serves the merged bundle, and
+`scripts/devnet-smoke-test.sh` is **14/14**. Stage 2 **exit is not yet claimed**:
+browser-wallet A1–A21/stranger flow on devnet remains unverified and Q-032
+hosted provisioning (OSM graph, VRF oracle key, durable evidence store,
+always-on maintenance/indexer/monitor, authority-key split) is open.
 
 **Sequencing (founder directive 2026-11-02):** devnet funding is the **last**
 step, not the next one. It gates only Stage 2; frontend, API, offline demo
@@ -70,11 +80,10 @@ QuickNode/Helius/Chainstack/Alchemy; scripted cron claimer), (C) shrink rent
 localnet/Surfpool AND registry deployed to devnet with wallet signing verified.
 Founder approves the exit definition.
 
-- Fund deployer (Q-001, founder). Run `./deploy.sh devnet`. Execute on-chain
-  smoke: register parcel → rights → geometry version → 3D model → snapshot →
-  escrow → dispute → slash dry-run.
-- **Exit:** on-chain smoke transcript recorded in sprints/; A1 status moves
-  from local-verified to cluster-verified; B6 → status 1.
+- [x] Fund deployer (Q-001): `AK3Lm...3` holds ~45.25 SOL devnet; deploy + upgrade both programs with canonical keypairs (Sprints 080/081).
+- [ ] Browser-wallet on-chain smoke from the live site: connect Phantom → register parcel → rights → geometry version → 3D model → snapshot → evidence/verification → escrow → dispute → slash dry-run; record transcript in `sprints/`.
+- [ ] Complete Q-032 hosted provisioning and rotate exposed Helius key (R-034).
+- **Exit:** on-chain smoke transcript recorded in sprints/; A1 status moves from local-verified to cluster-verified; B6 → status 1.
 
 ## Stage 3 — Planned-capability specifications (entry: Stage 1; parallel-safe)
 
@@ -153,14 +162,18 @@ Implement RFC-016 in dependency order:
   expiry, appeal registration/review, privacy-state transitions, jurisdictional
   scope/expiry, reward/escrow integration, due-process slashing, replay
   protection). **Implemented, not fully verified** (sprint 026, 2026-11-02/03):
-  `src/security.rs` (1070 lines) — 11 PDAs + 11 instructions + 13 `TerraError`
-  codes, registered in `lib.rs`; compiles clean; **no BPF tests yet, not deployed
-  to devnet** (B6 blocks both).
+  `src/security.rs` — security/privacy PDAs + instructions, registered in
+  `lib.rs`; `tests/security.rs` runs in CI (run `49663347603` green) and both
+  programs are deployed/upgraded SBPFv3 on devnet (2026-12-15). Live
+  browser-wallet functional verification remains pending (Q-032/browser E2E).
 - Phase 3 — Off-chain privacy enforcement (authorized retrieval only,
   public/private separation, component-level access control, redaction,
   search-index removal, cache invalidation, storage-provider notifications,
-  privacy-state version checking, independent provider compatibility). **Not
-  started** (A35/A36 remain `SPECIFIED ONLY`).
+  privacy-state version checking, independent provider compatibility).
+  **Partial:** `api/src/privacy.rs` + migration `0064` mirror `PrivacyState`,
+  component reads enforce tombstone/redaction/restricted states with expiring
+  local measures and audit log (A35/A36); not global middleware and provider
+  notification/cache invalidation remain partial.
 - Phase 4 — Incentives + independent participation (security task rewards,
   reviewer compensation, security reporting rewards, proportionate collateral,
   due-process slashing, independent validator discovery, reviewer rotation,
@@ -205,7 +218,7 @@ flowchart LR
     S2[Stage 2 — Devnet truth<br>Q-001 funding (founder)<br>→ deploy + on-chain smoke]
     S3[Stage 3 — Specifications<br>REQ-020/021/022 → SPECIFIED ONLY<br>REQ-026/027/028 →<br>IMPLEMENTED, NOT FULLY VERIFIED]
     S4[Stage 4 — Research-gated<br>institutional identity,<br>residency, liens<br>(REQ-020/021/022)]
-    S45[Stage 4.5 — Security & privacy<br>RFC-016: threat model,<br>spec done,<br>on-chain core done,<br>off-chain enforcement +<br>incentives + recovery tests<br>pending]
+    S45[Stage 4.5 — Security & privacy<br>RFC-016: threat model +<br>spec + on-chain core<br>deployed; off-chain partial,<br>incentives + recovery tests<br>pending]
     S5[Stage 5 — Mainnet gate<br>founder decision only]
     
     S0 --> S1 --> S2 --> S3 --> S4 --> S45 --> S5

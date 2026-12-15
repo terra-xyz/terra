@@ -2,6 +2,13 @@
 
 Format: date · version · what changed · evidence/why. Append-only.
 
+## 2026-12-16 — Sprint 082: explicit Live/Demo data mode, map render-on-demand performance, docs/workspace truth sync
+
+- `terra-web/src/lib/dataMode.ts` + `store/appStore.ts` + `Navbar.tsx`: persisted `dataMode: 'live' | 'demo'` replaces implicit auto-fallback. Live mode shows API rows only (empty/error stays live, no demo substitution); Demo mode uses bundled/local records with labels and zero API writes. Mode-aware map, parcels-map, parcel list, registration (live requires wallet + on-chain; demo stores locally), portfolio and welcome activity. Localized en/fr/ru/zh labels + CSS switch/banner. Tests `dataMode.test.ts` (+4; vitest **154/154**).
+- `TerraGlobe.tsx`: fixed Cesium render-on-demand by setting `scene.maximumRenderTimeChange = Infinity` when `requestRenderMode=true` (~48–60 fps idle rAF vs ~15–18 fps baseline on Intel HD 510); 100 ms camera-readout throttle in `GlobePage.tsx`; rAF keyboard navigation loop (works under on-demand rendering); flat-tier lighting disabled; manual render requests + destroyed-viewer cleanup guards; demo GLBs only in demo mode near ground. `LeafletMap.tsx` `preferCanvas` + memoized parcel rings. Bundle PASS (entry 332.3 KB gz, Cesium 1072.0 KB gz lazy, total 1930.7 KB gz).
+- Synced frontend IDL JSON snapshots from `terra-core/idl/` (registry 181/84/169/278; identity 20/5/18/43).
+- Removed stray untracked agent-workspace metadata and tool-specific references/ignore patterns; truth-synced root/`terra-web`/`terra-core` READMEs, VISION, SECURITY, DEEP_AUDIT_REPORT, deployment runbook, devnet smoke doc and Book registers to current hosted/devnet/test reality. Detail: `sprints/082-live-demo-data-mode-and-map-performance.md`.
+
 ## 2026-12-15 — Sprint 081: main merge, Rust 1.100 Clippy repair, hosted Render recovery
 
 - Merged divergent `main` (`7d6dd61`) into `dev` (`141e6ac`) with no conflicts: preserved `main`-only `/disputes`, `/escrow-flow`, `/parcels-map`, `/zk-identity` routes (`terra-web/src/App.tsx` +8), 1,288 CSS lines in `terra-web/src/index.css`, and `.github/workflows/deploy-pages.yml` trigger `[dev, main]`; retained all Sprint 075–080 work. Post-merge frontend gates: tsc/eslint clean, vitest **150/150**, bundle PASS (entry 331.2 KB gz, Cesium 1072.0 KB gz lazy, total 1928.7 KB gz). Pre-merge API **344/344** serial on throwaway Postgres `0001`–`0070`, Rust libs/fmt clean.

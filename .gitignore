@@ -25,11 +25,9 @@ dist-ssr/
 # Cesium static assets copied from the npm package at build/dev time
 **/public/cesium/
 
-# --- Frontend context / preview tool tmp output (WebLens, PinPoints, etc.) ---
+# --- Local temporary output ---
 .tmp/
 **/.tmp/
-.pinpoint/
-.beads/
 tmp/screenshots/
 
 # --- Logs ---

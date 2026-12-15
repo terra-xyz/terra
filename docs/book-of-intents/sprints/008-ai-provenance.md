@@ -46,7 +46,7 @@
   model metadata with deterministic kind, confidence bounds incl. NaN/∞,
   unknown kind, string bounds).
 - `cargo fmt --check` clean; `cargo clippy -p terra-api -- -D warnings` clean.
-- Live smoke (`/tmp/opencode/smoke_provenance.py`, Ed25519-signed) →
+- Live smoke (`/tmp/smoke_provenance.py`, Ed25519-signed) →
   **13/13**:
   - AI draft persisted `ai-inference` /
     `acme-vision/parcel-segmenter@2026.10-ckpt3` / confidence `0.82`, and

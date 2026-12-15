@@ -26,18 +26,18 @@ Related: [`../README.md`](../README.md) (repo status) ·
 
 ---
 
-## Where we are today (verified 2026-10-13)
+## Where we are today (verified 2026-12-16)
 
 | Layer | State |
 |-------|-------|
-| On-chain programs | `terra_registry` **165 instructions · 71 accounts · 152 events · 247 errors**; `terra_identity` **8 · 2 · 8 · 29** — IDL checked in and synced |
-| Protocol specs | **RFC-003 → RFC-013** — 003–012 delivered (vault, escrow, staking, cross-border, disputes, subdivision, time-bound, guardianship, ZK, global architecture), RFC-013 (spatial pipeline) Phases A–E delivered (2026-10-13), devnet deploy pending |
-| Hardening | RFC-012 **Phases 0–10 complete** + Tier A1–A3 + B6 program boundary + P0-2 removal path + **Vision Stage 3 Phases A–E** (spatial assets, versioned geometry, evidence link, quorum verify, 3D models, snapshots, AI/GIS worker loop) |
-| Tests | Registry BPF integration **307/307**, identity BPF **23/23**, unit libs **153 + 6**, RFC-012 structure **21**, geo **6**, API **277** — all green; CI **4/4** |
-| Release | `main` = stable (`d22ef61`), CI red (`cargo fmt --check` + API unit tests fail — see `dev` for green); active work on `dev` |
-| Off-chain | PostGIS mirror (migrations `0001…0031`), Axum REST API (26 route modules, incl. `/spatial-accounts` + reconstruction worker), OSM geo-engine with on-chain road-access digest |
-| Frontend | React 19 + Vite: 3D Cesium globe with automatic **2D Leaflet fallback when WebGL is unavailable**, `/lab` interactive experiments (incl. WebGL-free SVG 3D land skeleton), `/transactions` demo chain explorer, typed API client, wallet adapter |
-| Next | **Devnet deployment** (both programs + wallet wiring — faucet-limited at time of writing); mainnet gates (RFC-005 reconfirm, ZK audit) per [RFC-013](rfc-013-spatial-intelligence-pipeline.md) |
+| On-chain programs | `terra_registry` **181 instructions · 84 accounts · 169 events · 278 errors**; `terra_identity` **20 · 5 · 18 · 43** — IDLs checked in and synced (core + web); both deployed on devnet and upgraded to **SBPFv3** (2026-12-15) |
+| Protocol specs | **RFC-003 → RFC-018** — 003–016 delivered in code (RFC-016 on-chain core + partial off-chain enforcement; live-cluster/privacy phases open); RFC-017/018 evidence intake + residency flow implemented/tested; production ceremony/audit and founder-gated chapters remain spec-only |
+| Hardening | RFC-012 **Phases 0–10 complete** + Tier A1–A3 + B6 program boundary + P0-2 + **Vision Stage 3 Phases A–E** + RFC-013/015/016 route hardening; Rust 1.100.1 Clippy gate; PQ Phase 1–4 ADR-030 candidates implemented/off-chain-gated |
+| Tests | Registry lib **170**, identity lib **7**, RFC-012 structure **21**, registry BPF **314**, identity BPF **30**, API **344** with Postgres, geo **45 (+1 ignored)**, zk **6**, crypto **37+6 (+1 ignored)**, frontend vitest **154** — CI run `49663347603` green across all jobs |
+| Hosted release | Pages <https://terra-xyz.github.io/terra/> and Render API <https://terra-gscx.onrender.com> live; Supabase `qgtstweelyankeqftepx` migrated through **0070**; hosted smoke **14/14** (2026-12-15); Live/Demo data switch + Cesium render-on-demand shipped (Sprint 082) |
+| Off-chain | PostGIS mirror (migrations `0001…0070`), Axum REST API (38 route modules incl. identity/mirror indexers, evidence intake/quarantine, worker auth), OSM geo-engine; `/health` still `osm_loaded:false` pending Q-032 provisioning |
+| Frontend | React 19 + Vite: Cesium 3D globe with Leaflet/Three fallbacks, explicit Live/Demo mode switch, `/lab`, `/demo`, `/mvp`, `/verify`, `/transactions`, `/portfolio`, `/pq`, `/parcels-map`, `/disputes`, `/escrow-flow`, `/zk-identity`, stories, typed API client, wallet adapter |
+| Next | **Hosted provisioning Q-032** (OSM graph, VRF oracle key, durable evidence store, always-on maintenance/indexer/monitor, authority key split), browser-wallet E2E on live Pages, exposed Helius key rotation, plus mainnet gates (external audits, ZK ceremony, RFC-005 reconfirm, bounded pause/multisig, Q-006) |
 
 ---
 
@@ -453,7 +453,7 @@ tamper-evident **coordination and history layer**:
 | **0** | Architecture | ✅ **Done** | LADM research, country-agnostic model, RFC-003 → RFC-013, 305 on-chain tests |
 | **1** | Protocol hardening | ✅ **Done** | RFC-012 Phases 0–8, Tier A1–A3, B6 boundary, P0-2 removal path — security, tasks, observations, provenance, routing, reputation, economics |
 | **2** | Physical Terra | ✅ **Done** | RFC-012 Phase 9 — device identity registry (`DeviceIdentity` PDAs: keys, capabilities, calibration, validator verification) covering smartphones, GNSS, cameras, drones, survey devices (reuses Phase 4 observation sources/provenance) |
-| **3** | Spatial intelligence | 🟡 **In progress** | Raw observation → AI/GIS → geometry → parcel → SpatialAsset → 3D model (computer vision, photogrammetry, remote sensing, LiDAR). Phase A delivered: on-chain `SpatialAsset` + `GeometryVersion` ([RFC-013](rfc-013-spatial-intelligence-pipeline.md)); pipeline phases B–E pending |
+| **3** | Spatial intelligence | 🟡 **In progress** | Raw observation → AI/GIS → geometry → parcel → SpatialAsset → 3D model (computer vision, photogrammetry, remote sensing, LiDAR). Phases A–E implemented in code (on-chain `SpatialAsset` + `GeometryVersion`, evidence-linked geometry, 3D models, snapshots, API mirror; [RFC-013](rfc-013-spatial-intelligence-pipeline.md)); hosted live-cluster verification of the full flow remains pending |
 | **4** | Digital twin | ⬜ Planned | Identity + geometry + elevation + structure + evidence + history + relationships per spatial entity (`SpatialAsset`, `GeometryVersion`, `ThreeDModel`, `SpatialSnapshot` already specified) |
 | **5** | 3D / vertical / subsurface | ⬜ Planned | Surface → buildings → floors → units → airspace → underground (product roadmap: legal 3D/air-rights layer) |
 | **6** | Jurisdiction integration | ⬜ Planned | Country configurations: tenure, legal categories, authorities, credentials, evidence rules (product roadmap: country config layer) |

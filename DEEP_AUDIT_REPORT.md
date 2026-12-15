@@ -1,14 +1,14 @@
 # Terra Deep-Audit Report
 
-**Date:** 2026-11-23
+**Date:** 2026-12-16
 
-**Repository:** github.com/MrObadiahEJ/terra
+**Repository:** github.com/terra-xyz/terra
 
 **Branch:** dev
 
-**Commit:** `1d495d5` (edition 2024 migration) + `15af9fc` (MVP demo release)
+**Commit:** `3905b4e` (main/dev sync) + Sprint 082 code `6082ca9`
 
-**Auditor:** Internal (Kilo agent)
+**Auditor:** Internal automated review
 
 **Status:** Draft — for investor review
 
@@ -42,7 +42,7 @@ testing, authority/pause key mapping, and known gaps.
 | Execution | Solana devnet (program-derived addresses) | On-chain account ownership |
 | Manifests | Ed25519-signed `terra.manifest/v1` envelopes | Content-address + signature re-verification |
 | Runtime scenes | Signed manifest binding (`signed_content_address`) | Fail-closed on missing/unverifiable envelope |
-| Storage providers | Proof-of-possession challenges + stake bonds | Ed25519 oracle signature over the challenge payload (legacy SHA-256 fallback when no oracle key is configured) |
+| Storage providers | Proof-of-possession challenges + stake bonds | Ed25519 oracle signature over the challenge payload; fails closed without `VRF_ORACLE_PUBKEY` (legacy SHA-256 fallback removed) |
 | Access control | `ApiAuthority` Ed25519 verifying key | Signature verification on privileged endpoints |
 | Evidence intake | SHA-256 content hash + MIME/size quarantine | Content-addressed storage, S3/local backend, quarantined rows unservable |
 | Evidence durability | S3-compatible backend (Filebase/R2/MinIO) | `S3_*` env selection; local disk retained as fallback |
@@ -110,17 +110,21 @@ testing, authority/pause key mapping, and known gaps.
 ### 3.1 Test Suite Status
 
 ```
-Registry BPF integration   307 passed
-Identity BPF integration    23 passed
-Registry lib              154 passed
+Registry BPF integration   314 passed (CI run 49663347603)
+Identity BPF integration    30 passed (CI)
+Registry lib              170 passed
 Identity lib                7 passed
-Registry security suite     9 passed
-RFC-012 structure suite    21 passed
-API integration (PostGIS) 164 passed
-Frontend (vitest)         134 passed
+Registry security suite     9 passed (CI)
+RFC-012 structure suite    21 passed (CI)
+API tests (Postgres)      344 passed
+Geo engine                 45 passed (+1 ignored)
+ZK membership               6 passed
+Crypto                     37 lib + 6 ACVP (+1 ignored)
+Localnet lifecycle E2E     9/9 passed (CI, Surfpool)
+Frontend (vitest)         154 passed
+Bundle check                PASS (entry 332.3 KB gz, total 1930.7 KB gz)
 
-Failed: 0
-Ignored: 0
+Failed: 0 (CI run 49663347603 for 88982ba; Sprint 082 local frontend gates)
 ```
 
 The registry suite includes the negative VRF case: an oracle that is not the
@@ -204,22 +208,20 @@ Additional API coverage added in this pass:
 
 ## 5. Known Gaps
 
-| Gap | Severity | Mitigation | Owner |
-|-----|----------|------------|-------|
-| No devnet deployment | High | Q-001 blocked (deployer `AK3LmJmQijTJbsqj1PGt1hfXtdHirhNZybhPrYeRPvs3` unfunded, ~15.7 SOL rent + fees) | Founder |
-| No live-cluster verification | High | Gated on Q-001 devnet funding | Founder |
-| No managed PostGIS / free hosting yet | High | Render + Supabase/Neon config documented; credentials not provisioned | Founder |
-| Durable evidence backend not provisioned | Medium | S3-compatible backend implemented and env-selectable (`S3_BUCKET`/`S3_ENDPOINT`/`S3_ACCESS_KEY`/`S3_SECRET_KEY`/`S3_REGION`); bucket credentials outstanding | Founder |
-| Storage-PoP oracle key not pinned in production | Medium | The API now fails closed when `VRF_ORACLE_PUBKEY` is unset (no challenges issued, `prove_replica` 503). Set the key before claiming any evidence is "verified". | Dev work |
-| ZK trusted setup is dev-only | **High** | `scripts/zk-dev-setup.sh` keys are single-party; a holder can forge proofs. Production requires an arkworks MPC ceremony, published transcript, and VK pin (Q-009). | Founder + external |
-| ZK circuit not externally audited | **High** | Underconstraint is the classic ZK bug class. The real-circuit E2E proves the happy path, not soundness under adversarial witnesses. Commission an external audit before mainnet. | Founder + external |
-| G2 subgroup checks not performed | Medium | The agave pairing syscall accepts non-prime-order G2 points; Foom/Veil (Feb 2026) is the cautionary case. Mitigated by hash-pinned VKs and ceremony discipline today; a curve check requires syscall/toolchain support. | Protocol research |
-| Emergency pause has no expiry | High | Admin pause is indefinite; `transfer_admin` now exists but pause remains unilateral. Add a bounded pause window / multisig upgrade authority before real value (R-022, REQ-031). | Dev work |
-| PoP/VRF reviewer randomization still missing | Medium | REQ-032 known gap: reviewer assignment lacks VRF randomization; R-023/R-024 are spec-only. | Dev work |
-| No R2/CDN hot tier | Low | S3-compatible backend covers durability; CDN is an optimization | Dev work |
-| Audit is internal | Medium | External review not yet commissioned | Founder |
-| H3 hexagonal analytics deferred | Low | Quadtree covering retained (deterministic floor arithmetic, published conservative semantics); H3 deferred to Phase 2+ only if hexagonal analytics demand it | Founder |
-| Mirror `holder` not field-gated | Medium | `holder` is real property data; reads now redact to `null` unless the caller proves they are the holder (Ed25519 over the path) or the API authority. `create_parcel`/`reconcile` remain authority-gated; `reconcile` re-derives the access digest | Dev work |
+| Gap | Severity | Mitigation / current state | Owner |
+|-----|----------|----------------------------|-------|
+| Hosted provisioning Q-032 | High | Devnet programs/API/Pages/Supabase 0070 are live and smoke is 14/14, but `/health` reports `osm_loaded:false`, `VRF_ORACLE_PUBKEY` is unset (fail-closed), S3/object storage creds are outstanding on ephemeral Render disk, and free-tier sleep stops the maintenance/indexer loops; no monitor/epoch-close scheduler confirmed. | Founder |
+| Browser-wallet E2E | High | Hosted endpoints are reachable, but the full live-site wallet flow (Phantom connect → parcel → evidence → pay/verify → proof → dispute) has not been executed from a browser wallet in this environment. | Founder/QA |
+| Durable evidence backend not provisioned | Medium | S3-compatible backend implemented/env-selectable (`S3_*`); credentials and durable retention remain outstanding (Q-032). | Founder |
+| Storage-PoP oracle key not pinned in production | Medium | API fails closed when `VRF_ORACLE_PUBKEY` is unset (no challenges issued, `prove_replica` 503); set key before claiming evidence verified. | Founder/Dev |
+| ZK trusted setup is dev-only | **High** | `scripts/zk-dev-setup.sh` keys are single-party and forgeable; production requires arkworks MPC ceremony, published transcript, and VK pin (Q-009). | Founder + external |
+| ZK circuit not externally audited | **High** | Real-circuit E2E proves the happy path, not soundness under adversarial witnesses; commission external audit before mainnet. | Founder + external |
+| G2 subgroup checks not performed | Medium | Agave pairing syscall accepts non-prime-order G2 points; mitigated by hash-pinned VKs/ceremony discipline; curve check needs syscall/toolchain support. | Protocol research |
+| Emergency pause has no expiry | High | Admin pause remains indefinite; add bounded pause window / multisig upgrade authority before real value (R-022, REQ-031). | Dev work |
+| PoP/VRF reviewer randomization still missing | Medium | REQ-032 known gap: reviewer assignment lacks VRF randomization; R-023/R-024 are partial. | Dev work |
+| Audit is internal | Medium | External protocol/crypto review not yet commissioned. | Founder |
+| Mirror `holder` not field-gated | Medium | `holder` redaction is route-level; verify full coverage before production. | Dev work |
+| Exposed Helius RPC key | High | Old public bundles contained a keyed RPC URL; new builds strip keys and bundle checks pass, but the old key still requires founder rotation (R-034). | Founder |
 
 ---
 
@@ -237,21 +239,23 @@ Additional API coverage added in this pass:
 | Q-008 (Storage independence) | Implemented | N-of-M audit + provider economy + S3/IPFS backend options |
 | Q-007 (Server-side routing) | Implemented | `GET /geo/route` with allowlisted VRF |
 | Q-005 (No security/token) | Enforced | Settlement is `settlement_kind='service_fee'`; payout assets are registry rows (default SOL, optional USDC/EURC), never a token or yield instrument |
-| Q-001 (Devnet funding) | Blocked | Deployer `AK3LmJmQijTJbsqj1PGt1hfXtdHirhNZybhPrYeRPvs3` unfunded |
+| Q-001 (Devnet funding/deploy) | Deployed / browser E2E pending | Deployer `AK3LmJmQijTJbsqj1PGt1hfXtdHirhNZybhPrYeRPvs3` funded ~45.25 SOL; both programs SBPFv3-upgraded on devnet; hosted smoke 14/14; browser-wallet E2E remains the Stage 2 exit gate |
 
 ---
 
 ## 7. Recommendations
 
 ### Immediate (0-30 days)
-1. **Q-001**: Fund deployer `AK3LmJmQijTJbsqj1PGt1hfXtdHirhNZybhPrYeRPvs3` at
-   https://faucet.solana.com and run the registry devnet deploy
-2. **Free hosting**: Provision Supabase/Neon PostGIS + Render API, set
-   `DATABASE_URL`, `TERRA_RPC_URL`, `API_AUTHORITY_PUBKEY`,
-   `CORS_ALLOWED_ORIGINS`, and point Pages at the API
-3. **Evidence durability**: Create the S3-compatible bucket and set the `S3_*`
-   variables so evidence survives Render restarts
-4. **Pin the PoP oracle**: set `VRF_ORACLE_PUBKEY` in the deployed API
+1. **Q-032 hosted provisioning:** load OSM PBF (`osm_loaded:true`), set
+   `VRF_ORACLE_PUBKEY`, configure durable S3-compatible storage, move
+   maintenance/indexer to an always-on service with uptime monitoring, and add
+   a second funded authority key with handoff plan.
+2. **Browser-wallet E2E:** verify the full stranger loop from the live Pages
+   site on devnet (Phantom → parcel → evidence → verify → proof → dispute).
+3. **Rotate the exposed Helius RPC key (R-034)** and confirm no secrets in
+   deployed env/dashboard values.
+4. **Re-run `scripts/devnet-smoke-test.sh`** after provisioning (14/14 baseline
+   recorded 2026-12-15).
 
 ### Short-term (30-90 days)
 1. **Sprint E remainder**: staging bond PDA + reputation-weighted throughput
@@ -280,11 +284,17 @@ anchors parcel, claim, observation, and verification-attestation PDAs on-chain v
 the real `terra_registry` program, then verifies real Ed25519 residency signatures,
 the VC issuer, and the on-chain digest against that anchor.
 
-Gates pass: `cargo fmt --check`, `cargo clippy -D warnings`, registry BPF 308/308 (suite since grew to 313/313, re-run locally 2026-12-14),
-identity BPF 23/23, registry lib 164, identity lib 6, security 9, RFC-012 21,
-API 166 (PostGIS), zk-membership 6/6, geo 45/45+1, frontend `tsc` clean,
-vitest 138/138, and `build:check` PASS (entry 303 kB gz, Cesium 1098 kB gz lazy,
-total 1908 kB gz, budget 1950). All Rust workspace crates on edition 2024.
+Gates pass (2026-12-15/16): CI run `49663347603` green across all jobs;
+registry BPF **314/314**, identity BPF **30/30**, registry lib **170**, identity
+lib **7**, security 9, RFC-012 21, API **344/344** with Postgres, geo **45 (+1
+ignored)**, zk-membership **6/6**, crypto **37+6 (+1 ignored)**, Localnet
+Lifecycle E2E 9/9, frontend tsc/eslint clean, vitest **154/154**, and
+`build:check` PASS (entry 332.3 kB gz, Cesium 1072.0 kB gz lazy, total
+1930.7 kB gz, budget 1950). All Rust workspace crates are on edition 2024.
+Devnet programs are SBPFv3-upgraded; hosted API/Pages/Supabase 0070 are live
+and smoke is 14/14.
 
-The primary blocker to public deployment is operational, not code: Q-001 devnet
-funding plus free-hosting and bucket credentials, which require founder action.
+The primary remaining blocker is operational/founder-gated: Q-032 hosted
+provisioning (OSM graph, VRF oracle key, durable object store, always-on
+maintenance/monitor, authority split), browser-wallet E2E from the live site,
+and external audits/ceremonies before mainnet.
