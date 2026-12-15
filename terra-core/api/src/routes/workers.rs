@@ -136,6 +136,7 @@ pub async fn register_worker(
             status = 'active',
             last_heartbeat_at = now(),
             updated_at = now()
+        WHERE worker_registrations.wallet_address = EXCLUDED.wallet_address
         RETURNING id, worker_id, wallet_address, capabilities, status,
                   last_heartbeat_at, created_at, updated_at
         "#,
@@ -143,9 +144,15 @@ pub async fn register_worker(
     .bind(&req.worker_id)
     .bind(&req.wallet_address)
     .bind(&capabilities)
-    .fetch_one(&state.pool)
+    .fetch_optional(&state.pool)
     .await
-    .map_err(|e| AppError::internal(format!("register worker failed: {e}")))?;
+    .map_err(|e| AppError::internal(format!("register worker failed: {e}")))?
+    .ok_or_else(|| {
+        AppError::conflict(format!(
+            "worker_id '{}' is already registered to a different wallet",
+            req.worker_id
+        ))
+    })?;
 
     Ok((axum::http::StatusCode::CREATED, Json(row)))
 }
@@ -410,4 +417,141 @@ pub async fn complete_assignment(
     .ok_or_else(|| AppError::not_found(format!("assignment for job {job_id} not found")))?;
 
     Ok(Json(row))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::Json;
+    use std::sync::Arc;
+
+    async fn test_state() -> Option<(AppState, tempfile::TempDir)> {
+        let Ok(database_url) = std::env::var("DATABASE_URL") else {
+            eprintln!("skipping DB-backed worker test: DATABASE_URL is not set");
+            return None;
+        };
+        let pool = sqlx::PgPool::connect(&database_url)
+            .await
+            .expect("connect test database");
+        let dir = tempfile::tempdir().expect("temp storage dir");
+        let state = AppState {
+            pool,
+            geo: None,
+            api_authority: crate::auth::ApiAuthority(None),
+            api_pq_authority: None,
+            api_slh_dsa_authority: None,
+            api_root_ml_dsa_authority: None,
+            vrf_oracle_pubkey: None,
+            storage: Arc::new(crate::storage::StorageBackend::Local {
+                root: dir.path().to_path_buf(),
+            }),
+            zk: None,
+        };
+        Some((state, dir))
+    }
+
+    #[tokio::test]
+    async fn reregister_with_same_wallet_preserves_identity_and_updates_capabilities() {
+        let Some((state, _dir)) = test_state().await else {
+            return;
+        };
+        let worker_id = format!("worker-rereg-same-{}", Uuid::new_v4());
+        let wallet = "WalletSame1111111111111111111111111111111111";
+
+        let first = register_worker(
+            State(state.clone()),
+            Json(RegisterWorkerRequest {
+                worker_id: worker_id.clone(),
+                wallet_address: wallet.into(),
+                capabilities: Some(serde_json::json!({ "gpu": false })),
+            }),
+        )
+        .await
+        .expect("initial registration")
+        .1
+        .0;
+
+        let second = register_worker(
+            State(state.clone()),
+            Json(RegisterWorkerRequest {
+                worker_id: worker_id.clone(),
+                wallet_address: wallet.into(),
+                capabilities: Some(serde_json::json!({ "gpu": true })),
+            }),
+        )
+        .await
+        .expect("same-wallet re-registration")
+        .1
+        .0;
+
+        assert_eq!(first.id, second.id, "same worker row must be updated");
+        assert_eq!(second.wallet_address, wallet);
+        assert_eq!(second.capabilities, serde_json::json!({ "gpu": true }));
+        assert_eq!(second.status, "active");
+
+        sqlx::query("DELETE FROM worker_registrations WHERE worker_id = $1")
+            .bind(&worker_id)
+            .execute(&state.pool)
+            .await
+            .expect("clean up worker");
+    }
+
+    #[tokio::test]
+    async fn reregister_with_different_wallet_is_rejected_and_original_wallet_preserved() {
+        let Some((state, _dir)) = test_state().await else {
+            return;
+        };
+        let worker_id = format!("worker-rereg-conflict-{}", Uuid::new_v4());
+        let original_wallet = "WalletOriginal111111111111111111111111111111";
+        let attacker_wallet = "WalletAttacker111111111111111111111111111111";
+
+        let original = register_worker(
+            State(state.clone()),
+            Json(RegisterWorkerRequest {
+                worker_id: worker_id.clone(),
+                wallet_address: original_wallet.into(),
+                capabilities: Some(serde_json::json!({ "gpu": false })),
+            }),
+        )
+        .await
+        .expect("initial registration")
+        .1
+        .0;
+
+        let err = register_worker(
+            State(state.clone()),
+            Json(RegisterWorkerRequest {
+                worker_id: worker_id.clone(),
+                wallet_address: attacker_wallet.into(),
+                capabilities: Some(serde_json::json!({ "gpu": true, "pwned": true })),
+            }),
+        )
+        .await
+        .expect_err("conflicting-wallet re-registration must be rejected");
+
+        assert!(
+            matches!(err, AppError::Conflict(_)),
+            "expected 409 conflict, got {err:?}"
+        );
+
+        let stored: WorkerRow = sqlx::query_as(
+            "SELECT id, worker_id, wallet_address, capabilities, status, \
+             last_heartbeat_at, created_at, updated_at \
+             FROM worker_registrations WHERE worker_id = $1",
+        )
+        .bind(&worker_id)
+        .fetch_one(&state.pool)
+        .await
+        .expect("read original worker");
+        assert_eq!(stored.id, original.id);
+        assert_eq!(stored.wallet_address, original_wallet);
+        assert_eq!(stored.capabilities, serde_json::json!({ "gpu": false }));
+        assert_eq!(stored.status, "active");
+
+        sqlx::query("DELETE FROM worker_registrations WHERE worker_id = $1")
+            .bind(&worker_id)
+            .execute(&state.pool)
+            .await
+            .expect("clean up worker");
+    }
 }

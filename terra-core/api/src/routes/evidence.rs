@@ -16,8 +16,18 @@ pub fn router() -> Router<AppState> {
         .route("/upload", post(upload_evidence))
         .route("/", get(list_evidence_uploads))
         .route("/{id}", get(get_evidence_upload))
+        .route("/{id}/verification", get(get_evidence_verification))
         .route("/{id}/file", get(get_evidence_file))
 }
+
+/// Minimum number of independent provider classes that must hold a live,
+/// proof-of-possession-verified replica before evidence may be called
+/// "verified". Matches the N-of-M replication audit rule (Sprint E/F).
+pub const VERIFIED_MIN_PROVIDER_CLASSES: i64 = 2;
+/// A proof-of-possession result is considered fresh for this many hours.
+/// The scheduler re-challenges replicas hourly; 24 h matches the full-credit
+/// reliability window and leaves room for transient provider outages.
+pub const POP_PROOF_FRESHNESS_HOURS: i64 = 24;
 
 // ---------------------------------------------------------------------------
 // POST /api/v1/evidence/upload
@@ -46,6 +56,11 @@ pub struct EvidenceUploadRow {
     pub created_at: chrono::DateTime<chrono::Utc>,
     pub quarantined: bool,
     pub quarantine_reason: Option<String>,
+    /// True only when the upload is not quarantined and at least two
+    /// independent provider classes hold a fresh, PoP-verified replica.
+    pub verified: bool,
+    pub verification_status: String,
+    pub verified_replica_count: i64,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -65,8 +80,79 @@ pub struct EvidenceListParams {
     pub content_hash: Option<String>,
 }
 
-const SELECT_UPLOAD: &str = "SELECT id, content_hash, storage_ref, storage_backend, filename, content_type, size_bytes, \
-     uploaded_by, parcel_id, created_at, quarantined, quarantine_reason";
+/// One provider replica considered when deriving evidence verification status.
+#[derive(Debug, Serialize, sqlx::FromRow)]
+pub struct ReplicaProofView {
+    pub replica_id: Uuid,
+    pub provider_id: Uuid,
+    pub provider_identifier: String,
+    pub provider_type: String,
+    pub provider_active: bool,
+    pub replica_available: bool,
+    pub last_proof_at: Option<chrono::DateTime<chrono::Utc>>,
+    /// Available/active and proven within the freshness window.
+    pub qualifies: bool,
+}
+
+#[derive(Debug, Serialize)]
+pub struct EvidenceVerificationResponse {
+    pub evidence_id: Uuid,
+    pub content_hash: String,
+    pub status: String,
+    pub verified: bool,
+    pub quarantined: bool,
+    pub quarantine_reason: Option<String>,
+    pub required_provider_classes: i64,
+    pub verified_provider_class_count: i64,
+    pub verified_replica_count: i64,
+    pub verified_provider_classes: Vec<String>,
+    pub proof_freshness_hours: i64,
+    pub replicas: Vec<ReplicaProofView>,
+}
+
+/// Shared evidence read model. Verification is derived live from
+/// `provider_replicas` + `storage_providers`; it is never self-declared or
+/// stored, so revoking availability or letting a PoP proof go stale
+/// immediately downgrades the status to `unverified`.
+const EVIDENCE_SELECT: &str = r#"
+SELECT eu.id, eu.content_hash, eu.storage_ref, eu.storage_backend,
+       eu.filename, eu.content_type, eu.size_bytes, eu.uploaded_by,
+       eu.parcel_id, eu.created_at, eu.quarantined, eu.quarantine_reason,
+       (NOT eu.quarantined AND v.provider_class_count >= 2) AS verified,
+       CASE
+           WHEN eu.quarantined THEN 'quarantined'
+           WHEN v.provider_class_count >= 2 THEN 'verified'
+           ELSE 'unverified'
+       END AS verification_status,
+       v.replica_count AS verified_replica_count
+FROM evidence_uploads eu
+LEFT JOIN LATERAL (
+    SELECT
+        count(r.id) AS replica_count,
+        count(DISTINCT p.provider_type) AS provider_class_count
+    FROM provider_replicas r
+    JOIN storage_providers p ON p.id = r.provider_id
+    WHERE regexp_replace(lower(COALESCE(r.content_address, '')), '^sha256:', '')
+              = lower(eu.content_hash)
+      AND r.is_available = true
+      AND p.is_active = true
+      AND r.last_proof_at IS NOT NULL
+      AND r.last_proof_at >= now() - interval '24 hours'
+) v ON true
+"#;
+
+fn evidence_status(
+    quarantined: bool,
+    verified_provider_classes: &[String],
+) -> (&'static str, bool) {
+    if quarantined {
+        ("quarantined", false)
+    } else if verified_provider_classes.len() as i64 >= VERIFIED_MIN_PROVIDER_CLASSES {
+        ("verified", true)
+    } else {
+        ("unverified", false)
+    }
+}
 
 /// Apply the intake quarantine policy to one upload.
 ///
@@ -206,12 +292,10 @@ pub async fn upload_evidence(
         .map_err(|e| AppError::bad_request(format!("storage error: {e}")))?;
 
     let id = Uuid::new_v4();
-    let row = sqlx::query_as::<_, EvidenceUploadRow>(
+    sqlx::query(
         "INSERT INTO evidence_uploads
             (id, content_hash, storage_ref, storage_backend, filename, content_type, size_bytes, uploaded_by, parcel_id, quarantined, quarantine_reason)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
-         RETURNING id, content_hash, storage_ref, storage_backend, filename, content_type, size_bytes,
-                   uploaded_by, parcel_id, created_at, quarantined, quarantine_reason",
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
     )
     .bind(id)
     .bind(hex::encode(artifact.content_hash))
@@ -224,8 +308,14 @@ pub async fn upload_evidence(
     .bind(&parcel_id)
     .bind(quarantined)
     .bind(&quarantine_reason)
-    .fetch_one(&state.pool)
+    .execute(&state.pool)
     .await?;
+
+    let row =
+        sqlx::query_as::<_, EvidenceUploadRow>(&format!("{EVIDENCE_SELECT} WHERE eu.id = $1"))
+            .bind(id)
+            .fetch_one(&state.pool)
+            .await?;
 
     Ok((
         StatusCode::CREATED,
@@ -246,42 +336,43 @@ pub async fn list_evidence_uploads(
     State(state): State<AppState>,
     Query(params): Query<EvidenceListParams>,
 ) -> Result<Json<Vec<EvidenceUploadRow>>, AppError> {
-    let rows =
-        match (params.parcel_id, params.content_hash) {
-            (Some(parcel), Some(hash)) => sqlx::query_as::<_, EvidenceUploadRow>(&format!(
-                "{SELECT_UPLOAD} FROM evidence_uploads WHERE parcel_id = $1 AND content_hash = $2 \
-                 ORDER BY created_at DESC LIMIT 200"
+    let rows = match (params.parcel_id, params.content_hash) {
+        (Some(parcel), Some(hash)) => {
+            sqlx::query_as::<_, EvidenceUploadRow>(&format!(
+                "{EVIDENCE_SELECT} WHERE eu.parcel_id = $1 AND eu.content_hash = $2 \
+                 ORDER BY eu.created_at DESC LIMIT 200"
             ))
             .bind(parcel)
             .bind(hash)
             .fetch_all(&state.pool)
-            .await?,
-            (Some(parcel), None) => {
-                sqlx::query_as::<_, EvidenceUploadRow>(&format!(
-                    "{SELECT_UPLOAD} FROM evidence_uploads WHERE parcel_id = $1 \
-                 ORDER BY created_at DESC LIMIT 200"
-                ))
-                .bind(parcel)
-                .fetch_all(&state.pool)
-                .await?
-            }
-            (None, Some(hash)) => {
-                sqlx::query_as::<_, EvidenceUploadRow>(&format!(
-                    "{SELECT_UPLOAD} FROM evidence_uploads WHERE content_hash = $1 \
-                 ORDER BY created_at DESC LIMIT 200"
-                ))
-                .bind(hash)
-                .fetch_all(&state.pool)
-                .await?
-            }
-            (None, None) => {
-                sqlx::query_as::<_, EvidenceUploadRow>(&format!(
-                    "{SELECT_UPLOAD} FROM evidence_uploads ORDER BY created_at DESC LIMIT 100"
-                ))
-                .fetch_all(&state.pool)
-                .await?
-            }
-        };
+            .await?
+        }
+        (Some(parcel), None) => {
+            sqlx::query_as::<_, EvidenceUploadRow>(&format!(
+                "{EVIDENCE_SELECT} WHERE eu.parcel_id = $1 \
+                 ORDER BY eu.created_at DESC LIMIT 200"
+            ))
+            .bind(parcel)
+            .fetch_all(&state.pool)
+            .await?
+        }
+        (None, Some(hash)) => {
+            sqlx::query_as::<_, EvidenceUploadRow>(&format!(
+                "{EVIDENCE_SELECT} WHERE eu.content_hash = $1 \
+                 ORDER BY eu.created_at DESC LIMIT 200"
+            ))
+            .bind(hash)
+            .fetch_all(&state.pool)
+            .await?
+        }
+        (None, None) => {
+            sqlx::query_as::<_, EvidenceUploadRow>(&format!(
+                "{EVIDENCE_SELECT} ORDER BY eu.created_at DESC LIMIT 100"
+            ))
+            .fetch_all(&state.pool)
+            .await?
+        }
+    };
     Ok(Json(rows))
 }
 
@@ -290,13 +381,79 @@ pub async fn get_evidence_upload(
     State(state): State<AppState>,
     Path(id): Path<Uuid>,
 ) -> Result<Json<EvidenceUploadRow>, AppError> {
-    let row = sqlx::query_as::<_, EvidenceUploadRow>(&format!(
-        "{SELECT_UPLOAD} FROM evidence_uploads WHERE id = $1"
-    ))
-    .bind(id)
-    .fetch_one(&state.pool)
-    .await?;
+    let row =
+        sqlx::query_as::<_, EvidenceUploadRow>(&format!("{EVIDENCE_SELECT} WHERE eu.id = $1"))
+            .bind(id)
+            .fetch_one(&state.pool)
+            .await?;
     Ok(Json(row))
+}
+
+/// Get the derived verification status for one evidence upload, listing every
+/// replica that references the same content address. `verified` is true only
+/// when the upload is not quarantined and at least two independent provider
+/// classes hold an available replica with a fresh proof of possession.
+pub async fn get_evidence_verification(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+) -> Result<Json<EvidenceVerificationResponse>, AppError> {
+    let row =
+        sqlx::query_as::<_, EvidenceUploadRow>(&format!("{EVIDENCE_SELECT} WHERE eu.id = $1"))
+            .bind(id)
+            .fetch_optional(&state.pool)
+            .await?
+            .ok_or_else(|| AppError::not_found("evidence upload not found"))?;
+
+    let replicas = sqlx::query_as::<_, ReplicaProofView>(
+        r#"
+        SELECT r.id AS replica_id,
+               p.id AS provider_id,
+               p.provider_id AS provider_identifier,
+               p.provider_type,
+               p.is_active AS provider_active,
+               r.is_available AS replica_available,
+               r.last_proof_at,
+               (r.is_available = true
+                AND p.is_active = true
+                AND r.last_proof_at IS NOT NULL
+                AND r.last_proof_at >= now() - make_interval(hours => $2)
+               ) AS qualifies
+        FROM provider_replicas r
+        JOIN storage_providers p ON p.id = r.provider_id
+        WHERE regexp_replace(lower(COALESCE(r.content_address, '')), '^sha256:', '')
+                  = lower($1)
+        ORDER BY p.provider_type, p.provider_id, r.component_id
+        "#,
+    )
+    .bind(&row.content_hash)
+    .bind(POP_PROOF_FRESHNESS_HOURS as i32)
+    .fetch_all(&state.pool)
+    .await?;
+
+    let mut classes: Vec<String> = replicas
+        .iter()
+        .filter(|replica| replica.qualifies)
+        .map(|replica| replica.provider_type.clone())
+        .collect();
+    classes.sort();
+    classes.dedup();
+
+    let (status, verified) = evidence_status(row.quarantined, &classes);
+
+    Ok(Json(EvidenceVerificationResponse {
+        evidence_id: row.id,
+        content_hash: row.content_hash,
+        status: status.to_string(),
+        verified,
+        quarantined: row.quarantined,
+        quarantine_reason: row.quarantine_reason,
+        required_provider_classes: VERIFIED_MIN_PROVIDER_CLASSES,
+        verified_provider_class_count: classes.len() as i64,
+        verified_replica_count: replicas.iter().filter(|r| r.qualifies).count() as i64,
+        verified_provider_classes: classes,
+        proof_freshness_hours: POP_PROOF_FRESHNESS_HOURS,
+        replicas,
+    }))
 }
 
 // ---------------------------------------------------------------------------
@@ -330,13 +487,12 @@ pub async fn get_evidence_file(
     Path(id): Path<Uuid>,
     headers: HeaderMap,
 ) -> Result<Response, AppError> {
-    let row = sqlx::query_as::<_, EvidenceUploadRow>(&format!(
-        "{SELECT_UPLOAD} FROM evidence_uploads WHERE id = $1"
-    ))
-    .bind(id)
-    .fetch_optional(&state.pool)
-    .await?
-    .ok_or_else(|| AppError::not_found("evidence upload not found"))?;
+    let row =
+        sqlx::query_as::<_, EvidenceUploadRow>(&format!("{EVIDENCE_SELECT} WHERE eu.id = $1"))
+            .bind(id)
+            .fetch_optional(&state.pool)
+            .await?
+            .ok_or_else(|| AppError::not_found("evidence upload not found"))?;
 
     if row.quarantined {
         return Err(AppError::Forbidden(
@@ -683,6 +839,9 @@ mod tests {
             created_at: chrono::Utc::now(),
             quarantined: false,
             quarantine_reason: None,
+            verified: true,
+            verification_status: "verified".into(),
+            verified_replica_count: 2,
         };
         let json = serde_json::to_string(&row).unwrap();
         assert!(json.contains("content_hash"));
@@ -691,6 +850,25 @@ mod tests {
         assert!(json.contains("size_bytes"));
         assert!(json.contains("uploaded_by"));
         assert!(json.contains("parcel_id"));
+        assert!(json.contains("verification_status"));
+        assert!(json.contains("\"verified\":true"));
+    }
+
+    #[test]
+    fn evidence_status_requires_two_independent_provider_classes() {
+        assert_eq!(evidence_status(false, &[]), ("unverified", false));
+        assert_eq!(
+            evidence_status(false, &["object_storage".to_string()]),
+            ("unverified", false)
+        );
+        assert_eq!(
+            evidence_status(false, &["ipfs".to_string(), "object_storage".to_string()]),
+            ("verified", true)
+        );
+        assert_eq!(
+            evidence_status(true, &["ipfs".to_string(), "object_storage".to_string()]),
+            ("quarantined", false)
+        );
     }
 
     // -----------------------------------------------------------------------
@@ -807,6 +985,228 @@ mod tests {
             .execute(&pool)
             .await
             .expect("clean up");
+    }
+
+    #[tokio::test]
+    async fn evidence_verification_requires_two_fresh_independent_provider_classes() {
+        let Ok(database_url) = std::env::var("DATABASE_URL") else {
+            eprintln!("skipping DB-backed evidence verification test: DATABASE_URL is not set");
+            return;
+        };
+        let pool = sqlx::PgPool::connect(&database_url)
+            .await
+            .expect("connect test database");
+        let dir = tempfile::tempdir().expect("temp storage dir");
+        let state = AppState {
+            pool: pool.clone(),
+            geo: None,
+            api_authority: crate::auth::ApiAuthority(None),
+            api_pq_authority: None,
+            api_slh_dsa_authority: None,
+            api_root_ml_dsa_authority: None,
+            vrf_oracle_pubkey: None,
+            storage: Arc::new(crate::storage::StorageBackend::Local {
+                root: dir.path().to_path_buf(),
+            }),
+            zk: None,
+        };
+
+        let evidence_id = Uuid::new_v4();
+        let content_hash = format!("{:064x}", Uuid::new_v4().as_u128());
+        let address = format!("sha256:{content_hash}");
+        sqlx::query(
+            "INSERT INTO evidence_uploads
+                (id, content_hash, storage_ref, storage_backend, filename,
+                 content_type, size_bytes, quarantined, quarantine_reason)
+             VALUES ($1, $2, '2099/01/01/x', 'local', 'x', 'text/plain', 4, false, NULL)",
+        )
+        .bind(evidence_id)
+        .bind(&content_hash)
+        .execute(&pool)
+        .await
+        .expect("insert evidence row");
+
+        // Provider IDs unique per run to coexist with other test data.
+        let provider_ids = [
+            Uuid::new_v4(),
+            Uuid::new_v4(),
+            Uuid::new_v4(),
+            Uuid::new_v4(),
+        ];
+        let provider_specs = [
+            ("object_storage", true),
+            ("object_storage", true),
+            ("ipfs", true),
+            ("ipfs", false),
+        ];
+        let replica_ids: Vec<Uuid> = (0..provider_specs.len()).map(|_| Uuid::new_v4()).collect();
+        for (i, ((provider_type, active), provider_id)) in
+            provider_specs.iter().zip(provider_ids.iter()).enumerate()
+        {
+            sqlx::query(
+                "INSERT INTO storage_providers
+                    (id, provider_id, name, provider_type, base_url, is_active)
+                 VALUES ($1, $2, $3, $4, 'https://provider.example.com', $5)",
+            )
+            .bind(provider_id)
+            .bind(format!("evidence-verify-{i}-{}", Uuid::new_v4()))
+            .bind(format!("Evidence verify provider {i}"))
+            .bind(provider_type)
+            .bind(active)
+            .execute(&pool)
+            .await
+            .expect("insert provider");
+
+            sqlx::query(
+                "INSERT INTO provider_replicas
+                    (id, provider_id, component_id, component_version, storage_reference,
+                     version, content_address, is_available, last_proof_at)
+                 VALUES ($1, $2, $3, 'v1', 'ref', '1', $4, true, NULL)",
+            )
+            .bind(replica_ids[i])
+            .bind(provider_id)
+            .bind(format!("evidence-verify-{}", Uuid::new_v4()))
+            .bind(&address)
+            .execute(&pool)
+            .await
+            .expect("insert replica");
+        }
+
+        // 0 replicas proven yet -> unverified even though 4 providers exist.
+        let report = get_evidence_verification(State(state.clone()), Path(evidence_id))
+            .await
+            .expect("verification report");
+        assert!(!report.verified);
+        assert_eq!(report.status, "unverified");
+        assert_eq!(report.verified_replica_count, 0);
+        assert_eq!(report.verified_provider_class_count, 0);
+
+        // One provider class (two object_storage providers), both fresh ->
+        // still unverified: raw replica count is not independence.
+        for id in &replica_ids[..2] {
+            sqlx::query("UPDATE provider_replicas SET last_proof_at = now() WHERE id = $1")
+                .bind(id)
+                .execute(&pool)
+                .await
+                .expect("mark fresh proof");
+        }
+        let report = get_evidence_verification(State(state.clone()), Path(evidence_id))
+            .await
+            .expect("verification report");
+        assert!(!report.verified);
+        assert_eq!(report.status, "unverified");
+        assert_eq!(report.verified_replica_count, 2);
+        assert_eq!(report.verified_provider_class_count, 1);
+        assert_eq!(report.verified_provider_classes, vec!["object_storage"]);
+
+        // A second provider class (ipfs) with a fresh proof -> verified.
+        sqlx::query("UPDATE provider_replicas SET last_proof_at = now() WHERE id = $1")
+            .bind(replica_ids[2])
+            .execute(&pool)
+            .await
+            .expect("mark fresh ipfs proof");
+        let report = get_evidence_verification(State(state.clone()), Path(evidence_id))
+            .await
+            .expect("verification report");
+        assert!(report.verified);
+        assert_eq!(report.status, "verified");
+        assert_eq!(report.verified_replica_count, 3);
+        assert_eq!(report.verified_provider_class_count, 2);
+        assert_eq!(
+            report.verified_provider_classes,
+            vec!["ipfs", "object_storage"]
+        );
+
+        // The list/get read model exposes the same derived status.
+        let rows = list_evidence_uploads(
+            State(state.clone()),
+            Query(EvidenceListParams {
+                parcel_id: None,
+                content_hash: Some(content_hash.clone()),
+            }),
+        )
+        .await
+        .expect("list evidence")
+        .0;
+        let listed = rows
+            .iter()
+            .find(|row| row.id == evidence_id)
+            .expect("uploaded row present");
+        assert!(listed.verified);
+        assert_eq!(listed.verification_status, "verified");
+        assert_eq!(listed.verified_replica_count, 3);
+
+        let row = get_evidence_upload(State(state.clone()), Path(evidence_id))
+            .await
+            .expect("get evidence")
+            .0;
+        assert!(row.verified);
+
+        // Inactive provider (ipfs provider 3 is inactive) never qualifies even
+        // with a fresh proof, but the active classes keep it verified.
+        // Now make the object_storage proof stale -> only ipfs class remains.
+        sqlx::query(
+            "UPDATE provider_replicas
+             SET last_proof_at = now() - interval '48 hours'
+             WHERE id = ANY($1)",
+        )
+        .bind(&replica_ids[..2])
+        .execute(&pool)
+        .await
+        .expect("age object_storage proofs");
+        let report = get_evidence_verification(State(state.clone()), Path(evidence_id))
+            .await
+            .expect("verification report");
+        assert!(!report.verified);
+        assert_eq!(report.status, "unverified");
+        assert_eq!(report.verified_provider_class_count, 1);
+        assert_eq!(report.verified_provider_classes, vec!["ipfs"]);
+
+        // Restore the stale proof, then deactivate the ipfs provider -> unverified.
+        sqlx::query("UPDATE provider_replicas SET last_proof_at = now() WHERE id = $1")
+            .bind(replica_ids[0])
+            .execute(&pool)
+            .await
+            .expect("refresh object_storage proof");
+        sqlx::query("UPDATE storage_providers SET is_active = false WHERE id = $1")
+            .bind(provider_ids[2])
+            .execute(&pool)
+            .await
+            .expect("deactivate ipfs provider");
+        let report = get_evidence_verification(State(state.clone()), Path(evidence_id))
+            .await
+            .expect("verification report");
+        assert!(!report.verified);
+        assert_eq!(report.status, "unverified");
+
+        // Reactivate ipfs and mark evidence quarantined -> quarantined overrides
+        // replica verification.
+        sqlx::query("UPDATE storage_providers SET is_active = true WHERE id = $1")
+            .bind(provider_ids[2])
+            .execute(&pool)
+            .await
+            .expect("reactivate ipfs provider");
+        sqlx::query("UPDATE evidence_uploads SET quarantined = true WHERE id = $1")
+            .bind(evidence_id)
+            .execute(&pool)
+            .await
+            .expect("quarantine evidence");
+        let report = get_evidence_verification(State(state.clone()), Path(evidence_id))
+            .await
+            .expect("verification report");
+        assert!(!report.verified);
+        assert_eq!(report.status, "quarantined");
+
+        sqlx::query("DELETE FROM evidence_uploads WHERE id = $1")
+            .bind(evidence_id)
+            .execute(&pool)
+            .await
+            .expect("clean up evidence");
+        sqlx::query("DELETE FROM storage_providers WHERE id = ANY($1)")
+            .bind(&provider_ids[..])
+            .execute(&pool)
+            .await
+            .expect("clean up providers");
     }
 }
 

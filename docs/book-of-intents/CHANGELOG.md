@@ -2,6 +2,13 @@
 
 Format: date · version · what changed · evidence/why. Append-only.
 
+## 2026-12-15 — Sprint 076: evidence verification status + worker re-registration guard
+
+- `api/src/routes/evidence.rs`: evidence reads now derive `verified` / `verification_status` / `verified_replica_count` live from `provider_replicas` + `storage_providers`: two distinct provider classes, available replicas on active providers, fresh PoP (`last_proof_at` within 24 h), content-address matched; quarantine takes precedence. New `GET /api/v1/evidence/{id}/verification` returns the status, counts, qualifying classes and per-replica proof verdicts (404 when absent). No schema migration required.
+- `api/src/routes/workers.rs`: `POST /workers` now returns **409 Conflict** on re-registration with a different wallet and preserves the stored wallet/capabilities/status; same-wallet re-registration still updates capabilities. Added DB-backed regression tests for both paths.
+- Reconciled stale Book/CURRENT statements: scheduled PoP challenges and TTL purge were already in the 15-min maintenance loop with DB-backed tests.
+- Gates: API **333/333** with throwaway Postgres 16 + PostGIS (`0001`–`0070`), workspace clippy `--all-targets -D warnings` and fmt clean. Not deployed. Detail: `sprints/076-evidence-verification-and-worker-guard.md`.
+
 ## 2026-12-15 — Sprint 075: identity, PQ rotation, and succession chain mirrors
 
 - Migration `0070_identity_accounts_mirror.sql`: typed mirror tables `identity_accounts`, `pq_rotations`, and `succession_accounts` (separate from the writable app-level `identities`/`successions`), with ADR-026 provenance columns and trigger-computed `mirror_hash`.

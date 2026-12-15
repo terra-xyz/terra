@@ -141,6 +141,7 @@ Never inflate a status. When evidence is unavailable, say so.
 - [sprints/073-institutional-identity-chain-mirror.md](sprints/073-institutional-identity-chain-mirror.md) — typed chain mirrors for `InstitutionalIdentity` / `InstitutionalSignature`, fail-closed reads, `/mirror/audit` coverage (migration 0069, API 321/321 with local DB).
 - [sprints/074-frontend-lint-debt-cleanup.md](sprints/074-frontend-lint-debt-cleanup.md) — cleared all frontend ESLint debt and added `pnpm lint` to CI (vitest 143/143, build:check green).
 - [sprints/075-identity-accounts-chain-mirror.md](sprints/075-identity-accounts-chain-mirror.md) — typed chain mirrors for `Identity`, `PqRotation`, and `Succession`, closed-rotation pruning, fail-closed `/identities/chain/...` reads, `/mirror/audit` coverage (migration 0070, API 329/329 with local DB).
+- [sprints/076-evidence-verification-and-worker-guard.md](sprints/076-evidence-verification-and-worker-guard.md) — derived ≥2-provider-class evidence verification + `/evidence/{id}/verification`, worker conflicting-wallet 409 guard + DB regression tests, scheduled PoP/TTL docs reconciled (API 333/333 with local DB).
 
 ## Planned volumes (not yet written; see ROADMAP Stage 3–4)
 

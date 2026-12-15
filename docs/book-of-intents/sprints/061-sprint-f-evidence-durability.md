@@ -38,3 +38,14 @@ required behavior; this sprint implements it.
 
 None; builds on Sprint C’s chain-verified indexer for the on-chain evidence
 anchor.
+
+## Addendum (Sprint 076, 2026-12-15)
+
+The ≥2-replica “verified” rule was not enforced by the API until Sprint 076:
+`api/src/routes/evidence.rs` now derives `verified` / `verification_status`
+live from ≥2 distinct provider classes with available replicas on active
+providers and fresh PoP (≤24 h), and exposes `GET /evidence/{id}/verification`.
+Scheduled PoP challenges and TTL purge were already wired into the API’s
+15-minute maintenance loop (`api/src/main.rs`: `purge_expired_evidence` +
+`schedule_pop_challenges`) with DB-backed tests; see
+`sprints/076-evidence-verification-and-worker-guard.md`.
