@@ -2057,6 +2057,44 @@ pub fn parse_parcel_geometry_artifact(data: &[u8]) -> Option<ParsedParcelGeometr
     read_parcel_geometry_artifact(&mut r)
 }
 
+/// Anchor discriminator from the IDL for `PqRootAnchor`.
+pub const PQ_ROOT_ANCHOR_DISCRIMINATOR: [u8; 8] = [238, 188, 148, 202, 217, 117, 186, 19];
+
+/// IDL account `PqRootAnchor` decoded from Borsh bytes.
+#[derive(Debug, Default, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct ParsedPqRootAnchor {
+    pub keyset_root: [u8; 32],
+    pub keyset_epoch: u64,
+    pub published_by: [u8; 32],
+    pub published_at: i64,
+}
+
+/// Read `PqRootAnchor` fields (no discriminator) from a Borsh reader.
+fn read_pq_root_anchor(mut r: &mut Reader) -> Option<ParsedPqRootAnchor> {
+    Some(ParsedPqRootAnchor {
+        keyset_root: {
+            let mut out: [u8; 32] = [0u8; 32];
+            for item in &mut out {
+                *item = r.u8()?;
+            }
+            out
+        },
+        keyset_epoch: r.u64()?,
+        published_by: r.bytes32()?,
+        published_at: r.i64()?,
+    })
+}
+
+/// Decode an Anchor `PqRootAnchor` account buffer.
+pub fn parse_pq_root_anchor(data: &[u8]) -> Option<ParsedPqRootAnchor> {
+    if !discriminator(data, &PQ_ROOT_ANCHOR_DISCRIMINATOR) {
+        return None;
+    }
+    let mut r = Reader::new(data);
+    r.take(8)?;
+    read_pq_root_anchor(&mut r)
+}
+
 /// Anchor discriminator from the IDL for `PrivacyRequest`.
 pub const PRIVACY_REQUEST_DISCRIMINATOR: [u8; 8] = [108, 60, 110, 140, 63, 148, 161, 86];
 
@@ -3921,6 +3959,7 @@ pub struct ParsedVaultShardRotation {
     pub new_ciphertext_hash: [u8; 32],
     pub new_shard_holders: Vec<[u8; 32]>,
     pub new_threshold: u8,
+    pub new_algorithm_id: u8,
     pub initiated_by: [u8; 32],
     pub endorsements: Vec<[u8; 32]>,
     pub required_endorsements: u8,
@@ -3959,6 +3998,7 @@ fn read_vault_shard_rotation(mut r: &mut Reader) -> Option<ParsedVaultShardRotat
             out
         },
         new_threshold: r.u8()?,
+        new_algorithm_id: r.u8()?,
         initiated_by: r.bytes32()?,
         endorsements: {
             let len = r.u32()? as usize;
@@ -4322,6 +4362,7 @@ pub const ALL_ACCOUNT_NAMES: &[&str] = &[
     "OwnershipRoot",
     "Parcel",
     "ParcelGeometryArtifact",
+    "PqRootAnchor",
     "PrivacyRequest",
     "PrivacyState",
     "QuorumConfig",
@@ -4423,6 +4464,7 @@ pub const INDEXER_DISCRIMINATORS: &[[u8; 8]] = &[
     OWNERSHIP_ROOT_DISCRIMINATOR,
     PARCEL_DISCRIMINATOR,
     PARCEL_GEOMETRY_ARTIFACT_DISCRIMINATOR,
+    PQ_ROOT_ANCHOR_DISCRIMINATOR,
     PRIVACY_REQUEST_DISCRIMINATOR,
     PRIVACY_STATE_DISCRIMINATOR,
     QUORUM_CONFIG_DISCRIMINATOR,
@@ -4583,6 +4625,9 @@ pub fn mirrored_account_name(data: &[u8]) -> Option<&'static str> {
     }
     if discriminator(data, &PARCEL_GEOMETRY_ARTIFACT_DISCRIMINATOR) {
         return Some("ParcelGeometryArtifact");
+    }
+    if discriminator(data, &PQ_ROOT_ANCHOR_DISCRIMINATOR) {
+        return Some("PqRootAnchor");
     }
     if discriminator(data, &PRIVACY_REQUEST_DISCRIMINATOR) {
         return Some("PrivacyRequest");
@@ -4913,6 +4958,11 @@ pub fn decode_any(data: &[u8]) -> Option<(&'static str, serde_json::Value)> {
             .and_then(|value| serde_json::to_value(value).ok())
             .map(|json| ("ParcelGeometryArtifact", json));
     }
+    if discriminator(data, &PQ_ROOT_ANCHOR_DISCRIMINATOR) {
+        return parse_pq_root_anchor(data)
+            .and_then(|value| serde_json::to_value(value).ok())
+            .map(|json| ("PqRootAnchor", json));
+    }
     if discriminator(data, &PRIVACY_REQUEST_DISCRIMINATOR) {
         return parse_privacy_request(data)
             .and_then(|value| serde_json::to_value(value).ok())
@@ -5162,7 +5212,7 @@ mod idl_acceptance_tests {
     }
     #[test]
     fn every_idl_account_has_a_unique_discriminator() {
-        assert_eq!(ALL_ACCOUNT_NAMES.len(), 83);
+        assert_eq!(ALL_ACCOUNT_NAMES.len(), 84);
         let mut seen = std::collections::HashSet::new();
         for name in ALL_ACCOUNT_NAMES {
             assert!(seen.insert(*name), "duplicate account name {name}");
@@ -6393,6 +6443,31 @@ mod idl_acceptance_tests {
     }
 
     #[test]
+    fn accepts_pq_root_anchor() {
+        let mut data = vec![238, 188, 148, 202, 217, 117, 186, 19];
+        data.extend_from_slice(&[
+            7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7,
+            7, 7, 7, 7, 0, 0, 0, 0, 0, 0, 0, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7,
+            7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 0, 0, 0, 0, 0, 0, 0,
+        ]);
+        let parsed = parse_pq_root_anchor(&data).expect("PqRootAnchor IDL fixture must decode");
+        let _ = parsed;
+        let (decoded_name, json) =
+            decode_any(&data).expect("decode_any must classify PqRootAnchor");
+        assert_eq!(decoded_name, "PqRootAnchor");
+        let object = json.as_object().expect("JSON object");
+        assert_eq!(object.len(), 4);
+        for field in [
+            "keyset_root",
+            "keyset_epoch",
+            "published_by",
+            "published_at",
+        ] {
+            assert!(object.contains_key(field), "missing field {field}");
+        }
+    }
+
+    #[test]
     fn accepts_privacy_request() {
         let mut data = vec![108, 60, 110, 140, 63, 148, 161, 86];
         data.extend_from_slice(&[
@@ -7595,9 +7670,9 @@ mod idl_acceptance_tests {
             7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7,
             7, 7, 7, 7, 7, 7, 7, 7, 7, 1, 0, 0, 0, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7,
             7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7,
-            7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 1, 0, 0, 0, 7, 7, 7, 7, 7,
+            7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 1, 0, 0, 0, 7, 7, 7, 7,
             7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7,
-            0, 0, 0, 0, 0, 0, 0, 7, 0, 0, 0, 0, 0, 0, 0, 7,
+            7, 0, 0, 0, 0, 0, 0, 0, 7, 0, 0, 0, 0, 0, 0, 0, 7,
         ]);
         let parsed =
             parse_vault_shard_rotation(&data).expect("VaultShardRotation IDL fixture must decode");
@@ -7606,13 +7681,14 @@ mod idl_acceptance_tests {
             decode_any(&data).expect("decode_any must classify VaultShardRotation");
         assert_eq!(decoded_name, "VaultShardRotation");
         let object = json.as_object().expect("JSON object");
-        assert_eq!(object.len(), 11);
+        assert_eq!(object.len(), 12);
         for field in [
             "vault",
             "old_ciphertext_hash",
             "new_ciphertext_hash",
             "new_shard_holders",
             "new_threshold",
+            "new_algorithm_id",
             "initiated_by",
             "endorsements",
             "required_endorsements",

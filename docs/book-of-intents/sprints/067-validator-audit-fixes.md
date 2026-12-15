@@ -80,3 +80,13 @@ Fix the defects that audit verification confirmed in the code:
 - Audit items **#22–#24 deferred** to a later hardening pass (no
   behaviour changed for them here); items #7/#10/#11/#16/#21/#25 were
   verified stale against current code.
+
+## Follow-up (2026-12-14)
+
+The reputation-gated `cast_quorum_vote` and the `CancelDispute`
+close-on-cancel change left eight stale BPF fixtures (seven quorum/finalize
+tests, plus a test reading the now-closed dispute account), so the local
+suite reported 305/313 while CI stayed authoritative. Sprint 071 repaired
+the fixtures rather than weakening the program: the vote tests now pass the
+validator registry and a `ValidatorReputation` PDA, and the cancel test
+asserts the account is closed. Full local suite is 313/313.

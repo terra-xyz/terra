@@ -374,7 +374,7 @@ mod tests {
         );
         assert!(sql.contains("($7, $8, $9, $10, ST_GeomFromText($11, 4326), $12)"));
         assert!(sql.contains("ON CONFLICT (id) DO UPDATE"));
-        assert!(UPSERT_BATCH_SIZE * 6 < 65_535);
+        const { assert!(UPSERT_BATCH_SIZE * 6 < 65_535) };
     }
 
     #[test]

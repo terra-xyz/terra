@@ -97,6 +97,7 @@ async fn main() -> Result<()> {
         api_authority: auth::ApiAuthority(config.api_authority_pubkey),
         api_pq_authority: config.api_pq_authority_pubkey,
         api_slh_dsa_authority: config.api_slh_dsa_authority_pubkey,
+        api_root_ml_dsa_authority: config.api_root_ml_dsa_authority_pubkey,
         vrf_oracle_pubkey: config.vrf_oracle_pubkey,
         storage,
         zk,
@@ -207,6 +208,16 @@ async fn body_hash_guard(req: HttpRequest<Body>, next: Next) -> Response {
 }
 
 async fn security_headers(req: Request, next: Next) -> Response {
+    // HSTS is only meaningful (and only safe) when the request actually arrived
+    // over TLS. Terminating proxies report the original scheme in
+    // `x-forwarded-proto`, so we honour that rather than the hop's own scheme.
+    let forwarded_https = req
+        .headers()
+        .get("x-forwarded-proto")
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.split(',').next())
+        .is_some_and(|proto| proto.trim().eq_ignore_ascii_case("https"));
+
     let mut response = next.run(req).await;
     response.headers_mut().insert(
         "x-content-type-options",
@@ -222,6 +233,12 @@ async fn security_headers(req: Request, next: Next) -> Response {
         "permissions-policy",
         HeaderValue::from_static("camera=(), microphone=(), geolocation=()"),
     );
+    if forwarded_https {
+        response.headers_mut().insert(
+            "strict-transport-security",
+            HeaderValue::from_static("max-age=31536000; includeSubDomains"),
+        );
+    }
     response
 }
 
@@ -298,6 +315,7 @@ mod tests {
             api_authority: ApiAuthority(None),
             api_pq_authority: None,
             api_slh_dsa_authority: None,
+            api_root_ml_dsa_authority: None,
             vrf_oracle_pubkey: None,
             storage: Arc::new(StorageBackend::Local {
                 root: std::path::PathBuf::from("/tmp/terra-test"),
@@ -379,6 +397,65 @@ mod tests {
                 .get("x-content-type-options")
                 .and_then(|v| v.to_str().ok()),
             Some("nosniff")
+        );
+    }
+
+    async fn probe_with_forwarded_proto(proto: &str) -> axum::response::Response {
+        test_router()
+            .oneshot(
+                axum::http::Request::builder()
+                    .uri("/__security_headers_probe")
+                    .header("x-forwarded-proto", proto)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn hsts_header_present_for_forwarded_https() {
+        let response = probe_with_forwarded_proto("https").await;
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(
+            response
+                .headers()
+                .get("strict-transport-security")
+                .and_then(|v| v.to_str().ok()),
+            Some("max-age=31536000; includeSubDomains")
+        );
+    }
+
+    #[tokio::test]
+    async fn hsts_header_honours_forwarded_proto_list() {
+        let response = probe_with_forwarded_proto("https, http").await;
+        assert_eq!(
+            response
+                .headers()
+                .get("strict-transport-security")
+                .and_then(|v| v.to_str().ok()),
+            Some("max-age=31536000; includeSubDomains")
+        );
+    }
+
+    #[tokio::test]
+    async fn hsts_header_absent_for_plain_http() {
+        let response = probe("/__security_headers_probe").await;
+        assert!(
+            response
+                .headers()
+                .get("strict-transport-security")
+                .is_none(),
+            "HSTS must not be emitted for cleartext requests"
+        );
+
+        let response = probe_with_forwarded_proto("http").await;
+        assert!(
+            response
+                .headers()
+                .get("strict-transport-security")
+                .is_none(),
+            "HSTS must not be emitted when the proxy reports http"
         );
     }
 

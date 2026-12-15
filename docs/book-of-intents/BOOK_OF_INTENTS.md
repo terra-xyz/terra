@@ -136,6 +136,8 @@ Never inflate a status. When evidence is unavailable, say so.
 - [sprints/067-validator-audit-fixes.md](sprints/067-validator-audit-fixes.md) — conditional rights stored on-chain, escrow vault drain, treasury guard, appealable slashing, same-country validator nomination, IDL resync (2026-12-11, uncommitted).
 - [sprints/068-pq-phase1-signing-and-manifest-routes.md](sprints/068-pq-phase1-signing-and-manifest-routes.md) — terra-crypto ML-DSA/SLH-DSA sign-from-seed publisher helpers; API `POST/GET /manifests/signed/pq` on migration 0062 (2026-12-11, uncommitted).
 - [sprints/069-pq-phase2-timelocked-rotation.md](sprints/069-pq-phase2-timelocked-rotation.md) — ADR-030 Phase 2: timelocked `PqRotation` trio + `migrate_identity_pq`, identity PQ mirror (migration 0065, applied), `verified_at` pinning; API serial 300/300 (2026-12-12, uncommitted).
+- [sprints/071-pq-phase4-confidentiality.md](sprints/071-pq-phase4-confidentiality.md) — ADR-030 Phase 4: `X25519MLKEM768 → HKDF-SHA256 → AES-256-GCM-SIV` vault/evidence envelope, algorithm id 8, vault rotation upgrade (migration 0066, unapplied), conditional HSTS; API 306/306, crypto 37+6, registry 170 (2026-12-14, uncommitted).
+- [sprints/072-institutional-signing-quantum.md](sprints/072-institutional-signing-quantum.md) — institutional multi-signature + ML-DSA member signatures; Option B dual root checkpoints
 
 ## Planned volumes (not yet written; see ROADMAP Stage 3–4)
 

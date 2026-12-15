@@ -17,12 +17,11 @@ pub fn create_institutional_identity(
         !identity_hash.iter().all(|b| *b == 0),
         IdentityError::EmptyIdentityHash
     );
+    // The creator is the sole member at creation, so only a 1-of-1
+    // threshold is expressible; raise it with
+    // `set_institutional_threshold` after adding members.
     require!(
-        required_signatures >= 1,
-        IdentityError::InvalidInstitutionalThreshold
-    );
-    require!(
-        required_signatures <= 1,
+        required_signatures == 1,
         IdentityError::InvalidInstitutionalThreshold
     );
 
@@ -142,6 +141,38 @@ pub fn remove_institutional_member(
     Ok(())
 }
 
+/// Authority-only: change how many distinct member signatures an
+/// institutional action requires. The threshold must stay between 1 and the
+/// current member count so an action can always be completed.
+pub fn set_institutional_threshold(
+    ctx: Context<crate::SetInstitutionalThreshold>,
+    required_signatures: u8,
+) -> Result<()> {
+    let inst = &ctx.accounts.institutional_identity;
+    require!(
+        ctx.accounts.authority.key() == inst.authority_wallet,
+        IdentityError::NotInstitutionalAuthority
+    );
+    require!(inst.status == 0, IdentityError::InstitutionalNotActive);
+    require!(
+        required_signatures >= 1 && required_signatures <= inst.member_count,
+        IdentityError::InvalidInstitutionalThreshold
+    );
+
+    let inst = &mut ctx.accounts.institutional_identity;
+    let previous = inst.required_signatures;
+    inst.required_signatures = required_signatures;
+    inst.updated_at = Clock::get()?.unix_timestamp;
+
+    emit!(InstitutionalThresholdUpdated {
+        institutional_identity: inst.key(),
+        previous,
+        required_signatures,
+        updated_by: ctx.accounts.authority.key(),
+    });
+    Ok(())
+}
+
 /// Record an institutional member's signature on a specific action hash.
 /// Once `required_signatures` distinct members have signed, the
 /// institutional action is considered authorized.
@@ -179,6 +210,19 @@ pub fn institutional_sign(
         sig.signer_count < MAX_VALIDATORS as u8,
         IdentityError::TooManyMembers
     );
+
+    // Bind the record to its identity and action. The PDA derivation proves
+    // both, but recording them makes the account self-describing and lets
+    // the verify path reject a mismatched record.
+    if sig.signer_count == 0 {
+        sig.institutional_identity = inst.key();
+        sig.action_hash = action_hash;
+    } else {
+        require!(
+            sig.institutional_identity == inst.key() && sig.action_hash == action_hash,
+            IdentityError::InvalidInstitutionalSignature
+        );
+    }
 
     // Record this member's signature.
     let idx = sig.signer_count as usize;
@@ -241,11 +285,15 @@ pub fn revoke_institutional_identity(
 /// Returns Ok(()) when `signer_count >= required_signatures`.
 pub fn verify_institutional_signature(
     ctx: Context<crate::VerifyInstitutionalSignature>,
-    _action_hash: [u8; 32],
+    action_hash: [u8; 32],
 ) -> Result<()> {
     let inst = &ctx.accounts.institutional_identity;
     require!(inst.status == 0, IdentityError::InstitutionalNotActive);
     let sig = &ctx.accounts.institutional_signature;
+    require!(
+        sig.institutional_identity == inst.key() && sig.action_hash == action_hash,
+        IdentityError::InvalidInstitutionalSignature
+    );
     require!(
         sig.signer_count >= inst.required_signatures,
         IdentityError::InsufficientInstitutionalSignatures

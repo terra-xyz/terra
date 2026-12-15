@@ -64,6 +64,23 @@ pub struct CountryAllocation {
     pub approved_admin: Pubkey,
 }
 
+/// ADR-030 §8 on-chain root anchor: the 48-byte commitment (32-byte PQ
+/// keyset root + epoch) published by the `WorldRegistry` admin after the
+/// off-chain Option B checkpoint verifies under both ML-DSA-87 and
+/// SLH-DSA-SHA2-256s. Full signatures stay off-chain.
+///
+/// PDA: `["pq_root_anchor"]`.
+#[account]
+#[derive(InitSpace)]
+pub struct PqRootAnchor {
+    /// SHA3-256 Merkle root over the sorted PQ keyset.
+    pub keyset_root: [u8; 32],
+    /// Monotonic checkpoint epoch.
+    pub keyset_epoch: u64,
+    pub published_by: Pubkey,
+    pub published_at: i64,
+}
+
 /// Record of a cross-country genesis confirmation.
 #[derive(AnchorSerialize, AnchorDeserialize, Clone, InitSpace)]
 pub struct GenesisConfirmation {
@@ -262,6 +279,7 @@ pub fn confirm_genesis(
 // ---------------------------------------------------------------------------
 
 #[cfg(test)]
+#[allow(clippy::items_after_test_module)]
 mod tests {
     use super::*;
 
@@ -303,4 +321,39 @@ mod tests {
         assert_eq!(distinct.len(), 3);
         assert!(confirmations.len() as u8 >= GENESIS_MIN_CONFIRMATIONS);
     }
+}
+
+/// Publish (or advance) the on-chain PQ root anchor. Admin-only, monotonic.
+pub fn publish_pq_root_anchor(
+    ctx: Context<super::PublishPqRootAnchor>,
+    keyset_epoch: u64,
+    keyset_root: [u8; 32],
+) -> Result<()> {
+    require!(keyset_root != [0u8; 32], super::TerraError::PqRootRequired);
+    require!(keyset_epoch > 0, super::TerraError::PqRootRequired);
+    require!(
+        ctx.accounts.admin.key() == ctx.accounts.world_registry.admin,
+        super::TerraError::NotAuthorized
+    );
+
+    let now = Clock::get()?.unix_timestamp;
+    let anchor = &mut ctx.accounts.pq_root_anchor;
+    if anchor.published_at != 0 {
+        require!(
+            keyset_epoch > anchor.keyset_epoch,
+            super::TerraError::PqRootEpochNotIncreasing
+        );
+    }
+    anchor.keyset_root = keyset_root;
+    anchor.keyset_epoch = keyset_epoch;
+    anchor.published_by = ctx.accounts.admin.key();
+    anchor.published_at = now;
+
+    emit!(super::PqRootAnchorPublished {
+        pq_root_anchor: anchor.key(),
+        keyset_root,
+        keyset_epoch,
+        published_by: anchor.published_by,
+    });
+    Ok(())
 }

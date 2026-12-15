@@ -18,8 +18,7 @@ idl-build = ["anchor-lang/idl-build"]
 anchor-debug = []
 
 [dependencies]
-anchor-lang = { version = "1.1.2" }
-terra-crypto = { path = "../../crates/terra-crypto" }
+anchor-lang = { version = "1.1.2", features = ["init-if-needed"] }
 
 [dev-dependencies]
 solana-program-test = { version = "3.0.0", features = ["agave-unstable-api"] }

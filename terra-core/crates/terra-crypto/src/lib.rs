@@ -22,8 +22,10 @@
 #![forbid(unsafe_code)]
 
 pub mod algorithm;
+pub mod confidential;
 pub mod envelope;
 pub mod error;
+pub mod hybrid;
 pub mod kem;
 pub mod keyset;
 pub mod signature;
@@ -33,6 +35,10 @@ pub use algorithm::{
     AlgorithmClass, AlgorithmDescriptor, AlgorithmId, AlgorithmRegistry, AlgorithmStatus,
     CryptoPolicy,
 };
+pub use confidential::{
+    CONFIDENTIAL_ALGORITHM, CONFIDENTIAL_KEY_DOMAIN, CONFIDENTIAL_KEY_LEN, CONFIDENTIAL_NONCE_LEN,
+    ConfidentialEnvelope, open as open_confidential, seal as seal_confidential,
+};
 pub use envelope::{
     CONTENT_ADDRESS_LEN, MANIFEST_CONTENT_ADDRESS_PREFIX, MANIFEST_PQ_V2_SCHEMA,
     MANIFEST_PQ_V2_SIGNATURE_DOMAIN, ManifestEnvelopeV2, ManifestEnvelopeV2Wire,
@@ -40,6 +46,13 @@ pub use envelope::{
     payload_digest_sha3_384,
 };
 pub use error::CryptoError;
+pub use hybrid::{
+    ML_KEM_768_CIPHERTEXT_LEN, ML_KEM_768_PUBLIC_KEY_LEN, ML_KEM_768_SECRET_KEY_LEN,
+    X25519_MLKEM768_CIPHERTEXT_LEN, X25519_MLKEM768_COMBINE_DOMAIN, X25519_MLKEM768_PUBLIC_KEY_LEN,
+    X25519_MLKEM768_RANDOMNESS_LEN, X25519_MLKEM768_SECRET_KEY_LEN,
+    X25519_MLKEM768_SHARED_SECRET_LEN, X25519_PUBLIC_KEY_LEN, X25519_SECRET_KEY_LEN,
+    X25519MlKem768Kem, x25519_mlkem768_keypair_from_seed,
+};
 pub use kem::KeyEncapsulation;
 pub use keyset::{
     PQ_KEYSET_LEAF_DOMAIN, PQ_KEYSET_NODE_DOMAIN, PqKeysetCommitment, PqKeysetEntry, keyset_leaf,

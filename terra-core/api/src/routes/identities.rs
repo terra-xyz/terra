@@ -1043,6 +1043,7 @@ mod tests {
             api_authority: ApiAuthority(None),
             api_pq_authority: None,
             api_slh_dsa_authority: None,
+            api_root_ml_dsa_authority: None,
             vrf_oracle_pubkey: None,
             storage: Arc::new(StorageBackend::Local {
                 root: std::path::PathBuf::from("/tmp/terra-test-identities-pq"),

@@ -229,6 +229,7 @@ export interface VaultShardRotation {
   new_ciphertext_hash: string
   new_shard_holders: string[]
   new_threshold: number
+  new_algorithm_id: number | null
   initiated_by: string
   endorsements: string[]
   required_endorsements: number
@@ -254,6 +255,8 @@ export interface CreateVaultInput {
   ciphertext_cid: string
   ciphertext_hash: string
   algorithm_id: number
+  /** ML-KEM-768 ek ‖ X25519 public key; server derives algorithm_id when set. */
+  hybrid_pubkey?: string | null
   storage_uris: string[]
   shard_holders: string[]
   threshold: number
@@ -272,6 +275,8 @@ export interface InitiateRotationInput {
   new_ciphertext_hash: string
   new_shard_holders: string[]
   new_threshold: number
+  /** Optional PQ upgrade applied when the rotation executes (e.g. 8 = hybrid). */
+  new_algorithm_id?: number | null
 }
 
 export interface EndorseRotationInput {
@@ -966,6 +971,36 @@ async function signedPqRotationRequest(
   })
 }
 
+/** Authority-signed store of a PQ v2 manifest envelope. The API accepts
+ * the Ed25519 API-authority signature (via `signMessage`) or PQ-signature
+ * headers; browser publisher tooling signs with the authority key exactly
+ * as the API verifies (`POST\n{API_BASE}/manifests/signed/pq\n…`). */
+async function signedPqManifestStoreRequest(
+  input: StoreSignedManifestPqInput,
+  signMessage: (message: Uint8Array) => Promise<Uint8Array>,
+): Promise<StoreSignedManifestPqResponse> {
+  const body = JSON.stringify(input)
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(body))
+  const bodyHash = Array.from(new Uint8Array(digest), (byte) =>
+    byte.toString(16).padStart(2, '0'),
+  ).join('')
+  const timestamp = Math.floor(Date.now() / 1000)
+  const payload = `POST\n${API_BASE}/manifests/signed/pq\n${bodyHash}\n${timestamp}`
+  const signature = await signMessage(new TextEncoder().encode(payload))
+  const signatureBase64 = btoa(String.fromCharCode(...signature))
+
+  return request<StoreSignedManifestPqResponse>('/manifests/signed/pq', {
+    method: 'POST',
+    body,
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Signature ${signatureBase64}`,
+      'x-timestamp': String(timestamp),
+      'x-body-hash': bodyHash,
+    },
+  })
+}
+
 // ---- Demo scenario engine (B5/B6): deterministic, seeded, demo-labelled ----
 
 export interface DemoScenarioInfo {
@@ -1011,6 +1046,58 @@ export interface ActivityResponse {
   note: string
 }
 
+/** Wire envelope for `terra.manifest.pq.v2` (ADR-030): full PQ signatures
+ * stay off-chain; only on-chain commitments exist. */
+export interface ManifestEnvelopeV2Wire {
+  schema: string
+  algorithm_id: number
+  keyset_epoch: number
+  keyset_root: string
+  content_address: string
+  payload_digest: string
+  publisher_public_key: string
+  signature: string
+}
+
+/** Canonical manifest payload (geo-engine `ManifestPayload` JSON). Typed
+ * loosely: the API re-canonicalizes via the Rust struct; unknown fields
+ * are ignored by serde. */
+export type ManifestPayloadJson = Record<string, unknown>
+
+export interface StoreSignedManifestPqInput {
+  payload: ManifestPayloadJson
+  envelope: ManifestEnvelopeV2Wire
+}
+
+export interface StoreSignedManifestPqResponse {
+  content_address: string
+  keyset_root: string
+  algorithm_id: number
+  keyset_epoch: number
+  created: boolean
+  region_id: string
+  version: number
+}
+
+export interface SignedManifestPqResponse {
+  payload: ManifestPayloadJson
+  envelope: ManifestEnvelopeV2Wire
+}
+
+export interface SignedManifestPqSummary {
+  content_address: string
+  keyset_root: string
+  algorithm_id: number
+  keyset_epoch: number
+  region_id: string
+  region_name: string
+  version: number
+  region_cell: string
+  /** True only when the Phase 2 identity-mirror pin matched at store time. */
+  verified: boolean
+  created_at: string
+}
+
 export const api = {
   serviceHealth: () => requestUrl<{ status: string; database: string; osm_loaded: boolean }>('/health'),
 
@@ -1024,6 +1111,22 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(entries),
     }),
+
+  // ---- PQ signed manifests (ADR-030 Phase 1 storage + Phase 2 pinning) ----
+  storeSignedManifestPq: (
+    input: StoreSignedManifestPqInput,
+    signMessage: (message: Uint8Array) => Promise<Uint8Array>,
+  ) => signedPqManifestStoreRequest(input, signMessage),
+  listSignedManifestsPq: (params?: { regionId?: string; cell?: string; limit?: number }) => {
+    const q = new URLSearchParams()
+    if (params?.regionId) q.set('region_id', params.regionId)
+    if (params?.cell) q.set('cell', params.cell)
+    if (params?.limit !== undefined) q.set('limit', String(params.limit))
+    const suffix = q.size > 0 ? `?${q.toString()}` : ''
+    return request<SignedManifestPqSummary[]>(`/manifests/signed/pq${suffix}`)
+  },
+  getSignedManifestPq: (address: string) =>
+    request<SignedManifestPqResponse>(`/manifests/signed/pq/${encodeURIComponent(address)}`),
 
   // ---- Privacy mirrors / enforcement (RFC-016 Phase 3) ---------------------
   privacyStatus: () => request<PrivacyStatus>('/privacy/status'),

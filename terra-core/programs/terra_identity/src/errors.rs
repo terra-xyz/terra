@@ -92,4 +92,7 @@ pub enum IdentityError {
     PqRotationEpochMismatch,
     #[msg("PQ rotation root must differ from the current root")]
     PqRotationRootUnchanged,
+    /// The institutional signature record does not match the requested
+    /// identity or action hash.
+    InvalidInstitutionalSignature,
 }

@@ -323,13 +323,17 @@ impl StorageBackend {
         }
     }
 
-    /// Load raw bytes and decrypt with ML-KEM-768 + AES-256-GCM hybrid.
+    /// Load raw bytes and decrypt a confidential envelope.
+    ///
+    /// Dispatches on the stored `algorithm_id`: `8` (X25519MLKEM768 +
+    /// AES-256-GCM-SIV) requires a 96-byte hybrid secret key; `0`/legacy
+    /// (ML-KEM-768 + AES-256-GCM) requires a 64-byte ML-KEM seed.
     /// Returns `Ok(None)` when the ref no longer resolves.
     #[allow(dead_code)]
     pub async fn load_encrypted(
         &self,
         storage_ref: &str,
-        ml_kem_secret_key: &[u8],
+        secret_key: &[u8],
     ) -> Result<Option<Vec<u8>>> {
         let encrypted = self.load(storage_ref).await?;
         let Some(encrypted) = encrypted else {
@@ -337,9 +341,32 @@ impl StorageBackend {
         };
         let payload: EncryptedPayload =
             serde_json::from_slice(&encrypted).context("deserializing encrypted payload")?;
-        let plaintext =
-            decrypt_with_ml_kem(ml_kem_secret_key, &payload).context("decrypting payload")?;
+        let plaintext = match payload.algorithm_id {
+            0 => decrypt_with_ml_kem(secret_key, &payload).context("decrypting payload")?,
+            other if other == terra_crypto::CONFIDENTIAL_ALGORITHM.get() => {
+                decrypt_with_hybrid(secret_key, &payload).context("decrypting payload")?
+            }
+            other => anyhow::bail!("unsupported encrypted payload algorithm id {other}"),
+        };
         Ok(Some(plaintext))
+    }
+
+    /// Store `plaintext` encrypted with the hybrid `X25519MLKEM768` KEM +
+    /// AES-256-GCM-SIV confidential envelope (ADR-030 Phase 4). `randomness`
+    /// must be 64 fresh CSPRNG bytes.
+    pub async fn store_encrypted_hybrid(
+        &self,
+        filename: &str,
+        content_type: &str,
+        hybrid_public_key: &[u8],
+        randomness: &[u8; 64],
+        plaintext: &[u8],
+    ) -> Result<StoredArtifact> {
+        let payload = encrypt_with_hybrid(hybrid_public_key, randomness, plaintext)
+            .context("hybrid confidential encryption failed")?;
+        let serialized = serde_json::to_vec(&payload).context("serializing encrypted payload")?;
+        self.store_serialized(filename, content_type, &serialized)
+            .await
     }
 
     /// Store `plaintext` encrypted with ML-KEM-768 key encapsulation +
@@ -356,11 +383,23 @@ impl StorageBackend {
         let payload = encrypt_with_ml_kem(ml_kem_public_key, randomness, plaintext)
             .context("ML-KEM hybrid encryption failed")?;
         let serialized = serde_json::to_vec(&payload).context("serializing encrypted payload")?;
-        let content_hash: [u8; 32] = Sha256::digest(&serialized).into();
+        self.store_serialized(filename, content_type, &serialized)
+            .await
+    }
+
+    /// Persist already-serialized encrypted bytes through the configured
+    /// backend(s), computing the content hash of the stored envelope.
+    async fn store_serialized(
+        &self,
+        filename: &str,
+        content_type: &str,
+        serialized: &[u8],
+    ) -> Result<StoredArtifact> {
+        let content_hash: [u8; 32] = Sha256::digest(serialized).into();
 
         match self {
             StorageBackend::Local { root } => {
-                let storage_ref = store_local(root, filename, content_type, &serialized).await?;
+                let storage_ref = store_local(root, filename, content_type, serialized).await?;
                 Ok(StoredArtifact {
                     content_hash,
                     storage_ref,
@@ -377,7 +416,7 @@ impl StorageBackend {
                     gateway_url.as_deref(),
                     filename,
                     content_type,
-                    &serialized,
+                    serialized,
                 )
                 .await?;
                 Ok(StoredArtifact {
@@ -405,7 +444,7 @@ impl StorageBackend {
                     secret_key,
                     &s3_key,
                     content_type,
-                    &serialized,
+                    serialized,
                 )
                 .await?;
                 Ok(StoredArtifact {
@@ -419,10 +458,8 @@ impl StorageBackend {
                 let hex = hex::encode(content_hash);
                 let _storage_ref = format!("content/sha256/{}/{}/{}", &hex[..2], &hex[2..4], hex);
 
-                let ipfs_ref = ipfs
-                    .store_content_addressed("artifact", &serialized)
-                    .await?;
-                let _s3_ref = s3.store_content_addressed("artifact", &serialized).await?;
+                let ipfs_ref = ipfs.store_content_addressed("artifact", serialized).await?;
+                let _s3_ref = s3.store_content_addressed("artifact", serialized).await?;
 
                 Ok(StoredArtifact {
                     content_hash,
@@ -435,14 +472,21 @@ impl StorageBackend {
     }
 }
 
-/// ML-KEM-768 + AES-256-GCM hybrid envelope for confidential storage.
+/// Encrypted-at-rest envelope for confidential storage.
+///
+/// `algorithm_id` `0` is the legacy ML-KEM-768 + AES-256-GCM envelope; `8` is
+/// the hybrid X25519MLKEM768 + AES-256-GCM-SIV envelope (ADR-030 Phase 4).
+/// Older rows have no field, so the default is the legacy value.
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct EncryptedPayload {
-    /// ML-KEM-768 ciphertext (encapsulation of a random session key).
+    /// Algorithm registry id (`0` legacy, `8` hybrid X25519MLKEM768).
+    #[serde(default)]
+    pub algorithm_id: u8,
+    /// KEM ciphertext (ML-KEM-768 alone, or the hybrid concatenation).
     pub kem_ciphertext: Vec<u8>,
-    /// AES-GCM nonce (12 bytes).
+    /// AEAD nonce (12 bytes).
     pub nonce: Vec<u8>,
-    /// AES-256-GCM ciphertext (encrypted payload).
+    /// AEAD ciphertext (encrypted payload).
     pub ciphertext: Vec<u8>,
 }
 
@@ -491,6 +535,7 @@ pub fn encrypt_with_ml_kem(
         .map_err(|e| anyhow::anyhow!("AES-256-GCM encryption failed: {e:?}"))?;
 
     Ok(EncryptedPayload {
+        algorithm_id: 0,
         kem_ciphertext,
         nonce: nonce.to_vec(),
         ciphertext,
@@ -521,6 +566,40 @@ pub fn decrypt_with_ml_kem(
         .map_err(|e| anyhow::anyhow!("AES-256-GCM decryption failed: {e:?}"))?;
 
     Ok(plaintext)
+}
+
+/// Encrypt `plaintext` with the hybrid `X25519MLKEM768` KEM and
+/// AES-256-GCM-SIV (ADR-030 Phase 4). `hybrid_public_key` must be the
+/// 1216-byte concatenation `ML-KEM-768 ek ‖ X25519 public`; `randomness` must
+/// be 64 fresh CSPRNG bytes.
+pub fn encrypt_with_hybrid(
+    hybrid_public_key: &[u8],
+    randomness: &[u8; 64],
+    plaintext: &[u8],
+) -> Result<EncryptedPayload> {
+    let envelope = terra_crypto::seal_confidential(hybrid_public_key, randomness, plaintext, &[])
+        .context("hybrid seal failed")?;
+    Ok(EncryptedPayload {
+        algorithm_id: envelope.algorithm_id,
+        kem_ciphertext: envelope.kem_ciphertext,
+        nonce: envelope.nonce,
+        ciphertext: envelope.ciphertext,
+    })
+}
+
+/// Decrypt a hybrid confidential `EncryptedPayload` with the recipient's
+/// 96-byte secret key (`ML-KEM-768 seed ‖ X25519 secret`).
+pub fn decrypt_with_hybrid(
+    hybrid_secret_key: &[u8],
+    payload: &EncryptedPayload,
+) -> Result<Vec<u8>> {
+    let envelope = terra_crypto::ConfidentialEnvelope {
+        algorithm_id: payload.algorithm_id,
+        kem_ciphertext: payload.kem_ciphertext.clone(),
+        nonce: payload.nonce.clone(),
+        ciphertext: payload.ciphertext.clone(),
+    };
+    terra_crypto::open_confidential(hybrid_secret_key, &envelope, &[]).context("hybrid open failed")
 }
 
 pub struct StoredArtifact {
@@ -1351,5 +1430,33 @@ mod tests {
         let mut tampered = payload.clone();
         tampered.ciphertext[0] ^= 0xff;
         assert!(decrypt_with_ml_kem(&secret_key, &tampered).is_err());
+    }
+
+    #[test]
+    fn hybrid_envelope_round_trips_and_binds_the_algorithm() {
+        let (public_key, secret_key) =
+            terra_crypto::x25519_mlkem768_keypair_from_seed(&[13u8; 64], &[14u8; 32]);
+        let plaintext = b"private evidence bytes";
+        let payload =
+            encrypt_with_hybrid(&public_key, &[15u8; 64], plaintext).expect("hybrid encrypt");
+        assert_eq!(
+            payload.algorithm_id,
+            terra_crypto::AlgorithmId::X25519_MLKEM768.get()
+        );
+        let recovered = decrypt_with_hybrid(&secret_key, &payload).expect("hybrid decrypt");
+        assert_eq!(recovered, plaintext);
+
+        let mut tampered = payload.clone();
+        tampered.ciphertext[0] ^= 0xff;
+        assert!(decrypt_with_hybrid(&secret_key, &tampered).is_err());
+
+        // A legacy-shaped row (no algorithm_id) still deserializes as legacy.
+        let legacy = serde_json::json!({
+            "kem_ciphertext": [1u8, 2],
+            "nonce": vec![3u8; 12],
+            "ciphertext": [4u8, 5],
+        });
+        let parsed: EncryptedPayload = serde_json::from_value(legacy).expect("legacy JSON");
+        assert_eq!(parsed.algorithm_id, 0);
     }
 }

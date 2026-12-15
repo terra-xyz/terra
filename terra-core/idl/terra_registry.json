@@ -575,7 +575,7 @@
         {
           "name": "admin_signer",
           "docs": [
-            "Admin signer — required in bootstrap mode, ignored in peer-consensus",
+            "Admin signer \u2014 required in bootstrap mode, ignored in peer-consensus",
             "(the endorsement account carries authority instead)."
           ],
           "writable": true,
@@ -737,7 +737,7 @@
         {
           "name": "authority",
           "docs": [
-            "Court authority or designated adjudicator — must be registry admin."
+            "Court authority or designated adjudicator \u2014 must be registry admin."
           ],
           "signer": true
         }
@@ -941,7 +941,7 @@
         {
           "name": "result_ownership",
           "docs": [
-            "Ownership right of the result parcel — authority must control it."
+            "Ownership right of the result parcel \u2014 authority must control it."
           ],
           "pda": {
             "seeds": [
@@ -993,7 +993,7 @@
         {
           "name": "source_ownership",
           "docs": [
-            "Ownership right of the source parcel — authority must control it too."
+            "Ownership right of the source parcel \u2014 authority must control it too."
           ],
           "pda": {
             "seeds": [
@@ -1674,7 +1674,7 @@
       "docs": [
         "Attach a parcel to an identity (the person behind its holder wallet).",
         "Only the current ownership holder may do this, and only for an identity",
-        "whose owner wallet matches. The identity link is provenance — it never",
+        "whose owner wallet matches. The identity link is provenance \u2014 it never",
         "becomes the ownership record."
       ],
       "discriminator": [
@@ -2727,7 +2727,7 @@
       "docs": [
         "Claim a succession AND transfer every ownership right it covers in one",
         "atomic step (B6 boundary rule: identity state is only ever *composed*",
-        "from this program — never written directly).",
+        "from this program \u2014 never written directly).",
         "",
         "The identity-side claim runs as a CPI into",
         "`terra_identity::claim_succession`, which enforces its own guards,",
@@ -2738,7 +2738,7 @@
         "",
         "`remaining_accounts` = ownership Rights PDAs (`[\"ownership\", parcel]`).",
         "Each must be held either by the previous identity-owner wallet",
-        "(re-pointed to the successor) or by the Identity PDA itself (skipped —",
+        "(re-pointed to the successor) or by the Identity PDA itself (skipped \u2014",
         "it already follows the identity). If the CPI fails, no rights are",
         "written; if a rights write fails, the CPI rolls back. Atomic."
       ],
@@ -3930,7 +3930,7 @@
       "name": "create_spatial_snapshot",
       "docs": [
         "Freeze a point-in-time copy of the asset's spatial indexes",
-        "(RFC-012 §5 `SpatialSnapshot`, RFC-013 §8.5 — snapshots copy the",
+        "(RFC-012 \u00a75 `SpatialSnapshot`, RFC-013 \u00a78.5 \u2014 snapshots copy the",
         "cursor; later appends never mutate them)."
       ],
       "discriminator": [
@@ -5877,7 +5877,7 @@
         {
           "name": "escrow_vault",
           "docs": [
-            "CHECK: escrow vault PDA — drained to the caller on expiry so its",
+            "CHECK: escrow vault PDA \u2014 drained to the caller on expiry so its",
             "rent lamports are never stranded."
           ],
           "writable": true,
@@ -7480,7 +7480,7 @@
         "valid Identity PDA.",
         "",
         "Identity is a separate binding/provenance layer: this creates the",
-        "optional identity↔parcel link (`IdentityRights`), it is never the",
+        "optional identity\u2194parcel link (`IdentityRights`), it is never the",
         "ownership record itself (ownership lives at `[\"ownership\", parcel]`).",
         "",
         "PDA: `[\"identity_rights\", identity, parcel, rights_kind]`."
@@ -7584,7 +7584,7 @@
         "",
         "`nonce` must equal the parcel's current `rights_count`, which is",
         "incremented so every right gets a unique PDA. OWNERSHIP is excluded",
-        "here — it lives solely at the canonical `[\"ownership\", parcel]` PDA",
+        "here \u2014 it lives solely at the canonical `[\"ownership\", parcel]` PDA",
         "and only moves via `transfer_parcel`."
       ],
       "discriminator": [
@@ -8176,6 +8176,10 @@
         {
           "name": "new_threshold",
           "type": "u8"
+        },
+        {
+          "name": "new_algorithm_id",
+          "type": "u8"
         }
       ]
     },
@@ -8381,10 +8385,10 @@
         "sign this transaction themselves, and the order is bound to a",
         "`case_hash` (e.g. SHA-256 of the court order document) for auditability.",
         "F4: every declared validator must also be a member of the on-chain",
-        "`ValidatorRegistry` — a self-declared key set can never form a quorum.",
+        "`ValidatorRegistry` \u2014 a self-declared key set can never form a quorum.",
         "",
         "This is how validators collectively inform the chain that land no longer",
-        "belongs to someone who refuses to release it — e.g. repossession by a",
+        "belongs to someone who refuses to release it \u2014 e.g. repossession by a",
         "government, or a court ruling that title passed to another person."
       ],
       "discriminator": [
@@ -9593,6 +9597,102 @@
         {
           "name": "validator",
           "type": "pubkey"
+        }
+      ]
+    },
+    {
+      "name": "publish_pq_root_anchor",
+      "docs": [
+        "Publish the on-chain PQ root anchor after a dual-signed Option B",
+        "checkpoint verifies off-chain. Admin-only; epoch must increase."
+      ],
+      "discriminator": [
+        81,
+        113,
+        50,
+        211,
+        117,
+        73,
+        241,
+        26
+      ],
+      "accounts": [
+        {
+          "name": "pq_root_anchor",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  113,
+                  95,
+                  114,
+                  111,
+                  111,
+                  116,
+                  95,
+                  97,
+                  110,
+                  99,
+                  104,
+                  111,
+                  114
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "world_registry",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  119,
+                  111,
+                  114,
+                  108,
+                  100,
+                  95,
+                  114,
+                  101,
+                  103,
+                  105,
+                  115,
+                  116,
+                  114,
+                  121
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "admin",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "keyset_epoch",
+          "type": "u64"
+        },
+        {
+          "name": "keyset_root",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
         }
       ]
     },
@@ -10811,7 +10911,7 @@
       "name": "register_3d_model",
       "docs": [
         "Register an off-chain 3D model claim against an anchored geometry",
-        "version (RFC-012 §5 `ThreeDModel`, Design Rule 10 — never on-chain",
+        "version (RFC-012 \u00a75 `ThreeDModel`, Design Rule 10 \u2014 never on-chain",
         "geometry, only hash + storage_reference)."
       ],
       "discriminator": [
@@ -11271,7 +11371,7 @@
         {
           "name": "ownership",
           "docs": [
-            "The canonical ownership right (RRR: this — not the parcel — is the",
+            "The canonical ownership right (RRR: this \u2014 not the parcel \u2014 is the",
             "ownership record). Created in the same instruction as the parcel."
           ],
           "writable": true,
@@ -12730,7 +12830,7 @@
         "holder or the original granter may revoke. The account is closed and",
         "its lamports returned. The parcel's rights counter is decremented so",
         "the freed nonce can be reused by a future grant (safe: the old account",
-        "no longer exists). The canonical ownership right is not revocable —",
+        "no longer exists). The canonical ownership right is not revocable \u2014",
         "it only moves via `transfer_parcel`."
       ],
       "discriminator": [
@@ -14369,7 +14469,7 @@
         {
           "name": "sub_ownership",
           "docs": [
-            "The sub-parcel's canonical ownership right — inherited from the",
+            "The sub-parcel's canonical ownership right \u2014 inherited from the",
             "original parcel's holder in the same instruction."
           ],
           "writable": true,
@@ -14432,7 +14532,7 @@
           "name": "claim",
           "docs": [
             "Verified surveyor claim for the original parcel: the surveyor flow",
-            "(`create_claim(SUBDIVISION) → evidence → observations → verify_claim`)",
+            "(`create_claim(SUBDIVISION) \u2192 evidence \u2192 observations \u2192 verify_claim`)",
             "replaces the deprecated parcel-`Attestation` gate."
           ],
           "pda": {
@@ -16461,7 +16561,7 @@
       "name": "verify_3d_model",
       "docs": [
         "A registered validator attests a registered model's hash",
-        "(claim → fact, same split as geometry verification)."
+        "(claim \u2192 fact, same split as geometry verification)."
       ],
       "discriminator": [
         218,
@@ -16707,7 +16807,7 @@
           "name": "treasury",
           "docs": [
             "Treasury PDA receiving slashed lamports. Constrained to a deterministic",
-            "PDA derived from the authority registry — no one can redirect funds to",
+            "PDA derived from the authority registry \u2014 no one can redirect funds to",
             "an arbitrary wallet."
           ],
           "writable": true,
@@ -17351,7 +17451,7 @@
           "name": "authority",
           "docs": [
             "Zone authority co-sign: every accepted proof is explicitly attested.",
-            "`proof_data` is a framed v1 payload (RFC-011 §6.3): the prover's",
+            "`proof_data` is a framed v1 payload (RFC-011 \u00a76.3): the prover's",
             "Ed25519 statement signature, the hash-pinned Groth16 verification",
             "key, and the Groth16 proof verified via the `alt_bn128` group",
             "operations syscalls. The production membership circuit and trusted",
@@ -18113,6 +18213,19 @@
         205,
         206,
         167
+      ]
+    },
+    {
+      "name": "PqRootAnchor",
+      "discriminator": [
+        238,
+        188,
+        148,
+        202,
+        217,
+        117,
+        186,
+        19
       ]
     },
     {
@@ -19912,6 +20025,19 @@
       ]
     },
     {
+      "name": "PqRootAnchorPublished",
+      "discriminator": [
+        144,
+        101,
+        71,
+        159,
+        37,
+        113,
+        24,
+        76
+      ]
+    },
+    {
       "name": "PrivacyRequestSubmitted",
       "discriminator": [
         222,
@@ -21249,7 +21375,7 @@
     {
       "code": 6069,
       "name": "InsufficientDeposit",
-      "msg": "Full deposit not yet received — seller cannot accept"
+      "msg": "Full deposit not yet received \u2014 seller cannot accept"
     },
     {
       "code": 6070,
@@ -21264,12 +21390,12 @@
     {
       "code": 6072,
       "name": "CancelWindowExpired",
-      "msg": "Buyer grace period has expired — cannot cancel"
+      "msg": "Buyer grace period has expired \u2014 cannot cancel"
     },
     {
       "code": 6073,
       "name": "CancelWindowNotExpired",
-      "msg": "Cancel window has not yet expired — escrow not stale"
+      "msg": "Cancel window has not yet expired \u2014 escrow not stale"
     },
     {
       "code": 6074,
@@ -21404,12 +21530,12 @@
     {
       "code": 6100,
       "name": "StakeAlreadyActive",
-      "msg": "Stake is already active — cannot deposit again"
+      "msg": "Stake is already active \u2014 cannot deposit again"
     },
     {
       "code": 6101,
       "name": "UnbondingInProgress",
-      "msg": "Unbonding is in progress — cannot deposit or withdraw"
+      "msg": "Unbonding is in progress \u2014 cannot deposit or withdraw"
     },
     {
       "code": 6102,
@@ -21524,7 +21650,7 @@
     {
       "code": 6124,
       "name": "ProgramPaused",
-      "msg": "Program is paused — state-changing operations are frozen"
+      "msg": "Program is paused \u2014 state-changing operations are frozen"
     },
     {
       "code": 6125,
@@ -22009,7 +22135,7 @@
     {
       "code": 6221,
       "name": "EscrowNotRefundable",
-      "msg": "Task is still active — escrow is not refundable"
+      "msg": "Task is still active \u2014 escrow is not refundable"
     },
     {
       "code": 6222,
@@ -22039,7 +22165,7 @@
     {
       "code": 6227,
       "name": "DeviceRevoked",
-      "msg": "Device is revoked — this operation is no longer allowed"
+      "msg": "Device is revoked \u2014 this operation is no longer allowed"
     },
     {
       "code": 6228,
@@ -22280,6 +22406,16 @@
       "code": 6275,
       "name": "InsufficientTreasury",
       "msg": "Treasury balance is below the period reward"
+    },
+    {
+      "code": 6276,
+      "name": "PqRootRequired",
+      "msg": "PQ root anchor requires a non-zero root and epoch"
+    },
+    {
+      "code": 6277,
+      "name": "PqRootEpochNotIncreasing",
+      "msg": "PQ root anchor epoch must strictly increase"
     }
   ],
   "types": [
@@ -22637,7 +22773,7 @@
     {
       "name": "CapabilityRestriction",
       "docs": [
-        "Partial capability downgrade — NOT a ban, NOT a jail (Design Rule 13).",
+        "Partial capability downgrade \u2014 NOT a ban, NOT a jail (Design Rule 13).",
         "PDA: `[\"capability_restriction\", wallet, capability_code]`"
       ],
       "type": {
@@ -23000,7 +23136,7 @@
           {
             "name": "required_attestations",
             "docs": [
-              "Quorum threshold — number of attestations needed to verify."
+              "Quorum threshold \u2014 number of attestations needed to verify."
             ],
             "type": "u8"
           },
@@ -23220,7 +23356,7 @@
           {
             "name": "difficulty_bps",
             "docs": [
-              "Base difficulty contribution; scaled ×required_validators (cap 4)."
+              "Base difficulty contribution; scaled \u00d7required_validators (cap 4)."
             ],
             "type": "u16"
           },
@@ -23526,9 +23662,9 @@
     {
       "name": "CrossBorderBinding",
       "docs": [
-        "Jurisdiction-to-jurisdiction recognition link (RFC-012 §5 `CrossBorderBinding`).",
+        "Jurisdiction-to-jurisdiction recognition link (RFC-012 \u00a75 `CrossBorderBinding`).",
         "",
-        "PDA: `[\"cross_border_binding\", country_min, country_max]` — the country pair",
+        "PDA: `[\"cross_border_binding\", country_min, country_max]` \u2014 the country pair",
         "is stored canonically ordered, so one PDA exists per unordered pair and",
         "routing can derive it from `TaskRequirement.jurisdiction` + profile",
         "jurisdiction without extra lookups."
@@ -23577,7 +23713,7 @@
           {
             "name": "status",
             "docs": [
-              "`binding_status` — ACTIVE / SUSPENDED / REVOKED (terminal)."
+              "`binding_status` \u2014 ACTIVE / SUSPENDED / REVOKED (terminal)."
             ],
             "type": "u8"
           },
@@ -23786,8 +23922,8 @@
     {
       "name": "CrossBorderSpanRecord",
       "docs": [
-        "A verification that spanned two jurisdictions (RFC-012 §5",
-        "`CrossBorderVerification`) — the auditable record that a validator from",
+        "A verification that spanned two jurisdictions (RFC-012 \u00a75",
+        "`CrossBorderVerification`) \u2014 the auditable record that a validator from",
         "`country_home` produced a result for a task requiring `country_required`",
         "under an ACTIVE `CrossBorderBinding`.",
         "",
@@ -24026,7 +24162,7 @@
       "name": "DeviceIdentity",
       "docs": [
         "A registered capture device (phone, GNSS receiver, drone, survey",
-        "instrument, 3D scanner, …) owned by a wallet.",
+        "instrument, 3D scanner, \u2026) owned by a wallet.",
         "",
         "PDA: `[\"device_identity\", owner, device_nonce]`"
       ],
@@ -24043,7 +24179,7 @@
           {
             "name": "device_nonce",
             "docs": [
-              "PDA seed companion — one device per (owner, nonce)."
+              "PDA seed companion \u2014 one device per (owner, nonce)."
             ],
             "type": "u16"
           },
@@ -24097,14 +24233,14 @@
           {
             "name": "status",
             "docs": [
-              "`device_status` — ACTIVE / SUSPENDED / REVOKED."
+              "`device_status` \u2014 ACTIVE / SUSPENDED / REVOKED."
             ],
             "type": "u8"
           },
           {
             "name": "verified",
             "docs": [
-              "A validator has verified this registration (claim ≠ fact until then)."
+              "A validator has verified this registration (claim \u2260 fact until then)."
             ],
             "type": "bool"
           },
@@ -24305,7 +24441,7 @@
           {
             "name": "status",
             "docs": [
-              "Current dispute status (FILED → FROZEN → ADJUDICATED → EXECUTED)."
+              "Current dispute status (FILED \u2192 FROZEN \u2192 ADJUDICATED \u2192 EXECUTED)."
             ],
             "type": "u8"
           },
@@ -24340,7 +24476,7 @@
             "docs": [
               "Validators that actually co-signed (recorded at freeze/adjudicate).",
               "Unlike `validators` (declared at filing), this is on-chain proof of",
-              "who testified — events alone are not reliably indexable."
+              "who testified \u2014 events alone are not reliably indexable."
             ],
             "type": {
               "array": [
@@ -25144,14 +25280,14 @@
           {
             "name": "source",
             "docs": [
-              "Capture source — one of `observation_source` (reused for provenance richness)."
+              "Capture source \u2014 one of `observation_source` (reused for provenance richness)."
             ],
             "type": "u8"
           },
           {
             "name": "provenance",
             "docs": [
-              "Provenance — one of `observation_provenance`."
+              "Provenance \u2014 one of `observation_provenance`."
             ],
             "type": "u8"
           },
@@ -25170,7 +25306,7 @@
           {
             "name": "storage_reference",
             "docs": [
-              "IPFS CID, URL, or content address (≤128 bytes)."
+              "IPFS CID, URL, or content address (\u2264128 bytes)."
             ],
             "type": "string"
           },
@@ -25750,7 +25886,7 @@
       "name": "GeometryVersion",
       "docs": [
         "One append-only entry in a spatial asset's geometry history",
-        "(RFC-012 §5 `GeometryVersion`).",
+        "(RFC-012 \u00a75 `GeometryVersion`).",
         "",
         "PDA: `[\"geometry_version\", asset, version_le_bytes]`."
       ],
@@ -25825,7 +25961,7 @@
           {
             "name": "verified",
             "docs": [
-              "Claim → fact: true once `attest_count >= required` validators attested."
+              "Claim \u2192 fact: true once `attest_count >= required` validators attested."
             ],
             "type": "bool"
           },
@@ -25879,7 +26015,7 @@
             "name": "attestors",
             "docs": [
               "Unique validator attestors so far (zero-filled padding after",
-              "`attest_count`; append-only — slots are never reused)."
+              "`attest_count`; append-only \u2014 slots are never reused)."
             ],
             "type": {
               "array": [
@@ -26230,7 +26366,7 @@
         "",
         "This is the foundation for replacing raw wallet ownership (`Parcel.owner`)",
         "with identity-centric ownership. Rather than a wallet pubkey holding a right,",
-        "the Identity PDA is the holder — making rights portable across wallets.",
+        "the Identity PDA is the holder \u2014 making rights portable across wallets.",
         "",
         "PDA: `[\"identity_rights\", identity, parcel, rights_kind]`.",
         "One IdentityRights per (identity, parcel, kind) is allowed."
@@ -26980,7 +27116,7 @@
         "",
         "PDA: `[\"observation_v2\", task_id, observer, nonce]`",
         "",
-        "Roles (Design Rule 7): `subject` ≠ `capture_device` ≠ `observer`",
+        "Roles (Design Rule 7): `subject` \u2260 `capture_device` \u2260 `observer`",
         "(submitter). A document owned by Alice (`subject`), photographed on",
         "Bob's phone (`capture_device`), submitted by Charlie (`observer`)."
       ],
@@ -27016,7 +27152,7 @@
           {
             "name": "subject",
             "docs": [
-              "What is observed — claim, parcel, identity, or other account key."
+              "What is observed \u2014 claim, parcel, identity, or other account key."
             ],
             "type": "pubkey"
           },
@@ -27087,7 +27223,7 @@
           {
             "name": "confidence",
             "docs": [
-              "Confidence 0–100."
+              "Confidence 0\u2013100."
             ],
             "type": "u8"
           },
@@ -27757,6 +27893,64 @@
       }
     },
     {
+      "name": "PqRootAnchor",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "keyset_root",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "keyset_epoch",
+            "type": "u64"
+          },
+          {
+            "name": "published_by",
+            "type": "pubkey"
+          },
+          {
+            "name": "published_at",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "PqRootAnchorPublished",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "pq_root_anchor",
+            "type": "pubkey"
+          },
+          {
+            "name": "keyset_root",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "keyset_epoch",
+            "type": "u64"
+          },
+          {
+            "name": "published_by",
+            "type": "pubkey"
+          }
+        ]
+      }
+    },
+    {
       "name": "PrivacyRequest",
       "docs": [
         "A privacy protection request for a specific subject.",
@@ -28354,7 +28548,7 @@
     {
       "name": "ResourceQuote",
       "docs": [
-        "Requester's estimated resource cost for a task (travel, materials, …).",
+        "Requester's estimated resource cost for a task (travel, materials, \u2026).",
         "",
         "PDA: `[\"resource_quote\", task_id]`"
       ],
@@ -29356,6 +29550,10 @@
           {
             "name": "new_threshold",
             "type": "u8"
+          },
+          {
+            "name": "new_algorithm_id",
+            "type": "u8"
           }
         ]
       }
@@ -29386,6 +29584,10 @@
                 32
               ]
             }
+          },
+          {
+            "name": "new_algorithm_id",
+            "type": "u8"
           },
           {
             "name": "initiated_by",
@@ -29521,9 +29723,9 @@
     {
       "name": "SpatialAsset",
       "docs": [
-        "The 3D/4D extension of a parcel (RFC-012 §5 `SpatialAsset`).",
+        "The 3D/4D extension of a parcel (RFC-012 \u00a75 `SpatialAsset`).",
         "",
-        "PDA: `[\"spatial_asset\", parcel]` — exactly one per parcel."
+        "PDA: `[\"spatial_asset\", parcel]` \u2014 exactly one per parcel."
       ],
       "type": {
         "kind": "struct",
@@ -29621,7 +29823,7 @@
       "name": "SpatialSnapshot",
       "docs": [
         "A frozen copy of a spatial asset's indexes at one instant",
-        "(RFC-012 §5 `SpatialSnapshot`).",
+        "(RFC-012 \u00a75 `SpatialSnapshot`).",
         "",
         "PDA: `[\"spatial_snapshot\", asset, snapshot_index_le_bytes]`."
       ],
@@ -29737,7 +29939,7 @@
             "name": "label_len",
             "docs": [
               "UTF-8 byte length of the label (the event never carries the string",
-              "itself — read it from the account)."
+              "itself \u2014 read it from the account)."
             ],
             "type": "u8"
           },
@@ -29757,7 +29959,7 @@
       "docs": [
         "Append-only cursor for a spatial asset's snapshots.",
         "",
-        "PDA: `[\"spatial_snapshot_meta\", asset]` — created lazily on the first",
+        "PDA: `[\"spatial_snapshot_meta\", asset]` \u2014 created lazily on the first",
         "snapshot (`init_if_needed`), so `SpatialAsset`'s deployed layout is",
         "untouched."
       ],
@@ -30151,7 +30353,7 @@
       "docs": [
         "Locked funds for a verification task.",
         "",
-        "PDA: `[\"task_escrow\", task_id]` — vault PDA: `[\"task_escrow_vault\", escrow]`"
+        "PDA: `[\"task_escrow\", task_id]` \u2014 vault PDA: `[\"task_escrow_vault\", escrow]`"
       ],
       "type": {
         "kind": "struct",
@@ -30322,7 +30524,7 @@
           {
             "name": "req_index",
             "docs": [
-              "Append-only index (0, 1, … requirement_count-1)."
+              "Append-only index (0, 1, \u2026 requirement_count-1)."
             ],
             "type": "u8"
           },
@@ -30387,7 +30589,7 @@
           {
             "name": "confidence_target_bps",
             "docs": [
-              "Minimum confidence the result should target (0–10000 bps)."
+              "Minimum confidence the result should target (0\u201310000 bps)."
             ],
             "type": "u16"
           },
@@ -30583,7 +30785,7 @@
       "name": "ThreeDModel",
       "docs": [
         "One append-only entry in a spatial asset's 3D model history",
-        "(RFC-012 §5 `ThreeDModel`).",
+        "(RFC-012 \u00a75 `ThreeDModel`).",
         "",
         "PDA: `[\"three_d_model\", asset, model_version_le_bytes]`."
       ],
@@ -30614,7 +30816,7 @@
           {
             "name": "geometry_version",
             "docs": [
-              "Geometry version this model was reconstructed from (provenance —",
+              "Geometry version this model was reconstructed from (provenance \u2014",
               "always < `asset.geometry_version_count` at registration time)."
             ],
             "type": "u32"
@@ -30660,7 +30862,7 @@
           {
             "name": "verified",
             "docs": [
-              "Claim → fact: true once a registered validator verified the hash."
+              "Claim \u2192 fact: true once a registered validator verified the hash."
             ],
             "type": "bool"
           },
@@ -30683,7 +30885,7 @@
       "docs": [
         "Append-only cursor for a spatial asset's 3D models.",
         "",
-        "PDA: `[\"three_d_model_meta\", asset]` — created lazily on the first",
+        "PDA: `[\"three_d_model_meta\", asset]` \u2014 created lazily on the first",
         "registration (`init_if_needed`), so `SpatialAsset`'s deployed layout is",
         "untouched."
       ],
@@ -30927,7 +31129,7 @@
           {
             "name": "is_active",
             "docs": [
-              "Soft flag — set to false by admin to forcibly exclude a validator from",
+              "Soft flag \u2014 set to false by admin to forcibly exclude a validator from",
               "quorum without removing them from the registry."
             ],
             "type": "bool"
@@ -31362,7 +31564,7 @@
     {
       "name": "ValidatorPresence",
       "docs": [
-        "Dynamic geographic presence — timestamped, confidence-scored, expiring.",
+        "Dynamic geographic presence \u2014 timestamped, confidence-scored, expiring.",
         "",
         "Never treat as immutable identity. PDA: `[\"validator_presence\", wallet]`"
       ],
@@ -31376,7 +31578,7 @@
           {
             "name": "latitude_e7",
             "docs": [
-              "Latitude in degrees * 1e7 (i32) — compact fixed-point."
+              "Latitude in degrees * 1e7 (i32) \u2014 compact fixed-point."
             ],
             "type": "i32"
           },
@@ -31404,7 +31606,7 @@
           {
             "name": "confidence_bps",
             "docs": [
-              "Confidence in this presence fix (0–10000 bps)."
+              "Confidence in this presence fix (0\u201310000 bps)."
             ],
             "type": "u16"
           },
@@ -31456,7 +31658,7 @@
     {
       "name": "ValidatorProfile",
       "docs": [
-        "Core validator profile — identity + tier attributes (not location-bound).",
+        "Core validator profile \u2014 identity + tier attributes (not location-bound).",
         "",
         "PDA: `[\"validator_profile\", wallet]`"
       ],
@@ -31466,7 +31668,7 @@
           {
             "name": "wallet",
             "docs": [
-              "The validator's wallet (mobile participant — NOT a region)."
+              "The validator's wallet (mobile participant \u2014 NOT a region)."
             ],
             "type": "pubkey"
           },
@@ -31492,7 +31694,7 @@
           {
             "name": "note",
             "docs": [
-              "Free-form operator note (device class, org, …) — not used for selection."
+              "Free-form operator note (device class, org, \u2026) \u2014 not used for selection."
             ],
             "type": "string"
           },
@@ -31500,7 +31702,7 @@
             "name": "jurisdiction",
             "docs": [
               "ISO 3166-1 alpha-2 home/operating jurisdiction (RFC-012 Phase 10);",
-              "`[0,0]` = undeclared. Self-declared claim — routing treats it as the",
+              "`[0,0]` = undeclared. Self-declared claim \u2014 routing treats it as the",
               "validator's country for jurisdiction-scoped tasks and cross-border",
               "binding checks; fraud governance handles abuse."
             ],
@@ -31630,7 +31832,7 @@
               "Emergency pause flag. When true, all pausable subsystem instructions",
               "(staking, cross-border, guardian, zk, escrow, dispute) reject",
               "state-changing calls. Core parcel/identity operations authorized by",
-              "individual owners are unaffected — the admin stops processing via",
+              "individual owners are unaffected \u2014 the admin stops processing via",
               "off-chain policy."
             ],
             "type": "bool"
@@ -31658,7 +31860,7 @@
       "docs": [
         "Directed relationship graph edge (endorsement / co-validation / infra).",
         "",
-        "Correlation ≠ fraud — used for review, not auto-punishment (RFC-012 §6.12).",
+        "Correlation \u2260 fraud \u2014 used for review, not auto-punishment (RFC-012 \u00a76.12).",
         "PDA: `[\"validator_edge\", from, to, edge_type]`"
       ],
       "type": {
@@ -31682,7 +31884,7 @@
           {
             "name": "weight_bps",
             "docs": [
-              "Optional strength (0–10000 bps); default 10000 for binary endorsement."
+              "Optional strength (0\u201310000 bps); default 10000 for binary endorsement."
             ],
             "type": "u16"
           },
@@ -32127,6 +32329,10 @@
             "type": "u8"
           },
           {
+            "name": "new_algorithm_id",
+            "type": "u8"
+          },
+          {
             "name": "initiated_by",
             "type": "pubkey"
           },
@@ -32522,7 +32728,7 @@
           {
             "name": "subject",
             "docs": [
-              "What the task is about — claim, parcel, identity, or other account.",
+              "What the task is about \u2014 claim, parcel, identity, or other account.",
               "Not constrained to one program (migration map: claims become subjects)."
             ],
             "type": "pubkey"
@@ -32737,7 +32943,7 @@
           {
             "name": "admin",
             "docs": [
-              "Global founder — temporary sole authority during bootstrap phase."
+              "Global founder \u2014 temporary sole authority during bootstrap phase."
             ],
             "type": "pubkey"
           },

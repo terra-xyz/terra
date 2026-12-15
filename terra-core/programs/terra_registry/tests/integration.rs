@@ -893,6 +893,37 @@ async fn add_validator_ok(ctx: &mut ProgramTestContext, payer: &Keypair, validat
         .expect("add_validator failed");
 }
 
+/// Build a `cast_quorum_vote` instruction.
+///
+/// The vote path is reputation-gated: it needs the validator registry
+/// (membership constraint) and the voter's `ValidatorReputation` PDA as a
+/// remaining account. Centralising it keeps the negative-path fixtures from
+/// drifting when the gate changes.
+fn cast_quorum_vote_ix(
+    claim_pk: Pubkey,
+    voter: Pubkey,
+    reputation: Pubkey,
+    choice: u8,
+) -> Instruction {
+    let (vote, _) = quorum_vote_pda(&claim_pk, &voter);
+    let (tally, _) = quorum_tally_pda(&claim_pk);
+    let mut data = discriminator("global", "cast_quorum_vote").to_vec();
+    data.push(choice);
+    Instruction {
+        program_id: PROGRAM_ID,
+        accounts: vec![
+            AccountMeta::new(vote, false),
+            AccountMeta::new(tally, false),
+            AccountMeta::new_readonly(claim_pk, false),
+            AccountMeta::new_readonly(registry_pda().0, false),
+            AccountMeta::new(voter, true),
+            AccountMeta::new_readonly(system_program_id(), false),
+            AccountMeta::new_readonly(reputation, false),
+        ],
+        data,
+    }
+}
+
 /// Add a validator once the registry is in PEER_CONSENSUS mode (unilateral
 /// bootstrap adds no longer apply): propose, collect endorsements from
 /// existing validators, then admit. `endorsers` must contain at least
@@ -4476,8 +4507,16 @@ async fn dispute_cancel_by_filer() {
     .await
     .expect("cancel_dispute failed");
 
-    let d: Dispute = read_account(&ctx, dispute_pda).await;
-    assert_eq!(d.status, 4); // CANCELLED
+    // Sprint 067: cancel refunds the dispute account rent to the signer and
+    // closes it, so the record is gone rather than reading status CANCELLED.
+    assert!(
+        ctx.banks_client
+            .get_account(dispute_pda)
+            .await
+            .expect("rpc ok")
+            .is_none(),
+        "cancelled dispute account must be closed"
+    );
     let p: Parcel = read_account(&ctx, parcel_pk).await;
     assert_eq!(p.status, parcel_status::REGISTERED); // back to REGISTERED
 }
@@ -5697,6 +5736,7 @@ async fn cancel_shard_rotation_by_initiator() {
     r_data.extend_from_slice(&new_hash);
     r_data.extend_from_slice(&borsh_ser(&vec![payer.pubkey(), h2, h3]));
     r_data.push(2u8);
+    r_data.push(0u8);
     process(
         &mut ctx,
         &payer,
@@ -6453,6 +6493,7 @@ async fn endorse_shard_rotation_happy_path() {
         h3_kp.pubkey(),
     ]));
     r_data.push(2u8);
+    r_data.push(0u8);
     process(
         &mut ctx,
         &payer,
@@ -6495,6 +6536,156 @@ async fn endorse_shard_rotation_happy_path() {
     let rot: VaultShardRotation = read_account(&ctx, rotation_pk).await;
     assert_eq!(rot.endorsements.len(), 1);
     assert_eq!(rot.endorsements[0], h2_kp.pubkey());
+}
+
+#[tokio::test]
+async fn execute_shard_rotation_upgrades_vault_algorithm() {
+    let (mut ctx, payer) = setup().await;
+
+    // Bind identity.
+    let id_hash: [u8; 32] = [230u8; 32];
+    let (identity, _) = identity_pda(&id_hash);
+    let mut data = discriminator("global", "bind_identity").to_vec();
+    data.extend_from_slice(&id_hash);
+    data.extend_from_slice(&borsh_ser(&payer.pubkey()));
+    process(
+        &mut ctx,
+        &payer,
+        Instruction {
+            program_id: IDENTITY_PROGRAM_ID,
+            accounts: vec![
+                AccountMeta::new(identity, false),
+                AccountMeta::new(payer.pubkey(), true),
+                AccountMeta::new_readonly(system_program_id(), false),
+            ],
+            data,
+        },
+    )
+    .await
+    .expect("bind_identity");
+
+    // Create a classical (AES-256-GCM) vault with 3 holders, threshold 2.
+    let h2_kp = Keypair::new();
+    let h3_kp = Keypair::new();
+    let (vault_pk, _) = vault_record_pda(&identity);
+    let orig_hash: [u8; 32] = [231u8; 32];
+
+    let mut v_data = discriminator("global", "create_vault").to_vec();
+    v_data.extend_from_slice(&borsh_ser(&"ipfs://v".to_string()));
+    v_data.extend_from_slice(&orig_hash);
+    v_data.push(0u8); // AES_256_GCM
+    v_data.extend_from_slice(&borsh_ser(&vec!["ipfs://s".to_string()]));
+    v_data.extend_from_slice(&borsh_ser(&vec![
+        payer.pubkey(),
+        h2_kp.pubkey(),
+        h3_kp.pubkey(),
+    ]));
+    v_data.push(2u8); // threshold
+    process(
+        &mut ctx,
+        &payer,
+        Instruction {
+            program_id: PROGRAM_ID,
+            accounts: vec![
+                AccountMeta::new(vault_pk, false),
+                AccountMeta::new_readonly(identity, false),
+                AccountMeta::new(payer.pubkey(), true),
+                AccountMeta::new_readonly(system_program_id(), false),
+            ],
+            data: v_data,
+        },
+    )
+    .await
+    .expect("create_vault");
+
+    // Rotate onto the hybrid X25519MLKEM768 envelope (id 8).
+    let new_hash: [u8; 32] = [232u8; 32];
+    let (rotation_pk, _) = vault_rotation_pda(&vault_pk, &new_hash);
+    let mut r_data = discriminator("global", "initiate_shard_rotation").to_vec();
+    r_data.extend_from_slice(&new_hash);
+    r_data.extend_from_slice(&borsh_ser(&vec![
+        payer.pubkey(),
+        h2_kp.pubkey(),
+        h3_kp.pubkey(),
+    ]));
+    r_data.push(2u8);
+    r_data.push(terra_registry::vault::vault_algorithm::X25519_MLKEM768);
+    process(
+        &mut ctx,
+        &payer,
+        Instruction {
+            program_id: PROGRAM_ID,
+            accounts: vec![
+                AccountMeta::new(rotation_pk, false),
+                AccountMeta::new(vault_pk, false),
+                AccountMeta::new(payer.pubkey(), true),
+                AccountMeta::new_readonly(system_program_id(), false),
+            ],
+            data: r_data,
+        },
+    )
+    .await
+    .expect("initiate_shard_rotation");
+
+    // Quorum is 2 of 3; the initiator (payer) may not endorse its own rotation.
+    for validator in [&h2_kp, &h3_kp] {
+        let data = discriminator("global", "endorse_shard_rotation").to_vec();
+        process_with(
+            &mut ctx,
+            &payer,
+            &[&payer, validator],
+            Instruction {
+                program_id: PROGRAM_ID,
+                accounts: vec![
+                    AccountMeta::new(rotation_pk, false),
+                    AccountMeta::new_readonly(vault_pk, false),
+                    AccountMeta::new_readonly(identity, false),
+                    AccountMeta::new(validator.pubkey(), true),
+                    AccountMeta::new_readonly(system_program_id(), false),
+                ],
+                data,
+            },
+        )
+        .await
+        .expect("endorse_shard_rotation");
+    }
+
+    warp_secs(&mut ctx, 7 * 24 * 3600 + 1).await;
+
+    let data = discriminator("global", "execute_shard_rotation").to_vec();
+    process(
+        &mut ctx,
+        &payer,
+        Instruction {
+            program_id: PROGRAM_ID,
+            accounts: vec![
+                AccountMeta::new(rotation_pk, false),
+                AccountMeta::new(vault_pk, false),
+                AccountMeta::new(payer.pubkey(), true),
+                AccountMeta::new_readonly(system_program_id(), false),
+            ],
+            data,
+        },
+    )
+    .await
+    .expect("execute_shard_rotation");
+
+    use terra_registry::vault::VaultRecord;
+    let vault: VaultRecord = read_account(&ctx, vault_pk).await;
+    assert_eq!(vault.ciphertext_hash, new_hash);
+    assert_eq!(
+        vault.algorithm_id,
+        terra_registry::vault::vault_algorithm::X25519_MLKEM768
+    );
+    assert_eq!(vault.version, 1, "create sets version 0; execute bumps it");
+    assert!(
+        ctx.banks_client
+            .get_account(rotation_pk)
+            .await
+            .unwrap()
+            .is_none(),
+        "rotation account must close on execute"
+    );
 }
 
 #[tokio::test]
@@ -9754,6 +9945,7 @@ async fn audit_entry_recorded() {
 #[tokio::test]
 async fn quorum_vote_and_finalize() {
     let (mut ctx, payer) = setup().await;
+    let _registry = create_registry_ok(&mut ctx, &payer).await;
     let parcel_pk = register_parcel_ok(&mut ctx, &payer, Pubkey::new_unique()).await;
 
     // Create a claim with required_attestations=2 → quorum_threshold = 2 * 10000 / 100 = 200.
@@ -9793,27 +9985,19 @@ async fn quorum_vote_and_finalize() {
     )
     .await
     .unwrap();
-    let (qv1, _) = quorum_vote_pda(&claim_pk, &voter1.pubkey());
+    add_validator_ok(&mut ctx, &payer, &voter1.pubkey()).await;
+    let rep_pk = init_reputation_ok(&mut ctx, &payer, &voter1.pubkey()).await;
     let (tally_pk, _) = quorum_tally_pda(&claim_pk);
     process_with(
         &mut ctx,
         &payer,
         &[&payer, &voter1],
-        Instruction {
-            program_id: PROGRAM_ID,
-            accounts: vec![
-                AccountMeta::new(qv1, false),
-                AccountMeta::new(tally_pk, false),
-                AccountMeta::new_readonly(claim_pk, false),
-                AccountMeta::new(voter1.pubkey(), true),
-                AccountMeta::new_readonly(system_program_id(), false),
-            ],
-            data: {
-                let mut d = discriminator("global", "cast_quorum_vote").to_vec();
-                d.push(quorum_vote_choice::CONFIRM);
-                d
-            },
-        },
+        cast_quorum_vote_ix(
+            claim_pk,
+            voter1.pubkey(),
+            rep_pk,
+            quorum_vote_choice::CONFIRM,
+        ),
     )
     .await
     .unwrap();
@@ -9847,6 +10031,7 @@ async fn quorum_vote_and_finalize() {
 #[tokio::test]
 async fn quorum_vote_dispute_rejects_claim() {
     let (mut ctx, payer) = setup().await;
+    let _registry = create_registry_ok(&mut ctx, &payer).await;
     let parcel_pk = register_parcel_ok(&mut ctx, &payer, Pubkey::new_unique()).await;
 
     // Create a claim.
@@ -9886,27 +10071,19 @@ async fn quorum_vote_dispute_rejects_claim() {
     )
     .await
     .unwrap();
-    let (qv1, _) = quorum_vote_pda(&claim_pk, &voter1.pubkey());
+    add_validator_ok(&mut ctx, &payer, &voter1.pubkey()).await;
+    let rep_pk = init_reputation_ok(&mut ctx, &payer, &voter1.pubkey()).await;
     let (tally_pk, _) = quorum_tally_pda(&claim_pk);
     process_with(
         &mut ctx,
         &payer,
         &[&payer, &voter1],
-        Instruction {
-            program_id: PROGRAM_ID,
-            accounts: vec![
-                AccountMeta::new(qv1, false),
-                AccountMeta::new(tally_pk, false),
-                AccountMeta::new_readonly(claim_pk, false),
-                AccountMeta::new(voter1.pubkey(), true),
-                AccountMeta::new_readonly(system_program_id(), false),
-            ],
-            data: {
-                let mut d = discriminator("global", "cast_quorum_vote").to_vec();
-                d.push(quorum_vote_choice::DISPUTE);
-                d
-            },
-        },
+        cast_quorum_vote_ix(
+            claim_pk,
+            voter1.pubkey(),
+            rep_pk,
+            quorum_vote_choice::DISPUTE,
+        ),
     )
     .await
     .unwrap();
@@ -15377,6 +15554,7 @@ async fn cast_quorum_vote_rejects_invalid_choice() {
     let (mut ctx, payer) = setup().await;
     let _registry = create_registry_ok(&mut ctx, &payer).await;
     add_validator_ok(&mut ctx, &payer, &payer.pubkey()).await;
+    let rep_pk = init_reputation_ok(&mut ctx, &payer, &payer.pubkey()).await;
 
     // Create a claim.
     let parcel_pk = register_parcel_ok(&mut ctx, &payer, Pubkey::new_unique()).await;
@@ -15407,24 +15585,11 @@ async fn cast_quorum_vote_rejects_invalid_choice() {
     .await
     .unwrap();
 
-    let (vote_pk, _) = quorum_vote_pda(&claim_pk, &payer.pubkey());
-    let (tally_pk, _) = quorum_tally_pda(&claim_pk);
-    let mut data = discriminator("global", "cast_quorum_vote").to_vec();
-    data.push(3u8); // invalid: max is 2 (ABSTAIN)
+    // Invalid choice (max is 2 = ABSTAIN) is rejected before the vote lands.
     let res = process(
         &mut ctx,
         &payer,
-        Instruction {
-            program_id: PROGRAM_ID,
-            accounts: vec![
-                AccountMeta::new(vote_pk, false),
-                AccountMeta::new(tally_pk, false),
-                AccountMeta::new_readonly(claim_pk, false),
-                AccountMeta::new(payer.pubkey(), true),
-                AccountMeta::new_readonly(system_program_id(), false),
-            ],
-            data,
-        },
+        cast_quorum_vote_ix(claim_pk, payer.pubkey(), rep_pk, 3u8),
     )
     .await;
     assert_custom_error(res, 6151, "invalid vote choice");
@@ -15435,6 +15600,7 @@ async fn cast_quorum_vote_rejects_already_resolved() {
     let (mut ctx, payer) = setup().await;
     let _registry = create_registry_ok(&mut ctx, &payer).await;
     add_validator_ok(&mut ctx, &payer, &payer.pubkey()).await;
+    let rep_pk = init_reputation_ok(&mut ctx, &payer, &payer.pubkey()).await;
 
     let parcel_pk = register_parcel_ok(&mut ctx, &payer, Pubkey::new_unique()).await;
     let claim_id: [u8; 32] = [102u8; 32];
@@ -15465,26 +15631,11 @@ async fn cast_quorum_vote_rejects_already_resolved() {
     .unwrap();
 
     // First vote succeeds.
-    let (vote_pk, _) = quorum_vote_pda(&claim_pk, &payer.pubkey());
     let (tally_pk, _) = quorum_tally_pda(&claim_pk);
     process(
         &mut ctx,
         &payer,
-        Instruction {
-            program_id: PROGRAM_ID,
-            accounts: vec![
-                AccountMeta::new(vote_pk, false),
-                AccountMeta::new(tally_pk, false),
-                AccountMeta::new_readonly(claim_pk, false),
-                AccountMeta::new(payer.pubkey(), true),
-                AccountMeta::new_readonly(system_program_id(), false),
-            ],
-            data: {
-                let mut d = discriminator("global", "cast_quorum_vote").to_vec();
-                d.push(0u8); // CONFIRM
-                d
-            },
-        },
+        cast_quorum_vote_ix(claim_pk, payer.pubkey(), rep_pk, 0u8),
     )
     .await
     .unwrap();
@@ -15503,6 +15654,7 @@ async fn finalize_quorum_rejects_quorum_not_reached() {
     let (mut ctx, payer) = setup().await;
     let _registry = create_registry_ok(&mut ctx, &payer).await;
     add_validator_ok(&mut ctx, &payer, &payer.pubkey()).await;
+    let rep_pk = init_reputation_ok(&mut ctx, &payer, &payer.pubkey()).await;
 
     let parcel_pk = register_parcel_ok(&mut ctx, &payer, Pubkey::new_unique()).await;
     let claim_id: [u8; 32] = [104u8; 32];
@@ -15533,26 +15685,11 @@ async fn finalize_quorum_rejects_quorum_not_reached() {
     .unwrap();
 
     // Cast an ABSTAIN vote (won't resolve).
-    let (vote_pk, _) = quorum_vote_pda(&claim_pk, &payer.pubkey());
     let (tally_pk, _) = quorum_tally_pda(&claim_pk);
     process(
         &mut ctx,
         &payer,
-        Instruction {
-            program_id: PROGRAM_ID,
-            accounts: vec![
-                AccountMeta::new(vote_pk, false),
-                AccountMeta::new(tally_pk, false),
-                AccountMeta::new_readonly(claim_pk, false),
-                AccountMeta::new(payer.pubkey(), true),
-                AccountMeta::new_readonly(system_program_id(), false),
-            ],
-            data: {
-                let mut d = discriminator("global", "cast_quorum_vote").to_vec();
-                d.push(2u8); // ABSTAIN
-                d
-            },
-        },
+        cast_quorum_vote_ix(claim_pk, payer.pubkey(), rep_pk, 2u8),
     )
     .await
     .unwrap();
@@ -15579,6 +15716,7 @@ async fn finalize_quorum_rejects_claim_already_verified() {
     let (mut ctx, payer) = setup().await;
     let _registry = create_registry_ok(&mut ctx, &payer).await;
     add_validator_ok(&mut ctx, &payer, &payer.pubkey()).await;
+    let rep_pk = init_reputation_ok(&mut ctx, &payer, &payer.pubkey()).await;
 
     let parcel_pk = register_parcel_ok(&mut ctx, &payer, Pubkey::new_unique()).await;
     let claim_id: [u8; 32] = [106u8; 32];
@@ -15611,26 +15749,11 @@ async fn finalize_quorum_rejects_claim_already_verified() {
     .unwrap();
 
     // Vote to verify.
-    let (vote_pk, _) = quorum_vote_pda(&claim_pk, &payer.pubkey());
     let (tally_pk, _) = quorum_tally_pda(&claim_pk);
     process(
         &mut ctx,
         &payer,
-        Instruction {
-            program_id: PROGRAM_ID,
-            accounts: vec![
-                AccountMeta::new(vote_pk, false),
-                AccountMeta::new(tally_pk, false),
-                AccountMeta::new_readonly(claim_pk, false),
-                AccountMeta::new(payer.pubkey(), true),
-                AccountMeta::new_readonly(system_program_id(), false),
-            ],
-            data: {
-                let mut d = discriminator("global", "cast_quorum_vote").to_vec();
-                d.push(0u8); // CONFIRM
-                d
-            },
-        },
+        cast_quorum_vote_ix(claim_pk, payer.pubkey(), rep_pk, 0u8),
     )
     .await
     .unwrap();
@@ -18660,6 +18783,7 @@ async fn vault_rotate_rejects_self_endorsement() {
                 d.extend_from_slice(&new_hash);
                 d.extend_from_slice(&borsh_ser(&vec![payer.pubkey(), h2.pubkey(), h3.pubkey()]));
                 d.push(2u8);
+                d.push(0u8);
                 d
             },
         },
@@ -18778,6 +18902,7 @@ async fn vault_rotate_rejects_already_endorsed() {
                 d.extend_from_slice(&new_hash);
                 d.extend_from_slice(&borsh_ser(&vec![payer.pubkey(), h2.pubkey(), h3.pubkey()]));
                 d.push(2u8);
+                d.push(0u8);
                 d
             },
         },
@@ -18831,6 +18956,7 @@ async fn vault_rotate_rejects_already_endorsed() {
 #[tokio::test]
 async fn cast_quorum_vote_rejects_after_resolution() {
     let (mut ctx, payer) = setup().await;
+    let _registry = create_registry_ok(&mut ctx, &payer).await;
     let parcel_pk = register_parcel_ok(&mut ctx, &payer, Pubkey::new_unique()).await;
 
     let claim_id: [u8; 32] = [86u8; 32];
@@ -18869,27 +18995,19 @@ async fn cast_quorum_vote_rejects_after_resolution() {
     )
     .await
     .unwrap();
-    let (qv1, _) = quorum_vote_pda(&claim_pk, &voter1.pubkey());
+    add_validator_ok(&mut ctx, &payer, &voter1.pubkey()).await;
+    let rep_pk = init_reputation_ok(&mut ctx, &payer, &voter1.pubkey()).await;
     let (tally_pk, _) = quorum_tally_pda(&claim_pk);
     process_with(
         &mut ctx,
         &payer,
         &[&payer, &voter1],
-        Instruction {
-            program_id: PROGRAM_ID,
-            accounts: vec![
-                AccountMeta::new(qv1, false),
-                AccountMeta::new(tally_pk, false),
-                AccountMeta::new_readonly(claim_pk, false),
-                AccountMeta::new(voter1.pubkey(), true),
-                AccountMeta::new_readonly(system_program_id(), false),
-            ],
-            data: {
-                let mut d = discriminator("global", "cast_quorum_vote").to_vec();
-                d.push(quorum_vote_choice::CONFIRM);
-                d
-            },
-        },
+        cast_quorum_vote_ix(
+            claim_pk,
+            voter1.pubkey(),
+            rep_pk,
+            quorum_vote_choice::CONFIRM,
+        ),
     )
     .await
     .unwrap();
@@ -18907,26 +19025,18 @@ async fn cast_quorum_vote_rejects_after_resolution() {
     )
     .await
     .unwrap();
-    let (qv2, _) = quorum_vote_pda(&claim_pk, &voter2.pubkey());
+    add_validator_ok(&mut ctx, &payer, &voter2.pubkey()).await;
+    let rep_pk2 = init_reputation_ok(&mut ctx, &payer, &voter2.pubkey()).await;
     let res = process_with(
         &mut ctx,
         &payer,
         &[&payer, &voter2],
-        Instruction {
-            program_id: PROGRAM_ID,
-            accounts: vec![
-                AccountMeta::new(qv2, false),
-                AccountMeta::new(tally_pk, false),
-                AccountMeta::new_readonly(claim_pk, false),
-                AccountMeta::new(voter2.pubkey(), true),
-                AccountMeta::new_readonly(system_program_id(), false),
-            ],
-            data: {
-                let mut d = discriminator("global", "cast_quorum_vote").to_vec();
-                d.push(quorum_vote_choice::CONFIRM);
-                d
-            },
-        },
+        cast_quorum_vote_ix(
+            claim_pk,
+            voter2.pubkey(),
+            rep_pk2,
+            quorum_vote_choice::CONFIRM,
+        ),
     )
     .await;
     assert_custom_error(res, 6152, "quorum already resolved");
@@ -32851,4 +32961,97 @@ async fn register_parcel_geometry_artifact_is_content_addressed_and_holder_only(
     )
     .await;
     assert!(unauthorized.is_err(), "only the parcel holder may register");
+}
+
+// ---------------------------------------------------------------------------
+// ADR-030 §8: on-chain PQ root anchor (Sprint 072)
+// ---------------------------------------------------------------------------
+
+fn pq_root_anchor_pda() -> (Pubkey, u8) {
+    Pubkey::find_program_address(&[b"pq_root_anchor"], &PROGRAM_ID)
+}
+
+async fn create_world_registry_ok(ctx: &mut ProgramTestContext, payer: &Keypair) -> Pubkey {
+    let (wr, _) = world_registry_pda();
+    process(
+        ctx,
+        payer,
+        Instruction {
+            program_id: PROGRAM_ID,
+            accounts: vec![
+                AccountMeta::new(wr, false),
+                AccountMeta::new(payer.pubkey(), true),
+                AccountMeta::new_readonly(system_program_id(), false),
+            ],
+            data: discriminator("global", "create_world_registry").to_vec(),
+        },
+    )
+    .await
+    .expect("create_world_registry");
+    wr
+}
+
+#[tokio::test]
+async fn publish_pq_root_anchor_is_admin_only_and_monotonic() {
+    let (mut ctx, payer) = setup().await;
+    let wr = create_world_registry_ok(&mut ctx, &payer).await;
+    let (anchor, _) = pq_root_anchor_pda();
+
+    let publish = |admin: Pubkey, epoch: u64, root: [u8; 32]| {
+        let mut data = discriminator("global", "publish_pq_root_anchor").to_vec();
+        data.extend_from_slice(&epoch.to_le_bytes());
+        data.extend_from_slice(&root);
+        Instruction {
+            program_id: PROGRAM_ID,
+            accounts: vec![
+                AccountMeta::new(anchor, false),
+                AccountMeta::new_readonly(wr, false),
+                AccountMeta::new(admin, true),
+                AccountMeta::new_readonly(system_program_id(), false),
+            ],
+            data,
+        }
+    };
+
+    // A non-admin cannot publish.
+    let outsider = Keypair::new();
+    process(
+        &mut ctx,
+        &payer,
+        fund_ix(&payer.pubkey(), &outsider.pubkey(), 10_000_000),
+    )
+    .await
+    .expect("fund outsider");
+    let res = process_with(
+        &mut ctx,
+        &payer,
+        &[&payer, &outsider],
+        publish(outsider.pubkey(), 1, [7u8; 32]),
+    )
+    .await;
+    assert_custom_error(res, 6010, "non-admin publish rejected");
+
+    // A zero root is rejected.
+    let res = process(&mut ctx, &payer, publish(payer.pubkey(), 1, [0u8; 32])).await;
+    assert_custom_error(res, 6276, "zero root rejected");
+
+    // First publication succeeds.
+    process(&mut ctx, &payer, publish(payer.pubkey(), 1, [7u8; 32]))
+        .await
+        .expect("publish epoch 1");
+    let stored: terra_registry::world_registry::PqRootAnchor = read_account(&ctx, anchor).await;
+    assert_eq!(stored.keyset_epoch, 1);
+    assert_eq!(stored.keyset_root, [7u8; 32]);
+    assert_eq!(stored.published_by, payer.pubkey());
+
+    // The epoch must strictly increase.
+    let res = process(&mut ctx, &payer, publish(payer.pubkey(), 1, [8u8; 32])).await;
+    assert_custom_error(res, 6277, "non-increasing epoch rejected");
+
+    process(&mut ctx, &payer, publish(payer.pubkey(), 2, [8u8; 32]))
+        .await
+        .expect("publish epoch 2");
+    let stored: terra_registry::world_registry::PqRootAnchor = read_account(&ctx, anchor).await;
+    assert_eq!(stored.keyset_epoch, 2);
+    assert_eq!(stored.keyset_root, [8u8; 32]);
 }

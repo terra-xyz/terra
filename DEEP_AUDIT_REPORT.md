@@ -280,7 +280,7 @@ anchors parcel, claim, observation, and verification-attestation PDAs on-chain v
 the real `terra_registry` program, then verifies real Ed25519 residency signatures,
 the VC issuer, and the on-chain digest against that anchor.
 
-Gates pass: `cargo fmt --check`, `cargo clippy -D warnings`, registry BPF 308/308,
+Gates pass: `cargo fmt --check`, `cargo clippy -D warnings`, registry BPF 308/308 (suite since grew to 313/313, re-run locally 2026-12-14),
 identity BPF 23/23, registry lib 164, identity lib 6, security 9, RFC-012 21,
 API 166 (PostGIS), zk-membership 6/6, geo 45/45+1, frontend `tsc` clean,
 vitest 138/138, and `build:check` PASS (entry 303 kB gz, Cesium 1098 kB gz lazy,

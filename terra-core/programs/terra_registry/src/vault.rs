@@ -32,7 +32,18 @@ pub const EMERGENCY_RECOVERY_FRACTION_BPS: u16 = 7500;
 pub const MAX_ACCESS_EXPIRY_SECS: i64 = 24 * 3600;
 
 pub mod vault_algorithm {
+    /// Legacy `AES-256-GCM` ciphertext (existing rows only).
     pub const AES_256_GCM: u8 = 0;
+    /// Hybrid `X25519MLKEM768` → HKDF → `AES-256-GCM-SIV` (ADR-030 Phase 4).
+    pub const X25519_MLKEM768: u8 = 8;
+    /// Transitional ML-KEM-768 confidential envelope.
+    pub const ML_KEM_768: u8 = 9;
+
+    /// Algorithms a new vault or rotation may register. New writes should use
+    /// [`X25519_MLKEM768`]; the other ids exist for legacy/transitional rows.
+    pub const fn is_supported(algorithm_id: u8) -> bool {
+        matches!(algorithm_id, AES_256_GCM | X25519_MLKEM768 | ML_KEM_768)
+    }
 }
 
 pub mod rotation_status {
@@ -68,6 +79,10 @@ pub struct VaultShardRotation {
     #[max_len(8)]
     pub new_shard_holders: Vec<Pubkey>,
     pub new_threshold: u8,
+    /// Algorithm registered when the rotation executes; `0` means keep the
+    /// vault's current algorithm. `8` upgrades an existing classical vault to
+    /// the hybrid `X25519MLKEM768` envelope (ADR-030 Phase 4).
+    pub new_algorithm_id: u8,
     pub initiated_by: Pubkey,
     #[max_len(8)]
     pub endorsements: Vec<Pubkey>,
@@ -102,7 +117,7 @@ pub fn create_vault(
     );
     require!(!ciphertext_cid.is_empty(), super::TerraError::CidRequired);
     require!(
-        algorithm_id == vault_algorithm::AES_256_GCM,
+        vault_algorithm::is_supported(algorithm_id),
         super::TerraError::AlgorithmNotSupported
     );
     require!(
@@ -221,11 +236,14 @@ pub fn authorize_vault_access(
 /// - new_ciphertext_hash must not be all zeros
 /// - new_shard_holders must be non-empty and within limit
 /// - new_threshold must be <= new_shard_holders.len()
+/// - new_algorithm_id must be `0` (keep current) or a supported id (`8` to
+///   upgrade to the hybrid `X25519MLKEM768` envelope)
 pub fn initiate_shard_rotation(
     ctx: Context<super::InitiateShardRotation>,
     new_ciphertext_hash: [u8; 32],
     new_shard_holders: Vec<Pubkey>,
     new_threshold: u8,
+    new_algorithm_id: u8,
 ) -> Result<()> {
     require!(
         new_ciphertext_hash != [0u8; 32],
@@ -238,6 +256,12 @@ pub fn initiate_shard_rotation(
     require!(
         new_threshold >= 1 && (new_threshold as usize) <= new_shard_holders.len(),
         super::TerraError::NewThresholdExceedsHolders
+    );
+    // `0` is the rotation sentinel for "keep the current algorithm"; other ids
+    // must be registered (legacy AES-256-GCM downgrades are not expressible).
+    require!(
+        new_algorithm_id == 0 || vault_algorithm::is_supported(new_algorithm_id),
+        super::TerraError::AlgorithmNotSupported
     );
     require!(
         ctx.accounts
@@ -258,6 +282,7 @@ pub fn initiate_shard_rotation(
     rotation.new_ciphertext_hash = new_ciphertext_hash;
     rotation.new_shard_holders = new_shard_holders;
     rotation.new_threshold = new_threshold;
+    rotation.new_algorithm_id = new_algorithm_id;
     rotation.initiated_by = ctx.accounts.initiator.key();
     rotation.endorsements = Vec::new();
     rotation.required_endorsements = required;
@@ -269,6 +294,7 @@ pub fn initiate_shard_rotation(
         vault: vault_key,
         old_ciphertext_hash: rotation.old_ciphertext_hash,
         new_ciphertext_hash: rotation.new_ciphertext_hash,
+        new_algorithm_id: rotation.new_algorithm_id,
         initiated_by: rotation.initiated_by,
         effective_at: rotation.effective_at,
     });
@@ -334,6 +360,7 @@ pub fn endorse_shard_rotation(ctx: Context<super::EndorseShardRotation>) -> Resu
 ///
 /// Effects:
 /// - vault ciphertext_hash, shard_holders, threshold updated
+/// - algorithm upgraded when the rotation requested a non-zero id
 /// - vault version bumped
 /// - rotation account closed (lamports returned to initiator)
 pub fn execute_shard_rotation(ctx: Context<super::ExecuteShardRotation>) -> Result<()> {
@@ -356,6 +383,9 @@ pub fn execute_shard_rotation(ctx: Context<super::ExecuteShardRotation>) -> Resu
     vault.ciphertext_hash = rotation.new_ciphertext_hash;
     vault.shard_holders = rotation.new_shard_holders.clone();
     vault.threshold = rotation.new_threshold;
+    if rotation.new_algorithm_id != 0 {
+        vault.algorithm_id = rotation.new_algorithm_id;
+    }
     vault.version = vault.version.saturating_add(1);
 
     emit!(super::ShardRotationExecuted {
@@ -363,6 +393,7 @@ pub fn execute_shard_rotation(ctx: Context<super::ExecuteShardRotation>) -> Resu
         new_ciphertext_hash: vault.ciphertext_hash,
         new_version: vault.version,
         new_threshold: vault.threshold,
+        new_algorithm_id: vault.algorithm_id,
     });
 
     // Rotation account is closed by the `close = initiator` constraint.
@@ -434,4 +465,22 @@ pub fn ping_shard(ctx: Context<super::PingShard>) -> Result<()> {
     });
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::vault_algorithm;
+
+    #[test]
+    fn supported_vault_algorithms_include_the_pq_suites() {
+        assert!(vault_algorithm::is_supported(vault_algorithm::AES_256_GCM));
+        assert!(vault_algorithm::is_supported(
+            vault_algorithm::X25519_MLKEM768
+        ));
+        assert!(vault_algorithm::is_supported(vault_algorithm::ML_KEM_768));
+        // Unknown / signature ids must be rejected by the on-chain guard.
+        assert!(!vault_algorithm::is_supported(1));
+        assert!(!vault_algorithm::is_supported(2));
+        assert!(!vault_algorithm::is_supported(42));
+    }
 }

@@ -843,9 +843,15 @@ mod tests {
     /// Create a `SignedRequest` for an artifact upload at `id` covering the
     /// exact body bytes (the upload handler verifies the body hash).
     fn signed_upload_request(id: &str, body: &[u8]) -> SignedRequest {
+        // A repeated (signature, timestamp) pair is rejected by the replay
+        // cache, so every call gets a distinct timestamp. The offset stays
+        // inside the ±60 s acceptance window for the handful of calls a test
+        // makes.
+        static OFFSET: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
         let key = SigningKey::from_bytes(&[13u8; 32]);
         let body_hash_hex = format!("{:x}", Sha256::digest(body));
-        let timestamp = chrono::Utc::now().timestamp();
+        let timestamp = chrono::Utc::now().timestamp()
+            + OFFSET.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let payload =
             format!("PUT\n/api/v1/components/{id}/artifact\n{body_hash_hex}\n{timestamp}");
         SignedRequest {
@@ -903,6 +909,7 @@ mod tests {
             )))),
             api_pq_authority: None,
             api_slh_dsa_authority: None,
+            api_root_ml_dsa_authority: None,
             vrf_oracle_pubkey: None,
             storage: Arc::new(StorageBackend::Local {
                 root: dir.path().to_path_buf(),
@@ -1016,6 +1023,7 @@ mod tests {
             )))),
             api_pq_authority: None,
             api_slh_dsa_authority: None,
+            api_root_ml_dsa_authority: None,
             vrf_oracle_pubkey: None,
             storage: Arc::new(StorageBackend::Local {
                 root: dir.path().to_path_buf(),
@@ -1083,6 +1091,7 @@ mod tests {
             )))),
             api_pq_authority: None,
             api_slh_dsa_authority: None,
+            api_root_ml_dsa_authority: None,
             vrf_oracle_pubkey: None,
             storage: Arc::new(StorageBackend::Local {
                 root: dir.path().to_path_buf(),
@@ -1163,6 +1172,7 @@ mod tests {
             )))),
             api_pq_authority: None,
             api_slh_dsa_authority: None,
+            api_root_ml_dsa_authority: None,
             vrf_oracle_pubkey: None,
             storage: Arc::new(StorageBackend::Local {
                 root: dir.path().to_path_buf(),
@@ -1220,6 +1230,7 @@ mod tests {
             )))),
             api_pq_authority: None,
             api_slh_dsa_authority: None,
+            api_root_ml_dsa_authority: None,
             vrf_oracle_pubkey: None,
             storage: Arc::new(StorageBackend::Local {
                 root: dir.path().to_path_buf(),
@@ -1286,6 +1297,7 @@ mod tests {
             )))),
             api_pq_authority: None,
             api_slh_dsa_authority: None,
+            api_root_ml_dsa_authority: None,
             vrf_oracle_pubkey: None,
             storage: Arc::new(StorageBackend::Local {
                 root: dir.path().to_path_buf(),

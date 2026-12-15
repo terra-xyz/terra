@@ -710,7 +710,7 @@ mod tests {
     fn unique_asset() -> String {
         format!(
             "T{}",
-            &Uuid::new_v4().simple().to_string()[..8].to_uppercase()
+            Uuid::new_v4().simple().to_string()[..8].to_uppercase()
         )
     }
 
@@ -799,6 +799,7 @@ mod tests {
             api_authority: ApiAuthority(None),
             api_pq_authority: None,
             api_slh_dsa_authority: None,
+            api_root_ml_dsa_authority: None,
             vrf_oracle_pubkey: None,
             storage: Arc::new(StorageBackend::Local {
                 root: dir.path().to_path_buf(),

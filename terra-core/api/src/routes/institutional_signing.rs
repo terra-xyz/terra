@@ -1,9 +1,41 @@
-use axum::extract::{Path, State};
+//! Institutional identity signing (Sprint 072).
+//!
+//! Two surfaces live here:
+//!
+//! 1. **On-chain instruction builders** for the `terra_identity` institutional
+//!    identity module (`create_institutional_identity`, member add/remove,
+//!    threshold, sign, verify, suspend/revoke). Every builder now verifies the
+//!    caller's signed request before returning an instruction, so the API can
+//!    never be used as an unauthenticated PDA oracle.
+//! 2. **Post-quantum member signatures.** ML-DSA (§ FIPS 204) signatures do
+//!    not fit a Solana transaction (3,309 B for ML-DSA-65 vs the 1,232 B
+//!    packet limit), so — like the PQ manifest path — the PQ signature is
+//!    verified off-chain and its digest is recorded, while the on-chain action
+//!    stays a classical member transaction. A member registers an ML-DSA key
+//!    once; from then on the API refuses to build an `institutional_sign`
+//!    instruction until a PQ signature over the canonical action message has
+//!    been verified.
+//!
+//! Canonical action message (frozen):
+//!
+//! ```text
+//! "terra.institutional.action.pq.v1\0"
+//!   || identity_hash   (32 bytes)
+//!   || member wallet   (32 bytes, decoded from base58)
+//!   || action_hash     (32 bytes)
+//!   || keyset_epoch    (8 bytes, little-endian)
+//! ```
+
+use axum::extract::{OriginalUri, Path, State};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use bs58;
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use solana_sdk::pubkey::Pubkey;
+
+use terra_crypto::suites::{MlDsa44Verifier, MlDsa65Verifier, MlDsa87Verifier};
+use terra_crypto::{AlgorithmId, AlgorithmRegistry, SignatureScheme};
 
 use crate::auth::SignedRequest;
 use crate::error::AppError;
@@ -11,6 +43,10 @@ use crate::state::AppState;
 
 const IDENTITY_PROGRAM_ID: &str = "HyjpaHY9yQg1KneLZGjpLDQfP9WV4LUEbNZcb7C4Vo6p";
 const SYSTEM_PROGRAM_ID: &str = "11111111111111111111111111111111";
+/// Matches `terra_identity::constants::MAX_VALIDATORS`.
+const MAX_INSTITUTIONAL_MEMBERS: u8 = 8;
+/// Domain separator for institutional PQ action signatures (frozen).
+pub const INSTITUTIONAL_ACTION_DOMAIN: &[u8] = b"terra.institutional.action.pq.v1\0";
 
 pub fn router() -> Router<AppState> {
     Router::new()
@@ -26,7 +62,28 @@ pub fn router() -> Router<AppState> {
             "/institutional-identity/remove-member",
             post(remove_institutional_member),
         )
+        .route(
+            "/institutional-identity/set-threshold",
+            post(set_institutional_threshold),
+        )
+        .route(
+            "/institutional-identity/suspend",
+            post(suspend_institutional_identity),
+        )
+        .route(
+            "/institutional-identity/revoke",
+            post(revoke_institutional_identity),
+        )
+        .route(
+            "/institutional-identity/pq-key",
+            post(register_institutional_pq_key),
+        )
         .route("/institutional-sign", post(institutional_sign))
+        .route("/institutional-sign/pq", post(institutional_sign_pq))
+        .route(
+            "/institutional-sign/pq/message/{identity_hash}/{action_hash}/{member}",
+            get(get_institutional_pq_message),
+        )
         .route(
             "/institutional-signature/verify/{identity_hash}/{action_hash}",
             get(verify_institutional_signature),
@@ -62,6 +119,17 @@ fn base58_to_pubkey(s: &str) -> Result<Pubkey, AppError> {
     Ok(Pubkey::new_from_array(arr))
 }
 
+fn decode_hex32(value: &str, field: &str) -> Result<[u8; 32], AppError> {
+    let bytes = hex::decode(value)
+        .map_err(|_| AppError::bad_request(format!("{field} must be valid hex")))?;
+    if bytes.len() != 32 {
+        return Err(AppError::bad_request(format!("{field} must be 32 bytes")));
+    }
+    let mut out = [0u8; 32];
+    out.copy_from_slice(&bytes);
+    Ok(out)
+}
+
 /// Derive the InstitutionalIdentity PDA: ["institutional_identity", identity_hash].
 fn derive_institutional_identity_pda(identity_hash: &[u8; 32]) -> (Pubkey, u8) {
     Pubkey::find_program_address(
@@ -86,6 +154,73 @@ fn derive_institutional_signature_pda(
     )
 }
 
+/// Fail closed unless the signed request is from `wallet` (or the API
+/// authority). Every mutation builder calls this before emitting anything.
+fn require_wallet_auth(
+    auth: &SignedRequest,
+    state: &AppState,
+    wallet: &str,
+    uri: &axum::http::Uri,
+) -> Result<(), AppError> {
+    auth.verify_authority_or_wallet(
+        state.api_authority.0.as_ref(),
+        Some(wallet),
+        "POST",
+        uri.path(),
+    )
+}
+
+fn validate_threshold(required_signatures: u8) -> Result<(), AppError> {
+    if !(1..=MAX_INSTITUTIONAL_MEMBERS).contains(&required_signatures) {
+        return Err(AppError::bad_request(format!(
+            "required_signatures must be between 1 and {MAX_INSTITUTIONAL_MEMBERS}"
+        )));
+    }
+    Ok(())
+}
+
+/// Canonical message a PQ-capable member signs for an institutional action.
+pub fn institutional_action_message(
+    identity_hash: &[u8; 32],
+    member: &[u8; 32],
+    action_hash: &[u8; 32],
+    keyset_epoch: u64,
+) -> Vec<u8> {
+    let mut msg = Vec::with_capacity(INSTITUTIONAL_ACTION_DOMAIN.len() + 32 + 32 + 32 + 8);
+    msg.extend_from_slice(INSTITUTIONAL_ACTION_DOMAIN);
+    msg.extend_from_slice(identity_hash);
+    msg.extend_from_slice(member);
+    msg.extend_from_slice(action_hash);
+    msg.extend_from_slice(&keyset_epoch.to_le_bytes());
+    msg
+}
+
+fn pq_suite(algorithm_id: u8) -> Option<&'static dyn SignatureScheme> {
+    match AlgorithmId(algorithm_id) {
+        AlgorithmId::ML_DSA_44 => Some(&MlDsa44Verifier),
+        AlgorithmId::ML_DSA_65 => Some(&MlDsa65Verifier),
+        AlgorithmId::ML_DSA_87 => Some(&MlDsa87Verifier),
+        _ => None,
+    }
+}
+
+fn pq_key_and_signature_lengths(algorithm_id: u8) -> Result<(usize, usize), AppError> {
+    let algorithm = AlgorithmId(algorithm_id);
+    let descriptor = AlgorithmRegistry::descriptor(algorithm)
+        .map_err(|e| AppError::bad_request(format!("unsupported PQ algorithm: {e}")))?;
+    let public_key_len = descriptor
+        .public_key_len
+        .ok_or_else(|| AppError::bad_request("PQ algorithm has no public key length"))?;
+    let signature_len = descriptor
+        .signature_len
+        .ok_or_else(|| AppError::bad_request("PQ algorithm has no signature length"))?;
+    Ok((public_key_len, signature_len))
+}
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    hex::encode(Sha256::digest(bytes))
+}
+
 // ---------------------------------------------------------------------------
 // Request / response types
 // ---------------------------------------------------------------------------
@@ -96,7 +231,8 @@ pub struct CreateInstitutionalIdentityRequest {
     pub name: String,
     /// Hex-encoded 32-byte hash of the institutional credential / charter.
     pub identity_hash: String,
-    /// Threshold of distinct member signatures required (must be 1).
+    /// Threshold of distinct member signatures required. Creation is 1-of-1;
+    /// add members and call `set-threshold` to raise it.
     #[serde(default)]
     pub required_signatures: u8,
     /// Base58 authority wallet (payer + sole initial member).
@@ -159,6 +295,51 @@ pub struct AddRemoveMemberArgs {
 }
 
 #[derive(Debug, Deserialize)]
+pub struct SetInstitutionalThresholdRequest {
+    pub identity_hash: String,
+    pub authority: String,
+    pub required_signatures: u8,
+}
+
+#[derive(Debug, Serialize)]
+pub struct SetInstitutionalThresholdResponse {
+    pub program_id: String,
+    pub instruction: String,
+    pub accounts: AddRemoveMemberAccounts,
+    pub args: SetInstitutionalThresholdArgs,
+}
+
+#[derive(Debug, Serialize)]
+pub struct SetInstitutionalThresholdArgs {
+    pub required_signatures: u8,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct InstitutionalStatusRequest {
+    pub identity_hash: String,
+    pub authority: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct InstitutionalStatusResponse {
+    pub program_id: String,
+    pub instruction: String,
+    pub accounts: InstitutionalStatusAccounts,
+    pub args: InstitutionalStatusArgs,
+}
+
+#[derive(Debug, Serialize)]
+pub struct InstitutionalStatusAccounts {
+    pub institutional_identity: String,
+    pub authority: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct InstitutionalStatusArgs {
+    pub identity_hash: [u8; 32],
+}
+
+#[derive(Debug, Deserialize)]
 pub struct InstitutionalSignRequest {
     /// Hex-encoded 32-byte hash identifying the institutional identity.
     pub identity_hash: String,
@@ -191,6 +372,72 @@ pub struct InstitutionalSignArgs {
     pub action_hash: [u8; 32],
 }
 
+#[derive(Debug, Deserialize)]
+pub struct RegisterInstitutionalPqKeyRequest {
+    pub identity_hash: String,
+    /// Base58 member wallet that owns this PQ key.
+    pub member: String,
+    /// ML-DSA algorithm id (`1` = 44, `2` = 65, `3` = 87). Defaults to 65.
+    #[serde(default = "default_pq_algorithm")]
+    pub algorithm_id: u8,
+    /// Hex-encoded ML-DSA public key.
+    pub public_key: String,
+}
+
+fn default_pq_algorithm() -> u8 {
+    AlgorithmId::ML_DSA_65.get()
+}
+
+#[derive(Debug, Serialize)]
+pub struct RegisterInstitutionalPqKeyResponse {
+    pub identity_hash: String,
+    pub member: String,
+    pub algorithm_id: u8,
+    pub keyset_epoch: i64,
+    pub public_key_digest: String,
+    pub registered: bool,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct InstitutionalSignPqRequest {
+    pub identity_hash: String,
+    pub action_hash: String,
+    pub member: String,
+    /// Hex-encoded ML-DSA signature over the canonical action message.
+    pub signature: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct InstitutionalSignPqResponse {
+    pub verified: bool,
+    pub identity_hash: String,
+    pub action_hash: String,
+    pub member: String,
+    pub algorithm_id: u8,
+    pub keyset_epoch: i64,
+    pub message_digest: String,
+    pub instruction: InstitutionalSignResponse,
+}
+
+#[derive(Debug, Serialize)]
+pub struct InstitutionalPqMessageResponse {
+    pub identity_hash: String,
+    pub member: String,
+    pub action_hash: String,
+    pub algorithm_id: Option<u8>,
+    pub keyset_epoch: i64,
+    pub message_hex: String,
+    pub message_digest: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct InstitutionalPqSignatureRow {
+    pub member: String,
+    pub algorithm_id: i16,
+    pub message_digest: String,
+    pub verified_at: chrono::DateTime<chrono::Utc>,
+}
+
 #[derive(Debug, Serialize)]
 pub struct VerifyInstitutionalSignatureResponse {
     pub program_id: String,
@@ -199,6 +446,9 @@ pub struct VerifyInstitutionalSignatureResponse {
     pub args: VerifyInstitutionalSignatureArgs,
     pub institutional_identity_pda: String,
     pub institutional_signature_pda: String,
+    /// Off-chain PQ signatures verified for this action (empty when no member
+    /// has registered an ML-DSA key).
+    pub pq_signatures: Vec<InstitutionalPqSignatureRow>,
 }
 
 #[derive(Debug, Serialize)]
@@ -215,45 +465,54 @@ pub struct VerifyInstitutionalSignatureArgs {
 #[derive(Debug, Serialize)]
 pub struct InstitutionalIdentityView {
     pub pda: String,
-    pub name: String,
     pub identity_hash: String,
-    pub authority_wallet: String,
-    pub member_count: u8,
-    pub required_signatures: u8,
-    pub status: u8,
-    pub created_at: i64,
-    pub updated_at: i64,
+    pub available: bool,
+    pub note: String,
+}
+
+fn sign_response(
+    identity_hash: &[u8; 32],
+    action_hash: [u8; 32],
+    member: Pubkey,
+) -> InstitutionalSignResponse {
+    let (inst_pda, _inst_bump) = derive_institutional_identity_pda(identity_hash);
+    let (sig_pda, sig_bump) = derive_institutional_signature_pda(&inst_pda, &action_hash);
+    InstitutionalSignResponse {
+        program_id: IDENTITY_PROGRAM_ID.to_string(),
+        instruction: "institutional_sign".to_string(),
+        accounts: InstitutionalSignAccounts {
+            institutional_identity: inst_pda.to_string(),
+            institutional_signature: sig_pda.to_string(),
+            member: member.to_string(),
+            system_program: SYSTEM_PROGRAM_ID.to_string(),
+        },
+        args: InstitutionalSignArgs { action_hash },
+        institutional_signature_pda: sig_pda.to_string(),
+        bump: sig_bump,
+    }
 }
 
 // ---------------------------------------------------------------------------
-// Handlers
+// Handlers — on-chain instruction builders
 // ---------------------------------------------------------------------------
 
 async fn create_institutional_identity(
-    State(_state): State<AppState>,
+    State(state): State<AppState>,
     auth: SignedRequest,
+    OriginalUri(uri): OriginalUri,
     Json(payload): Json<CreateInstitutionalIdentityRequest>,
 ) -> Result<Json<CreateInstitutionalIdentityResponse>, AppError> {
-    let _ = auth;
-    let identity_hash_hex = &payload.identity_hash;
-    let identity_hash_bytes = hex::decode(identity_hash_hex)
-        .map_err(|_| AppError::bad_request("identity_hash must be valid hex".to_string()))?;
-    if identity_hash_bytes.len() != 32 {
-        return Err(AppError::bad_request(
-            "identity_hash must be 32 bytes".to_string(),
-        ));
-    }
-    let mut identity_hash = [0u8; 32];
-    identity_hash.copy_from_slice(&identity_hash_bytes);
-
+    require_wallet_auth(&auth, &state, &payload.authority, &uri)?;
+    let identity_hash = decode_hex32(&payload.identity_hash, "identity_hash")?;
     let authority = base58_to_pubkey(&payload.authority)?;
 
-    let required_signatures = payload.required_signatures;
-    if required_signatures != 1 {
+    // On-chain creation starts 1-of-1 (the authority is the sole member).
+    if payload.required_signatures != 1 && payload.required_signatures != 0 {
         return Err(AppError::bad_request(
-            "required_signatures must be 1".to_string(),
+            "required_signatures must be 1 at creation; add members then use set-threshold",
         ));
     }
+    let required_signatures = 1;
 
     let (pda, bump) = derive_institutional_identity_pda(&identity_hash);
 
@@ -276,24 +535,15 @@ async fn create_institutional_identity(
 }
 
 async fn add_institutional_member(
-    State(_state): State<AppState>,
+    State(state): State<AppState>,
     auth: SignedRequest,
+    OriginalUri(uri): OriginalUri,
     Json(payload): Json<AddRemoveMemberRequest>,
 ) -> Result<Json<AddRemoveMemberResponse>, AppError> {
-    let _ = auth;
-    let identity_hash_bytes = hex::decode(&payload.identity_hash)
-        .map_err(|_| AppError::bad_request("identity_hash must be valid hex".to_string()))?;
-    if identity_hash_bytes.len() != 32 {
-        return Err(AppError::bad_request(
-            "identity_hash must be 32 bytes".to_string(),
-        ));
-    }
-    let mut identity_hash = [0u8; 32];
-    identity_hash.copy_from_slice(&identity_hash_bytes);
-
+    require_wallet_auth(&auth, &state, &payload.authority, &uri)?;
+    let identity_hash = decode_hex32(&payload.identity_hash, "identity_hash")?;
     let member = base58_to_pubkey(&payload.member)?;
     let authority = base58_to_pubkey(&payload.authority)?;
-
     let (pda, _bump) = derive_institutional_identity_pda(&identity_hash);
 
     Ok(Json(AddRemoveMemberResponse {
@@ -312,24 +562,15 @@ async fn add_institutional_member(
 }
 
 async fn remove_institutional_member(
-    State(_state): State<AppState>,
+    State(state): State<AppState>,
     auth: SignedRequest,
+    OriginalUri(uri): OriginalUri,
     Json(payload): Json<AddRemoveMemberRequest>,
 ) -> Result<Json<AddRemoveMemberResponse>, AppError> {
-    let _ = auth;
-    let identity_hash_bytes = hex::decode(&payload.identity_hash)
-        .map_err(|_| AppError::bad_request("identity_hash must be valid hex".to_string()))?;
-    if identity_hash_bytes.len() != 32 {
-        return Err(AppError::bad_request(
-            "identity_hash must be 32 bytes".to_string(),
-        ));
-    }
-    let mut identity_hash = [0u8; 32];
-    identity_hash.copy_from_slice(&identity_hash_bytes);
-
+    require_wallet_auth(&auth, &state, &payload.authority, &uri)?;
+    let identity_hash = decode_hex32(&payload.identity_hash, "identity_hash")?;
     let member = base58_to_pubkey(&payload.member)?;
     let authority = base58_to_pubkey(&payload.authority)?;
-
     let (pda, _bump) = derive_institutional_identity_pda(&identity_hash);
 
     Ok(Json(AddRemoveMemberResponse {
@@ -347,78 +588,352 @@ async fn remove_institutional_member(
     }))
 }
 
-async fn institutional_sign(
-    State(_state): State<AppState>,
+async fn set_institutional_threshold(
+    State(state): State<AppState>,
     auth: SignedRequest,
-    Json(payload): Json<InstitutionalSignRequest>,
-) -> Result<Json<InstitutionalSignResponse>, AppError> {
-    let _ = auth;
-    let identity_hash_bytes = hex::decode(&payload.identity_hash)
-        .map_err(|_| AppError::bad_request("identity_hash must be valid hex".to_string()))?;
-    if identity_hash_bytes.len() != 32 {
-        return Err(AppError::bad_request(
-            "identity_hash must be 32 bytes".to_string(),
-        ));
-    }
-    let mut identity_hash = [0u8; 32];
-    identity_hash.copy_from_slice(&identity_hash_bytes);
+    OriginalUri(uri): OriginalUri,
+    Json(payload): Json<SetInstitutionalThresholdRequest>,
+) -> Result<Json<SetInstitutionalThresholdResponse>, AppError> {
+    require_wallet_auth(&auth, &state, &payload.authority, &uri)?;
+    validate_threshold(payload.required_signatures)?;
+    let identity_hash = decode_hex32(&payload.identity_hash, "identity_hash")?;
+    let authority = base58_to_pubkey(&payload.authority)?;
+    let (pda, _bump) = derive_institutional_identity_pda(&identity_hash);
 
-    let action_hash_bytes = hex::decode(&payload.action_hash)
-        .map_err(|_| AppError::bad_request("action_hash must be valid hex".to_string()))?;
-    if action_hash_bytes.len() != 32 {
-        return Err(AppError::bad_request(
-            "action_hash must be 32 bytes".to_string(),
-        ));
-    }
-    let mut action_hash = [0u8; 32];
-    action_hash.copy_from_slice(&action_hash_bytes);
-
-    let member = base58_to_pubkey(&payload.member)?;
-
-    let (inst_pda, _inst_bump) = derive_institutional_identity_pda(&identity_hash);
-    let (sig_pda, sig_bump) = derive_institutional_signature_pda(&inst_pda, &action_hash);
-
-    Ok(Json(InstitutionalSignResponse {
+    Ok(Json(SetInstitutionalThresholdResponse {
         program_id: IDENTITY_PROGRAM_ID.to_string(),
-        instruction: "institutional_sign".to_string(),
-        accounts: InstitutionalSignAccounts {
-            institutional_identity: inst_pda.to_string(),
-            institutional_signature: sig_pda.to_string(),
-            member: member.to_string(),
+        instruction: "set_institutional_threshold".to_string(),
+        accounts: AddRemoveMemberAccounts {
+            institutional_identity: pda.to_string(),
+            authority: authority.to_string(),
             system_program: SYSTEM_PROGRAM_ID.to_string(),
         },
-        args: InstitutionalSignArgs { action_hash },
-        institutional_signature_pda: sig_pda.to_string(),
-        bump: sig_bump,
+        args: SetInstitutionalThresholdArgs {
+            required_signatures: payload.required_signatures,
+        },
+    }))
+}
+
+async fn suspend_institutional_identity(
+    State(state): State<AppState>,
+    auth: SignedRequest,
+    OriginalUri(uri): OriginalUri,
+    Json(payload): Json<InstitutionalStatusRequest>,
+) -> Result<Json<InstitutionalStatusResponse>, AppError> {
+    status_instruction(
+        &state,
+        &auth,
+        &uri,
+        payload,
+        "suspend_institutional_identity",
+    )
+}
+
+async fn revoke_institutional_identity(
+    State(state): State<AppState>,
+    auth: SignedRequest,
+    OriginalUri(uri): OriginalUri,
+    Json(payload): Json<InstitutionalStatusRequest>,
+) -> Result<Json<InstitutionalStatusResponse>, AppError> {
+    status_instruction(
+        &state,
+        &auth,
+        &uri,
+        payload,
+        "revoke_institutional_identity",
+    )
+}
+
+fn status_instruction(
+    state: &AppState,
+    auth: &SignedRequest,
+    uri: &axum::http::Uri,
+    payload: InstitutionalStatusRequest,
+    instruction: &str,
+) -> Result<Json<InstitutionalStatusResponse>, AppError> {
+    require_wallet_auth(auth, state, &payload.authority, uri)?;
+    let identity_hash = decode_hex32(&payload.identity_hash, "identity_hash")?;
+    let authority = base58_to_pubkey(&payload.authority)?;
+    let (pda, _bump) = derive_institutional_identity_pda(&identity_hash);
+    Ok(Json(InstitutionalStatusResponse {
+        program_id: IDENTITY_PROGRAM_ID.to_string(),
+        instruction: instruction.to_string(),
+        accounts: InstitutionalStatusAccounts {
+            institutional_identity: pda.to_string(),
+            authority: authority.to_string(),
+        },
+        args: InstitutionalStatusArgs { identity_hash },
+    }))
+}
+
+// ---------------------------------------------------------------------------
+// Handlers — PQ key registration + signature verification
+// ---------------------------------------------------------------------------
+
+async fn register_institutional_pq_key(
+    State(state): State<AppState>,
+    auth: SignedRequest,
+    OriginalUri(uri): OriginalUri,
+    Json(payload): Json<RegisterInstitutionalPqKeyRequest>,
+) -> Result<Json<RegisterInstitutionalPqKeyResponse>, AppError> {
+    require_wallet_auth(&auth, &state, &payload.member, &uri)?;
+    let identity_hash = decode_hex32(&payload.identity_hash, "identity_hash")?;
+    let member = base58_to_pubkey(&payload.member)?;
+    if pq_suite(payload.algorithm_id).is_none() {
+        return Err(AppError::bad_request(
+            "algorithm_id must be 1 (ML-DSA-44), 2 (ML-DSA-65) or 3 (ML-DSA-87)",
+        ));
+    }
+    let (public_key_len, _) = pq_key_and_signature_lengths(payload.algorithm_id)?;
+    let public_key = hex::decode(&payload.public_key)
+        .map_err(|_| AppError::bad_request("public_key must be valid hex"))?;
+    if public_key.len() != public_key_len {
+        return Err(AppError::bad_request(format!(
+            "ML-DSA public key must be {public_key_len} bytes, got {}",
+            public_key.len()
+        )));
+    }
+
+    // One immutable key per (identity, member). Re-registering the same bytes
+    // is idempotent; rotating to different bytes needs a dedicated rotation
+    // path (founder decision, Q-039).
+    let existing: Option<(i16, Vec<u8>)> = sqlx::query_as(
+        "SELECT algorithm_id, public_key FROM institutional_pq_keys
+         WHERE identity_hash = $1 AND member = $2",
+    )
+    .bind(identity_hash.as_slice())
+    .bind(member.to_string())
+    .fetch_optional(&state.pool)
+    .await?;
+    if let Some((existing_algorithm, existing_key)) = existing {
+        if existing_algorithm == i16::from(payload.algorithm_id) && existing_key == public_key {
+            return Ok(Json(RegisterInstitutionalPqKeyResponse {
+                identity_hash: hex::encode(identity_hash),
+                member: member.to_string(),
+                algorithm_id: payload.algorithm_id,
+                keyset_epoch: 0,
+                public_key_digest: sha256_hex(&public_key),
+                registered: true,
+            }));
+        }
+        return Err(AppError::conflict(
+            "member already registered a different PQ key for this institution",
+        ));
+    }
+
+    sqlx::query(
+        "INSERT INTO institutional_pq_keys
+            (identity_hash, member, algorithm_id, public_key, keyset_epoch)
+         VALUES ($1, $2, $3, $4, 0)",
+    )
+    .bind(identity_hash.as_slice())
+    .bind(member.to_string())
+    .bind(i16::from(payload.algorithm_id))
+    .bind(&public_key)
+    .execute(&state.pool)
+    .await?;
+
+    Ok(Json(RegisterInstitutionalPqKeyResponse {
+        identity_hash: hex::encode(identity_hash),
+        member: member.to_string(),
+        algorithm_id: payload.algorithm_id,
+        keyset_epoch: 0,
+        public_key_digest: sha256_hex(&public_key),
+        registered: true,
+    }))
+}
+
+async fn institutional_sign(
+    State(state): State<AppState>,
+    auth: SignedRequest,
+    OriginalUri(uri): OriginalUri,
+    Json(payload): Json<InstitutionalSignRequest>,
+) -> Result<Json<InstitutionalSignResponse>, AppError> {
+    require_wallet_auth(&auth, &state, &payload.member, &uri)?;
+    let identity_hash = decode_hex32(&payload.identity_hash, "identity_hash")?;
+    let action_hash = decode_hex32(&payload.action_hash, "action_hash")?;
+    let member = base58_to_pubkey(&payload.member)?;
+
+    // A member that registered an ML-DSA key must have a verified PQ
+    // signature on this exact action before the wallet instruction is built.
+    let pq_key: Option<(i16,)> = sqlx::query_as(
+        "SELECT algorithm_id FROM institutional_pq_keys
+         WHERE identity_hash = $1 AND member = $2",
+    )
+    .bind(identity_hash.as_slice())
+    .bind(member.to_string())
+    .fetch_optional(&state.pool)
+    .await?;
+    if pq_key.is_some() {
+        let verified: Option<(i64,)> = sqlx::query_as(
+            "SELECT id FROM institutional_pq_signatures
+             WHERE identity_hash = $1 AND action_hash = $2 AND member = $3",
+        )
+        .bind(identity_hash.as_slice())
+        .bind(action_hash.as_slice())
+        .bind(member.to_string())
+        .fetch_optional(&state.pool)
+        .await?;
+        if verified.is_none() {
+            return Err(AppError::Forbidden(
+                "member has a registered PQ key; submit a verified ML-DSA signature via \
+                 /institutional-sign/pq before building the signing instruction"
+                    .to_string(),
+            ));
+        }
+    }
+
+    Ok(Json(sign_response(&identity_hash, action_hash, member)))
+}
+
+async fn institutional_sign_pq(
+    State(state): State<AppState>,
+    auth: SignedRequest,
+    OriginalUri(uri): OriginalUri,
+    Json(payload): Json<InstitutionalSignPqRequest>,
+) -> Result<Json<InstitutionalSignPqResponse>, AppError> {
+    require_wallet_auth(&auth, &state, &payload.member, &uri)?;
+    let identity_hash = decode_hex32(&payload.identity_hash, "identity_hash")?;
+    let action_hash = decode_hex32(&payload.action_hash, "action_hash")?;
+    let member = base58_to_pubkey(&payload.member)?;
+    let member_bytes: [u8; 32] = member.to_bytes();
+
+    let Some((algorithm_id, public_key, keyset_epoch)): Option<(i16, Vec<u8>, i64)> =
+        sqlx::query_as(
+            "SELECT algorithm_id, public_key, keyset_epoch FROM institutional_pq_keys
+             WHERE identity_hash = $1 AND member = $2",
+        )
+        .bind(identity_hash.as_slice())
+        .bind(member.to_string())
+        .fetch_optional(&state.pool)
+        .await?
+    else {
+        return Err(AppError::bad_request(
+            "member has no registered PQ key; register one via /institutional-identity/pq-key",
+        ));
+    };
+    let algorithm_id = u8::try_from(algorithm_id)
+        .map_err(|_| AppError::internal("stored PQ algorithm id out of range"))?;
+    let suite = pq_suite(algorithm_id)
+        .ok_or_else(|| AppError::internal("stored PQ algorithm is not a signature suite"))?;
+    let (_, signature_len) = pq_key_and_signature_lengths(algorithm_id)?;
+
+    let signature = hex::decode(&payload.signature)
+        .map_err(|_| AppError::bad_request("signature must be valid hex"))?;
+    if signature.len() != signature_len {
+        return Err(AppError::bad_request(format!(
+            "ML-DSA signature must be {signature_len} bytes, got {}",
+            signature.len()
+        )));
+    }
+
+    let message = institutional_action_message(
+        &identity_hash,
+        &member_bytes,
+        &action_hash,
+        u64::try_from(keyset_epoch).map_err(|_| AppError::internal("negative keyset epoch"))?,
+    );
+    suite
+        .verify(&public_key, &message, &signature)
+        .map_err(|_| AppError::unauthorized("ML-DSA signature does not verify"))?;
+
+    let message_digest = Sha256::digest(&message).to_vec();
+    sqlx::query(
+        "INSERT INTO institutional_pq_signatures
+            (identity_hash, action_hash, member, algorithm_id, signature, message_digest)
+         VALUES ($1, $2, $3, $4, $5, $6)
+         ON CONFLICT (identity_hash, action_hash, member) DO NOTHING",
+    )
+    .bind(identity_hash.as_slice())
+    .bind(action_hash.as_slice())
+    .bind(member.to_string())
+    .bind(i16::from(algorithm_id))
+    .bind(&signature)
+    .bind(&message_digest)
+    .execute(&state.pool)
+    .await?;
+
+    // A concurrent duplicate is a conflict; a repeated submission of the same
+    // verified action is idempotent because the signature bytes are stored
+    // once and the instruction is deterministic.
+    Ok(Json(InstitutionalSignPqResponse {
+        verified: true,
+        identity_hash: hex::encode(identity_hash),
+        action_hash: hex::encode(action_hash),
+        member: member.to_string(),
+        algorithm_id,
+        keyset_epoch,
+        message_digest: hex::encode(&message_digest),
+        instruction: sign_response(&identity_hash, action_hash, member),
+    }))
+}
+
+async fn get_institutional_pq_message(
+    State(state): State<AppState>,
+    Path((identity_hash, action_hash, member)): Path<(String, String, String)>,
+) -> Result<Json<InstitutionalPqMessageResponse>, AppError> {
+    let identity_hash = decode_hex32(&identity_hash, "identity_hash")?;
+    let action_hash = decode_hex32(&action_hash, "action_hash")?;
+    let member = base58_to_pubkey(&member)?;
+    let member_bytes: [u8; 32] = member.to_bytes();
+
+    let key: Option<(i16, i64)> = sqlx::query_as(
+        "SELECT algorithm_id, keyset_epoch FROM institutional_pq_keys
+         WHERE identity_hash = $1 AND member = $2",
+    )
+    .bind(identity_hash.as_slice())
+    .bind(member.to_string())
+    .fetch_optional(&state.pool)
+    .await?;
+    let (algorithm_id, keyset_epoch) = match key {
+        Some((algorithm_id, epoch)) => (u8::try_from(algorithm_id).ok(), epoch),
+        None => (None, 0),
+    };
+    let epoch =
+        u64::try_from(keyset_epoch).map_err(|_| AppError::internal("negative keyset epoch"))?;
+    let message = institutional_action_message(&identity_hash, &member_bytes, &action_hash, epoch);
+    Ok(Json(InstitutionalPqMessageResponse {
+        identity_hash: hex::encode(identity_hash),
+        member: member.to_string(),
+        action_hash: hex::encode(action_hash),
+        algorithm_id,
+        keyset_epoch,
+        message_digest: sha256_hex(&message),
+        message_hex: hex::encode(message),
     }))
 }
 
 async fn verify_institutional_signature(
-    State(_state): State<AppState>,
+    State(state): State<AppState>,
     Path((identity_hash, action_hash)): Path<(String, String)>,
 ) -> Result<Json<VerifyInstitutionalSignatureResponse>, AppError> {
-    let identity_hash_bytes = hex::decode(&identity_hash)
-        .map_err(|_| AppError::bad_request("identity_hash must be valid hex".to_string()))?;
-    if identity_hash_bytes.len() != 32 {
-        return Err(AppError::bad_request(
-            "identity_hash must be 32 bytes".to_string(),
-        ));
-    }
-    let mut identity_hash_arr = [0u8; 32];
-    identity_hash_arr.copy_from_slice(&identity_hash_bytes);
+    let identity_hash = decode_hex32(&identity_hash, "identity_hash")?;
+    let action_hash = decode_hex32(&action_hash, "action_hash")?;
 
-    let action_hash_bytes = hex::decode(&action_hash)
-        .map_err(|_| AppError::bad_request("action_hash must be valid hex".to_string()))?;
-    if action_hash_bytes.len() != 32 {
-        return Err(AppError::bad_request(
-            "action_hash must be 32 bytes".to_string(),
-        ));
-    }
-    let mut action_hash_arr = [0u8; 32];
-    action_hash_arr.copy_from_slice(&action_hash_bytes);
+    let (inst_pda, _inst_bump) = derive_institutional_identity_pda(&identity_hash);
+    let (sig_pda, _sig_bump) = derive_institutional_signature_pda(&inst_pda, &action_hash);
 
-    let (inst_pda, _inst_bump) = derive_institutional_identity_pda(&identity_hash_arr);
-    let (sig_pda, _sig_bump) = derive_institutional_signature_pda(&inst_pda, &action_hash_arr);
+    let pq_rows: Vec<(String, i16, Vec<u8>, chrono::DateTime<chrono::Utc>)> = sqlx::query_as(
+        "SELECT member, algorithm_id, message_digest, verified_at
+         FROM institutional_pq_signatures
+         WHERE identity_hash = $1 AND action_hash = $2
+         ORDER BY verified_at ASC",
+    )
+    .bind(identity_hash.as_slice())
+    .bind(action_hash.as_slice())
+    .fetch_all(&state.pool)
+    .await?;
+    let pq_signatures = pq_rows
+        .into_iter()
+        .map(
+            |(member, algorithm_id, message_digest, verified_at)| InstitutionalPqSignatureRow {
+                member,
+                algorithm_id,
+                message_digest: hex::encode(message_digest),
+                verified_at,
+            },
+        )
+        .collect();
 
     Ok(Json(VerifyInstitutionalSignatureResponse {
         program_id: IDENTITY_PROGRAM_ID.to_string(),
@@ -427,39 +942,284 @@ async fn verify_institutional_signature(
             institutional_identity: inst_pda.to_string(),
             institutional_signature: sig_pda.to_string(),
         },
-        args: VerifyInstitutionalSignatureArgs {
-            action_hash: action_hash_arr,
-        },
+        args: VerifyInstitutionalSignatureArgs { action_hash },
         institutional_identity_pda: inst_pda.to_string(),
         institutional_signature_pda: sig_pda.to_string(),
+        pq_signatures,
     }))
 }
 
+/// The API has no institutional-identity mirror yet. Returning fabricated
+/// zeroed fields (the previous behaviour) made a real institution look empty,
+/// so this fails closed and points at the PDA instead.
 async fn get_institutional_identity(
-    State(_state): State<AppState>,
     Path(identity_hash): Path<String>,
 ) -> Result<Json<InstitutionalIdentityView>, AppError> {
-    let identity_hash_bytes = hex::decode(&identity_hash)
-        .map_err(|_| AppError::bad_request("identity_hash must be valid hex".to_string()))?;
-    if identity_hash_bytes.len() != 32 {
-        return Err(AppError::bad_request(
-            "identity_hash must be 32 bytes".to_string(),
-        ));
+    let identity_hash = decode_hex32(&identity_hash, "identity_hash")?;
+    let (pda, _bump) = derive_institutional_identity_pda(&identity_hash);
+    Err(AppError::Unavailable(format!(
+        "institutional identity {} is not mirrored by the API; read the PDA {} over RPC",
+        hex::encode(identity_hash),
+        pda
+    )))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ed25519_dalek::{Signer, SigningKey};
+
+    #[test]
+    fn canonical_message_binds_identity_member_action_and_epoch() {
+        let identity = [1u8; 32];
+        let member = [2u8; 32];
+        let action = [3u8; 32];
+        let msg = institutional_action_message(&identity, &member, &action, 7);
+        assert!(msg.starts_with(INSTITUTIONAL_ACTION_DOMAIN));
+        assert_eq!(
+            msg.len(),
+            INSTITUTIONAL_ACTION_DOMAIN.len() + 32 + 32 + 32 + 8
+        );
+        assert_eq!(
+            msg[INSTITUTIONAL_ACTION_DOMAIN.len()..INSTITUTIONAL_ACTION_DOMAIN.len() + 32],
+            identity
+        );
+        let different = institutional_action_message(&identity, &member, &action, 8);
+        assert_ne!(msg, different, "epoch must be bound into the message");
     }
-    let mut identity_hash_arr = [0u8; 32];
-    identity_hash_arr.copy_from_slice(&identity_hash_bytes);
 
-    let (pda, _bump) = derive_institutional_identity_pda(&identity_hash_arr);
+    #[test]
+    fn pq_suite_accepts_only_ml_dsa_ids() {
+        assert!(pq_suite(AlgorithmId::ML_DSA_44.get()).is_some());
+        assert!(pq_suite(AlgorithmId::ML_DSA_65.get()).is_some());
+        assert!(pq_suite(AlgorithmId::ML_DSA_87.get()).is_some());
+        assert!(pq_suite(AlgorithmId::SLH_DSA_SHA2_256S.get()).is_none());
+        assert!(pq_suite(0).is_none());
+    }
 
-    Ok(Json(InstitutionalIdentityView {
-        pda: pda.to_string(),
-        name: String::new(),
-        identity_hash,
-        authority_wallet: String::new(),
-        member_count: 0,
-        required_signatures: 0,
-        status: 0,
-        created_at: 0,
-        updated_at: 0,
-    }))
+    fn test_state(pool: sqlx::PgPool) -> AppState {
+        use crate::auth::ApiAuthority;
+        use crate::storage::StorageBackend;
+        use std::sync::Arc;
+        AppState {
+            pool,
+            geo: None,
+            api_authority: ApiAuthority(None),
+            api_pq_authority: None,
+            api_slh_dsa_authority: None,
+            api_root_ml_dsa_authority: None,
+            vrf_oracle_pubkey: None,
+            storage: Arc::new(StorageBackend::Local {
+                root: std::env::temp_dir().join(format!("terra-inst-{}", uuid::Uuid::new_v4())),
+            }),
+            zk: None,
+        }
+    }
+
+    fn signed(
+        signer: &SigningKey,
+        path: &str,
+        nonce: u8,
+    ) -> (SignedRequest, axum::extract::OriginalUri) {
+        let timestamp = chrono::Utc::now().timestamp();
+        let body_hash = hex::encode([nonce; 32]);
+        let payload = format!("POST\n{path}\n{body_hash}\n{timestamp}");
+        (
+            SignedRequest {
+                signature: signer.sign(payload.as_bytes()),
+                timestamp,
+                body_hash_hex: body_hash,
+            },
+            axum::extract::OriginalUri(axum::http::Uri::try_from(path).expect("uri")),
+        )
+    }
+
+    #[tokio::test]
+    async fn institutional_builder_rejects_wrong_signer() {
+        let Ok(database_url) = std::env::var("DATABASE_URL") else {
+            eprintln!("skipping DB-backed institutional test: DATABASE_URL is not set");
+            return;
+        };
+        let pool = sqlx::PgPool::connect(&database_url)
+            .await
+            .expect("connect test database");
+        let state = test_state(pool);
+
+        let owner = SigningKey::from_bytes(&[51u8; 32]);
+        let attacker = SigningKey::from_bytes(&[52u8; 32]);
+        let path = "/api/v1/institutional/institutional-identity/create";
+        let (auth, uri) = signed(&attacker, path, 3);
+        let error = create_institutional_identity(
+            State(state),
+            auth,
+            uri,
+            Json(CreateInstitutionalIdentityRequest {
+                name: "Ministry".to_string(),
+                identity_hash: hex::encode([61u8; 32]),
+                required_signatures: 1,
+                authority: bs58::encode(owner.verifying_key().as_bytes()).into_string(),
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(error, AppError::Unauthorized(_)));
+    }
+
+    #[tokio::test]
+    async fn institutional_pq_signature_gates_the_wallet_instruction() {
+        use terra_crypto::suites::ml_dsa_65_sign_from_seed;
+
+        let Ok(database_url) = std::env::var("DATABASE_URL") else {
+            eprintln!("skipping DB-backed institutional PQ test: DATABASE_URL is not set");
+            return;
+        };
+        let pool = sqlx::PgPool::connect(&database_url)
+            .await
+            .expect("connect test database");
+        let state = test_state(pool.clone());
+
+        let member = SigningKey::from_bytes(&[53u8; 32]);
+        let wallet = bs58::encode(member.verifying_key().as_bytes()).into_string();
+        let identity_hash = [62u8; 32];
+        let action_hash = [63u8; 32];
+        let (public_key, _) = ml_dsa_65_sign_from_seed(&[54u8; 32], b"probe").expect("probe sign");
+        let algorithm_id = AlgorithmId::ML_DSA_65.get();
+
+        let key_path = "/api/v1/institutional/institutional-identity/pq-key";
+        let (key_auth, key_uri) = signed(&member, key_path, 4);
+        let Json(key) = register_institutional_pq_key(
+            State(state.clone()),
+            key_auth,
+            key_uri,
+            Json(RegisterInstitutionalPqKeyRequest {
+                identity_hash: hex::encode(identity_hash),
+                member: wallet.clone(),
+                algorithm_id,
+                public_key: hex::encode(&public_key),
+            }),
+        )
+        .await
+        .expect("register pq key");
+        assert!(key.registered);
+        assert_eq!(key.keyset_epoch, 0);
+
+        // The legacy builder is now closed until a PQ signature is verified.
+        let sign_path = "/api/v1/institutional/institutional-sign";
+        let (sign_auth, sign_uri) = signed(&member, sign_path, 5);
+        let error = institutional_sign(
+            State(state.clone()),
+            sign_auth,
+            sign_uri,
+            Json(InstitutionalSignRequest {
+                identity_hash: hex::encode(identity_hash),
+                action_hash: hex::encode(action_hash),
+                member: wallet.clone(),
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(error, AppError::Forbidden(_)));
+
+        // Message helper matches the verifier's canonical bytes.
+        let Json(message) = get_institutional_pq_message(
+            State(state.clone()),
+            Path((
+                hex::encode(identity_hash),
+                hex::encode(action_hash),
+                wallet.clone(),
+            )),
+        )
+        .await
+        .expect("message");
+        assert_eq!(message.algorithm_id, Some(algorithm_id));
+        assert_eq!(
+            message.message_hex,
+            hex::encode(institutional_action_message(
+                &identity_hash,
+                &member.verifying_key().to_bytes(),
+                &action_hash,
+                0
+            ))
+        );
+
+        let signature = {
+            let message_bytes = hex::decode(&message.message_hex).expect("hex");
+            // `ml_dsa_65_sign_from_seed` re-derives the key from the seed, so
+            // sign with the same seed used above.
+            let (_, sig) =
+                ml_dsa_65_sign_from_seed(&[54u8; 32], &message_bytes).expect("sign action");
+            sig
+        };
+        let pq_path = "/api/v1/institutional/institutional-sign/pq";
+        let (pq_auth, pq_uri) = signed(&member, pq_path, 6);
+        let Json(verified) = institutional_sign_pq(
+            State(state.clone()),
+            pq_auth,
+            pq_uri,
+            Json(InstitutionalSignPqRequest {
+                identity_hash: hex::encode(identity_hash),
+                action_hash: hex::encode(action_hash),
+                member: wallet.clone(),
+                signature: hex::encode(&signature),
+            }),
+        )
+        .await
+        .expect("verify pq signature");
+        assert!(verified.verified);
+        assert_eq!(verified.keyset_epoch, 0);
+        assert_eq!(verified.instruction.instruction, "institutional_sign");
+
+        // A malformed signature fails closed.
+        let (bad_auth, bad_uri) = signed(&member, pq_path, 7);
+        let error = institutional_sign_pq(
+            State(state.clone()),
+            bad_auth,
+            bad_uri,
+            Json(InstitutionalSignPqRequest {
+                identity_hash: hex::encode(identity_hash),
+                action_hash: hex::encode(action_hash),
+                member: wallet.clone(),
+                signature: hex::encode(vec![0u8; 3309]),
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(error, AppError::Unauthorized(_)));
+
+        // With the attestation stored, the wallet instruction is emitted.
+        let (ok_auth, ok_uri) = signed(&member, sign_path, 8);
+        let Json(built) = institutional_sign(
+            State(state.clone()),
+            ok_auth,
+            ok_uri,
+            Json(InstitutionalSignRequest {
+                identity_hash: hex::encode(identity_hash),
+                action_hash: hex::encode(action_hash),
+                member: wallet.clone(),
+            }),
+        )
+        .await
+        .expect("build sign instruction after PQ verification");
+        assert_eq!(built.instruction, "institutional_sign");
+
+        let Json(verify) = verify_institutional_signature(
+            State(state),
+            Path((hex::encode(identity_hash), hex::encode(action_hash))),
+        )
+        .await
+        .expect("verify view");
+        assert_eq!(verify.pq_signatures.len(), 1);
+        assert_eq!(verify.pq_signatures[0].member, wallet);
+
+        sqlx::query("DELETE FROM institutional_pq_signatures WHERE identity_hash = $1")
+            .bind(identity_hash.as_slice())
+            .execute(&pool)
+            .await
+            .expect("clean pq signatures");
+        sqlx::query("DELETE FROM institutional_pq_keys WHERE identity_hash = $1")
+            .bind(identity_hash.as_slice())
+            .execute(&pool)
+            .await
+            .expect("clean pq keys");
+    }
 }

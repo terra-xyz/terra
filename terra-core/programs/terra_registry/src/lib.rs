@@ -450,6 +450,23 @@ pub struct CreateWorldRegistry<'info> {
 }
 
 #[derive(Accounts)]
+pub struct PublishPqRootAnchor<'info> {
+    #[account(
+        init_if_needed,
+        payer = admin,
+        space = 8 + world_registry::PqRootAnchor::INIT_SPACE,
+        seeds = [b"pq_root_anchor"],
+        bump,
+    )]
+    pub pq_root_anchor: Account<'info, world_registry::PqRootAnchor>,
+    #[account(seeds = [b"world_registry"], bump)]
+    pub world_registry: Account<'info, world_registry::WorldRegistry>,
+    #[account(mut)]
+    pub admin: Signer<'info>,
+    pub system_program: Program<'info, System>,
+}
+
+#[derive(Accounts)]
 #[instruction(country_code: [u8; 2])]
 pub struct AllocateCountry<'info> {
     #[account(mut)]
@@ -1433,8 +1450,15 @@ pub mod terra_registry {
         new_ciphertext_hash: [u8; 32],
         new_shard_holders: Vec<Pubkey>,
         new_threshold: u8,
+        new_algorithm_id: u8,
     ) -> Result<()> {
-        vault::initiate_shard_rotation(ctx, new_ciphertext_hash, new_shard_holders, new_threshold)
+        vault::initiate_shard_rotation(
+            ctx,
+            new_ciphertext_hash,
+            new_shard_holders,
+            new_threshold,
+            new_algorithm_id,
+        )
     }
 
     pub fn endorse_shard_rotation(ctx: Context<EndorseShardRotation>) -> Result<()> {
@@ -1459,6 +1483,16 @@ pub mod terra_registry {
 
     pub fn create_world_registry(ctx: Context<CreateWorldRegistry>) -> Result<()> {
         world_registry::create_world_registry(ctx)
+    }
+
+    /// Publish the on-chain PQ root anchor after a dual-signed Option B
+    /// checkpoint verifies off-chain. Admin-only; epoch must increase.
+    pub fn publish_pq_root_anchor(
+        ctx: Context<PublishPqRootAnchor>,
+        keyset_epoch: u64,
+        keyset_root: [u8; 32],
+    ) -> Result<()> {
+        world_registry::publish_pq_root_anchor(ctx, keyset_epoch, keyset_root)
     }
 
     pub fn allocate_country(
@@ -6658,6 +6692,7 @@ pub struct ShardRotationInitiated {
     pub vault: Pubkey,
     pub old_ciphertext_hash: [u8; 32],
     pub new_ciphertext_hash: [u8; 32],
+    pub new_algorithm_id: u8,
     pub initiated_by: Pubkey,
     pub effective_at: i64,
 }
@@ -6677,6 +6712,7 @@ pub struct ShardRotationExecuted {
     pub new_ciphertext_hash: [u8; 32],
     pub new_version: u32,
     pub new_threshold: u8,
+    pub new_algorithm_id: u8,
 }
 
 #[event]
@@ -6757,6 +6793,14 @@ pub struct ValidatorNominationFinalized {
 // ---------------------------------------------------------------------------
 // WorldRegistry events (country genesis)
 // ---------------------------------------------------------------------------
+
+#[event]
+pub struct PqRootAnchorPublished {
+    pub pq_root_anchor: Pubkey,
+    pub keyset_root: [u8; 32],
+    pub keyset_epoch: u64,
+    pub published_by: Pubkey,
+}
 
 #[event]
 pub struct WorldRegistryCreated {
@@ -8281,6 +8325,10 @@ pub enum TerraError {
     GeometryArtifactMismatch,
     #[msg("Treasury balance is below the period reward")]
     InsufficientTreasury,
+    #[msg("PQ root anchor requires a non-zero root and epoch")]
+    PqRootRequired,
+    #[msg("PQ root anchor epoch must strictly increase")]
+    PqRootEpochNotIncreasing,
 }
 
 #[cfg(test)]

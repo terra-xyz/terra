@@ -1,7 +1,7 @@
 # Current Work Ledger
 
 Authoritative record of active execution. Phase derives from evidence here.
-Last reconciled: 2026-12-12. Previous ledger archived at
+Last reconciled: 2026-12-14. Previous ledger archived at
 `work/archive/CURRENT-2026-11-16.md` (sprints 001–062).
 
 ## Objective
@@ -42,10 +42,12 @@ with no “SIMULATION” chips on any step of that path.
 - **Sprint 067 — Validator-audit fixes (2026-12-11, uncommitted)**: conditional rights store deadline/description on-chain; `expire_escrow` drains vault rent to caller; `CancelDispute` refunds rent to signer; `distribute_rewards` treasury guard (`InsufficientTreasury` 6275); `verify_and_slash` accepts `PENDING`/`APPEALED` in their windows; cross-border membership actually checked; dispute-bond comments corrected (bond recorded, never collected — gap remains); guardianship self-assign forbidden; same-country enforcement in validator nomination (self-declared profiles; legacy `add_validator` retained pending founder decision); IDL/decoders resynced. Gates: registry lib 169, identity lib 7, clippy clean, tsc/vitest 143. Detail: `sprints/067-validator-audit-fixes.md`.
 - **Sprint 068 — PQ Phase 1 signing + manifest routes (2026-12-11, uncommitted)**: `terra-crypto` ML-DSA-44/65/87 + SLH-DSA-256s sign-from-seed publisher helpers (256s round-trip release-only); API `POST/GET /manifests/signed/pq` on migration 0062 with canonical verify + algorithm floor, reads re-verify, `verified_at` NULL pending Phase 2. Gates: crypto 29+5+1 (1 ignored), PQ DB round-trip passed, clippy clean. Detail: `sprints/068-pq-phase1-signing-and-manifest-routes.md`.
 - **Sprint 069 — ADR-030 Phase 2 (2026-12-12, uncommitted, NOT deployed)**: timelocked `PqRotation` request/cancel/apply (72 h) replaces immediate rotate; `migrate_identity_pq` for legacy 163 B → 203 B accounts; IDL/TS/decoder sync; migration 0065 identity PQ mirror (applied to Supabase); `POST /identities/{wallet}/pq-rotation`; `verified_at` pinning on PQ manifest store; frontend client. Caught+fixed at runtime: migrate CPI lamport spend, `jurisdiction_of` discriminator bug. Gates: identity integration 27/27, registry targeted pass, **API serial 300/300**, clippy/fmt clean, tsc/vitest 143. Detail: `sprints/069-pq-phase2-timelocked-rotation.md`.
+- **Sprint 072 — Institutional signing repaired + post-quantum; Option B root checkpoints (2026-12-14, uncommitted, NOT deployed)**: `terra_identity` institutional handlers de-duplicated and made usable (self-referential PDA seeds fixed, `init_if_needed` shared signature record so 2-of-N works, identity/action binding, authority-only `set_institutional_threshold`, stable error numbering); API builders now authenticate the signed request (previously ignored), add set-threshold/suspend/revoke, bind ML-DSA-44/65/87 keys per institution/member and verify `terra.institutional.action.pq.v1` signatures off-chain before emitting the wallet instruction (migrations 0067–0068); Option B root checkpoints require both ML-DSA-87 and SLH-DSA-SHA2-256s when `API_ROOT_ML_DSA_AUTHORITY_PUBKEY` is set (legacy rows readable, `dual_signed=false`), and the 48-byte root/epoch is now anchored on chain via the admin-only monotonic `PqRootAnchor` PDA (`publish_pq_root_anchor`; API `POST /pq/root/anchor-instruction` refuses single-signed checkpoints). IDL/TS regenerated (20 instructions/5 accounts/18 events, was 12/3/11). Gates: identity BPF **30/30**, API **315/315** with a local Postgres `0001`–`0068`, registry BPF **314/314**, clippy `--workspace --all-targets -D warnings`/fmt clean (2026-12-15 all-targets test lints fixed), tsc clean, vitest **143/143**. Q-039 (PQ key rotation) open; founder root ceremony still pending. Detail: `sprints/072-institutional-signing-quantum.md`.
+- **Sprint 071 — ADR-030 Phase 4 confidentiality (2026-12-14, uncommitted, NOT deployed)**: `X25519MLKEM768 → HKDF-SHA256 → AES-256-GCM-SIV` envelope in `terra-crypto` (1216 B hybrid public key, 1120 B ciphertext, low-order X25519 rejection, zeroized intermediates); API `EncryptedPayload.algorithm_id` with legacy fallback, vault `hybrid_pubkey` create path and server-derived ids 0/8/9, on-chain rotation upgrade via `VaultShardRotation.new_algorithm_id` (`0` = keep; migration 0066 unapplied), conditional HSTS; frontend types and IDL/decoder sync. Existing ciphertext is not retroactively protected and PQ TLS is edge configuration. Gates: crypto 37 lib + 6 ACVP, **API 308/308 serial, with the DB-gated cases executing against a local Postgres 16 with migrations `0001`–`0066`** (two DB-backed vault tests seal/decrypt and mirror the rotation upgrade; a pre-existing components replay-cache test bug was fixed to reach a green DB run), registry lib 170, identity BPF 27/27, **full BPF integration 313/313**, targeted BPF `execute_shard_rotation_upgrades_vault_algorithm` pass, **Surfpool localnet lifecycle 9/9**, clippy `-D warnings` clean, tsc/vitest 143. Detail: `sprints/071-pq-phase4-confidentiality.md`.
 
 ## Deep-audit report
 
-- **`DEEP_AUDIT_REPORT.md`** (updated): security architecture, dependency analysis, BPF adversarial test results (308/308 passing, 0 failed — CI run `41474466105` green), authority/pause key map, known gaps, recommendations.
+- **`DEEP_AUDIT_REPORT.md`** (updated): security architecture, dependency analysis, BPF adversarial test results (suite has since grown to **313/313**, passing locally 2026-12-14; `DEEP_AUDIT_REPORT.md` itself still cites CI run `41474466105` green at 308/308), authority/pause key map, known gaps, recommendations.
 
 ## Known blockers
 
@@ -55,7 +57,7 @@ with no “SIMULATION” chips on any step of that path.
   `terra_identity` `HyjpaHY9yQg1KneLZGjpLDQfP9WV4LUEbNZcb7C4Vo6p`).
   Hosted API live on Render (`https://terra-gscx.onrender.com`, `/health` OK, DB up),
   frontend on GitHub Pages (`https://terra-xyz.github.io/terra/`),
-  Supabase project `qgtstweelyankeqftepx` migrated through 0065 (0062 PQ manifests, 0063 read-speed, 0064 PQ root/privacy, 0065 identity PQ mirror applied 2026-12-12). **ADR-030 Phase 2 code is NOT deployed**: devnet upgrade rehearsal (program upgrade + `migrate_identity_pq` over accounts + rotation drill) still pending funded deployer/upgrade authority.
+  Supabase project `qgtstweelyankeqftepx` migrated through 0065 (0062 PQ manifests, 0063 read-speed, 0064 PQ root/privacy, 0065 identity PQ mirror applied 2026-12-12; **0066 vault rotation algorithm column is created but not yet applied**). **ADR-030 Phase 2/4 code is NOT deployed**: devnet upgrade rehearsal (program upgrade + `migrate_identity_pq` over accounts + rotation drill) and migration 0066 still pending funded deployer/upgrade authority.
   E2E test infrastructure is devnet-ready (`tests/localnet_e2e.ts`): `TERRA_DEPLOY_KEYPAIR` selects
   the deployer keypair, run-unique PDA seeds prevent collisions on shared clusters, balance-aware
   funding replaces the closed public faucet, `safeRpc` ignores "already in use" errors, and tests
@@ -71,9 +73,13 @@ with no “SIMULATION” chips on any step of that path.
   (institutional identity, residency attestation).
 - **Q-005 securities hard gate** — no token, fee-yield, or profit-sharing work;
   no code before a written legal memo and counsel sign-off.
-- **No AVX on this machine** — local `solana-test-validator` and SBF builds are
-  unavailable; Surfpool covers local execution, CI remains authoritative for
-  SBF builds.
+- **Local SBF / validator availability** — SBF artifacts and the full BPF
+  suite run locally (`cargo build-sbf --manifest-path
+  programs/terra_registry/Cargo.toml`, same for `terra_identity`, then
+  `cargo test -p terra-registry --test integration -- --test-threads=1`; a
+  stale `.so` is refused). Surfpool 1.7.0 runs the localnet lifecycle
+  offline (9/9) without AVX; CI remains authoritative for the published
+  artifacts.
 - **Disk headroom** — keep `target/debug` pruned (`make prune`); CI artifacts
   are the source of `.so` files for local E2E.
 - **Hosted production provisioning (Q-032 / R-035–R-038)** — live `/health`
@@ -104,6 +110,15 @@ with no “SIMULATION” chips on any step of that path.
 - **Rotating the exposed Helius RPC key (R-034)** — old published Pages bundles
   contain `api-key=…`; new builds no longer embed it, but the founder must
   revoke/rotate the old key in the Helius dashboard.
+- **Local BPF fixture debt — resolved 2026-12-14.** The eight stale fixtures
+  (`cast_quorum_vote_rejects_{after_resolution,already_resolved,invalid_choice}`,
+  `finalize_quorum_rejects_{claim_already_verified,quorum_not_reached}`,
+  `quorum_vote_{and_finalize,dispute_rejects_claim}` and
+  `dispute_cancel_by_filer`) predated the reputation-gated vote path and the
+  `CancelDispute` close-on-cancel change. The vote fixtures now register the
+  voter and its `ValidatorReputation` PDA through a single
+  `cast_quorum_vote_ix` helper; the cancel test asserts the dispute account is
+  closed. Local suite is **313/313** again.
 - **Frontend lint debt** — `pnpm exec eslint .` reports 27 pre-existing errors
   (10 warnings) in 8 files; ESLint is not currently a CI gate. Build, typecheck
   and 143 vitest cases are green.
@@ -144,3 +159,19 @@ verify local gates and CI BPF/localnet results before publishing.
    legacy admin/ceil(2n/3) paths and same-country enforcement are the
    remaining gaps). Audit claims #10/#11/#16/#21/#25 verified already-safe
    or fixed; see `sprints/067-*.md`.
+10. ADR-030 Phase 4 residual (R-049): the `DATABASE_URL` hybrid vault
+    create/rotation tests now exist and pass on a throwaway local Postgres
+    with migrations `0001`–`0066`. Remaining: rotate existing classical
+    vault ciphertext with `new_algorithm_id = 8`, apply migration 0066 to
+    Supabase, and configure hybrid PQ TLS at the edge. Decapsulation-key
+    custody/rotation and the independent crypto audit of the new
+    `aes-gcm-siv`/`x25519-dalek` path remain open; nothing is deployed.
+11. Sprint 072 residual: deploy **both** program upgrades (identity:
+    institutional threshold/multi-signature; registry: `publish_pq_root_anchor`
+    + `PqRootAnchor`), apply migrations `0066`–`0068` to Supabase, decide
+    Q-039 PQ key rotation, run the founder root ceremony to produce a real
+    dual-signed checkpoint and anchor it, and add an API chain mirror for
+    institutional identities. Institutional credential semantics stay gated
+    by Q-003/Q-004. The upgrade authority keypair is
+    `terra-core/deploy-backup/terra-deploy.json` (devnet, funded ~20 SOL);
+    the upgrade itself still needs founder authorization.

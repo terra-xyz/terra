@@ -129,6 +129,9 @@ Set these in the Render dashboard (see
 | `API_AUTHORITY_PUBKEY` | yes for privileged routes | Base58 Ed25519 key; generate with `solana-keygen new --no-outfile`; absent = fail-closed |
 | `CORS_ALLOWED_ORIGINS` | yes | `https://mrobadiahej.github.io` (comma-separated, no trailing slash) |
 | `VRF_ORACLE_PUBKEY` | yes for storage PoP | Base58 storage-PoP oracle key; absent = fail-closed (no challenges, `prove_replica` 503) |
+| `API_SLH_DSA_AUTHORITY_PUBKEY` | at root ceremony | Hex SLH-DSA-SHA2-256s root authority (59,584-byte signatures, verify-only server-side) |
+| `API_ROOT_ML_DSA_AUTHORITY_PUBKEY` | at root ceremony | Hex ML-DSA-87 root authority (2,592 bytes). When set, root checkpoints require **both** ML-DSA-87 and SLH-DSA signatures; absent keeps legacy single-signature checkpoints readable |
+| `API_PQ_AUTHORITY_PUBKEY` | optional | Hex ML-DSA-65 authority for PQ-signed privileged requests |
 | `TERRA_ZK_MODE` | optional | `disabled` (default), `development`, or `production`; dev proving is loopback-only |
 | `TERRA_ZK_VERIFYING_KEY_PATH` | with ZK | Path to the Groth16 verifying key loaded at startup |
 | `TERRA_ZK_PROVING_KEY_PATH` | development only | Path to the dev proving key; never deploy this |

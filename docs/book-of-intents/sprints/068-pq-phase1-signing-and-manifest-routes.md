@@ -40,6 +40,8 @@ surface. No commit was made (founder authorization required).
 - **SLH-DSA-256s signing is only exercised by an ignored test.**`Sha2_128s`
   fast-path round-trips in CI time; the production 256s parameter set
   needs a release-profile ceremony drill before founder root signing.
+  *(Drill executed 2026-12-12, Sprint 070: `cargo test -p terra-crypto
+  --release slh_dsa_256s -- --ignored` passed in 3.17 s.)*
 - **`verified_at` pinning absent** (by design at Phase 1): rows are
   stored only after full cryptographic verification and reads re-verify,
   but nothing yet checks the envelope against the on-chain `Identity`

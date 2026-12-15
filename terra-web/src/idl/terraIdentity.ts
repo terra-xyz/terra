@@ -14,6 +14,153 @@ export type TerraIdentityProgram = {
   },
   "instructions": [
     {
+      "name": "addInstitutionalMember",
+      "discriminator": [
+        119,
+        33,
+        216,
+        103,
+        31,
+        158,
+        62,
+        58
+      ],
+      "accounts": [
+        {
+          "name": "institutionalIdentity",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  105,
+                  110,
+                  115,
+                  116,
+                  105,
+                  116,
+                  117,
+                  116,
+                  105,
+                  111,
+                  110,
+                  97,
+                  108,
+                  95,
+                  105,
+                  100,
+                  101,
+                  110,
+                  116,
+                  105,
+                  116,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "institutionalIdentity.identityHash",
+                "account": "institutionalIdentity"
+              }
+            ]
+          }
+        },
+        {
+          "name": "authority",
+          "signer": true
+        },
+        {
+          "name": "systemProgram",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "member",
+          "type": "pubkey"
+        }
+      ]
+    },
+    {
+      "name": "applyPqRotation",
+      "discriminator": [
+        32,
+        56,
+        169,
+        86,
+        185,
+        176,
+        64,
+        117
+      ],
+      "accounts": [
+        {
+          "name": "identity",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  105,
+                  100,
+                  101,
+                  110,
+                  116,
+                  105,
+                  116,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "identity.identityHash",
+                "account": "identity"
+              }
+            ]
+          }
+        },
+        {
+          "name": "pqRotation",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  113,
+                  95,
+                  114,
+                  111,
+                  116,
+                  97,
+                  116,
+                  105,
+                  111,
+                  110
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "identity"
+              }
+            ]
+          }
+        },
+        {
+          "name": "caller",
+          "docs": [
+            "Anyone may apply a matured rotation; receives the rent refund."
+          ],
+          "writable": true,
+          "signer": true
+        }
+      ],
+      "args": []
+    },
+    {
       "name": "bindIdentity",
       "discriminator": [
         233,
@@ -76,6 +223,82 @@ export type TerraIdentityProgram = {
           "type": "pubkey"
         }
       ]
+    },
+    {
+      "name": "cancelPqRotation",
+      "discriminator": [
+        30,
+        80,
+        147,
+        137,
+        224,
+        247,
+        24,
+        86
+      ],
+      "accounts": [
+        {
+          "name": "identity",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  105,
+                  100,
+                  101,
+                  110,
+                  116,
+                  105,
+                  116,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "identity.identityHash",
+                "account": "identity"
+              }
+            ]
+          }
+        },
+        {
+          "name": "pqRotation",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  113,
+                  95,
+                  114,
+                  111,
+                  116,
+                  97,
+                  116,
+                  105,
+                  111,
+                  110
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "identity"
+              }
+            ]
+          }
+        },
+        {
+          "name": "authority",
+          "docs": [
+            "Owner or recovery authority of the identity."
+          ],
+          "signer": true
+        }
+      ],
+      "args": []
     },
     {
       "name": "cancelSuccession",
@@ -246,6 +469,88 @@ export type TerraIdentityProgram = {
       "args": []
     },
     {
+      "name": "createInstitutionalIdentity",
+      "discriminator": [
+        243,
+        17,
+        109,
+        16,
+        220,
+        90,
+        118,
+        232
+      ],
+      "accounts": [
+        {
+          "name": "institutionalIdentity",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  105,
+                  110,
+                  115,
+                  116,
+                  105,
+                  116,
+                  117,
+                  116,
+                  105,
+                  111,
+                  110,
+                  97,
+                  108,
+                  95,
+                  105,
+                  100,
+                  101,
+                  110,
+                  116,
+                  105,
+                  116,
+                  121
+                ]
+              },
+              {
+                "kind": "arg",
+                "path": "identityHash"
+              }
+            ]
+          }
+        },
+        {
+          "name": "authority",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "systemProgram",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "name",
+          "type": "string"
+        },
+        {
+          "name": "identityHash",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        },
+        {
+          "name": "requiredSignatures",
+          "type": "u8"
+        }
+      ]
+    },
+    {
       "name": "endorseSuccession",
       "discriminator": [
         70,
@@ -375,6 +680,262 @@ export type TerraIdentityProgram = {
       "args": []
     },
     {
+      "name": "institutionalSign",
+      "discriminator": [
+        248,
+        203,
+        74,
+        227,
+        184,
+        237,
+        133,
+        55
+      ],
+      "accounts": [
+        {
+          "name": "institutionalIdentity",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  105,
+                  110,
+                  115,
+                  116,
+                  105,
+                  116,
+                  117,
+                  116,
+                  105,
+                  111,
+                  110,
+                  97,
+                  108,
+                  95,
+                  105,
+                  100,
+                  101,
+                  110,
+                  116,
+                  105,
+                  116,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "institutionalIdentity.identityHash",
+                "account": "institutionalIdentity"
+              }
+            ]
+          }
+        },
+        {
+          "name": "institutionalSignature",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  105,
+                  110,
+                  115,
+                  116,
+                  105,
+                  116,
+                  117,
+                  116,
+                  105,
+                  111,
+                  110,
+                  97,
+                  108,
+                  95,
+                  115,
+                  105,
+                  103,
+                  110,
+                  97,
+                  116,
+                  117,
+                  114,
+                  101
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "institutionalIdentity"
+              },
+              {
+                "kind": "arg",
+                "path": "actionHash"
+              }
+            ]
+          }
+        },
+        {
+          "name": "member",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "systemProgram",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "actionHash",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "migrateIdentityPq",
+      "discriminator": [
+        126,
+        69,
+        238,
+        236,
+        156,
+        255,
+        172,
+        141
+      ],
+      "accounts": [
+        {
+          "name": "identity",
+          "docs": [
+            "Loaded unchecked: legacy accounts are shorter than the current",
+            "`Identity` layout and would fail Anchor deserialization. The",
+            "handler validates discriminator + owner against the raw prefix",
+            "(layout is append-only) before reallocating."
+          ],
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  105,
+                  100,
+                  101,
+                  110,
+                  116,
+                  105,
+                  116,
+                  121
+                ]
+              },
+              {
+                "kind": "arg",
+                "path": "identityHash"
+              }
+            ]
+          }
+        },
+        {
+          "name": "owner",
+          "docs": [
+            "Identity owner; pays the rent top-up for the appended 40 B."
+          ],
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "systemProgram",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "identityHash",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "removeInstitutionalMember",
+      "discriminator": [
+        238,
+        61,
+        74,
+        242,
+        33,
+        210,
+        134,
+        16
+      ],
+      "accounts": [
+        {
+          "name": "institutionalIdentity",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  105,
+                  110,
+                  115,
+                  116,
+                  105,
+                  116,
+                  117,
+                  116,
+                  105,
+                  111,
+                  110,
+                  97,
+                  108,
+                  95,
+                  105,
+                  100,
+                  101,
+                  110,
+                  116,
+                  105,
+                  116,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "institutionalIdentity.identityHash",
+                "account": "institutionalIdentity"
+              }
+            ]
+          }
+        },
+        {
+          "name": "authority",
+          "signer": true
+        },
+        {
+          "name": "systemProgram",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "member",
+          "type": "pubkey"
+        }
+      ]
+    },
+    {
       "name": "requestCourtGuardianship",
       "discriminator": [
         161,
@@ -488,6 +1049,99 @@ export type TerraIdentityProgram = {
         {
           "name": "scopeNotes",
           "type": "string"
+        }
+      ]
+    },
+    {
+      "name": "requestPqRotation",
+      "discriminator": [
+        107,
+        222,
+        154,
+        202,
+        233,
+        170,
+        75,
+        79
+      ],
+      "accounts": [
+        {
+          "name": "identity",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  105,
+                  100,
+                  101,
+                  110,
+                  116,
+                  105,
+                  116,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "identity.identityHash",
+                "account": "identity"
+              }
+            ]
+          }
+        },
+        {
+          "name": "pqRotation",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  113,
+                  95,
+                  114,
+                  111,
+                  116,
+                  97,
+                  116,
+                  105,
+                  111,
+                  110
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "identity"
+              }
+            ]
+          }
+        },
+        {
+          "name": "owner",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "systemProgram",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "newRoot",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        },
+        {
+          "name": "newEpoch",
+          "type": "u64"
         }
       ]
     },
@@ -654,26 +1308,40 @@ export type TerraIdentityProgram = {
       ]
     },
     {
-      "name": "requestPqRotation",
+      "name": "revokeInstitutionalIdentity",
       "discriminator": [
-        107,
-        222,
-        154,
-        202,
-        233,
-        170,
-        75,
-        79
+        33,
+        248,
+        139,
+        10,
+        78,
+        181,
+        104,
+        235
       ],
       "accounts": [
         {
-          "name": "identity",
+          "name": "institutionalIdentity",
           "writable": true,
           "pda": {
             "seeds": [
               {
                 "kind": "const",
                 "value": [
+                  105,
+                  110,
+                  115,
+                  116,
+                  105,
+                  116,
+                  117,
+                  116,
+                  105,
+                  111,
+                  110,
+                  97,
+                  108,
+                  95,
                   105,
                   100,
                   101,
@@ -686,126 +1354,8 @@ export type TerraIdentityProgram = {
               },
               {
                 "kind": "account",
-                "path": "identity.identityHash"
-              }
-            ]
-          }
-        },
-        {
-          "name": "pq_rotation",
-          "writable": true,
-          "pda": {
-            "seeds": [
-              {
-                "kind": "const",
-                "value": [
-                  112,
-                  113,
-                  95,
-                  114,
-                  111,
-                  116,
-                  97,
-                  116,
-                  105,
-                  111,
-                  110
-                ]
-              },
-              {
-                "kind": "account",
-                "path": "identity"
-              }
-            ]
-          }
-        },
-        {
-          "name": "owner",
-          "writable": true,
-          "signer": true
-        },
-        {
-          "name": "system_program",
-          "address": "11111111111111111111111111111111"
-        }
-      ],
-      "args": [
-        {
-          "name": "newRoot",
-          "type": {
-            "array": [
-              "u8",
-              32
-            ]
-          }
-        },
-        {
-          "name": "newEpoch",
-          "type": "u64"
-        }
-      ]
-    },
-    {
-      "name": "cancelPqRotation",
-      "discriminator": [
-        30,
-        80,
-        147,
-        137,
-        224,
-        247,
-        24,
-        86
-      ],
-      "accounts": [
-        {
-          "name": "identity",
-          "pda": {
-            "seeds": [
-              {
-                "kind": "const",
-                "value": [
-                  105,
-                  100,
-                  101,
-                  110,
-                  116,
-                  105,
-                  116,
-                  121
-                ]
-              },
-              {
-                "kind": "account",
-                "path": "identity.identityHash"
-              }
-            ]
-          }
-        },
-        {
-          "name": "pq_rotation",
-          "writable": true,
-          "pda": {
-            "seeds": [
-              {
-                "kind": "const",
-                "value": [
-                  112,
-                  113,
-                  95,
-                  114,
-                  111,
-                  116,
-                  97,
-                  116,
-                  105,
-                  111,
-                  110
-                ]
-              },
-              {
-                "kind": "account",
-                "path": "identity"
+                "path": "institutionalIdentity.identityHash",
+                "account": "institutionalIdentity"
               }
             ]
           }
@@ -818,26 +1368,44 @@ export type TerraIdentityProgram = {
       "args": []
     },
     {
-      "name": "applyPqRotation",
+      "name": "setInstitutionalThreshold",
+      "docs": [
+        "Authority-only: change how many distinct member signatures an",
+        "institutional action needs. Bounded by the current member count."
+      ],
       "discriminator": [
-        32,
-        56,
-        169,
-        86,
-        185,
-        176,
-        64,
-        117
+        77,
+        223,
+        79,
+        247,
+        55,
+        177,
+        135,
+        81
       ],
       "accounts": [
         {
-          "name": "identity",
+          "name": "institutionalIdentity",
           "writable": true,
           "pda": {
             "seeds": [
               {
                 "kind": "const",
                 "value": [
+                  105,
+                  110,
+                  115,
+                  116,
+                  105,
+                  116,
+                  117,
+                  116,
+                  105,
+                  111,
+                  110,
+                  97,
+                  108,
+                  95,
                   105,
                   100,
                   101,
@@ -850,68 +1418,122 @@ export type TerraIdentityProgram = {
               },
               {
                 "kind": "account",
-                "path": "identity.identityHash"
+                "path": "institutionalIdentity.identityHash",
+                "account": "institutionalIdentity"
               }
             ]
           }
         },
         {
-          "name": "pq_rotation",
+          "name": "authority",
+          "signer": true
+        },
+        {
+          "name": "systemProgram",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "requiredSignatures",
+          "type": "u8"
+        }
+      ]
+    },
+    {
+      "name": "suspendInstitutionalIdentity",
+      "discriminator": [
+        122,
+        136,
+        67,
+        25,
+        236,
+        177,
+        185,
+        216
+      ],
+      "accounts": [
+        {
+          "name": "institutionalIdentity",
           "writable": true,
           "pda": {
             "seeds": [
               {
                 "kind": "const",
                 "value": [
-                  112,
-                  113,
-                  95,
-                  114,
-                  111,
+                  105,
+                  110,
+                  115,
                   116,
-                  97,
+                  105,
+                  116,
+                  117,
                   116,
                   105,
                   111,
-                  110
+                  110,
+                  97,
+                  108,
+                  95,
+                  105,
+                  100,
+                  101,
+                  110,
+                  116,
+                  105,
+                  116,
+                  121
                 ]
               },
               {
                 "kind": "account",
-                "path": "identity"
+                "path": "institutionalIdentity.identityHash",
+                "account": "institutionalIdentity"
               }
             ]
           }
         },
         {
-          "name": "caller",
-          "writable": true,
+          "name": "authority",
           "signer": true
         }
       ],
       "args": []
     },
     {
-      "name": "migrateIdentityPq",
+      "name": "verifyInstitutionalSignature",
       "discriminator": [
-        126,
-        69,
-        238,
-        236,
-        156,
-        255,
-        172,
-        141
+        173,
+        29,
+        243,
+        181,
+        54,
+        184,
+        1,
+        252
       ],
       "accounts": [
         {
-          "name": "identity",
-          "writable": true,
+          "name": "institutionalIdentity",
           "pda": {
             "seeds": [
               {
                 "kind": "const",
                 "value": [
+                  105,
+                  110,
+                  115,
+                  116,
+                  105,
+                  116,
+                  117,
+                  116,
+                  105,
+                  111,
+                  110,
+                  97,
+                  108,
+                  95,
                   105,
                   100,
                   101,
@@ -923,25 +1545,60 @@ export type TerraIdentityProgram = {
                 ]
               },
               {
-                "kind": "arg",
-                "path": "identityHash"
+                "kind": "account",
+                "path": "institutionalIdentity.identityHash",
+                "account": "institutionalIdentity"
               }
             ]
           }
         },
         {
-          "name": "owner",
-          "writable": true,
-          "signer": true
-        },
-        {
-          "name": "system_program",
-          "address": "11111111111111111111111111111111"
+          "name": "institutionalSignature",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  105,
+                  110,
+                  115,
+                  116,
+                  105,
+                  116,
+                  117,
+                  116,
+                  105,
+                  111,
+                  110,
+                  97,
+                  108,
+                  95,
+                  115,
+                  105,
+                  103,
+                  110,
+                  97,
+                  116,
+                  117,
+                  114,
+                  101
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "institutionalIdentity"
+              },
+              {
+                "kind": "arg",
+                "path": "actionHash"
+              }
+            ]
+          }
         }
       ],
       "args": [
         {
-          "name": "identityHash",
+          "name": "actionHash",
           "type": {
             "array": [
               "u8",
@@ -967,15 +1624,28 @@ export type TerraIdentityProgram = {
       ]
     },
     {
-      "name": "succession",
+      "name": "institutionalIdentity",
       "discriminator": [
-        51,
-        87,
-        221,
-        243,
+        16,
+        195,
+        74,
+        158,
         105,
-        19,
-        68,
+        206,
+        33,
+        215
+      ]
+    },
+    {
+      "name": "institutionalSignature",
+      "discriminator": [
+        95,
+        142,
+        123,
+        53,
+        141,
+        159,
+        147,
         109
       ]
     },
@@ -990,6 +1660,19 @@ export type TerraIdentityProgram = {
         47,
         202,
         181
+      ]
+    },
+    {
+      "name": "succession",
+      "discriminator": [
+        51,
+        87,
+        221,
+        243,
+        105,
+        19,
+        68,
+        109
       ]
     }
   ],
@@ -1047,6 +1730,136 @@ export type TerraIdentityProgram = {
       ]
     },
     {
+      "name": "institutionalIdentityCreated",
+      "discriminator": [
+        247,
+        161,
+        189,
+        179,
+        147,
+        165,
+        83,
+        110
+      ]
+    },
+    {
+      "name": "institutionalIdentityRevoked",
+      "discriminator": [
+        20,
+        225,
+        104,
+        188,
+        187,
+        146,
+        189,
+        36
+      ]
+    },
+    {
+      "name": "institutionalIdentitySuspended",
+      "discriminator": [
+        151,
+        246,
+        65,
+        47,
+        245,
+        154,
+        82,
+        184
+      ]
+    },
+    {
+      "name": "institutionalMemberAdded",
+      "discriminator": [
+        70,
+        131,
+        245,
+        42,
+        244,
+        91,
+        129,
+        52
+      ]
+    },
+    {
+      "name": "institutionalMemberRemoved",
+      "discriminator": [
+        50,
+        21,
+        208,
+        97,
+        223,
+        167,
+        136,
+        21
+      ]
+    },
+    {
+      "name": "institutionalSigned",
+      "discriminator": [
+        18,
+        233,
+        178,
+        213,
+        115,
+        28,
+        79,
+        76
+      ]
+    },
+    {
+      "name": "institutionalThresholdUpdated",
+      "discriminator": [
+        91,
+        60,
+        60,
+        114,
+        121,
+        246,
+        222,
+        77
+      ]
+    },
+    {
+      "name": "pqRotationApplied",
+      "discriminator": [
+        207,
+        114,
+        164,
+        8,
+        9,
+        228,
+        67,
+        186
+      ]
+    },
+    {
+      "name": "pqRotationCancelled",
+      "discriminator": [
+        245,
+        213,
+        170,
+        206,
+        12,
+        86,
+        133,
+        199
+      ]
+    },
+    {
+      "name": "pqRotationRequested",
+      "discriminator": [
+        82,
+        212,
+        87,
+        225,
+        99,
+        49,
+        100,
+        183
+      ]
+    },
+    {
       "name": "successionCancelled",
       "discriminator": [
         67,
@@ -1096,45 +1909,6 @@ export type TerraIdentityProgram = {
         61,
         206,
         98
-      ]
-    },
-    {
-      "name": "pqRotationRequested",
-      "discriminator": [
-        82,
-        212,
-        87,
-        225,
-        99,
-        49,
-        100,
-        183
-      ]
-    },
-    {
-      "name": "pqRotationApplied",
-      "discriminator": [
-        207,
-        114,
-        164,
-        8,
-        9,
-        228,
-        67,
-        186
-      ]
-    },
-    {
-      "name": "pqRotationCancelled",
-      "discriminator": [
-        245,
-        213,
-        170,
-        206,
-        12,
-        86,
-        133,
-        199
       ]
     }
   ],
@@ -1286,48 +2060,39 @@ export type TerraIdentityProgram = {
     },
     {
       "code": 6029,
-      "name": "institutionalIdentityExists",
-      "msg": "Institutional identity is already created for this name."
+      "name": "institutionalIdentityExists"
     },
     {
       "code": 6030,
-      "name": "institutionalNotActive",
-      "msg": "Institutional identity is not active (SUSPENDED or REVOKED)."
+      "name": "institutionalNotActive"
     },
     {
       "code": 6031,
-      "name": "notInstitutionalMember",
-      "msg": "Wallet is not a member of this institutional identity."
+      "name": "notInstitutionalMember"
     },
     {
       "code": 6032,
-      "name": "notInstitutionalAuthority",
-      "msg": "Wallet is not the authority wallet of this institutional identity."
+      "name": "notInstitutionalAuthority"
     },
     {
       "code": 6033,
-      "name": "insufficientInstitutionalSignatures",
-      "msg": "Institutional signature threshold not met."
+      "name": "insufficientInstitutionalSignatures"
     },
     {
       "code": 6034,
-      "name": "alreadySigned",
-      "msg": "Institutional signature already recorded for this member and action."
+      "name": "alreadySigned"
     },
     {
       "code": 6035,
-      "name": "tooManyMembers",
-      "msg": "Member count exceeds maximum."
+      "name": "tooManyMembers"
     },
     {
       "code": 6036,
-      "name": "invalidInstitutionalThreshold",
-      "msg": "Required signatures exceed member count."
+      "name": "invalidInstitutionalThreshold"
     },
     {
       "code": 6037,
-      "name": "pqKeysetRootInvalid",
-      "msg": "The supplied PQ keyset root is all zeros or otherwise invalid."
+      "name": "pqKeysetRootInvalid"
     },
     {
       "code": 6038,
@@ -1348,6 +2113,10 @@ export type TerraIdentityProgram = {
       "code": 6041,
       "name": "pqRotationRootUnchanged",
       "msg": "PQ rotation root must differ from the current root"
+    },
+    {
+      "code": 6042,
+      "name": "invalidInstitutionalSignature"
     }
   ],
   "types": [
@@ -1504,6 +2273,10 @@ export type TerraIdentityProgram = {
           },
           {
             "name": "pqKeysetRoot",
+            "docs": [
+              "32-byte Merkle root over the identity's multi-scheme PQ keyset.",
+              "On-chain commitment; full public keys live off-chain in signed manifests."
+            ],
             "type": {
               "array": [
                 "u8",
@@ -1513,6 +2286,9 @@ export type TerraIdentityProgram = {
           },
           {
             "name": "pqKeysetEpoch",
+            "docs": [
+              "Monotonic rotation counter for the PQ keyset."
+            ],
             "type": "u64"
           }
         ]
@@ -1542,6 +2318,437 @@ export type TerraIdentityProgram = {
           },
           {
             "name": "recovery",
+            "type": "pubkey"
+          }
+        ]
+      }
+    },
+    {
+      "name": "institutionalIdentity",
+      "docs": [
+        "Institutional identity — represents a government agency, company, or",
+        "other organisation that interacts with the protocol through an",
+        "authorized member set rather than a single individual wallet.",
+        "",
+        "PDA: `[\"institutional_identity\", name.as_bytes()]`."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "name",
+            "docs": [
+              "Human-readable institution name (e.g. \"Ministry of Lands\")."
+            ],
+            "type": "string"
+          },
+          {
+            "name": "identityHash",
+            "docs": [
+              "Hash of the institutional credential / charter document."
+            ],
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "authorityWallet",
+            "docs": [
+              "Primary authority wallet — can add/remove members and rotate status."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "members",
+            "docs": [
+              "Authorized member wallets (default-padded slots; zero = empty)."
+            ],
+            "type": {
+              "array": [
+                "pubkey",
+                8
+              ]
+            }
+          },
+          {
+            "name": "memberCount",
+            "docs": [
+              "Number of non-default members."
+            ],
+            "type": "u8"
+          },
+          {
+            "name": "requiredSignatures",
+            "docs": [
+              "Threshold of distinct member signatures required for an institutional action."
+            ],
+            "type": "u8"
+          },
+          {
+            "name": "status",
+            "docs": [
+              "ACTIVE, SUSPENDED, REVOKED."
+            ],
+            "type": "u8"
+          },
+          {
+            "name": "createdAt",
+            "type": "i64"
+          },
+          {
+            "name": "updatedAt",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "institutionalIdentityCreated",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "institutionalIdentity",
+            "type": "pubkey"
+          },
+          {
+            "name": "name",
+            "type": "string"
+          },
+          {
+            "name": "authorityWallet",
+            "type": "pubkey"
+          },
+          {
+            "name": "requiredSignatures",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "institutionalIdentityRevoked",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "institutionalIdentity",
+            "type": "pubkey"
+          },
+          {
+            "name": "revokedBy",
+            "type": "pubkey"
+          }
+        ]
+      }
+    },
+    {
+      "name": "institutionalIdentitySuspended",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "institutionalIdentity",
+            "type": "pubkey"
+          },
+          {
+            "name": "suspendedBy",
+            "type": "pubkey"
+          }
+        ]
+      }
+    },
+    {
+      "name": "institutionalMemberAdded",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "institutionalIdentity",
+            "type": "pubkey"
+          },
+          {
+            "name": "memberWallet",
+            "type": "pubkey"
+          },
+          {
+            "name": "addedBy",
+            "type": "pubkey"
+          }
+        ]
+      }
+    },
+    {
+      "name": "institutionalMemberRemoved",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "institutionalIdentity",
+            "type": "pubkey"
+          },
+          {
+            "name": "memberWallet",
+            "type": "pubkey"
+          },
+          {
+            "name": "removedBy",
+            "type": "pubkey"
+          }
+        ]
+      }
+    },
+    {
+      "name": "institutionalSignature",
+      "docs": [
+        "Record of institutional signatures on a specific action. One account",
+        "per (institutional_identity, action_hash) accumulates member signatures",
+        "until the threshold is met.",
+        "",
+        "PDA: `[\"institutional_signature\", institutional_identity.key(), action_hash]`."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "institutionalIdentity",
+            "docs": [
+              "The institutional identity that authorized the signature."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "actionHash",
+            "docs": [
+              "Hash of the action / payload that was signed."
+            ],
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "signerWallets",
+            "docs": [
+              "Member wallets that have signed (default-padded slots; zero = empty)."
+            ],
+            "type": {
+              "array": [
+                "pubkey",
+                8
+              ]
+            }
+          },
+          {
+            "name": "signerCount",
+            "docs": [
+              "Number of distinct members that have signed."
+            ],
+            "type": "u8"
+          },
+          {
+            "name": "signedAt",
+            "docs": [
+              "Unix timestamp when the last signature was recorded."
+            ],
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "institutionalSigned",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "institutionalIdentity",
+            "type": "pubkey"
+          },
+          {
+            "name": "memberWallet",
+            "type": "pubkey"
+          },
+          {
+            "name": "actionHash",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "signaturesCount",
+            "type": "u8"
+          },
+          {
+            "name": "required",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "institutionalThresholdUpdated",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "institutionalIdentity",
+            "type": "pubkey"
+          },
+          {
+            "name": "previous",
+            "type": "u8"
+          },
+          {
+            "name": "requiredSignatures",
+            "type": "u8"
+          },
+          {
+            "name": "updatedBy",
+            "type": "pubkey"
+          }
+        ]
+      }
+    },
+    {
+      "name": "pqRotation",
+      "docs": [
+        "Temporary PDA holding a pending timelocked PQ keyset rotation (ADR-030",
+        "Phase 2). Created by `request_pq_rotation`, closed by",
+        "`apply_pq_rotation` (after `effective_at`) or `cancel_pq_rotation`;",
+        "rent is refunded to the closer, so the steady-state cost is only the",
+        "+40 B on `Identity`.",
+        "",
+        "PDA: `[\"pq_rotation\", identity.key()]`."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "identity",
+            "docs": [
+              "The `Identity` PDA this rotation applies to."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "newRoot",
+            "docs": [
+              "Committed Merkle root over the new PQ keyset."
+            ],
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "newEpoch",
+            "docs": [
+              "Must equal `Identity.pq_keyset_epoch + 1` at request time."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "requestedAt",
+            "type": "i64"
+          },
+          {
+            "name": "effectiveAt",
+            "docs": [
+              "`requested_at + PQ_ROTATION_DELAY_SECS`; apply is rejected before."
+            ],
+            "type": "i64"
+          },
+          {
+            "name": "requestedBy",
+            "type": "pubkey"
+          }
+        ]
+      }
+    },
+    {
+      "name": "pqRotationApplied",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "identity",
+            "type": "pubkey"
+          },
+          {
+            "name": "keysetRoot",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "keysetEpoch",
+            "type": "u64"
+          },
+          {
+            "name": "appliedBy",
+            "type": "pubkey"
+          }
+        ]
+      }
+    },
+    {
+      "name": "pqRotationCancelled",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "identity",
+            "type": "pubkey"
+          },
+          {
+            "name": "cancelledBy",
+            "type": "pubkey"
+          }
+        ]
+      }
+    },
+    {
+      "name": "pqRotationRequested",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "identity",
+            "type": "pubkey"
+          },
+          {
+            "name": "newRoot",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "newEpoch",
+            "type": "u64"
+          },
+          {
+            "name": "effectiveAt",
+            "type": "i64"
+          },
+          {
+            "name": "requestedBy",
             "type": "pubkey"
           }
         ]
@@ -1716,121 +2923,6 @@ export type TerraIdentityProgram = {
           {
             "name": "effectiveAt",
             "type": "i64"
-          }
-        ]
-      }
-    },
-    {
-      "name": "pqRotation",
-      "type": {
-        "kind": "struct",
-        "fields": [
-          {
-            "name": "identity",
-            "type": "pubkey"
-          },
-          {
-            "name": "newRoot",
-            "type": {
-              "array": [
-                "u8",
-                32
-              ]
-            }
-          },
-          {
-            "name": "newEpoch",
-            "type": "u64"
-          },
-          {
-            "name": "requestedAt",
-            "type": "i64"
-          },
-          {
-            "name": "effectiveAt",
-            "type": "i64"
-          },
-          {
-            "name": "requestedBy",
-            "type": "pubkey"
-          }
-        ]
-      }
-    },
-    {
-      "name": "pqRotationRequested",
-      "type": {
-        "kind": "struct",
-        "fields": [
-          {
-            "name": "identity",
-            "type": "pubkey"
-          },
-          {
-            "name": "newRoot",
-            "type": {
-              "array": [
-                "u8",
-                32
-              ]
-            }
-          },
-          {
-            "name": "newEpoch",
-            "type": "u64"
-          },
-          {
-            "name": "effectiveAt",
-            "type": "i64"
-          },
-          {
-            "name": "requestedBy",
-            "type": "pubkey"
-          }
-        ]
-      }
-    },
-    {
-      "name": "pqRotationApplied",
-      "type": {
-        "kind": "struct",
-        "fields": [
-          {
-            "name": "identity",
-            "type": "pubkey"
-          },
-          {
-            "name": "keysetRoot",
-            "type": {
-              "array": [
-                "u8",
-                32
-              ]
-            }
-          },
-          {
-            "name": "keysetEpoch",
-            "type": "u64"
-          },
-          {
-            "name": "appliedBy",
-            "type": "pubkey"
-          }
-        ]
-      }
-    },
-    {
-      "name": "pqRotationCancelled",
-      "type": {
-        "kind": "struct",
-        "fields": [
-          {
-            "name": "identity",
-            "type": "pubkey"
-          },
-          {
-            "name": "cancelledBy",
-            "type": "pubkey"
           }
         ]
       }

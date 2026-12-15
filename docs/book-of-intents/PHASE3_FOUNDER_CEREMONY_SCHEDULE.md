@@ -40,6 +40,30 @@
 
 ---
 
+### Implementation status of the verification pipeline (2026-12-14)
+
+The API side of this ceremony is implemented and fail-closed:
+
+- Set `API_SLH_DSA_AUTHORITY_PUBKEY` (hex, 64 bytes) and
+  `API_ROOT_ML_DSA_AUTHORITY_PUBKEY` (hex, 2,592 bytes) on the API host.
+  With both set, every checkpoint must carry **both** an SLH-DSA-SHA2-256s
+  `signature` and an ML-DSA-87 `ml_dsa_signature` over the same canonical
+  bytes; a missing or invalid second signature is rejected (migration `0068`).
+- Submit the envelope to `POST /pq/root/checkpoints`. The stored row is
+  flagged `dual_signed = true`; legacy single-signature rows remain readable
+  but cannot be anchored as Option B.
+- Anchor the 48-byte commitment with
+  `POST /pq/root/anchor-instruction` (admin wallet), then submit the returned
+  `publish_pq_root_anchor(keyset_epoch, keyset_root)` transaction. The anchor
+  is admin-only, rejects a zero root, and requires a strictly increasing
+  epoch (`PqRootAnchor` PDA, BPF-tested).
+- `GET /pq/root/status` reports `ml_dsa_configured` and
+  `dual_signed_available`.
+
+Still founder-only: generating the two root keypairs offline, running the
+council quorum, producing the first real dual-signed checkpoint, and the ADR
+amendment.
+
 ## 3. Council Structure (Q-019 / Q-003)
 
 | Seat Class | Evidence Requirement | Term | Sunset |

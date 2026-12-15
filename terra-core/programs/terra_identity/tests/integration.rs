@@ -11,7 +11,7 @@ use terra_identity::{
     ID as PROGRAM_ID,
     constants::*,
     helpers::*,
-    state::{Identity, Succession},
+    state::{Identity, InstitutionalIdentity, InstitutionalSignature, Succession},
 };
 
 // ---------------------------------------------------------------------------
@@ -2056,4 +2056,284 @@ async fn migrate_identity_pq_legacy_account_ok() {
     assert_eq!(migrated.pq_keyset_epoch, 0);
     assert_eq!(migrated.pq_keyset_root, [0u8; 32]);
     assert_eq!(migrated.created_at, 1_700_000_000);
+}
+
+// ---------------------------------------------------------------------------
+// Institutional identity + multi-signature (Sprint 072)
+// ---------------------------------------------------------------------------
+
+fn institution_pda(identity_hash: &[u8; 32]) -> (Pubkey, u8) {
+    Pubkey::find_program_address(
+        &[b"institutional_identity".as_ref(), identity_hash.as_ref()],
+        &PROGRAM_ID,
+    )
+}
+
+fn institution_signature_pda(inst: &Pubkey, action_hash: &[u8; 32]) -> (Pubkey, u8) {
+    Pubkey::find_program_address(
+        &[
+            b"institutional_signature".as_ref(),
+            inst.as_ref(),
+            action_hash.as_ref(),
+        ],
+        &PROGRAM_ID,
+    )
+}
+
+fn create_institution_ix(
+    inst: Pubkey,
+    authority: Pubkey,
+    name: &str,
+    identity_hash: [u8; 32],
+    required: u8,
+) -> Instruction {
+    let mut data = discriminator("global", "create_institutional_identity").to_vec();
+    data.extend_from_slice(&borsh_ser(&name.to_string()));
+    data.extend_from_slice(&identity_hash);
+    data.push(required);
+    Instruction {
+        program_id: PROGRAM_ID,
+        accounts: vec![
+            AccountMeta::new(inst, false),
+            AccountMeta::new(authority, true),
+            AccountMeta::new_readonly(system_program_id(), false),
+        ],
+        data,
+    }
+}
+
+fn member_ix(inst: Pubkey, authority: Pubkey, name: &str, member: Pubkey) -> Instruction {
+    let mut data = discriminator("global", name).to_vec();
+    data.extend_from_slice(&borsh_ser(&member));
+    Instruction {
+        program_id: PROGRAM_ID,
+        accounts: vec![
+            AccountMeta::new(inst, false),
+            AccountMeta::new(authority, true),
+            AccountMeta::new_readonly(system_program_id(), false),
+        ],
+        data,
+    }
+}
+
+fn set_threshold_ix(inst: Pubkey, authority: Pubkey, required: u8) -> Instruction {
+    let mut data = discriminator("global", "set_institutional_threshold").to_vec();
+    data.push(required);
+    Instruction {
+        program_id: PROGRAM_ID,
+        accounts: vec![
+            AccountMeta::new(inst, false),
+            AccountMeta::new(authority, true),
+            AccountMeta::new_readonly(system_program_id(), false),
+        ],
+        data,
+    }
+}
+
+fn institutional_sign_ix(
+    inst: Pubkey,
+    signature: Pubkey,
+    member: Pubkey,
+    action_hash: [u8; 32],
+) -> Instruction {
+    Instruction {
+        program_id: PROGRAM_ID,
+        accounts: vec![
+            AccountMeta::new_readonly(inst, false),
+            AccountMeta::new(signature, false),
+            AccountMeta::new(member, true),
+            AccountMeta::new_readonly(system_program_id(), false),
+        ],
+        data: {
+            let mut d = discriminator("global", "institutional_sign").to_vec();
+            d.extend_from_slice(&action_hash);
+            d
+        },
+    }
+}
+
+fn verify_institutional_ix(inst: Pubkey, signature: Pubkey, action_hash: [u8; 32]) -> Instruction {
+    Instruction {
+        program_id: PROGRAM_ID,
+        accounts: vec![
+            AccountMeta::new_readonly(inst, false),
+            AccountMeta::new_readonly(signature, false),
+        ],
+        data: {
+            let mut d = discriminator("global", "verify_institutional_signature").to_vec();
+            d.extend_from_slice(&action_hash);
+            d
+        },
+    }
+}
+
+async fn create_institution_ok(
+    ctx: &mut ProgramTestContext,
+    payer: &Keypair,
+    identity_hash: [u8; 32],
+) -> Pubkey {
+    let (inst, _) = institution_pda(&identity_hash);
+    process(
+        ctx,
+        payer,
+        create_institution_ix(inst, payer.pubkey(), "Ministry of Lands", identity_hash, 1),
+    )
+    .await
+    .expect("create_institutional_identity");
+    inst
+}
+
+#[tokio::test]
+async fn institutional_threshold_requires_multiple_members() {
+    let (mut ctx, payer) = setup().await;
+    let identity_hash = [201u8; 32];
+    let inst = create_institution_ok(&mut ctx, &payer, identity_hash).await;
+
+    let member2 = Keypair::new();
+    process(
+        &mut ctx,
+        &payer,
+        fund_ix(&payer.pubkey(), &member2.pubkey(), 10_000_000),
+    )
+    .await
+    .expect("fund member2");
+    process(
+        &mut ctx,
+        &payer,
+        member_ix(
+            inst,
+            payer.pubkey(),
+            "add_institutional_member",
+            member2.pubkey(),
+        ),
+    )
+    .await
+    .expect("add member");
+
+    // Threshold cannot exceed the member count.
+    let res = process(&mut ctx, &payer, set_threshold_ix(inst, payer.pubkey(), 3)).await;
+    assert_custom_error(res, 6036, "threshold above member count");
+
+    process(&mut ctx, &payer, set_threshold_ix(inst, payer.pubkey(), 2))
+        .await
+        .expect("set 2-of-2 threshold");
+
+    let state: InstitutionalIdentity = read_account(&ctx, inst).await;
+    assert_eq!(state.member_count, 2);
+    assert_eq!(state.required_signatures, 2);
+
+    // One signature is not enough.
+    let action = [31u8; 32];
+    let (sig, _) = institution_signature_pda(&inst, &action);
+    process(
+        &mut ctx,
+        &payer,
+        institutional_sign_ix(inst, sig, payer.pubkey(), action),
+    )
+    .await
+    .expect("first signature");
+    let res = process(&mut ctx, &payer, verify_institutional_ix(inst, sig, action)).await;
+    assert_custom_error(res, 6033, "threshold not met after one signature");
+
+    // Duplicate member signature is rejected.
+    let action2 = [32u8; 32];
+    let (sig2, _) = institution_signature_pda(&inst, &action2);
+    process(
+        &mut ctx,
+        &payer,
+        institutional_sign_ix(inst, sig2, payer.pubkey(), action2),
+    )
+    .await
+    .expect("first signature on action2");
+    let res = process(
+        &mut ctx,
+        &payer,
+        institutional_sign_ix(inst, sig2, payer.pubkey(), action2),
+    )
+    .await;
+    assert_custom_error(res, 6034, "duplicate signature rejected");
+
+    // Second distinct member reaches the threshold.
+    let (sig3, _) = institution_signature_pda(&inst, &action);
+    process_with(
+        &mut ctx,
+        &payer,
+        &[&member2],
+        institutional_sign_ix(inst, sig3, member2.pubkey(), action),
+    )
+    .await
+    .expect("second signature");
+    let record: InstitutionalSignature = read_account(&ctx, sig).await;
+    assert_eq!(record.institutional_identity, inst);
+    assert_eq!(record.action_hash, action);
+    assert_eq!(record.signer_count, 2);
+    process(&mut ctx, &payer, verify_institutional_ix(inst, sig, action))
+        .await
+        .expect("threshold met");
+}
+
+#[tokio::test]
+async fn institutional_threshold_rejects_non_authority_and_zero() {
+    let (mut ctx, payer) = setup().await;
+    let identity_hash = [202u8; 32];
+    let inst = create_institution_ok(&mut ctx, &payer, identity_hash).await;
+
+    let outsider = Keypair::new();
+    process(
+        &mut ctx,
+        &payer,
+        fund_ix(&payer.pubkey(), &outsider.pubkey(), 10_000_000),
+    )
+    .await
+    .expect("fund outsider");
+    let res = process_with(
+        &mut ctx,
+        &payer,
+        &[&outsider],
+        set_threshold_ix(inst, outsider.pubkey(), 1),
+    )
+    .await;
+    assert_custom_error(res, 6032, "non-authority cannot set threshold");
+
+    let member2 = Keypair::new();
+    process(
+        &mut ctx,
+        &payer,
+        member_ix(
+            inst,
+            payer.pubkey(),
+            "add_institutional_member",
+            member2.pubkey(),
+        ),
+    )
+    .await
+    .expect("add member");
+    let res = process(&mut ctx, &payer, set_threshold_ix(inst, payer.pubkey(), 0)).await;
+    assert_custom_error(res, 6036, "zero threshold rejected");
+}
+
+#[tokio::test]
+async fn institutional_sign_rejects_non_member() {
+    let (mut ctx, payer) = setup().await;
+    let identity_hash = [203u8; 32];
+    let inst = create_institution_ok(&mut ctx, &payer, identity_hash).await;
+
+    let outsider = Keypair::new();
+    process(
+        &mut ctx,
+        &payer,
+        fund_ix(&payer.pubkey(), &outsider.pubkey(), 10_000_000),
+    )
+    .await
+    .expect("fund outsider");
+    let action = [41u8; 32];
+    let (sig, _) = institution_signature_pda(&inst, &action);
+    let res = process_with(
+        &mut ctx,
+        &payer,
+        &[&outsider],
+        institutional_sign_ix(inst, sig, outsider.pubkey(), action),
+    )
+    .await;
+    assert_custom_error(res, 6031, "non-member signature rejected");
 }

@@ -30,6 +30,9 @@ use terra_crypto::{
     pq_keyset_root,
 };
 
+use terra_crypto::SignatureScheme as _;
+use terra_crypto::suites::MlDsa87Verifier;
+
 pub const ROOT_DOMAIN: &[u8] = b"terra.pq.root.v1\0";
 pub const ROOT_CONTEXT: &[u8] = b"terra-pq-root-v1";
 pub const MAX_CHECKPOINT_AGE_SECS: i64 = 7 * 24 * 3600;
@@ -49,6 +52,10 @@ pub struct RootCheckpointSubmission {
     pub issued_at: i64,
     /// Hex-encoded SLH-DSA-SHA2-256S signature (59,584 hex chars).
     pub signature: String,
+    /// Hex-encoded ML-DSA-87 signature over the same message (Option B).
+    /// Required when `API_ROOT_ML_DSA_AUTHORITY_PUBKEY` is configured.
+    #[serde(default)]
+    pub ml_dsa_signature: Option<String>,
 }
 
 /// Build the exact bytes that the root key signs.
@@ -87,13 +94,34 @@ fn parse_root(root_hex: &str) -> Result<[u8; 32], AppError> {
     Ok(root)
 }
 
-/// Verify a checkpoint with the configured SLH-DSA authority key and return
-/// `(message, message_digest, public_key_hex)`.
+/// Result of verifying a root-of-trust checkpoint.
+pub struct VerifiedRootCheckpoint {
+    /// Canonical bytes that were signed (kept for callers that need to
+    /// re-verify or publish the pre-image).
+    #[allow(dead_code)]
+    pub message: Vec<u8>,
+    pub digest: String,
+    /// SLH-DSA-SHA2-256s public key (hex).
+    pub slh_dsa_public_key: String,
+    /// ML-DSA-87 public key (hex) when the dual-signature path is active.
+    pub ml_dsa_public_key: Option<String>,
+    /// True only when both Option B signatures verified.
+    pub dual_signed: bool,
+}
+
+/// Verify a checkpoint with the configured root authorities.
+///
+/// ADR-030 §8: the root of trust requires **both** ML-DSA-87 and
+/// SLH-DSA-SHA2-256s. When an ML-DSA-87 authority is configured, a checkpoint
+/// without a valid ML-DSA-87 signature is rejected; when it is not configured,
+/// the legacy single-SLH-DSA path is accepted and flagged `dual_signed=false`
+/// (founder ceremony still pending — see docs/book-of-intents/PHASE3_FOUNDER_CEREMONY_SCHEDULE.md).
 pub fn verify_checkpoint(
     authority_pubkey: Option<&Vec<u8>>,
+    ml_dsa_authority_pubkey: Option<&Vec<u8>>,
     submission: &RootCheckpointSubmission,
     now: DateTime<Utc>,
-) -> Result<(Vec<u8>, String, String), AppError> {
+) -> Result<VerifiedRootCheckpoint, AppError> {
     let pubkey = authority_pubkey.ok_or_else(|| {
         AppError::unauthorized("SLH-DSA root-of-trust authority is not configured")
     })?;
@@ -126,8 +154,41 @@ pub fn verify_checkpoint(
         .verify_with_context(pubkey, &message, ROOT_CONTEXT, &signature)
         .map_err(|err| AppError::unauthorized(format!("invalid SLH-DSA checkpoint: {err}")))?;
 
+    // Option B: the same checkpoint message must also verify under ML-DSA-87.
+    let (ml_dsa_public_key, dual_signed) = match ml_dsa_authority_pubkey {
+        Some(ml_pubkey) => {
+            let ml_signature_hex = submission.ml_dsa_signature.as_deref().ok_or_else(|| {
+                AppError::unauthorized(
+                    "dual root signatures are required: ML-DSA-87 signature missing",
+                )
+            })?;
+            let ml_signature = hex::decode(ml_signature_hex.trim())
+                .map_err(|_| AppError::bad_request("ml_dsa_signature must be hex"))?;
+            MlDsa87Verifier
+                .verify(ml_pubkey, &message, &ml_signature)
+                .map_err(|err| {
+                    AppError::unauthorized(format!("invalid ML-DSA-87 checkpoint: {err}"))
+                })?;
+            (Some(hex::encode(ml_pubkey)), true)
+        }
+        None => {
+            if submission.ml_dsa_signature.is_some() {
+                return Err(AppError::bad_request(
+                    "ML-DSA-87 root authority is not configured; refusing an unverifiable signature",
+                ));
+            }
+            (None, false)
+        }
+    };
+
     let digest = hex::encode(Sha256::digest(&message));
-    Ok((message, digest, hex::encode(pubkey)))
+    Ok(VerifiedRootCheckpoint {
+        message,
+        digest,
+        slh_dsa_public_key: hex::encode(pubkey),
+        ml_dsa_public_key,
+        dual_signed,
+    })
 }
 
 #[derive(Debug, Serialize, sqlx::FromRow)]
@@ -139,7 +200,11 @@ pub struct CheckpointRow {
     pub payload: serde_json::Value,
     pub message_digest: String,
     pub public_key: String,
+    /// ML-DSA-87 public key when the checkpoint was dual-signed.
+    pub ml_dsa_public_key: Option<String>,
     pub algorithm: String,
+    /// True when both SLH-DSA and ML-DSA-87 signatures verified.
+    pub dual_signed: bool,
     pub issued_at: DateTime<Utc>,
     pub created_at: DateTime<Utc>,
 }
@@ -152,9 +217,12 @@ pub struct CheckpointSummary {
     pub authorizes: String,
     pub message_digest: String,
     pub algorithm: String,
+    /// True when both SLH-DSA and ML-DSA-87 signatures verified (ADR-030 §8).
+    pub dual_signed: bool,
     pub issued_at: DateTime<Utc>,
     pub created_at: DateTime<Utc>,
     pub signature_bytes: i32,
+    pub ml_dsa_signature_bytes: Option<i32>,
 }
 
 /// Verify and persist a checkpoint. Re-submitting the same signed message is
@@ -162,22 +230,28 @@ pub struct CheckpointSummary {
 pub async fn submit_checkpoint(
     pool: &PgPool,
     authority_pubkey: Option<&Vec<u8>>,
+    ml_dsa_authority_pubkey: Option<&Vec<u8>>,
     submission: &RootCheckpointSubmission,
 ) -> Result<CheckpointSummary, AppError> {
     let now = Utc::now();
-    let (_, digest, public_key) = verify_checkpoint(authority_pubkey, submission, now)?;
+    let verified = verify_checkpoint(authority_pubkey, ml_dsa_authority_pubkey, submission, now)?;
+    let digest = verified.digest;
     let issued = DateTime::<Utc>::from_timestamp(submission.issued_at, 0)
         .ok_or_else(|| AppError::bad_request("issued_at is not a valid unix timestamp"))?;
 
     let row = sqlx::query_as::<_, CheckpointSummary>(
         "INSERT INTO pq_root_checkpoints \
              (keyset_root, keyset_epoch, authorizes, payload, message_digest, \
-              signature, public_key, algorithm, issued_at) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, 'SLH-DSA-SHA2-256s', $8) \
+              signature, public_key, ml_dsa_signature, ml_dsa_public_key, \
+              dual_signed, algorithm, issued_at) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, \
+                 'SLH-DSA-SHA2-256s + ML-DSA-87 Option B', $11) \
          ON CONFLICT (message_digest) DO UPDATE SET message_digest = EXCLUDED.message_digest \
          RETURNING id, keyset_root, keyset_epoch, authorizes, message_digest, \
-                   algorithm, issued_at, created_at, \
-                   (length(signature) / 2)::int AS signature_bytes",
+                   algorithm, dual_signed, issued_at, created_at, \
+                   (length(signature) / 2)::int AS signature_bytes, \
+                   CASE WHEN ml_dsa_signature IS NULL THEN NULL \
+                        ELSE (length(ml_dsa_signature) / 2)::int END AS ml_dsa_signature_bytes",
     )
     .bind(submission.keyset_root.trim().to_ascii_lowercase())
     .bind(submission.keyset_epoch as i64)
@@ -185,7 +259,15 @@ pub async fn submit_checkpoint(
     .bind(&submission.payload)
     .bind(&digest)
     .bind(submission.signature.trim().to_ascii_lowercase())
-    .bind(&public_key)
+    .bind(&verified.slh_dsa_public_key)
+    .bind(
+        submission
+            .ml_dsa_signature
+            .as_ref()
+            .map(|sig| sig.trim().to_ascii_lowercase()),
+    )
+    .bind(&verified.ml_dsa_public_key)
+    .bind(verified.dual_signed)
     .bind(issued)
     .fetch_one(pool)
     .await?;
@@ -198,8 +280,10 @@ pub async fn list_checkpoints(
 ) -> Result<Vec<CheckpointSummary>, AppError> {
     let rows = sqlx::query_as::<_, CheckpointSummary>(
         "SELECT id, keyset_root, keyset_epoch, authorizes, message_digest, \
-                algorithm, issued_at, created_at, \
-                (length(signature) / 2)::int AS signature_bytes \
+                algorithm, dual_signed, issued_at, created_at, \
+                (length(signature) / 2)::int AS signature_bytes, \
+                CASE WHEN ml_dsa_signature IS NULL THEN NULL \
+                     ELSE (length(ml_dsa_signature) / 2)::int END AS ml_dsa_signature_bytes \
          FROM pq_root_checkpoints \
          ORDER BY keyset_epoch DESC, created_at DESC LIMIT $1",
     )
@@ -212,8 +296,10 @@ pub async fn list_checkpoints(
 pub async fn latest_checkpoint(pool: &PgPool) -> Result<Option<CheckpointSummary>, AppError> {
     let row = sqlx::query_as::<_, CheckpointSummary>(
         "SELECT id, keyset_root, keyset_epoch, authorizes, message_digest, \
-                algorithm, issued_at, created_at, \
-                (length(signature) / 2)::int AS signature_bytes \
+                algorithm, dual_signed, issued_at, created_at, \
+                (length(signature) / 2)::int AS signature_bytes, \
+                CASE WHEN ml_dsa_signature IS NULL THEN NULL \
+                     ELSE (length(ml_dsa_signature) / 2)::int END AS ml_dsa_signature_bytes \
          FROM pq_root_checkpoints \
          ORDER BY keyset_epoch DESC, created_at DESC LIMIT 1",
     )
@@ -225,7 +311,8 @@ pub async fn latest_checkpoint(pool: &PgPool) -> Result<Option<CheckpointSummary
 pub async fn get_checkpoint(pool: &PgPool, id: i64) -> Result<Option<CheckpointRow>, AppError> {
     let row = sqlx::query_as::<_, CheckpointRow>(
         "SELECT id, keyset_root, keyset_epoch, authorizes, payload, \
-                message_digest, public_key, algorithm, issued_at, created_at \
+                message_digest, public_key, ml_dsa_public_key, algorithm, \
+                dual_signed, issued_at, created_at \
          FROM pq_root_checkpoints WHERE id = $1",
     )
     .bind(id)
@@ -325,6 +412,7 @@ mod tests {
             payload,
             issued_at,
             signature: hex::encode(signature.to_bytes()),
+            ml_dsa_signature: None,
         }
     }
 
@@ -361,12 +449,45 @@ mod tests {
             &key,
         );
 
-        let (_, digest, _) =
-            verify_checkpoint(Some(&pubkey), &submission, now).expect("valid checkpoint");
-        assert_eq!(digest.len(), 64);
+        let ok =
+            verify_checkpoint(Some(&pubkey), None, &submission, now).expect("valid checkpoint");
+        assert_eq!(ok.digest.len(), 64);
+        assert!(!ok.dual_signed, "legacy single-signature stays readable");
 
+        // Option B: the same message must also verify under ML-DSA-87.
+        let message = checkpoint_message(
+            &[9u8; 32],
+            1,
+            "privacy_state_epoch",
+            &serde_json::json!({"privacy": "RESTRICTED", "epoch": 1}),
+        )
+        .unwrap();
+        let (ml_pubkey, ml_signature) =
+            terra_crypto::suites::ml_dsa_87_sign_from_seed(&[77u8; 32], &message)
+                .expect("ML-DSA-87 sign");
+        submission.ml_dsa_signature = Some(hex::encode(&ml_signature));
+
+        let dual = verify_checkpoint(Some(&pubkey), Some(&ml_pubkey), &submission, now)
+            .expect("dual-signed checkpoint");
+        assert!(dual.dual_signed);
+        assert_eq!(dual.digest, ok.digest);
+        assert_eq!(
+            dual.ml_dsa_public_key.as_deref(),
+            Some(hex::encode(&ml_pubkey).as_str())
+        );
+
+        // A dual authority requires an ML-DSA-87 signature.
+        let mut missing = submission.clone();
+        missing.ml_dsa_signature = None;
+        assert!(verify_checkpoint(Some(&pubkey), Some(&ml_pubkey), &missing, now).is_err());
+
+        // An ML-DSA-87 signature is rejected when no authority is configured,
+        // so it can never be mistaken for a verified second signature.
+        assert!(verify_checkpoint(Some(&pubkey), None, &submission, now).is_err());
+
+        // Tampering with the payload breaks both signatures.
         submission.payload = serde_json::json!({"privacy": "PUBLIC", "epoch": 1});
-        assert!(verify_checkpoint(Some(&pubkey), &submission, now).is_err());
+        assert!(verify_checkpoint(Some(&pubkey), Some(&ml_pubkey), &submission, now).is_err());
     }
 
     #[test]
@@ -379,9 +500,10 @@ mod tests {
             payload: serde_json::json!({}),
             issued_at,
             signature: hex::encode([0u8; 29792]),
+            ml_dsa_signature: None,
         };
         // No configured authority key: reject before touching the signature.
-        assert!(verify_checkpoint(None, &dummy(now.timestamp()), now).is_err());
+        assert!(verify_checkpoint(None, None, &dummy(now.timestamp()), now).is_err());
 
         // Freshness is checked before signature verification, so a dummy
         // 29,792-byte signature is enough to exercise the stale path without
@@ -390,11 +512,67 @@ mod tests {
         assert!(
             verify_checkpoint(
                 Some(&pubkey),
+                None,
                 &dummy(now.timestamp() - MAX_CHECKPOINT_AGE_SECS - 1),
                 now
             )
             .is_err()
         );
+    }
+
+    #[tokio::test]
+    async fn stores_dual_signed_checkpoint_and_reports_it() {
+        let Ok(database_url) = std::env::var("DATABASE_URL") else {
+            eprintln!("skipping DB-backed dual-signature checkpoint test: DATABASE_URL is not set");
+            return;
+        };
+        let pool = PgPool::connect(&database_url)
+            .await
+            .expect("connect test database");
+        let key = slh_dsa::SigningKey::<slh_dsa::Sha2_256s>::new(&mut rand::rng());
+        let slh_pubkey = key.verifying_key().to_bytes().to_vec();
+        let mut root = [0u8; 32];
+        rand::fill(&mut root);
+        let payload = serde_json::json!({"privacy": "RESTRICTED", "epoch": 2});
+        let mut submission = submission_for(
+            root,
+            2,
+            "privacy_state_epoch",
+            payload.clone(),
+            Utc::now().timestamp(),
+            &key,
+        );
+        let message = checkpoint_message(&root, 2, "privacy_state_epoch", &payload).unwrap();
+        let (ml_pubkey, ml_signature) =
+            terra_crypto::suites::ml_dsa_87_sign_from_seed(&[78u8; 32], &message)
+                .expect("ML-DSA-87 sign");
+        submission.ml_dsa_signature = Some(hex::encode(&ml_signature));
+
+        let summary = submit_checkpoint(&pool, Some(&slh_pubkey), Some(&ml_pubkey), &submission)
+            .await
+            .expect("store dual-signed checkpoint");
+        assert!(summary.dual_signed);
+        assert_eq!(
+            summary.ml_dsa_signature_bytes,
+            Some(ml_signature.len() as i32),
+            "the ML-DSA-87 signature is stored alongside the SLH-DSA one"
+        );
+
+        let stored = get_checkpoint(&pool, summary.id)
+            .await
+            .expect("read checkpoint")
+            .expect("checkpoint exists");
+        assert!(stored.dual_signed);
+        assert_eq!(
+            stored.ml_dsa_public_key.as_deref(),
+            Some(hex::encode(&ml_pubkey).as_str())
+        );
+
+        sqlx::query("DELETE FROM pq_root_checkpoints WHERE id = $1")
+            .bind(summary.id)
+            .execute(&pool)
+            .await
+            .expect("clean up checkpoint");
     }
 
     #[test]

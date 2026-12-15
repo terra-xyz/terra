@@ -1023,7 +1023,7 @@ mod tests {
         .bind("Provider A")
         .bind("https://storage-a.example.com")
         .bind(serde_json::json!({}))
-        .bind(&Vec::<String>::new())
+        .bind(Vec::<String>::new())
         .fetch_one(&pool)
         .await
         .expect("insert provider A");
@@ -1038,7 +1038,7 @@ mod tests {
         .bind("Provider B")
         .bind("https://ipfs-b.example.com")
         .bind(serde_json::json!({}))
-        .bind(&Vec::<String>::new())
+        .bind(Vec::<String>::new())
         .fetch_one(&pool)
         .await
         .expect("insert provider B");
@@ -1093,6 +1093,7 @@ mod tests {
             )))),
             api_pq_authority: None,
             api_slh_dsa_authority: None,
+            api_root_ml_dsa_authority: None,
             vrf_oracle_pubkey: None,
             storage: Arc::new(StorageBackend::Local {
                 root: dir.path().to_path_buf(),
@@ -1180,7 +1181,7 @@ mod tests {
         .bind("Reliability Provider")
         .bind("https://storage.example.com")
         .bind(serde_json::json!({}))
-        .bind(&Vec::<String>::new())
+        .bind(Vec::<String>::new())
         .fetch_one(&pool)
         .await
         .expect("insert provider");
@@ -1224,6 +1225,7 @@ mod tests {
             )))),
             api_pq_authority: None,
             api_slh_dsa_authority: None,
+            api_root_ml_dsa_authority: None,
             vrf_oracle_pubkey: Some(oracle_verifying_key),
             storage: Arc::new(StorageBackend::Local {
                 root: dir.path().to_path_buf(),
@@ -1321,6 +1323,7 @@ mod tests {
             api_authority: ApiAuthority(None),
             api_pq_authority: None,
             api_slh_dsa_authority: None,
+            api_root_ml_dsa_authority: None,
             vrf_oracle_pubkey: Some(VerifyingKey::from(&SigningKey::from_bytes(&[42u8; 32]))),
             storage: Arc::new(StorageBackend::Local {
                 root: dir.path().to_path_buf(),
@@ -1410,6 +1413,7 @@ mod tests {
             api_authority: ApiAuthority(None),
             api_pq_authority: None,
             api_slh_dsa_authority: None,
+            api_root_ml_dsa_authority: None,
             vrf_oracle_pubkey: None,
             storage: Arc::new(StorageBackend::Local {
                 root: dir.path().to_path_buf(),
@@ -1447,6 +1451,7 @@ mod tests {
             api_authority: ApiAuthority(None),
             api_pq_authority: None,
             api_slh_dsa_authority: None,
+            api_root_ml_dsa_authority: None,
             vrf_oracle_pubkey: None,
             storage: Arc::new(StorageBackend::Local {
                 root: dir.path().to_path_buf(),

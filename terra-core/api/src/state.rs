@@ -21,6 +21,8 @@ pub struct AppState {
     /// operations (epoch checkpoints, keyset commitments). This is the
     /// irreversible hash-based anchor; ML-DSA-65 handles day-to-day PQ ops.
     pub api_slh_dsa_authority: Option<Vec<u8>>,
+    /// ML-DSA-87 root authority for Option B dual-signed checkpoints.
+    pub api_root_ml_dsa_authority: Option<Vec<u8>>,
     /// Ed25519 public key of the Switchboard/Pyth VRF oracle authority.
     /// When set, `prove_replica` verifies that the submitted proof is a valid
     /// signature from this authority; when absent, the legacy SHA-256 comparison

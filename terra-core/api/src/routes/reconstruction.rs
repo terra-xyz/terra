@@ -1213,7 +1213,7 @@ mod tests {
         assert!(hex32_to_pubkey("abcd").is_none());
         assert!(hex32_to_pubkey(&"zz".repeat(32)).is_none());
         let pk = hex32_to_pubkey(&"11".repeat(32)).expect("valid hex32");
-        assert_eq!(pk.to_string().len() >= 32, true);
+        assert!(pk.to_string().len() >= 32);
     }
 
     #[test]

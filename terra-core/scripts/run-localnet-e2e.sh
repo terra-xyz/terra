@@ -133,7 +133,11 @@ account_exists "$REGISTRY_ID" || fail "terra_registry not deployed at $REGISTRY_
 account_exists "$IDENTITY_ID" || fail "terra_identity not deployed at $IDENTITY_ID"
 
 echo "==> Running lifecycle smoke (tests/localnet_e2e.ts)"
+# The smoke generates its own payer unless TERRA_DEPLOY_KEYPAIR is set, but
+# Surfpool only funds the runbook signer — hand the same keypair to the test
+# so Payer→validator transfers have a balance to draw on.
 if ! TERRA_RPC_URL="$RPC_URL" \
+  TERRA_DEPLOY_KEYPAIR="$PAYER_KEYPAIR" \
   ./node_modules/.bin/ts-mocha -p tsconfig.json tests/localnet_e2e.ts; then
   fail "localnet lifecycle smoke failed"
 fi

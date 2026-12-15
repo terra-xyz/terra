@@ -95,221 +95,59 @@ pub mod terra_identity_program {
         identity_hash: [u8; 32],
         required_signatures: u8,
     ) -> Result<()> {
-        require!(!name.is_empty(), IdentityError::NotAuthorized);
-        require!(
-            !identity_hash.iter().all(|b| *b == 0),
-            IdentityError::EmptyIdentityHash
-        );
-        require!(
-            required_signatures >= 1,
-            IdentityError::InvalidInstitutionalThreshold
-        );
-        require!(
-            required_signatures <= 1,
-            IdentityError::InvalidInstitutionalThreshold
-        );
-
-        let now = Clock::get()?.unix_timestamp;
-        let inst = &mut ctx.accounts.institutional_identity;
-        inst.name = name;
-        inst.identity_hash = identity_hash;
-        inst.authority_wallet = ctx.accounts.authority.key();
-        inst.members = [Pubkey::default(); MAX_VALIDATORS];
-        inst.members[0] = ctx.accounts.authority.key();
-        inst.member_count = 1;
-        inst.required_signatures = required_signatures;
-        inst.status = 0; // ACTIVE
-        inst.created_at = now;
-        inst.updated_at = now;
-
-        emit!(InstitutionalIdentityCreated {
-            institutional_identity: inst.key(),
-            name: inst.name.clone(),
-            authority_wallet: inst.authority_wallet,
-            required_signatures: inst.required_signatures,
-        });
-        Ok(())
+        instructions::institutional_signing::create_institutional_identity(
+            ctx,
+            name,
+            identity_hash,
+            required_signatures,
+        )
     }
 
     pub fn add_institutional_member(
         ctx: Context<AddInstitutionalMember>,
         member: Pubkey,
     ) -> Result<()> {
-        require!(member != Pubkey::default(), IdentityError::NotAuthorized);
-        let inst = &ctx.accounts.institutional_identity;
-        require!(inst.status == 0, IdentityError::InstitutionalNotActive);
-        require!(
-            ctx.accounts.authority.key() == inst.authority_wallet,
-            IdentityError::NotInstitutionalAuthority
-        );
-
-        for i in 0..inst.member_count as usize {
-            if inst.members[i] == member {
-                return Err(error!(IdentityError::AlreadySigned));
-            }
-        }
-        require!(
-            inst.member_count < MAX_VALIDATORS as u8,
-            IdentityError::TooManyMembers
-        );
-
-        let inst = &mut ctx.accounts.institutional_identity;
-        let idx = inst.member_count as usize;
-        inst.members[idx] = member;
-        inst.member_count += 1;
-        inst.updated_at = Clock::get()?.unix_timestamp;
-
-        if inst.required_signatures > inst.member_count {
-            inst.required_signatures = inst.member_count;
-        }
-
-        emit!(InstitutionalMemberAdded {
-            institutional_identity: inst.key(),
-            member_wallet: member,
-            added_by: ctx.accounts.authority.key(),
-        });
-        Ok(())
+        instructions::institutional_signing::add_institutional_member(ctx, member)
     }
 
     pub fn remove_institutional_member(
         ctx: Context<RemoveInstitutionalMember>,
         member: Pubkey,
     ) -> Result<()> {
-        let inst = &ctx.accounts.institutional_identity;
-        require!(
-            ctx.accounts.authority.key() == inst.authority_wallet,
-            IdentityError::NotInstitutionalAuthority
-        );
-        require!(inst.member_count > 1, IdentityError::NotAuthorized);
+        instructions::institutional_signing::remove_institutional_member(ctx, member)
+    }
 
-        let mut found = false;
-        let mut found_idx = 0;
-        for i in 0..inst.member_count as usize {
-            if inst.members[i] == member {
-                found = true;
-                found_idx = i;
-                break;
-            }
-        }
-        require!(found, IdentityError::NotInstitutionalMember);
-
-        let member_count = inst.member_count as usize;
-
-        let inst = &mut ctx.accounts.institutional_identity;
-        for i in found_idx..member_count - 1 {
-            inst.members[i] = inst.members[i + 1];
-        }
-        inst.members[member_count - 1] = Pubkey::default();
-        inst.member_count -= 1;
-        inst.updated_at = Clock::get()?.unix_timestamp;
-
-        if inst.required_signatures > inst.member_count {
-            inst.required_signatures = inst.member_count;
-        }
-
-        emit!(InstitutionalMemberRemoved {
-            institutional_identity: inst.key(),
-            member_wallet: member,
-            removed_by: ctx.accounts.authority.key(),
-        });
-        Ok(())
+    /// Authority-only: change how many distinct member signatures an
+    /// institutional action needs. Bounded by the current member count.
+    pub fn set_institutional_threshold(
+        ctx: Context<SetInstitutionalThreshold>,
+        required_signatures: u8,
+    ) -> Result<()> {
+        instructions::institutional_signing::set_institutional_threshold(ctx, required_signatures)
     }
 
     pub fn institutional_sign(
         ctx: Context<InstitutionalSign>,
         action_hash: [u8; 32],
     ) -> Result<()> {
-        require!(
-            !action_hash.iter().all(|b| *b == 0),
-            IdentityError::EmptyIdentityHash
-        );
-        let inst = &ctx.accounts.institutional_identity;
-        require!(inst.status == 0, IdentityError::InstitutionalNotActive);
-
-        let signer = ctx.accounts.member.key();
-        let mut is_member = false;
-        for i in 0..inst.member_count as usize {
-            if inst.members[i] == signer {
-                is_member = true;
-                break;
-            }
-        }
-        require!(is_member, IdentityError::NotInstitutionalMember);
-
-        let sig = &mut ctx.accounts.institutional_signature;
-
-        for i in 0..sig.signer_count as usize {
-            if sig.signer_wallets[i] == signer {
-                return Err(error!(IdentityError::AlreadySigned));
-            }
-        }
-        require!(
-            sig.signer_count < MAX_VALIDATORS as u8,
-            IdentityError::TooManyMembers
-        );
-
-        let idx = sig.signer_count as usize;
-        sig.signer_wallets[idx] = signer;
-        sig.signer_count += 1;
-        sig.signed_at = Clock::get()?.unix_timestamp;
-
-        emit!(InstitutionalSigned {
-            institutional_identity: inst.key(),
-            member_wallet: signer,
-            action_hash,
-            signatures_count: sig.signer_count,
-            required: inst.required_signatures,
-        });
-        Ok(())
+        instructions::institutional_signing::institutional_sign(ctx, action_hash)
     }
 
     pub fn suspend_institutional_identity(
         ctx: Context<SuspendInstitutionalIdentity>,
     ) -> Result<()> {
-        let inst = &mut ctx.accounts.institutional_identity;
-        require!(
-            ctx.accounts.authority.key() == inst.authority_wallet,
-            IdentityError::NotInstitutionalAuthority
-        );
-        require!(inst.status == 0, IdentityError::InstitutionalNotActive);
-        inst.status = 1; // SUSPENDED
-        inst.updated_at = Clock::get()?.unix_timestamp;
-
-        emit!(InstitutionalIdentitySuspended {
-            institutional_identity: inst.key(),
-            suspended_by: ctx.accounts.authority.key(),
-        });
-        Ok(())
+        instructions::institutional_signing::suspend_institutional_identity(ctx)
     }
 
     pub fn revoke_institutional_identity(ctx: Context<RevokeInstitutionalIdentity>) -> Result<()> {
-        let inst = &mut ctx.accounts.institutional_identity;
-        require!(
-            ctx.accounts.authority.key() == inst.authority_wallet,
-            IdentityError::NotInstitutionalAuthority
-        );
-        inst.status = 2; // REVOKED
-        inst.updated_at = Clock::get()?.unix_timestamp;
-
-        emit!(InstitutionalIdentityRevoked {
-            institutional_identity: inst.key(),
-            revoked_by: ctx.accounts.authority.key(),
-        });
-        Ok(())
+        instructions::institutional_signing::revoke_institutional_identity(ctx)
     }
 
     pub fn verify_institutional_signature(
         ctx: Context<VerifyInstitutionalSignature>,
-        _action_hash: [u8; 32],
+        action_hash: [u8; 32],
     ) -> Result<()> {
-        let inst = &ctx.accounts.institutional_identity;
-        require!(inst.status == 0, IdentityError::InstitutionalNotActive);
-        let sig = &ctx.accounts.institutional_signature;
-        require!(
-            sig.signer_count >= inst.required_signatures,
-            IdentityError::InsufficientInstitutionalSignatures
-        );
-        Ok(())
+        instructions::institutional_signing::verify_institutional_signature(ctx, action_hash)
     }
 
     pub fn request_pq_rotation(
@@ -504,7 +342,10 @@ pub struct CreateInstitutionalIdentity<'info> {
 pub struct AddInstitutionalMember<'info> {
     #[account(
         mut,
-        seeds = [b"institutional_identity".as_ref(), institutional_identity.key().as_ref()],
+        seeds = [
+            b"institutional_identity".as_ref(),
+            institutional_identity.identity_hash.as_ref(),
+        ],
         bump
     )]
     pub institutional_identity: Account<'info, state::InstitutionalIdentity>,
@@ -516,7 +357,25 @@ pub struct AddInstitutionalMember<'info> {
 pub struct RemoveInstitutionalMember<'info> {
     #[account(
         mut,
-        seeds = [b"institutional_identity".as_ref(), institutional_identity.key().as_ref()],
+        seeds = [
+            b"institutional_identity".as_ref(),
+            institutional_identity.identity_hash.as_ref(),
+        ],
+        bump
+    )]
+    pub institutional_identity: Account<'info, state::InstitutionalIdentity>,
+    pub authority: Signer<'info>,
+    pub system_program: Program<'info, System>,
+}
+
+#[derive(Accounts)]
+pub struct SetInstitutionalThreshold<'info> {
+    #[account(
+        mut,
+        seeds = [
+            b"institutional_identity".as_ref(),
+            institutional_identity.identity_hash.as_ref(),
+        ],
         bump
     )]
     pub institutional_identity: Account<'info, state::InstitutionalIdentity>,
@@ -528,12 +387,17 @@ pub struct RemoveInstitutionalMember<'info> {
 #[instruction(action_hash: [u8; 32])]
 pub struct InstitutionalSign<'info> {
     #[account(
-        seeds = [b"institutional_identity".as_ref(), institutional_identity.key().as_ref()],
+        seeds = [
+            b"institutional_identity".as_ref(),
+            institutional_identity.identity_hash.as_ref(),
+        ],
         bump
     )]
     pub institutional_identity: Account<'info, state::InstitutionalIdentity>,
+    // The signature record is shared by all members signing the same action,
+    // so the first signature creates it and later members accumulate into it.
     #[account(
-        init,
+        init_if_needed,
         payer = member,
         space = 8 + state::InstitutionalSignature::INIT_SPACE,
         seeds = [
@@ -553,7 +417,10 @@ pub struct InstitutionalSign<'info> {
 pub struct SuspendInstitutionalIdentity<'info> {
     #[account(
         mut,
-        seeds = [b"institutional_identity".as_ref(), institutional_identity.key().as_ref()],
+        seeds = [
+            b"institutional_identity".as_ref(),
+            institutional_identity.identity_hash.as_ref(),
+        ],
         bump
     )]
     pub institutional_identity: Account<'info, state::InstitutionalIdentity>,
@@ -564,7 +431,10 @@ pub struct SuspendInstitutionalIdentity<'info> {
 pub struct RevokeInstitutionalIdentity<'info> {
     #[account(
         mut,
-        seeds = [b"institutional_identity".as_ref(), institutional_identity.key().as_ref()],
+        seeds = [
+            b"institutional_identity".as_ref(),
+            institutional_identity.identity_hash.as_ref(),
+        ],
         bump
     )]
     pub institutional_identity: Account<'info, state::InstitutionalIdentity>,
@@ -575,7 +445,10 @@ pub struct RevokeInstitutionalIdentity<'info> {
 #[instruction(action_hash: [u8; 32])]
 pub struct VerifyInstitutionalSignature<'info> {
     #[account(
-        seeds = [b"institutional_identity".as_ref(), institutional_identity.key().as_ref()],
+        seeds = [
+            b"institutional_identity".as_ref(),
+            institutional_identity.identity_hash.as_ref(),
+        ],
         bump
     )]
     pub institutional_identity: Account<'info, state::InstitutionalIdentity>,

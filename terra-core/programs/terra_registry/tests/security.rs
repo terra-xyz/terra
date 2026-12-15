@@ -67,10 +67,12 @@ fn review_assignment_pda(case: &Pubkey, reviewer: &Pubkey) -> (Pubkey, u8) {
     )
 }
 
+#[allow(dead_code)]
 fn security_decision_pda(request: &Pubkey) -> (Pubkey, u8) {
     Pubkey::find_program_address(&[b"decision", request.as_ref()], &PROGRAM_ID)
 }
 
+#[allow(dead_code)]
 fn appeal_pda(decision: &Pubkey, appellant: &Pubkey, nonce: u16) -> (Pubkey, u8) {
     Pubkey::find_program_address(
         &[
@@ -114,6 +116,7 @@ fn borsh_ser<T: borsh::BorshSerialize>(v: &T) -> Vec<u8> {
     out
 }
 
+#[allow(dead_code)]
 fn build_ix(program_id: &Pubkey, accounts: Vec<AccountMeta>, data: Vec<u8>) -> Instruction {
     Instruction {
         program_id: *program_id,
@@ -167,6 +170,7 @@ async fn send_tx(
     ctx.banks_client.process_transaction(tx).await.map(|_| ())
 }
 
+#[allow(dead_code)]
 async fn process(
     ctx: &mut ProgramTestContext,
     payer: &Keypair,

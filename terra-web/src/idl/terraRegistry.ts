@@ -8179,6 +8179,10 @@ export const terraRegistry = {
         {
           "name": "new_threshold",
           "type": "u8"
+        },
+        {
+          "name": "new_algorithm_id",
+          "type": "u8"
         }
       ]
     },
@@ -9596,6 +9600,102 @@ export const terraRegistry = {
         {
           "name": "validator",
           "type": "pubkey"
+        }
+      ]
+    },
+    {
+      "name": "publishPqRootAnchor",
+      "docs": [
+        "Publish the on-chain PQ root anchor after a dual-signed Option B",
+        "checkpoint verifies off-chain. Admin-only; epoch must increase."
+      ],
+      "discriminator": [
+        81,
+        113,
+        50,
+        211,
+        117,
+        73,
+        241,
+        26
+      ],
+      "accounts": [
+        {
+          "name": "pq_root_anchor",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  113,
+                  95,
+                  114,
+                  111,
+                  111,
+                  116,
+                  95,
+                  97,
+                  110,
+                  99,
+                  104,
+                  111,
+                  114
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "world_registry",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  119,
+                  111,
+                  114,
+                  108,
+                  100,
+                  95,
+                  114,
+                  101,
+                  103,
+                  105,
+                  115,
+                  116,
+                  114,
+                  121
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "admin",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "keyset_epoch",
+          "type": "u64"
+        },
+        {
+          "name": "keyset_root",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
         }
       ]
     },
@@ -18119,6 +18219,19 @@ export const terraRegistry = {
       ]
     },
     {
+      "name": "PqRootAnchor",
+      "discriminator": [
+        238,
+        188,
+        148,
+        202,
+        217,
+        117,
+        186,
+        19
+      ]
+    },
+    {
       "name": "PrivacyRequest",
       "discriminator": [
         108,
@@ -19912,6 +20025,19 @@ export const terraRegistry = {
         176,
         253,
         74
+      ]
+    },
+    {
+      "name": "PqRootAnchorPublished",
+      "discriminator": [
+        144,
+        101,
+        71,
+        159,
+        37,
+        113,
+        24,
+        76
       ]
     },
     {
@@ -22283,6 +22409,16 @@ export const terraRegistry = {
       "code": 6275,
       "name": "InsufficientTreasury",
       "msg": "Treasury balance is below the period reward"
+    },
+    {
+      "code": 6276,
+      "name": "PqRootRequired",
+      "msg": "PQ root anchor requires a non-zero root and epoch"
+    },
+    {
+      "code": 6277,
+      "name": "PqRootEpochNotIncreasing",
+      "msg": "PQ root anchor epoch must strictly increase"
     }
   ],
   "types": [
@@ -27760,6 +27896,64 @@ export const terraRegistry = {
       }
     },
     {
+      "name": "PqRootAnchor",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "keyset_root",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "keyset_epoch",
+            "type": "u64"
+          },
+          {
+            "name": "published_by",
+            "type": "pubkey"
+          },
+          {
+            "name": "published_at",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "PqRootAnchorPublished",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "pq_root_anchor",
+            "type": "pubkey"
+          },
+          {
+            "name": "keyset_root",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "keyset_epoch",
+            "type": "u64"
+          },
+          {
+            "name": "published_by",
+            "type": "pubkey"
+          }
+        ]
+      }
+    },
+    {
       "name": "PrivacyRequest",
       "docs": [
         "A privacy protection request for a specific subject.",
@@ -29359,6 +29553,10 @@ export const terraRegistry = {
           {
             "name": "new_threshold",
             "type": "u8"
+          },
+          {
+            "name": "new_algorithm_id",
+            "type": "u8"
           }
         ]
       }
@@ -29389,6 +29587,10 @@ export const terraRegistry = {
                 32
               ]
             }
+          },
+          {
+            "name": "new_algorithm_id",
+            "type": "u8"
           },
           {
             "name": "initiated_by",
@@ -32127,6 +32329,10 @@ export const terraRegistry = {
           },
           {
             "name": "new_threshold",
+            "type": "u8"
+          },
+          {
+            "name": "new_algorithm_id",
             "type": "u8"
           },
           {

@@ -54,11 +54,26 @@ pub enum CryptoError {
     #[error("decapsulation key failed validation")]
     InvalidDecapsulationKey,
 
+    #[error("non-contributory key exchange (low-order or identity point)")]
+    NonContributoryKeyExchange,
+
+    #[error("key derivation failed")]
+    KeyDerivationFailed,
+
+    #[error("unsupported confidential-envelope algorithm id {0}")]
+    UnsupportedEnvelopeAlgorithm(u8),
+
+    #[error("confidential envelope authentication failed")]
+    EnvelopeAuthenticationFailed,
+
     #[error("invalid randomness length: expected {expected}, found {found}")]
     InvalidRandomnessLength { expected: usize, found: usize },
 
     #[error("invalid ciphertext length: expected {expected}, found {found}")]
     InvalidCiphertextLength { expected: usize, found: usize },
+
+    #[error("invalid nonce length: expected {expected}, found {found}")]
+    InvalidNonceLength { expected: usize, found: usize },
 
     #[error("content address mismatch (SHA-256 of the canonical payload changed)")]
     ContentAddressMismatch,

@@ -110,6 +110,14 @@ pub struct InstitutionalSigned {
 }
 
 #[event]
+pub struct InstitutionalThresholdUpdated {
+    pub institutional_identity: Pubkey,
+    pub previous: u8,
+    pub required_signatures: u8,
+    pub updated_by: Pubkey,
+}
+
+#[event]
 pub struct InstitutionalIdentitySuspended {
     pub institutional_identity: Pubkey,
     pub suspended_by: Pubkey,

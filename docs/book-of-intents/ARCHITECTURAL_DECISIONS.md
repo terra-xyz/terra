@@ -774,8 +774,18 @@ additive; none replaces a working path.
    - SLH-DSA signing is publisher-side; not yet implemented in `terra-crypto`
      (verify-only). The signing key never travels on-chain; only the SLH-DSA
      public key is committed via `pq_keyset_root` on the Identity account.
-   - Residual: until SLH-DSA signing is implemented end-to-end, Option B remains
-     a ceremony-gated design artifact, not a runtime path.
+   - **Implementation note (2026-12-14, Sprint 072):** Option B verification is
+     real. `api/src/pq_root.rs` accepts an ML-DSA-87 signature over the same
+     canonical checkpoint message and, when `API_ROOT_ML_DSA_AUTHORITY_PUBKEY`
+     is configured, requires **both** ML-DSA-87 and SLH-DSA-SHA2-256s (migration
+     `0068` stores both; legacy single-signature rows stay readable and are
+     flagged `dual_signed = false`). Institutional actions use the same
+     commitment pattern: ML-DSA member signatures are verified off-chain
+     (migration `0067`) and gate the wallet instruction. The on-chain half is a
+     `PqRootAnchor` PDA (`["pq_root_anchor"]`) with an admin-only,
+     monotonic-epoch `publish_pq_root_anchor`; full signatures stay off-chain.
+     The founder ceremony and ADR ratification remain open.
+     Evidence: `sprints/072-institutional-signing-quantum.md`.
 
 9. **Phase 4 — Confidentiality track (R-049, time-critical).**
    - Vault and private-evidence ciphertext: `X25519MLKEM768` → HKDF → AES-256-GCM-SIV,
@@ -792,6 +802,16 @@ additive; none replaces a working path.
      readable after quantum computers arrive; no later migration can repair it.
    - Action: enable `zeroize` feature, register the algorithm, and rotate
      any existing classical ciphertext under the new X25519MLKEM768 scheme.
+   - **Implementation note (2026-12-14, Sprint 071):** the envelope and
+     registry id `8` are implemented (`terra-crypto/src/{hybrid,confidential}.rs`,
+     `api/src/storage.rs`, `api/src/routes/vaults.rs`, migration `0066`), with a
+     rotation upgrade path (`VaultShardRotation.new_algorithm_id`), zeroization
+     and conditional HSTS. Verified by crypto unit tests, DB-backed vault
+     create/rotation tests on a throwaway Postgres with migrations
+     `0001`–`0066`, and a targeted BPF rotation-upgrade test. Not deployed;
+     migration 0066 is unapplied on Supabase, PQ TLS is an edge configuration
+     item, and pre-existing ciphertext remains classical until rotated.
+     Evidence: `sprints/071-pq-phase4-confidentiality.md`.
 
 10. **What this candidate explicitly does not do.** It does not store full PQ
    keys on-chain, does not replace SHA-256 content addresses, does not put PQ

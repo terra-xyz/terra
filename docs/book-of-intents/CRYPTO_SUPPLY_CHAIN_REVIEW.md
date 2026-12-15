@@ -39,7 +39,7 @@ key (ADR-021). The full adapters and their NIST ACVP KATs are in
 | Check | Command / source | Result |
 | --- | --- | --- |
 | Exact pinned versions + checksums | `Cargo.lock` | three crates present, checksums recorded |
-| Runtime dependency graph | `cargo tree -p terra-crypto -e normal --prefix none` | **54** packages; 9 direct + 45 transitive |
+| Runtime dependency graph | `cargo tree -p terra-crypto -e normal --prefix none` | **54** packages at review time (9 direct + 45 transitive); **88** after the Sprint 071 Phase 4 additions (`aes-gcm-siv`, `hkdf`, `x25519-dalek`, direct `zeroize`) — see §10 |
 | Duplicate crate families | same, grouped by name | **8** names ship two versions |
 | License field of every package | `cargo metadata` + `license` | all permissive (see §5) |
 | Crate metadata (release, downloads, yank) | `https://crates.io/api/v1/crates/<crate>` | none yanked; see §3 |
@@ -84,7 +84,8 @@ this review.
 
 ## 5. Licenses and build reproducibility
 
-- Every package in the 54-package normal graph is permissively licensed:
+- Every package in the 54-package normal graph at review time (88 after
+  Sprint 071) is permissively licensed:
   `Apache-2.0 OR MIT` (majority), `MIT`, `BSD-2-Clause OR Apache-2.0 OR MIT`
   (`zerocopy`), `BSD-3-Clause` (`subtle`), `Unlicense OR MIT` (`memchr`),
   `(MIT OR Apache-2.0) AND Unicode-3.0` (`unicode-ident`).
@@ -145,7 +146,7 @@ reproducible.
 | F2 | **CI does not run an advisory scan.** `.github/workflows/ci.yml` has lint/test/bundle jobs but no `cargo audit`, `cargo deny`, or `cargo vet`; no `deny.toml`. | **High** | Add a `cargo audit --deny warnings` job and a `cargo deny check licenses advisories bans sources` job; fail CI on new advisories. Add a monthly scheduled run. |
 | F3 | **Two parallel hash stacks.** `terra-crypto` pins `sha2 0.10`/`sha3 0.10`, while the PQ crates use `sha2 0.11`/`sha3 0.12`, yielding duplicate `digest`, `block-buffer`, `crypto-common`, `keccak` versions. | Medium | Move `terra-crypto` to `sha2 0.11`/`sha3 0.12` so the graph collapses; remeasure and re-run the KATs. This reduces audit surface and binary size. |
 | F4 | **`slh-dsa` cannot build with `default-features = false`.** Its unconditional `pkcs8` dependency needs `pkcs8/alloc`, so Terra enables default features, pulling `pkcs8`/`der`/`spki`. | Low | Accept for now; document why. Revisit if the crate makes `pkcs8` optional. Track in Q-036. |
-| F5 | **No `zeroize` on KEM secrets.** `ml-kem` (and `module-lattice`) expose a `zeroize` feature that Terra does not enable. Fine while only public keys are handled; required before the API ever holds a vault/private-evidence decapsulation key. | Medium (future) | Enable `zeroize` when the confidentiality track (R-049) lands, and zeroize decapsulated shared secrets after use. |
+| F5 | **No `zeroize` on KEM secrets.** `ml-kem` (and `module-lattice`) expose a `zeroize` feature that Terra did not originally enable. | **Addressed (Sprints 066/071)** | `zeroize` enabled on `ml-kem`/`ml-dsa`/`slh-dsa`; the hybrid Phase 4 path (`hybrid.rs`/`confidential.rs`) also zeroizes the concatenated IKM, derived keys and shared secrets. Custody of the 96-byte hybrid secret key is still an operational design item. |
 | F6 | **No pinned Rust toolchain.** No `rust-toolchain.toml`; MSRV 1.87 for the PQ crates. | Low | Add a workspace `rust-version = "1.87"` and pin CI to a known-good toolchain. |
 | F7 | **No SBOM / provenance attestation.** Builds are checksum-pinned but there is no generated SBOM, `cargo vet` audit set, or SLSA provenance. | Medium | Generate a `cargo sbom`/CycloneDX artifact in CI and (optionally) adopt `cargo vet` for a curated trust set. |
 
@@ -190,3 +191,33 @@ acceptable for mainnet enforcement or root-of-trust authorization.**
   fetched 2026-12-08.
 - `slh-dsa` crate docs (`src/lib.rs`) — stack-allocation warning.
 - `.github/workflows/ci.yml` — absence of advisory jobs.
+
+---
+
+## 10. Phase 4 dependency delta (2026-12-14, Sprint 071)
+
+The confidentiality track added four runtime dependencies to
+`terra-crypto`:
+
+| Dependency | Version | Role | Notes |
+| --- | --- | --- | --- |
+| `aes-gcm-siv` | `0.11.1` | AES-256-GCM-SIV AEAD for the confidential envelope | RustCrypto AEAD; nonce-misuse resistant; permissive license |
+| `hkdf` | `0.13.0` | HKDF-SHA256 combiner/expansion | RustCrypto KDF; matches the workspace `sha2 0.11` digest generation |
+| `x25519-dalek` | `2.0.1` | Classical X25519 leg (`static_secrets` feature) | dalek-cryptography; permissive license; brings `curve25519-dalek` |
+| `zeroize` | `1.9.0` | Explicit zeroization of intermediate secrets | now a direct dependency; already transitive |
+
+`cargo tree -p terra-crypto -e normal --prefix none` now reports **88**
+unique packages (was 54). The increase is concentrated in
+`curve25519-dalek` and its arithmetic/`fiat` support crates pulled in by
+`x25519-dalek`. All are crates.io dependencies pinned by `Cargo.lock`,
+and licenses remain permissive. The four direct additions ship no build
+script of their own; `curve25519-dalek` does have a build script (backend
+configuration), so the crypto path is no longer entirely build-script
+free.
+
+This delta is **not** an audit. F1 (independent review) still applies,
+now to the hybrid combiner, the low-order-point rejection and the AEAD
+envelope as well as to the original PQ signature/KEM adapters. The
+`cargo audit`/`cargo deny` CI gate (F2) remains the cheapest next step
+and must cover the new graph before this path is used for production
+evidence.

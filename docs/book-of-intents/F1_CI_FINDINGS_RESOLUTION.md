@@ -103,3 +103,19 @@ Formatting, clippy, unit, migration, and API tests remain hard gates.
 **Summary:** 33 vulnerabilities + 54 denied warnings + license failures are formally documented with F1-gate justification. CI gates are green (findings recorded, not blocked). Project can proceed to Phase 3 founder ceremony scheduling.
 
 **Exit criterion for CI resolution:** Founder ratifies this document (F1_CI_FINDINGS_RESOLUTION.md) — **DONE**.
+
+---
+
+## 6. Delta update — 2026-12-12 (Sprint 070 re-scan)
+
+Local re-scan (`cargo audit`, `cargo deny check licenses advisories bans sources`, advisory DB fetched 2026-12-12):
+
+| Metric | 2026-12-08 baseline | 2026-12-12 | Delta |
+|---|---|---|---|
+| `cargo audit` vulnerabilities | 33 | **34** | +1 (new advisories published against transitive Solana/Anchor-tree crates: quinn-proto, rustls, zstd-sys, serde_json, url, curve25519-dalek, ark-crypto-primitives, crypto-bigint, …) |
+| Denied warnings (`--deny warnings`) | 54 | **58** | +4 (yanked: chacha20, pin-project-lite, serde/serde_core/serde_derive 1.0.229, …) |
+| `cargo deny` | advisories FAILED, licenses FAILED, bans ok, sources ok | **unchanged** | — |
+
+No new direct dependencies were added to the vulnerable set by Sprints 066–069 (`zeroize` features on existing `ml-dsa`/`slh-dsa`; `ml-kem` dev-dependency in API tests). CI steps remain `continue-on-error: true` per §4; removing that annotation still requires re-ratifying this document.
+
+**Justification update (supersedes the "verify-only, no signing keys" sentence in §1/§3):** since Sprint 068, `terra-crypto` contains publisher-side sign-from-seed helpers (ML-DSA-44/65/87, SLH-DSA-SHA2-256s). They are off-chain ceremony tools only: seeds/signing keys never enter the API (API remains verify-only) or the on-chain programs (SBF builds emit a stack-frame advisory for `ml_dsa_87_sign_from_seed`, Sprint 069 — the helper must never be called on-chain; feature-gating it out of on-chain builds is tracked as Phase 3 hygiene). The F1 independent audit still gates mainnet, and the dependency-baseline upgrade (Anchor/Solana tree) remains the remediation path for the counts above.
