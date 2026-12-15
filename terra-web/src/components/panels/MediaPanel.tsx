@@ -4,9 +4,11 @@ import { useLocale } from '../../lib/locale'
 import { useWallet } from '../../lib/wallet'
 import {
   evidenceFileUrl,
+  getEvidenceVerification,
   listEvidence,
   uploadEvidence,
   type EvidenceUpload,
+  type EvidenceVerification,
 } from '../../lib/evidence'
 
 interface Props {
@@ -42,9 +44,31 @@ export default function MediaPanel({ parcelId }: Props) {
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [active, setActive] = useState<EvidenceUpload | null>(null)
+  const [verification, setVerification] = useState<EvidenceVerification | null>(null)
   const [uploading, setUploading] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const tokenRef = useRef(0)
+  const verifyTokenRef = useRef(0)
+
+  const openItem = useCallback((item: EvidenceUpload) => {
+    setActive(item)
+    setVerification(null)
+    const token = ++verifyTokenRef.current
+    if (item.quarantined) return
+    void getEvidenceVerification(item.id)
+      .then((report) => {
+        if (token === verifyTokenRef.current) setVerification(report)
+      })
+      .catch(() => {
+        /* list metadata still shows a status; detail is optional */
+      })
+  }, [])
+
+  const closeLightbox = useCallback(() => {
+    verifyTokenRef.current += 1
+    setActive(null)
+    setVerification(null)
+  }, [])
 
   const refresh = useCallback(async () => {
     const token = ++tokenRef.current
@@ -140,16 +164,22 @@ export default function MediaPanel({ parcelId }: Props) {
           {items.map((item) => {
             const kind = kindOf(item.content_type)
             const url = evidenceFileUrl(item.id)
+            const statusLabel =
+              item.verification_status === 'verified'
+                ? t('mediaStatusVerified')
+                : item.verification_status === 'quarantined'
+                  ? t('mediaStatusQuarantined')
+                  : t('mediaStatusUnverified')
             return (
               <button
                 key={item.id}
                 className="media-thumb"
-                onClick={() => setActive(item)}
-                title={`${item.filename} · ${fmtBytes(item.size_bytes)}`}
+                onClick={() => openItem(item)}
+                title={`${item.filename} · ${fmtBytes(item.size_bytes)} · ${statusLabel}`}
               >
-                {kind === 'image' ? (
+                {!item.quarantined && kind === 'image' ? (
                   <img src={url} alt={item.filename} loading="lazy" />
-                ) : kind === 'video' ? (
+                ) : !item.quarantined && kind === 'video' ? (
                   <video src={url} preload="metadata" muted />
                 ) : (
                   <span className="media-thumb-file">
@@ -157,6 +187,13 @@ export default function MediaPanel({ parcelId }: Props) {
                     <span className="text-[10px] truncate max-w-full">{item.filename}</span>
                   </span>
                 )}
+                <span className={`media-status-badge media-status-${item.verification_status}`}>
+                  {item.verification_status === 'verified'
+                    ? t('mediaStatusVerified')
+                    : item.verification_status === 'quarantined'
+                      ? t('mediaStatusQuarantined')
+                      : t('mediaStatusUnverified')}
+                </span>
               </button>
             )
           })}
@@ -164,36 +201,62 @@ export default function MediaPanel({ parcelId }: Props) {
       )}
 
       {active && (
-        <div className="media-lightbox" onClick={() => setActive(null)}>
+        <div className="media-lightbox" onClick={closeLightbox}>
           <div className="media-lightbox-body" onClick={(e) => e.stopPropagation()}>
             <button
               className="btn btn-ghost p-1 absolute top-2 right-2"
-              onClick={() => setActive(null)}
+              onClick={closeLightbox}
               title={t('mediaClose')}
             >
               <X size={16} />
             </button>
-            {kindOf(active.content_type) === 'image' && (
-              <img src={evidenceFileUrl(active.id)} alt={active.filename} />
-            )}
-            {kindOf(active.content_type) === 'video' && (
-              <video src={evidenceFileUrl(active.id)} controls autoPlay />
-            )}
-            {kindOf(active.content_type) === 'audio' && (
-              <audio src={evidenceFileUrl(active.id)} controls autoPlay />
-            )}
-            {kindOf(active.content_type) === 'file' && (
-              <a
-                className="btn btn-secondary"
-                href={evidenceFileUrl(active.id)}
-                target="_blank"
-                rel="noreferrer"
-              >
-                {active.filename}
-              </a>
+            {active.quarantined ? (
+              <div className="media-quarantined-note">
+                <strong>{t('mediaStatusQuarantined')}</strong>
+                <p>{active.quarantine_reason ?? t('mediaStatusQuarantined')}</p>
+              </div>
+            ) : (
+              <>
+                {kindOf(active.content_type) === 'image' && (
+                  <img src={evidenceFileUrl(active.id)} alt={active.filename} />
+                )}
+                {kindOf(active.content_type) === 'video' && (
+                  <video src={evidenceFileUrl(active.id)} controls autoPlay />
+                )}
+                {kindOf(active.content_type) === 'audio' && (
+                  <audio src={evidenceFileUrl(active.id)} controls autoPlay />
+                )}
+                {kindOf(active.content_type) === 'file' && (
+                  <a
+                    className="btn btn-secondary"
+                    href={evidenceFileUrl(active.id)}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    {active.filename}
+                  </a>
+                )}
+              </>
             )}
             <div className="text-[11px] text-muted mt-2 space-y-0.5">
               <div>{active.filename} · {fmtBytes(active.size_bytes)}</div>
+              <div>
+                <span className={`media-status-chip media-status-${active.verification_status}`}>
+                  {active.verification_status === 'verified'
+                    ? t('mediaStatusVerified')
+                    : active.verification_status === 'quarantined'
+                      ? t('mediaStatusQuarantined')
+                      : t('mediaStatusUnverified')}
+                </span>
+              </div>
+              {verification && verification.verified_provider_class_count > 0 && (
+                <div>
+                  {t('mediaVerifiedReplicas', {
+                    n: verification.verified_replica_count,
+                    classes: verification.verified_provider_classes.join(', '),
+                  })}
+                </div>
+              )}
               <div className="font-mono break-all">SHA-256 {active.content_hash.slice(0, 16)}…</div>
               {active.uploaded_by && (
                 <div className="font-mono break-all">{active.uploaded_by}</div>

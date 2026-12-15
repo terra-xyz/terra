@@ -57,6 +57,8 @@ with no “SIMULATION” chips on any step of that path.
 
 - **Sprint 078 — Evidence intake hardening (2026-12-15, NOT deployed)**: new `intake.rs` adds magic-byte MIME sniffing (JPEG/PNG/GIF/WebP/PDF/ZIP/GZIP/SVG/HTML/JSON/text) with declared-type mismatch quarantine, header-only image dimension parsing with pixel/dimension limits, and ZIP central-directory/GZIP expansion-entry-size limits; env-tunable `IntakePolicy` wired into the signed upload route so flagged uploads are stored quarantined with a reason and blocked from file serving. No migration. Gates: API **344/344** with throwaway Postgres `0001`–`0070`, fmt/clippy clean. Detail: `sprints/078-evidence-intake-hardening.md`.
 
+- **Sprint 079 — Evidence verification UI surface (2026-12-15, NOT deployed)**: frontend `evidence.ts` types verification/quarantine fields and adds `getEvidenceVerification`; `MediaPanel` shows verified/unverified/quarantined badges, renders quarantined uploads as placeholders with their reason (no blocked-file requests), and loads replica/provider detail for non-quarantined media; locales in en/fr/ru/zh; backend console adds the verification endpoint and fixes the stale upload note. Gates: tsc/eslint clean, vitest **150/150**, build + bundle check PASS; API unchanged at 344/344. Detail: `sprints/079-evidence-verification-ui.md`.
+
 ## Deep-audit report
 
 - **`DEEP_AUDIT_REPORT.md`** (updated): security architecture, dependency analysis, BPF adversarial test results (suite has since grown to **313/313**, passing locally 2026-12-14; `DEEP_AUDIT_REPORT.md` itself still cites CI run `41474466105` green at 308/308), authority/pause key map, known gaps, recommendations.

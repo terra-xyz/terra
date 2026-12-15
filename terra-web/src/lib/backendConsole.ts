@@ -149,7 +149,8 @@ export const BACKEND_OPERATIONS: BackendOperation[] = [
   { id: 'credentials-nullifiers', group: 'Recovery & credentials', method: 'GET', path: '/credentials/nullifiers', summary: 'List threshold credential nullifiers' },
   { id: 'evidence-list', group: 'Pilot zones & evidence', method: 'GET', path: '/evidence', summary: 'List uploaded evidence metadata' },
   { id: 'evidence-get', group: 'Pilot zones & evidence', method: 'GET', path: '/evidence/:id', summary: 'Read evidence upload metadata' },
-  { id: 'evidence-upload', group: 'Pilot zones & evidence', method: 'POST', path: '/evidence/upload', summary: 'Upload evidence file as multipart form data', sensitive: true, disabledReason: 'Multipart upload is not enabled in the JSON workbench. The API route expects signed request headers; use a trusted server-side uploader until wallet-key verification is implemented.' },
+  { id: 'evidence-verification', group: 'Pilot zones & evidence', method: 'GET', path: '/evidence/:id/verification', summary: 'Read derived verification status and replica proofs' },
+  { id: 'evidence-upload', group: 'Pilot zones & evidence', method: 'POST', path: '/evidence/upload', summary: 'Upload evidence file as multipart form data', sensitive: true, disabledReason: 'Multipart upload is not enabled in the JSON workbench. Use the atlas media upload or a wallet-signed client.' },
 ]
 
 export const BACKEND_GROUPS = [...new Set(BACKEND_OPERATIONS.map((operation) => operation.group))]

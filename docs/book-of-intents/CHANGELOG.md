@@ -2,6 +2,12 @@
 
 Format: date · version · what changed · evidence/why. Append-only.
 
+## 2026-12-15 — Sprint 079: evidence verification read-model surface in the frontend
+
+- `terra-web/src/lib/evidence.ts`: `EvidenceUpload` gains quarantine/verification fields; added `EvidenceVerification`/`EvidenceReplicaProof` types and `getEvidenceVerification(id)` for `GET /evidence/{id}/verification`; `uploadEvidence` returns the real upload-result shape.
+- `MediaPanel.tsx` + `index.css` + locale: verified/unverified/quarantined badges, quarantined files render placeholders and show the quarantine reason instead of hitting the blocked file endpoint, and non-quarantined lightbox loads replica/provider detail. `backendConsole.ts` adds the verification endpoint and fixes the stale upload note.
+- Gates: tsc/eslint clean, vitest **150/150** (+3 evidence client tests), build + bundle check PASS; API untouched at **344/344** with local DB. Detail: `sprints/079-evidence-verification-ui.md`.
+
 ## 2026-12-15 — Sprint 078: evidence intake hardening (magic-byte sniffing, image and archive limits)
 
 - New `api/src/intake.rs` (dependency-free pure intake policy): leading-byte MIME sniffing for JPEG/PNG/GIF/WebP/PDF/ZIP/GZIP/SVG/HTML/JSON/text with declared-type mismatch quarantine; header-only image dimension parsing (PNG/GIF/JPEG/WebP) with pixel/dimension caps; ZIP central-directory and GZIP ISIZE expansion/size/entry limits; env-tunable `IntakePolicy` defaults (`EVIDENCE_MAX_IMAGE_PIXELS`, `EVIDENCE_MAX_IMAGE_DIMENSION`, `EVIDENCE_MAX_ARCHIVE_*`).

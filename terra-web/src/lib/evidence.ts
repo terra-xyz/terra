@@ -6,6 +6,8 @@
 import { API_BASE } from './constants'
 import { canonicalSignedPath } from './signedRequest'
 
+export type EvidenceVerificationStatus = 'verified' | 'unverified' | 'quarantined'
+
 export interface EvidenceUpload {
   id: string
   content_hash: string
@@ -17,6 +19,47 @@ export interface EvidenceUpload {
   uploaded_by: string | null
   parcel_id: string | null
   created_at: string
+  quarantined: boolean
+  quarantine_reason: string | null
+  verified: boolean
+  verification_status: EvidenceVerificationStatus
+  verified_replica_count: number
+}
+
+export interface EvidenceUploadResult {
+  id: string
+  content_hash: string
+  storage_ref: string
+  filename: string
+  content_type: string
+  size_bytes: number
+  parcel_id: string | null
+}
+
+export interface EvidenceReplicaProof {
+  replica_id: string
+  provider_id: string
+  provider_identifier: string
+  provider_type: string
+  provider_active: boolean
+  replica_available: boolean
+  last_proof_at: string | null
+  qualifies: boolean
+}
+
+export interface EvidenceVerification {
+  evidence_id: string
+  content_hash: string
+  status: EvidenceVerificationStatus
+  verified: boolean
+  quarantined: boolean
+  quarantine_reason: string | null
+  required_provider_classes: number
+  verified_provider_class_count: number
+  verified_replica_count: number
+  verified_provider_classes: string[]
+  proof_freshness_hours: number
+  replicas: EvidenceReplicaProof[]
 }
 
 export function evidenceFileUrl(id: string): string {
@@ -33,6 +76,12 @@ export async function listEvidence(
   const res = await fetch(`${API_BASE}/evidence${qs ? `?${qs}` : ''}`)
   if (!res.ok) throw new Error(`evidence list failed: ${res.status}`)
   return (await res.json()) as EvidenceUpload[]
+}
+
+export async function getEvidenceVerification(id: string): Promise<EvidenceVerification> {
+  const res = await fetch(`${API_BASE}/evidence/${encodeURIComponent(id)}/verification`)
+  if (!res.ok) throw new Error(`evidence verification failed: ${res.status}`)
+  return (await res.json()) as EvidenceVerification
 }
 
 function sha256Hex(bytes: BufferSource): Promise<string> {
@@ -54,7 +103,7 @@ export async function uploadEvidence(
     wallet: string
     signMessage: (message: Uint8Array) => Promise<Uint8Array>
   },
-): Promise<EvidenceUpload> {
+): Promise<EvidenceUploadResult> {
   const boundary = `----TerraUpload${Math.random().toString(36).slice(2)}`
   const enc = new TextEncoder()
   const parts: Uint8Array[] = []
@@ -108,5 +157,5 @@ export async function uploadEvidence(
     }
     throw new Error(`upload failed (${res.status}): ${detail}`)
   }
-  return (await res.json()) as EvidenceUpload
+  return (await res.json()) as EvidenceUploadResult
 }

@@ -5395,6 +5395,42 @@ header .wallet-adapter-button {
   display: block;
   border-radius: 6px;
 }
+.media-status-badge {
+  position: absolute;
+  left: 4px;
+  bottom: 4px;
+  max-width: calc(100% - 8px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 9px;
+  line-height: 1.2;
+  padding: 2px 5px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--muted);
+}
+.media-status-chip {
+  display: inline-block;
+  font-size: 10px;
+  line-height: 1.2;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--muted);
+}
+.media-status-verified { color: #1b7a43; border-color: #1b7a4366; }
+.media-status-quarantined { color: #b42318; border-color: #b4231866; }
+.media-quarantined-note {
+  border: 1px solid #b4231866;
+  background: #b4231812;
+  border-radius: 8px;
+  padding: 12px;
+  max-width: 440px;
+}
+.media-quarantined-note p { margin-top: 6px; font-size: 12px; color: var(--muted); }
 
 /* ---- story player (RFC-014) --------------------------------------------- */
 .story-player {
