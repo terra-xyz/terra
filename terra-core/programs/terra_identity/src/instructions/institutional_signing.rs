@@ -63,10 +63,9 @@ pub fn add_institutional_member(
     );
 
     // Reject duplicates.
-    for i in 0..inst.member_count as usize {
-        if inst.members[i] == member {
-            return Err(error!(IdentityError::AlreadySigned));
-        }
+    let member_count = inst.member_count as usize;
+    if inst.members[..member_count].contains(&member) {
+        return Err(error!(IdentityError::AlreadySigned));
     }
     require!(
         inst.member_count < MAX_VALIDATORS as u8,
@@ -106,18 +105,13 @@ pub fn remove_institutional_member(
     require!(inst.member_count > 1, IdentityError::NotAuthorized);
 
     // Find the member.
-    let mut found = false;
-    let mut found_idx = 0;
-    for i in 0..inst.member_count as usize {
-        if inst.members[i] == member {
-            found = true;
-            found_idx = i;
-            break;
-        }
-    }
-    require!(found, IdentityError::NotInstitutionalMember);
-
     let member_count = inst.member_count as usize;
+    let Some(found_idx) = inst.members[..member_count]
+        .iter()
+        .position(|m| *m == member)
+    else {
+        return Err(error!(IdentityError::NotInstitutionalMember));
+    };
 
     let inst = &mut ctx.accounts.institutional_identity;
     // Shift remaining members down.
@@ -189,23 +183,20 @@ pub fn institutional_sign(
 
     // Verify the signer is a member.
     let signer = ctx.accounts.member.key();
-    let mut is_member = false;
-    for i in 0..inst.member_count as usize {
-        if inst.members[i] == signer {
-            is_member = true;
-            break;
-        }
-    }
-    require!(is_member, IdentityError::NotInstitutionalMember);
+    let member_count = inst.member_count as usize;
+    require!(
+        inst.members[..member_count].contains(&signer),
+        IdentityError::NotInstitutionalMember
+    );
 
     let sig = &mut ctx.accounts.institutional_signature;
 
     // Check for duplicate signature by this member on this action.
-    for i in 0..sig.signer_count as usize {
-        if sig.signer_wallets[i] == signer {
-            return Err(error!(IdentityError::AlreadySigned));
-        }
-    }
+    let signer_count = sig.signer_count as usize;
+    require!(
+        !sig.signer_wallets[..signer_count].contains(&signer),
+        IdentityError::AlreadySigned
+    );
     require!(
         sig.signer_count < MAX_VALIDATORS as u8,
         IdentityError::TooManyMembers
@@ -225,7 +216,7 @@ pub fn institutional_sign(
     }
 
     // Record this member's signature.
-    let idx = sig.signer_count as usize;
+    let idx = signer_count;
     sig.signer_wallets[idx] = signer;
     sig.signer_count += 1;
     sig.signed_at = Clock::get()?.unix_timestamp;
