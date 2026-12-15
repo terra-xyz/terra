@@ -23,9 +23,20 @@ import { lodFromHeight, lodFromLeafletZoom } from './lod'
 import { parseGeoJSON, type OffChainParcel, type OsmBuildingFootprint, type RoadRow, type PoiRow } from './api'
 import { selectBuildingsForTier } from './atlasLayers'
 import { type FocusTarget } from '../components/map/TerraGlobe'
-import { type QuadCoverRow } from './runtime'
+import { type QuadCoverRow, type FetchedAsset } from './runtime'
 import { type SceneNodeRow } from './runtime'
 import { polygonCentroid, type LonLat } from './geo'
+
+/** Initial camera focus for an off-chain parcel's footprint centroid. */
+function parcelFocus(parcel: OffChainParcel | null): FocusTarget | null {
+  if (!parcel) return null
+  const polygon = parseGeoJSON<{ type: string; coordinates: number[][][] }>(parcel.geometry)
+  if (!polygon || polygon.type !== 'Polygon' || polygon.coordinates[0].length < 3) return null
+  const [longitude, latitude] = polygonCentroid(
+    polygon.coordinates[0].map(([lon, lat]) => [lon, lat] as LonLat),
+  )
+  return { longitude, latitude, height: 1800 }
+}
 
 // ---------------------------------------------------------------------------
 // Hook
@@ -58,7 +69,7 @@ export interface GlobeEnv {
   runtimeNodes: SceneNodeRow[]
   coverCells: QuadCoverRow | null
   fetchedNodeIds: string[]
-  fetchedAssets: Map<string, { data: ArrayBuffer; transform: any | null; crs: string | null }>
+  fetchedAssets: Map<string, FetchedAsset>
   // ---- actions ------------------------------------------------------------
   setViewMode: (mode: '2d' | '3d') => void
   setBasemap: (basemap: 'imagery' | 'terrain' | 'osm') => void
@@ -76,7 +87,7 @@ export interface GlobeEnv {
   setRuntimeNodes: (nodes: SceneNodeRow[]) => void
   setCoverCells: (cells: QuadCoverRow | null) => void
   setFetchedNodeIds: (ids: string[]) => void
-  setFetchedAssets: (assets: Map<string, { data: ArrayBuffer; transform: any | null; crs: string | null }>) => void
+  setFetchedAssets: (assets: Map<string, FetchedAsset>) => void
 }
 
 export interface GlobeEnvSource {
@@ -103,7 +114,7 @@ export function useGlobeEnv(source: GlobeEnvSource = {}): GlobeEnv {
   useEffect(() => {
     refreshOffChain()
     loadStats()
-  }, [])
+  }, [refreshOffChain, loadStats])
 
   // ---- layers / planned roads ---------------------------------------------
   const [layers, setLayers] = useState<AtlasLayers>(loadAtlasLayers)
@@ -208,13 +219,13 @@ export function useGlobeEnv(source: GlobeEnvSource = {}): GlobeEnv {
     })
   }, [])
 
-  const setViewMode = useCallback((mode: '2d' | '3d') => {
-    setViewModeState(mode)
-  }, [])
-
   const [viewMode, setViewModeState] = useState<'2d' | '3d'>(() =>
     localStorage.getItem('terra-map-view') === '2d' ? '2d' : '3d',
   )
+
+  const setViewMode = useCallback((mode: '2d' | '3d') => {
+    setViewModeState(mode)
+  }, [])
 
   // ---- resize key ----------------------------------------------------------
   const [, setMapResizeKey] = useState(0)
@@ -250,22 +261,7 @@ export function useGlobeEnv(source: GlobeEnvSource = {}): GlobeEnv {
   const [runtimeNodes, setRuntimeNodesState] = useState<SceneNodeRow[]>([])
   const [coverCells, setCoverCellsState] = useState<QuadCoverRow | null>(null)
   const [fetchedNodeIds, setFetchedNodeIdsState] = useState<string[]>([])
-  const [fetchedAssets, setFetchedAssetsState] = useState<Map<string, {
-    data: ArrayBuffer
-    transform: any | null
-    crs: string | null
-  }>>(new Map())
-
-  // ---- parcel focus helper -------------------------------------------------
-  function parcelFocus(parcel: OffChainParcel | null): FocusTarget | null {
-    if (!parcel) return null
-    const polygon = parseGeoJSON<{ type: string; coordinates: number[][][] }>(parcel.geometry)
-    if (!polygon || polygon.type !== 'Polygon' || polygon.coordinates[0].length < 3) return null
-    const [longitude, latitude] = polygonCentroid(
-      polygon.coordinates[0].map(([lon, lat]) => [lon, lat] as LonLat),
-    )
-    return { longitude, latitude, height: 1800 }
-  }
+  const [fetchedAssets, setFetchedAssetsState] = useState<Map<string, FetchedAsset>>(new Map())
 
   return {
     // core data

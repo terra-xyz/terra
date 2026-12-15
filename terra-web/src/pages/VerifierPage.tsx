@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import {
   AlertCircle,
@@ -47,6 +47,10 @@ const DEFAULT_SAMPLE_BUNDLE: VerificationBundle = {
   },
 }
 
+async function verifyBundle(bundle: VerificationBundle): Promise<VerificationReport> {
+  return verifyCompletePresentation(bundle, connection, new PublicKey(TERRA_PROGRAM_ID))
+}
+
 export default function VerifierPage() {
   const location = useLocation()
   const navigate = useNavigate()
@@ -60,48 +64,57 @@ export default function VerifierPage() {
 
   // Load bundle from navigation state, localStorage, or query params
   useEffect(() => {
-    try {
-      if (location.state && (location.state as { bundle?: VerificationBundle }).bundle) {
-        const bundle = (location.state as { bundle: VerificationBundle }).bundle
+    let cancelled = false
+    void (async () => {
+      try {
+        let bundle: VerificationBundle | null = null
+        if (location.state && (location.state as { bundle?: VerificationBundle }).bundle) {
+          bundle = (location.state as { bundle: VerificationBundle }).bundle
+        } else {
+          const stored = localStorage.getItem('terra_mvp_presentation_bundle')
+          if (stored) {
+            bundle = JSON.parse(stored)
+          } else {
+            const params = new URLSearchParams(location.search)
+            const b64 = params.get('bundle')
+            if (b64) bundle = JSON.parse(atob(b64))
+          }
+        }
+
+        if (cancelled) return
+        if (!bundle) {
+          setRawJson(JSON.stringify(DEFAULT_SAMPLE_BUNDLE, null, 2))
+          return
+        }
         setRawJson(JSON.stringify(bundle, null, 2))
-        runVerification(bundle)
-        return
+        setVerifying(true)
+        setError(null)
+        try {
+          const rep = await verifyBundle(bundle)
+          if (cancelled) return
+          setReport(rep)
+          setActiveTab('report')
+        } catch (err) {
+          if (!cancelled) {
+            setError(err instanceof Error ? err.message : 'Verification error occurred')
+          }
+        } finally {
+          if (!cancelled) setVerifying(false)
+        }
+      } catch {
+        if (!cancelled) setRawJson(JSON.stringify(DEFAULT_SAMPLE_BUNDLE, null, 2))
       }
-
-      const stored = localStorage.getItem('terra_mvp_presentation_bundle')
-      if (stored) {
-        const parsed = JSON.parse(stored)
-        setRawJson(JSON.stringify(parsed, null, 2))
-        runVerification(parsed)
-        return
-      }
-
-      const params = new URLSearchParams(location.search)
-      const b64 = params.get('bundle')
-      if (b64) {
-        const decoded = atob(b64)
-        const parsed = JSON.parse(decoded)
-        setRawJson(JSON.stringify(parsed, null, 2))
-        runVerification(parsed)
-        return
-      }
-
-      // Default sample
-      setRawJson(JSON.stringify(DEFAULT_SAMPLE_BUNDLE, null, 2))
-    } catch {
-      setRawJson(JSON.stringify(DEFAULT_SAMPLE_BUNDLE, null, 2))
+    })()
+    return () => {
+      cancelled = true
     }
   }, [location])
 
-  const runVerification = useCallback(async (bundle: VerificationBundle) => {
+  const runVerification = async (bundle: VerificationBundle) => {
     setVerifying(true)
     setError(null)
     try {
-      const rep = await verifyCompletePresentation(
-        bundle,
-        connection,
-        new PublicKey(TERRA_PROGRAM_ID),
-      )
+      const rep = await verifyBundle(bundle)
       setReport(rep)
       setActiveTab('report')
     } catch (err) {
@@ -109,7 +122,7 @@ export default function VerifierPage() {
     } finally {
       setVerifying(false)
     }
-  }, [])
+  }
 
   const handleVerify = () => {
     try {

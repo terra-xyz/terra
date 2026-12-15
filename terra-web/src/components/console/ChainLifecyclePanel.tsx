@@ -73,8 +73,20 @@ export default function ChainLifecyclePanel() {
   }, [publicKey])
 
   useEffect(() => {
-    void refreshBalance()
-  }, [refreshBalance])
+    if (!publicKey) return
+    let cancelled = false
+    connection
+      .getBalance(publicKey)
+      .then((next) => {
+        if (!cancelled) setBalance(next)
+      })
+      .catch(() => {
+        if (!cancelled) setBalance(null)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [publicKey])
 
   const downloadProof = useCallback((nextProof: LifecycleProof) => {
     const url = URL.createObjectURL(proofBlob(nextProof))
@@ -176,7 +188,8 @@ export default function ChainLifecyclePanel() {
 
   const doneCount = LIFECYCLE_STEPS.filter((step) => progress.done[step.id]).length
   const busy = runningAll || runningStep !== null
-  const lowBalance = balance !== null && balance < 10 * LAMPORTS_PER_SOL
+  const shownBalance = publicKey ? balance : null
+  const lowBalance = shownBalance !== null && shownBalance < 10 * LAMPORTS_PER_SOL
 
   return (
     <section className="chain-lifecycle" data-testid="chain-lifecycle">
@@ -198,7 +211,7 @@ export default function ChainLifecyclePanel() {
             {publicKey ? `${publicKey.toBase58().slice(0, 5)}…${publicKey.toBase58().slice(-4)}` : 'Connect a wallet'}
           </span>
           <span>{walletName ?? 'Wallet adapter'}</span>
-          <span>{balance === null ? 'balance —' : `${(balance / LAMPORTS_PER_SOL).toFixed(2)} SOL`}</span>
+          <span>{shownBalance === null ? 'balance —' : `${(shownBalance / LAMPORTS_PER_SOL).toFixed(2)} SOL`}</span>
         </div>
       </header>
 
@@ -239,11 +252,11 @@ export default function ChainLifecyclePanel() {
         </div>
       </div>
 
-      {lowBalance && balance !== null && TERRA_IS_LOCALNET && (
+      {lowBalance && shownBalance !== null && TERRA_IS_LOCALNET && (
         <div className="chain-lifecycle-note">
           <AlertTriangle size={14} />
           <span>
-            This wallet holds {(balance / LAMPORTS_PER_SOL).toFixed(2)} SOL. The local faucet button
+            This wallet holds {(shownBalance / LAMPORTS_PER_SOL).toFixed(2)} SOL. The local faucet button
             tops it up; each lifecycle run needs roughly 0.35 SOL for rent and fees.
           </span>
         </div>

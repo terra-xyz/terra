@@ -1,7 +1,7 @@
 # Current Work Ledger
 
 Authoritative record of active execution. Phase derives from evidence here.
-Last reconciled: 2026-12-14. Previous ledger archived at
+Last reconciled: 2026-12-15. Previous ledger archived at
 `work/archive/CURRENT-2026-11-16.md` (sprints 001–062).
 
 ## Objective
@@ -46,6 +46,8 @@ with no “SIMULATION” chips on any step of that path.
 - **Sprint 071 — ADR-030 Phase 4 confidentiality (2026-12-14, committed `db24181`, NOT deployed)**: `X25519MLKEM768 → HKDF-SHA256 → AES-256-GCM-SIV` envelope in `terra-crypto` (1216 B hybrid public key, 1120 B ciphertext, low-order X25519 rejection, zeroized intermediates); API `EncryptedPayload.algorithm_id` with legacy fallback, vault `hybrid_pubkey` create path and server-derived ids 0/8/9, on-chain rotation upgrade via `VaultShardRotation.new_algorithm_id` (`0` = keep; migration 0066 unapplied), conditional HSTS; frontend types and IDL/decoder sync. Existing ciphertext is not retroactively protected and PQ TLS is edge configuration. Gates: crypto 37 lib + 6 ACVP, **API 308/308 serial, with the DB-gated cases executing against a local Postgres 16 with migrations `0001`–`0066`** (two DB-backed vault tests seal/decrypt and mirror the rotation upgrade; a pre-existing components replay-cache test bug was fixed to reach a green DB run), registry lib 170, identity BPF 27/27, **full BPF integration 313/313**, targeted BPF `execute_shard_rotation_upgrades_vault_algorithm` pass, **Surfpool localnet lifecycle 9/9**, clippy `-D warnings` clean, tsc/vitest 143. Detail: `sprints/071-pq-phase4-confidentiality.md`.
 
 - **Sprint 073 — Institutional identity + signature chain mirror (2026-12-15, NOT deployed)**: migration `0069` adds typed `institutional_identities` and `institutional_signatures` mirror tables with ADR-026 provenance and drift-hash triggers; new `api/src/identity_indexer.rs` decodes the two `terra_identity` institutional account types (discriminators verified against the IDL/sha256), polls them after each registry poll with isolated failures, and writes only decoded chain state; `GET /institutional-identity/{hash}` returns real mirrored fields (404 when absent, no fabricated zeros), the verify view includes `onchain_signature`, and `/mirror/audit` covers both tables. Gates: API **321/321** with throwaway Postgres `0001`–`0069`, workspace clippy `--all-targets -D warnings` + fmt clean. Detail: `sprints/073-institutional-identity-chain-mirror.md`.
+
+- **Sprint 074 — Frontend lint debt cleared + ESLint CI gate (2026-12-15)**: fixed all 27 errors + 10 warnings in 9 `terra-web` files (shared `JsonValue`/`SpatialExtent`/`FetchedAsset` types replacing `any`; module-scope `parcelFocus`; async effect callbacks with cancellation guards replacing sync setState; effect-local refs/local `Set` in `TerraGlobe`; validated 16-number transform; `useMemo` wallet signer; typed Anchor account lookup; fixed `finally` return in `GlobePage`; removed unused expression in worker console). Added `pnpm lint` to the frontend CI job. Gates: eslint 0 problems, `tsc -b --noEmit` clean, vitest **143/143**, full build + `check-bundle` PASS (entry 330.5 KB gz, total 1915.4 KB gz). Detail: `sprints/074-frontend-lint-debt-cleanup.md`.
 
 ## Deep-audit report
 
@@ -121,9 +123,9 @@ with no “SIMULATION” chips on any step of that path.
   voter and its `ValidatorReputation` PDA through a single
   `cast_quorum_vote_ix` helper; the cancel test asserts the dispute account is
   closed. Local suite is **313/313** again.
-- **Frontend lint debt** — `pnpm exec eslint .` reports 27 pre-existing errors
-  (10 warnings) in 8 files; ESLint is not currently a CI gate. Build, typecheck
-  and 143 vitest cases are green.
+- **Frontend lint debt — resolved 2026-12-15 (Sprint 074).** `eslint .` reports
+  0 errors / 0 warnings; `.github/workflows/ci.yml` now runs `pnpm lint` in the
+  frontend job. Build, typecheck and 143 vitest cases are green.
 
 ## Next up
 

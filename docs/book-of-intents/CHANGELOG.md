@@ -2,6 +2,16 @@
 
 Format: date · version · what changed · evidence/why. Append-only.
 
+## 2026-12-15 — Sprint 074: frontend lint debt cleared; ESLint becomes a CI gate
+
+- `terra-web` now passes `eslint .` with **0 errors / 0 warnings** (was 27 errors + 10 warnings across 9 files). Fixes were real type/behaviour cleanups, not disables:
+  - Introduced shared `JsonValue`, `SpatialExtent`, and `FetchedAsset` types in `src/lib/runtime.ts` replacing `any` across runtime, globe environment, `GlobePage`, and `TerraGlobe`; transform matrices are validated as 16-number arrays before use.
+  - Extracted pure `parcelFocus` to module scope and moved `viewMode` state declaration above its setter in `src/lib/globeEnv.ts`; added missing store-action deps.
+  - Moved async work into effect-local async callbacks with cancellation guards in `ChainLifecyclePanel`, `VerifierPage`, and `WorkerConsolePage`, eliminating synchronous setState-in-effect and use-before-declare errors; `VerifierPage` no longer needs a manual `useCallback`; `WorkerConsolePage` uses a module `timestamp()` helper instead of calling `Date.now()` in component scope and replaces the `&&` side-effect expression with an `if`.
+  - Removed the render-time ref mutation in `TerraGlobe` (local `Set` built inside the effect) and copied cleanup refs to local variables inside the model effect; fixed the `finally` return in `GlobePage` and removed unnecessary hook deps; memoized `activeSignAllTransactions` in `wallet.tsx`; typed Anchor account lookup via `unknown` in `lifecycle.ts`.
+- `.github/workflows/ci.yml` frontend job now runs `pnpm lint` between install and typecheck.
+- Gates (local 2026-12-15): `eslint .` 0 problems; `tsc -b --noEmit` clean; `vitest run` **143/143**; `tsc -b && vite build && postbuild && check-bundle` PASS (entry 330.5 KB gz ≤ 360, Cesium lazy 1072.0 KB gz ≤ 1200, total 1915.4 KB gz ≤ 1950). Detail: `sprints/074-frontend-lint-debt-cleanup.md`.
+
 ## 2026-12-15 — Sprint 073: institutional identity + signature chain mirror
 
 - Migration `0069_institutional_identity_mirror.sql`: typed `institutional_identities` and `institutional_signatures` tables with ADR-026 provenance columns and trigger-computed `mirror_hash`.

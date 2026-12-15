@@ -12,6 +12,27 @@ import { lodFromHeight } from './lod'
 // Types (mirror the backend route schemas)
 // ---------------------------------------------------------------------------
 
+export type JsonValue =
+  | null
+  | boolean
+  | number
+  | string
+  | JsonValue[]
+  | { [key: string]: JsonValue }
+
+/** GeoJSON Polygon spatial extent, or null when the component has none. */
+export interface SpatialExtent {
+  type?: string
+  coordinates?: [number, number][][]
+}
+
+/** Fetched component package bytes plus its placement metadata. */
+export interface FetchedAsset {
+  data: ArrayBuffer
+  transform: JsonValue
+  crs: string | null
+}
+
 export interface SceneGraphRow {
   id: string
   manifest_id: string
@@ -28,7 +49,7 @@ export interface SceneNodeRow {
   object_id: string
   component_version_id: string
   parent_node_id: string | null
-  transform: any | null
+  transform: JsonValue
   lod_level: number
   visibility: string
   loading_state: string
@@ -41,7 +62,7 @@ export interface SceneNodeRow {
    */
   content_address: string | null
   created_at: string
-  spatial_extent: any
+  spatial_extent: SpatialExtent | null
 }
 
 export interface SceneWithNodes {
@@ -57,7 +78,7 @@ export interface AssetRetrieval {
   storage_reference: string
   latency_ms: number | null
   reliability_score: number
-  global_transform: any | null
+  global_transform: JsonValue
   crs: string | null
   /**
    * SHA-256 of the raw artifact bytes (`sha256:<hex>`), if the API knows it.
@@ -657,7 +678,7 @@ export interface WorkerRow {
   id: string
   worker_id: string
   wallet_address: string
-  capabilities: any
+  capabilities: JsonValue
   status: string
   last_heartbeat_at: string
   created_at: string
@@ -667,11 +688,11 @@ export interface WorkerRow {
 export interface RegisterWorkerInput {
   worker_id: string
   wallet_address: string
-  capabilities?: any
+  capabilities?: JsonValue
 }
 
 export interface UpdateWorkerInput {
-  capabilities?: any
+  capabilities?: JsonValue
   status?: string
 }
 
@@ -687,12 +708,12 @@ export interface AssignmentRow {
   assigned_at: string
   completed_at: string | null
   result_uri: string | null
-  resource_receipt: any | null
+  resource_receipt: JsonValue
 }
 
 export interface CompleteAssignmentInput {
   result_uri?: string
-  resource_receipt?: any
+  resource_receipt?: JsonValue
 }
 
 // ---------------------------------------------------------------------------

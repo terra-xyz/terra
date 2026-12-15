@@ -34,6 +34,7 @@ import {
   type SceneNodeRow,
   type ManifestRow,
   type QuadCoverRow,
+  type FetchedAsset,
   runtimeLodFromHeight,
 } from '../lib/runtime'
 import {
@@ -384,15 +385,11 @@ export default function GlobePage() {
     componentVersion: string
     sizeBytes: number
     data: ArrayBuffer
-    transform: any | null
+    transform: FetchedAsset['transform']
     crs: string | null
   } | null>(null)
   // All fetched component assets, keyed by component ID, for rendering on the globe.
-  const [fetchedAssets, setFetchedAssets] = useState<Map<string, {
-    data: ArrayBuffer
-    transform: any | null
-    crs: string | null
-  }>>(new Map())
+  const [fetchedAssets, setFetchedAssets] = useState<Map<string, FetchedAsset>>(new Map())
   const [fetchedNodeIds, setFetchedNodeIds] = useState<string[]>([])
   // Scene summary stats for the MVP header bar: total nodes, how many are
   // fetched, and how many are grounded in a signed manifest (content-addressed).
@@ -647,14 +644,13 @@ export default function GlobePage() {
         failedRegionsRef.current.add(regionId)
         setSceneError(err instanceof Error ? err.message : String(err))
       } finally {
-        if (cancelled) return
-        setSceneResolving(false)
+        if (!cancelled) setSceneResolving(false)
       }
     })()
     return () => {
       cancelled = true
     }
-  }, [camMoveTick, listManifests, createManifest, runtimeLodFromHeight, currentRegion, currentManifest, sceneGraph])
+  }, [camMoveTick, currentRegion, currentManifest, sceneGraph])
 
   // Manual trigger: create/resolve manifest for current camera region
   const createManifestForRegion = useCallback(async () => {
@@ -681,7 +677,7 @@ export default function GlobePage() {
     } catch (err) {
       setSceneError(err instanceof Error ? err.message : String(err))
     }
-  }, [listManifests, createManifest, runtimeLodFromHeight, t])
+  }, [])
 
   // ---- Distributed runtime scene graph (REQ-027 / REQ-028) ----
   const fetchComponent = useCallback(

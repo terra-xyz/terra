@@ -95,7 +95,8 @@ function programFor(connection: Connection, wallet: AnchorWallet): Program<Terra
 }
 
 function reader<T>(program: Program<TerraRegistry>, name: string): AccountReader<T> {
-  const acct = (program as any).account[name]
+  const accounts = (program as unknown as { account: Record<string, unknown> }).account
+  const acct = accounts[name]
   return acct as AccountReader<T>
 }
 

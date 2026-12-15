@@ -28,6 +28,10 @@ import { useLocale } from '../lib/locale'
 
 type ResultState = { operation: string; value: unknown; at: number } | null
 
+function timestamp(): number {
+  return Date.now()
+}
+
 export default function WorkerConsolePage() {
   const { publicKey, signMessage } = useWallet()
   const { t } = useLocale()
@@ -48,7 +52,7 @@ export default function WorkerConsolePage() {
 
   // ---- Workers listing state ----
   const [workers, setWorkers] = useState<WorkerRow[]>([])
-  const [jobsLoading, setJobsLoading] = useState(false)
+  const [jobsLoading, setJobsLoading] = useState(true)
 
   // ---- Assignment state ----
   const [assignments, setAssignments] = useState<AssignmentRow[]>([])
@@ -73,7 +77,7 @@ export default function WorkerConsolePage() {
     } finally {
       setJobsLoading(false)
     }
-  }, [])
+  }, [t])
 
   const register = async (event: React.FormEvent) => {
     event.preventDefault()
@@ -117,7 +121,7 @@ export default function WorkerConsolePage() {
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : t('backendRequestFailed'))
     }
-  }, [])
+  }, [t])
 
   const leaseDerived = async () => {
     if (!publicKey || !signMessage) {
@@ -164,7 +168,7 @@ export default function WorkerConsolePage() {
     setBusy(true)
     try {
       const row = await heartbeatWorker(worker.id)
-      setResult({ operation: 'POST /workers/:id/heartbeat', value: row, at: Date.now() })
+      setResult({ operation: 'POST /workers/:id/heartbeat', value: row, at: timestamp() })
       await loadWorkers()
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : t('backendRequestFailed'))
@@ -174,15 +178,42 @@ export default function WorkerConsolePage() {
   }
 
   useEffect(() => {
-    loadWorkers()
-    loadDerivedJobs()
-  }, [loadWorkers, loadDerivedJobs])
+    let cancelled = false
+    void (async () => {
+      try {
+        const rows = await listWorkers()
+        if (!cancelled) setWorkers(rows)
+      } catch (cause) {
+        if (!cancelled) {
+          setError(cause instanceof Error ? cause.message : t('backendRequestFailed'))
+        }
+      } finally {
+        if (!cancelled) setJobsLoading(false)
+      }
+      try {
+        const jobs = await listDerivedJobs()
+        if (!cancelled) setDerivedJobs(jobs)
+      } catch (cause) {
+        if (!cancelled) {
+          setError(cause instanceof Error ? cause.message : t('backendRequestFailed'))
+        }
+      }
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [t])
 
   const capabilitiesError = (() => {
     try { JSON.parse(capabilities); return null } catch { return t('invalidJson') }
   })()
   const receiptError = (() => {
-    try { completeResourceReceipt.trim() && JSON.parse(completeResourceReceipt); return null } catch { return t('invalidJson') }
+    try {
+      if (completeResourceReceipt.trim()) JSON.parse(completeResourceReceipt)
+      return null
+    } catch {
+      return t('invalidJson')
+    }
   })()
 
   return (

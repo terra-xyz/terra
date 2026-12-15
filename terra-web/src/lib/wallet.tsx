@@ -134,12 +134,16 @@ function useWalletView(): WalletView {
   )
 
   const activeSignTransaction = e2eSignTransaction ?? signTransaction
-  const activeSignAllTransactions = e2eKeypair
-    ? async (txs: Transaction[]): Promise<Transaction[]> => {
-        for (const tx of txs) tx.partialSign(e2eKeypair)
-        return txs
-      }
-    : signAllTransactions
+  const activeSignAllTransactions = useMemo(
+    () =>
+      e2eKeypair
+        ? async (txs: Transaction[]): Promise<Transaction[]> => {
+            for (const tx of txs) tx.partialSign(e2eKeypair)
+            return txs
+          }
+        : signAllTransactions,
+    [signAllTransactions],
+  )
 
   const anchorWallet = useMemo<AnchorWallet | undefined>(() => {
     if (!effectivePublicKey || !activeSignTransaction || !activeSignAllTransactions) {

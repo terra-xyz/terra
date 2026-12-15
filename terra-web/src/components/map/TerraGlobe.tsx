@@ -13,7 +13,7 @@ import {
 import { buildingHeightM, roadStyle, type PlannedRoad } from '../../lib/atlasLayers'
 import { FpsWatchdog, TIER_SETTINGS, type GraphicsTier } from '../../lib/perfTier'
 import { resolveTerrain, type TerrainStatus } from '../../lib/cesiumTerrain'
-import { type SceneNodeRow } from '../../lib/runtime'
+import { type FetchedAsset, type SceneNodeRow } from '../../lib/runtime'
 import { type QuadCellRow, type QuadCoverRow } from '../../lib/runtime'
 import LeafletMap from './LeafletMap'
 import ThreeAtlasFallback from './ThreeAtlasFallback'
@@ -106,11 +106,7 @@ interface TerraGlobeProps {
   /** IDs of nodes whose component assets have been fetched (render as volumes). */
   fetchedNodeIds?: string[]
   /** Fetched component asset bytes + transform, keyed by component ID. */
-  fetchedAssets?: Map<string, {
-    data: ArrayBuffer
-    transform: any | null
-    crs: string | null
-  }>
+  fetchedAssets?: Map<string, FetchedAsset>
   /** One-shot camera commands (reset view, north-up, tilt). */
   viewCommand?: ViewCommand | null
   /** Off-chain parcel the sidebar has selected — drawn with a brighter fill. */
@@ -184,11 +180,7 @@ export default function TerraGlobe({
   coverCells = null,
   runtimeNodes = [],
   fetchedNodeIds = [],
-  fetchedAssets = new Map<string, {
-    data: ArrayBuffer
-    transform: any | null
-    crs: string | null
-  }>(),
+  fetchedAssets = new Map<string, FetchedAsset>(),
   onFetchComponent,
   viewCommand = null,
   highlightParcelId = null,
@@ -892,12 +884,10 @@ export default function TerraGlobe({
   // ---- runtime scene graph nodes (REQ-027/REQ-028) -------------------------
   // Fetched components render as extruded volumes; unfetched nodes render as
   // outlines the page can fetch on click via the fetchComponent callback.
-  const fetchedNodesRef = useRef<Set<string>>(new Set())
-  // Sync fetched node IDs from props into the ref for render decisions.
-  fetchedNodeIds.forEach((id) => fetchedNodesRef.current.add(id))
   useEffect(() => {
     const viewer = viewerRef.current
     if (!viewer) return
+    const fetchedNodeSet = new Set(fetchedNodeIds)
     removeEntitiesByIdPrefix(viewer, ['rt-'])
 
     for (const node of runtimeNodes) {
@@ -928,7 +918,7 @@ export default function TerraGlobe({
         if (!hitsCell) continue
       }
       const hierarchy = ring.map(([lon, lat]: [number, number]) => Cesium.Cartesian3.fromDegrees(lon, lat))
-      const isFetched = fetchedNodesRef.current.has(node.object_id)
+      const isFetched = fetchedNodeSet.has(node.object_id)
       viewer.entities.add({
         id: `rt-${node.id}`,
         name: node.object_id,
@@ -986,10 +976,13 @@ export default function TerraGlobe({
   useEffect(() => {
     const viewer = viewerRef.current
     if (!viewer) return
+    const renderedModels = renderedModelRef.current
+    const modelBlobUrls = modelBlobUrlRef.current
+    const modelPrimitives = modelPrimitiveRef.current
 
     for (const node of runtimeNodes) {
       if (!fetchedAssets.has(node.object_id)) continue
-      if (renderedModelRef.current.has(node.object_id)) continue
+      if (renderedModels.has(node.object_id)) continue
 
       const extent = node.spatial_extent
       if (!extent || extent.type !== 'Polygon') continue
@@ -1003,7 +996,11 @@ export default function TerraGlobe({
       // available; otherwise fall back to the footprint centroid.
       const transform = data.transform
       let modelMatrix: Cesium.Matrix4 | undefined
-      if (transform && Array.isArray(transform) && transform.length === 16) {
+      if (
+        Array.isArray(transform) &&
+        transform.length === 16 &&
+        transform.every((v): v is number => typeof v === 'number')
+      ) {
         modelMatrix = new Cesium.Matrix4(
           transform[0], transform[1], transform[2], transform[3],
           transform[4], transform[5], transform[6], transform[7],
@@ -1027,7 +1024,7 @@ export default function TerraGlobe({
       // Create a blob URL from the GLB bytes so Cesium.Model.fromGltf can load it
       const blob = new Blob([data.data], { type: 'model/gltf-binary' })
       const url = URL.createObjectURL(blob)
-      modelBlobUrlRef.current.set(node.object_id, url)
+      modelBlobUrls.set(node.object_id, url)
 
       Cesium.Model.fromGltfAsync({
         url,
@@ -1035,13 +1032,13 @@ export default function TerraGlobe({
         minimumPixelSize: 1,
       })
         .then((model: Cesium.Model) => {
-          if (renderedModelRef.current.has(node.object_id)) {
+          if (renderedModels.has(node.object_id)) {
             model.destroy()
             return
           }
           viewer.scene.primitives.add(model)
           model.id = node.object_id
-          modelPrimitiveRef.current.set(node.object_id, model)
+          modelPrimitives.set(node.object_id, model)
           viewer.scene.requestRender()
         })
         .catch((err: unknown) => {
@@ -1049,21 +1046,21 @@ export default function TerraGlobe({
           URL.revokeObjectURL(url)
         })
 
-      renderedModelRef.current.add(node.object_id)
+      renderedModels.add(node.object_id)
     }
     viewer.scene.requestRender()
 
     return () => {
       // Destroy rendered models and revoke blob URLs on unmount
-      modelPrimitiveRef.current.forEach((model, nodeId) => {
+      modelPrimitives.forEach((model, nodeId) => {
         model.destroy()
-        const url = modelBlobUrlRef.current.get(nodeId)
+        const url = modelBlobUrls.get(nodeId)
         if (url) URL.revokeObjectURL(url)
-        modelBlobUrlRef.current.delete(nodeId)
+        modelBlobUrls.delete(nodeId)
       })
-      renderedModelRef.current.clear()
-      modelPrimitiveRef.current.clear()
-      modelBlobUrlRef.current.clear()
+      renderedModels.clear()
+      modelPrimitives.clear()
+      modelBlobUrls.clear()
     }
   }, [runtimeNodes, fetchedAssets, showLabels])
 
