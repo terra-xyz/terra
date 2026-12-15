@@ -16,13 +16,13 @@ Terra is a decentralized spatial claim & verification network on Solana built wi
 | `terra_registry` | `GaEDbktvpZ3qiqp4PmFgHwDSa6JsFfVjXFqNb2nTbage` | `terra-registry` | Core spatial registry, escrow, staking, verification, vaults, ZK proofs |
 | `terra_identity` | `HyjpaHY9yQg1KneLZGjpLDQfP9WV4LUEbNZcb7C4Vo6p` | `terra-identity` | Identity management, succession, guardianship |
 
-**Source counts** (as of 2026-10-13, Vision Stage 3 Phase C — 3D models + spatial snapshots — after Phases A/B spatial assets, RFC-012 Phase 10 cross-border, legacy sweep, B6 boundary split, P0-2 removal-endorsement path): `terra_registry` — 165 instructions, 71 `#[account]` types, 152 events, 247 `TerraError` codes. `terra_identity` — 8 instructions, 2 accounts, 8 events, 29 `IdentityError` codes. Regenerate IDL with `make idl` after program changes.
+**Source counts** (as of 2026-12-16, through ADR-030 PQ/institutional/PQ-root-anchor sprints): `terra_registry` — 181 instructions, 84 accounts, 169 events, 278 `TerraError` codes. `terra_identity` — 20 instructions, 5 accounts, 18 events, 43 `IdentityError` codes. Regenerate IDL with `make idl` after program changes; `terra-core/idl` and `terra-web/src/idl` are synced.
 
 ## Module Map
 
 ```
 terra_registry/
-├── lib.rs                    # Entry point, context structs, TerraError (247 codes)
+├── lib.rs                    # Entry point, context structs, TerraError (278 codes)
 ├── device_identity.rs        # RFC-012 Phase 9 device identity registry
 ├── task_economics.rs         # RFC-012 Phase 8 quotes/escrow/claims/refunds + coverage subsidy
 ├── fraud_governance.rs       # RFC-012 Phase 7 fraud report/committee/appeal/restriction
@@ -59,7 +59,7 @@ terra_registry/
     └── audit_trail.rs        # Append-only audit log
 
 terra_identity/
-├── lib.rs                    # Program entry (8 instructions)
+├── lib.rs                    # Program entry (20 instructions)
 ├── state.rs                  # Identity, Succession accounts
 ├── errors.rs                 # IdentityError (29 codes, 6000+)
 ├── helpers.rs                # count_unique_validators + unit tests
@@ -276,7 +276,7 @@ The two programs are strictly layered — no program may write another's account
 
 ## Error Codes
 
-- `terra_registry`: **247** custom codes in `TerraError` (starts at Anchor 6000; ends with `InvalidSnapshotLabel`).
+- `terra_registry`: **278** custom codes in `TerraError` (starts at Anchor 6000; appended through the PQ root anchor errors).
 - `terra_identity`: **29** custom codes in `IdentityError` (starts at 6000; ends with `DuplicateValidator`).
 
 ## Constants

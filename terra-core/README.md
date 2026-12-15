@@ -254,8 +254,7 @@ Immutable audit entries for tracking system events.
 | terra-crypto | 37 lib + 6 ACVP (+1 ignored) | ML-DSA/ML-KEM/SLH-DSA adapters + hybrid envelope |
 | terra-web | 154 | Frontend vitest (see `terra-web/README.md`) |
 
-Verified locally and in CI run `49663347603` (commit `88982ba`; all jobs green
-including Localnet Lifecycle E2E). `cargo fmt --check` + `cargo clippy -D
+Verified locally and in CI run `49676568589` (commit `773c977`; all jobs green including Localnet Lifecycle E2E). `cargo fmt --check` + `cargo clippy -D
 warnings` clean on Rust 1.100.1. Checked-in IDLs match source:
 `terra_registry` **181 instructions / 84 accounts / 169 events / 278 errors**,
 `terra_identity` **20 / 5 / 18 / 43** (`terra-core/idl/*.json` and
@@ -301,7 +300,6 @@ regenerate with tests or `make idl`.
 - **terra_registry:** 278 custom error codes (`TerraError` in `lib.rs`).
 - **terra_identity:** 43 custom error codes (`IdentityError` in `errors.rs`, 6000+).
 
-## License
 ## License
 
 Apache License 2.0 — see the repository root [LICENSE](../LICENSE). See

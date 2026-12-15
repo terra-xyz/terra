@@ -40,10 +40,10 @@ Physical world observation is a first-class layer, not an afterthought. Validato
 
 **Verified 2026-12-16 (`dev` and `main` aligned on `terra-xyz`):**
 
-- **Hosted devnet product is live:** frontend <https://terra-xyz.github.io/terra/> (GitHub Pages run `49657771007` for merged `141e6ac`), API <https://terra-gscx.onrender.com> (`/health` 200 `{"database":"up","osm_loaded":false,"status":"ok"}`; `/mirror/audit` 200 with 15 tables; `/evidence`, `/providers`, `/stories`, `/workers` 200; unauthenticated worker mutations 401), and `scripts/devnet-smoke-test.sh` **14/14 PASS**.
+- **Hosted devnet product is live:** frontend <https://terra-xyz.github.io/terra/> (GitHub Pages run `49676568804` for `773c977`), API <https://terra-gscx.onrender.com> (`/health` 200 `{"database":"up","osm_loaded":false,"status":"ok"}`; `/mirror/audit` 200 with 15 tables; `/evidence`, `/providers`, `/stories`, `/workers` 200; unauthenticated worker mutations 401), and `scripts/devnet-smoke-test.sh` **14/14 PASS**.
 - **On-chain programs:** `terra_registry` `GaEDbktvpZ3qiqp4PmFgHwDSa6JsFfVjXFqNb2nTbage` and `terra_identity` `HyjpaHY9yQg1KneLZGjpLDQfP9WV4LUEbNZcb7C4Vo6p` are deployed on devnet and upgraded to **SBPFv3** (`--arch v3`, 2026-12-15; ProgramData dumps match local `.so` with `e_flags=3`).
 - **Database:** managed Supabase `qgtstweelyankeqftepx` migrated through **0070** (all 70 migrations applied).
-- **CI:** GitHub Actions run `49663347603` green across all jobs (On-chain Program Tests incl. Clippy/BPF suites, API Build Check, API Tests, Frontend Type Check + Tests, Secret Scan, Localnet Lifecycle E2E).
+- **CI:** GitHub Actions run `49676568589` green across all jobs (On-chain Program Tests incl. Clippy/BPF suites, API Build Check, API Tests, Frontend Type Check + Tests, Secret Scan, Localnet Lifecycle E2E).
 - **Frontend data modes:** the header switch `Live data` / `Demo data` is explicit and persisted. Live mode shows API records only (no silent demo fallback); demo mode shows bundled/local records labelled as demo and performs no API writes. Map rendering uses Cesium request-on-demand (`maximumRenderTimeChange = Infinity`), progressive LOD/tier caps, throttled camera readouts, and Leaflet canvas rendering.
 - **Tests:** `terra-registry` lib **170**, `terra-identity` lib **7**, RFC-012 structural **21**, registry BPF integration **314**, identity BPF **30**, API **344** (with Postgres), geo **45 (+1 ignored)**, zk-membership **6**, crypto **37 lib + 6 ACVP (+1 ignored)**, frontend vitest **154/154**; bundle check PASS (entry 332.3 KB gz, Cesium 1072.0 KB gz lazy, total 1930.7 KB gz).
 - **Checked-in IDLs match source:** `terra_registry` **181 instructions / 84 accounts / 169 events / 278 errors**; `terra_identity` **20 / 5 / 18 / 43** — both `terra-core/idl/*.json` and `terra-web/src/idl/*.json` are synced.
@@ -59,13 +59,13 @@ This repo is self-describing for a new contributor or agent — read in order:
 3. [`terra-core/SECURITY.md`](terra-core/SECURITY.md) — internal security audit (no external audit completed): RFC-012 Phases 0–10, A1–A3, P0/ZK/security hardening; current deployment/CI baseline and remaining mainnet items (external audit, ZK ceremony, bounded pause/multisig, RFC-005 reconfirm, Q-003/Q-004/Q-005/Q-032/Q-037/Q-039).
 4. [`terra-core/README.md`](terra-core/README.md) — Current Status + numbered next steps; workspace build/test commands.
 5. [`terra-core/docs/architecture.md`](terra-core/docs/architecture.md) — module map, PDAs, constants, source counts.
-6. [`docs/rfc-012-global-physical-digital-trust-architecture.md`](docs/rfc-012-global-physical-digital-trust-architecture.md) — Phases 0–10 done; start at §8.1 Handoff (next steps: devnet deployment), then §9 Migration Map and §10 PDA sketch.
+6. [`docs/rfc-012-global-physical-digital-trust-architecture.md`](docs/rfc-012-global-physical-digital-trust-architecture.md) — Phases 0–10 done; start at §8.1 Handoff (devnet deployed; remaining browser-wallet E2E/Q-032), then §9 Migration Map and §10 PDA sketch.
 7. [`docs/rfc-013-spatial-intelligence-pipeline.md`](docs/rfc-013-spatial-intelligence-pipeline.md) — spatial intelligence (Vision Stage 3): Phases A–E delivered (SpatialAsset/GeometryVersion, evidence-linked geometry, 3D models, snapshots, API mirror); hosted devnet verification pending.
 8. Individual specs `docs/rfc-003`…`rfc-011` each end with a **Handoff — status & next steps** footer (implementation location, open items, when to run which tests / `make idl`).
 
 Do not invent instruction/account/event/error counts or test totals — regenerate
 from source (`rg`, `cargo test`, `make idl`) or trust the tables above (verified
-2026-11-21). Prefer small incremental commits on `dev`; keep tests green before
+2026-12-16). Prefer small incremental commits on `dev`; keep tests green before
 merging to `main`.
 
 ## Branching Strategy
@@ -101,13 +101,11 @@ peer-consensus), `quorum.rs` (unique-validator + signer dedup), `verification/*`
 (claims, sessions, challenges, reputation).
 Full specs live in [`docs/`](docs/) as `rfc-003…rfc-013`.
 
-Source counts (regenerate IDL after changes): **177 instructions · 82 account
-types · 165 events · 271 `TerraError` codes** in `terra_registry`; **8
-instructions · 2 accounts · 8 events · 29 `IdentityError` codes** in
-`terra_identity`. Checked-in
-[`terra-web/src/idl/terra_registry.json`](terra-web/src/idl/terra_registry.json)
-matches source (181/84/169/278); re-run `make idl` after
-program edits.
+Source counts (regenerate IDL after changes): **181 instructions · 84 account
+types · 169 events · 278 `TerraError` codes** in `terra_registry`; **20
+instructions · 5 accounts · 18 events · 43 `IdentityError` codes** in
+`terra_identity`. Both `terra-core/idl/*.json` and
+`terra-web/src/idl/*.json` match source; re-run `make idl` after program edits.
 
 ---
 
@@ -319,7 +317,7 @@ pnpm dev
 - [x] Build pipeline uses `cargo build-sbf --arch v3` (SBPFv3 required by devnet SIMD-0500)
 - [x] Phase 0 — RFC-012 architecture contract + structural tests
 - [x] Phase 1 — security hardening (unique validator sets, endorsement action binding, ownership checks, admin constraints)
-- [x] Localnet lifecycle E2E (Surfpool) — `./scripts/run-localnet-e2e.sh`; CI run `49663347603` green
+- [x] Localnet lifecycle E2E (Surfpool) — `./scripts/run-localnet-e2e.sh`; CI run `49676568589` green
 - [x] Devnet deployer funded and both programs deployed, then upgraded to SBPFv3 (2026-12-15): deployer `AK3LmJmQijTJbsqj1PGt1hfXtdHirhNZybhPrYeRPvs3` holds ~45.25 SOL; registry `GaEDbkt...`, identity `HyjpaH...`; dumps match local `.so`
 - [x] `terra_identity` deploy keypair rotated earlier to `HyjpaHY9…`; canonical keypairs backed up in `terra-core/deploy-backup/`; `deploy.sh` verifies keypairs against `declare_id!`
 - [x] Managed PostGIS (Supabase `qgtstweelyankeqftepx`, migrations through **0070**)

@@ -360,4 +360,4 @@ Status as of 2026-12-16:
 - [ ] Second funded authority key with handoff plan — Q-032
 - [ ] Browser-wallet E2E: connect Phantom on live Pages, register parcel/evidence/verify/export proof/open dispute (needs browser-wallet pass)
 - [ ] Rotate exposed Helius RPC key (R-034)
-- [ ] CI green for latest `main`/`dev` commit after docs/Sprint 082 push; prior code run `49663347603` green
+- [x] CI green for Sprint 082 code `773c977` (run `49676568589` across all jobs); docs-only follow-up triggers a final docs CI run

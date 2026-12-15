@@ -1,6 +1,6 @@
 # Sprint 082 — Explicit Live/Demo data mode, map render-on-demand performance, docs/workspace truth sync
 
-Date: 2026-12-16. Code commit `6082ca9` (pre-docs); docs follow-up commit records this note.
+Date: 2026-12-16. Code commits `6082ca9` + `773c977`; docs sync commit `75ad296` (plus final evidence update).
 No on-chain program or database migration changed in this sprint.
 
 ## Request
@@ -87,10 +87,20 @@ within budget. IDL JSON snapshots in `terra-web/src/idl/` were re-synced from
 - Frontend: `tsc -b --noEmit` clean, `eslint .` clean, `vitest run`
   **154/154** (15 files), production `vite build` + `postbuild.mjs` +
   `check-bundle.mjs` PASS.
-- Browser verification on local preview (`:4173`) and dev server (`:5173`):
-  live mode shows empty/error state with hint + switch; demo mode shows 12
-  parcels/buildings with banner; `/parcels-map` demo shows 12 parcels and
-  canvas map; mode persists across routes via localStorage.
+- Browser verification on local preview (`:4173`), dev server (`:5173`), and
+  live Pages (`773c977`, run `49676568804`): live mode shows empty/error state
+  with hint + switch (no demo banner); demo mode shows 12 parcels/buildings
+  with banner; `/parcels-map` demo shows 12 parcels and canvas map; mode
+  persists across routes via localStorage. After `773c977`, the live status
+  readout shows `idle` when Cesium request-on-demand is asleep instead of a
+  false low FPS / tier downgrade.
+- Follow-up `773c977`: `FpsWatchdog` now treats sparse on-demand frames (<6
+  recent samples or >500 ms since last render) as `idle`, avoiding false fps
+  readouts and unnecessary auto-tier downgrade observed on live Pages before
+  the fix; frontend tsc/eslint/tests/build rerun clean. CI run `49676568589`
+  completed green across all jobs for `773c977` (Frontend, API build/tests,
+  On-chain Program Tests, Secret Scan, Localnet Lifecycle E2E); Pages run
+  `49676568804` deployed `773c977` and live mode/demo banner were verified.
 - No backend/on-chain changes; prior hosted smoke 14/14 applies unchanged.
 
 ## Workspace/documentation truth sync

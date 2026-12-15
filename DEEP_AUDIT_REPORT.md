@@ -6,7 +6,7 @@
 
 **Branch:** dev
 
-**Commit:** `3905b4e` (main/dev sync) + Sprint 082 code `6082ca9`
+**Commit:** `75ad296` (main/dev sync) + Sprint 082 code `6082ca9` / `773c977`
 
 **Auditor:** Internal automated review
 
@@ -110,7 +110,7 @@ testing, authority/pause key mapping, and known gaps.
 ### 3.1 Test Suite Status
 
 ```
-Registry BPF integration   314 passed (CI run 49663347603)
+Registry BPF integration   314 passed (CI run 49676568589)
 Identity BPF integration    30 passed (CI)
 Registry lib              170 passed
 Identity lib                7 passed
@@ -124,7 +124,7 @@ Localnet lifecycle E2E     9/9 passed (CI, Surfpool)
 Frontend (vitest)         154 passed
 Bundle check                PASS (entry 332.3 KB gz, total 1930.7 KB gz)
 
-Failed: 0 (CI run 49663347603 for 88982ba; Sprint 082 local frontend gates)
+Failed: 0 (CI run 49676568589 for 88982ba; Sprint 082 local frontend gates)
 ```
 
 The registry suite includes the negative VRF case: an oracle that is not the
@@ -284,7 +284,7 @@ anchors parcel, claim, observation, and verification-attestation PDAs on-chain v
 the real `terra_registry` program, then verifies real Ed25519 residency signatures,
 the VC issuer, and the on-chain digest against that anchor.
 
-Gates pass (2026-12-15/16): CI run `49663347603` green across all jobs;
+Gates pass (2026-12-15/16): CI run `49676568589` green across all jobs;
 registry BPF **314/314**, identity BPF **30/30**, registry lib **170**, identity
 lib **7**, security 9, RFC-012 21, API **344/344** with Postgres, geo **45 (+1
 ignored)**, zk-membership **6/6**, crypto **37+6 (+1 ignored)**, Localnet

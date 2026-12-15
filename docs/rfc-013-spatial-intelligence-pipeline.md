@@ -163,7 +163,7 @@ accounts are Phase E (see below).
   `stage3_spatial_snapshot_lifecycle` (**new** — empty-history snapshot,
   cursor copies live index, later appends never rewrite earlier snapshots,
   label > 64 bytes → 6246) — integration **307/307** at that sprint (current baseline 314/314)
-- IDL synced: **165 / 71 / 152 / 247** (`terra-web/src/idl/`)
+- IDL synced at that sprint: **165 / 71 / 152 / 247** (`terra-web/src/idl/`); current synced IDL (2026-12-16): **181 / 84 / 169 / 278** (`terra_registry`) and **20 / 5 / 18 / 43** (`terra_identity`)
 
 ## 9. Open questions (Phase B+)
 

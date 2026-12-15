@@ -485,7 +485,7 @@ Inspect instruction contexts, account ownership checks, PDA seeds, signer constr
 - The routing design (supplied candidates and randomized selection after eligibility checks) — investigate whether candidate discovery and candidate-list construction can be manipulated by one service.
 - The global `WorldRegistry` PDA and jurisdiction authority records — inspect whether these authorities can acquire excessive global control.
 - The IPFS registry mirror (partially implemented) — treat independent storage availability as an unresolved security requirement.
-- The programs have not yet been deployed to a public cluster — do not describe any new security mechanism as live, decentralized in production or externally validated until deployment and independent testing prove it.
+- The programs are deployed on devnet (upgraded SBPFv3 2026-12-15) with hosted API/Pages live (smoke 14/14), but independent external validation and full browser-wallet/live-cluster functional testing are still pending — do not describe any new security mechanism as externally validated or production-decentralized until those prove it.
 
 ### 9.3 Do not infer
 

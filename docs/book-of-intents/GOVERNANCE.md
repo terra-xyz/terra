@@ -59,7 +59,7 @@ The following must all be true before mainnet-beta:
 
 1. **≥30-day devnet soak** with pinned program versions and public IDs
 2. **All BPF suites green in CI** including `--test security` (added sprint 042)
-3. **External audit** (OtterSec/Neodyme/Zellic/Sec3-class) of staking/slashing, escrow, Groth16 verifier, RFC-016 privacy core — phased given 165 instructions
+3. **External audit** (OtterSec/Neodyme/Zellic/Sec3-class) of staking/slashing, escrow, Groth16 verifier, RFC-016 privacy core — phased given 181 instructions
 4. **Invariant/fuzz tests**; slashing + appeal dry-run against real clock time
 5. **Upgrade authority** = Squads multisig + timelock, published; no unilateral admin freeze (REQ-031)
 6. **Published ZK key ceremony** + VK pin; bug bounty live; incident-response runbook; economic-parameter and legal-disclaimer review
