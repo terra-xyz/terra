@@ -2532,6 +2532,70 @@ header .wallet-adapter-button {
   font-weight: 600;
   white-space: nowrap;
 }
+.data-mode-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg);
+}
+.data-mode-switch button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.data-mode-switch button:hover { color: var(--ink); }
+.data-mode-switch button.active {
+  color: var(--ink);
+  background: var(--surface);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12);
+}
+.data-mode-switch button.active.demo {
+  color: #6d28d9;
+  background: #ede9fe;
+  box-shadow: inset 0 0 0 1px #c4b5fd;
+}
+:root[data-theme='dark'] .data-mode-switch button.active.demo {
+  color: #ddd6fe;
+  background: #3b2a66;
+  box-shadow: inset 0 0 0 1px #6d4fb3;
+}
+.data-mode-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #87d452;
+}
+.data-mode-dot.demo { background: #8b5cf6; }
+.data-mode-banner {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border: 1px solid #c4b5fd;
+  border-radius: 999px;
+  color: #5b21b6;
+  background: #f5f3ff;
+  font-size: 10px;
+  font-weight: 700;
+}
+:root[data-theme='dark'] .data-mode-banner {
+  color: #ddd6fe;
+  background: #2f2254;
+  border-color: #6d4fb3;
+}
 .network-indicator > span,
 .live-dot {
   width: 7px;
@@ -3001,6 +3065,8 @@ header .wallet-adapter-button {
   .primary-nav-link { gap: 5px; padding: 8px; font-size: 10px; }
   .header-actions { gap: 8px; }
   .network-indicator { padding: 7px; }
+  .data-mode-label { display: none; }
+  .data-mode-switch button { padding: 0 7px; }
 }
 @media (max-width: 600px) {
   .app-header { height: 60px; flex-basis: 60px; gap: 10px; padding: 0 12px; }

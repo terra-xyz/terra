@@ -8,6 +8,153 @@
   },
   "instructions": [
     {
+      "name": "add_institutional_member",
+      "discriminator": [
+        119,
+        33,
+        216,
+        103,
+        31,
+        158,
+        62,
+        58
+      ],
+      "accounts": [
+        {
+          "name": "institutional_identity",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  105,
+                  110,
+                  115,
+                  116,
+                  105,
+                  116,
+                  117,
+                  116,
+                  105,
+                  111,
+                  110,
+                  97,
+                  108,
+                  95,
+                  105,
+                  100,
+                  101,
+                  110,
+                  116,
+                  105,
+                  116,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "institutional_identity.identity_hash",
+                "account": "InstitutionalIdentity"
+              }
+            ]
+          }
+        },
+        {
+          "name": "authority",
+          "signer": true
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "member",
+          "type": "pubkey"
+        }
+      ]
+    },
+    {
+      "name": "apply_pq_rotation",
+      "discriminator": [
+        32,
+        56,
+        169,
+        86,
+        185,
+        176,
+        64,
+        117
+      ],
+      "accounts": [
+        {
+          "name": "identity",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  105,
+                  100,
+                  101,
+                  110,
+                  116,
+                  105,
+                  116,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "identity.identity_hash",
+                "account": "Identity"
+              }
+            ]
+          }
+        },
+        {
+          "name": "pq_rotation",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  113,
+                  95,
+                  114,
+                  111,
+                  116,
+                  97,
+                  116,
+                  105,
+                  111,
+                  110
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "identity"
+              }
+            ]
+          }
+        },
+        {
+          "name": "caller",
+          "docs": [
+            "Anyone may apply a matured rotation; receives the rent refund."
+          ],
+          "writable": true,
+          "signer": true
+        }
+      ],
+      "args": []
+    },
+    {
       "name": "bind_identity",
       "discriminator": [
         233,
@@ -70,6 +217,82 @@
           "type": "pubkey"
         }
       ]
+    },
+    {
+      "name": "cancel_pq_rotation",
+      "discriminator": [
+        30,
+        80,
+        147,
+        137,
+        224,
+        247,
+        24,
+        86
+      ],
+      "accounts": [
+        {
+          "name": "identity",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  105,
+                  100,
+                  101,
+                  110,
+                  116,
+                  105,
+                  116,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "identity.identity_hash",
+                "account": "Identity"
+              }
+            ]
+          }
+        },
+        {
+          "name": "pq_rotation",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  113,
+                  95,
+                  114,
+                  111,
+                  116,
+                  97,
+                  116,
+                  105,
+                  111,
+                  110
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "identity"
+              }
+            ]
+          }
+        },
+        {
+          "name": "authority",
+          "docs": [
+            "Owner or recovery authority of the identity."
+          ],
+          "signer": true
+        }
+      ],
+      "args": []
     },
     {
       "name": "cancel_succession",
@@ -240,6 +463,88 @@
       "args": []
     },
     {
+      "name": "create_institutional_identity",
+      "discriminator": [
+        243,
+        17,
+        109,
+        16,
+        220,
+        90,
+        118,
+        232
+      ],
+      "accounts": [
+        {
+          "name": "institutional_identity",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  105,
+                  110,
+                  115,
+                  116,
+                  105,
+                  116,
+                  117,
+                  116,
+                  105,
+                  111,
+                  110,
+                  97,
+                  108,
+                  95,
+                  105,
+                  100,
+                  101,
+                  110,
+                  116,
+                  105,
+                  116,
+                  121
+                ]
+              },
+              {
+                "kind": "arg",
+                "path": "identity_hash"
+              }
+            ]
+          }
+        },
+        {
+          "name": "authority",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "name",
+          "type": "string"
+        },
+        {
+          "name": "identity_hash",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        },
+        {
+          "name": "required_signatures",
+          "type": "u8"
+        }
+      ]
+    },
+    {
       "name": "endorse_succession",
       "discriminator": [
         70,
@@ -369,6 +674,262 @@
       "args": []
     },
     {
+      "name": "institutional_sign",
+      "discriminator": [
+        248,
+        203,
+        74,
+        227,
+        184,
+        237,
+        133,
+        55
+      ],
+      "accounts": [
+        {
+          "name": "institutional_identity",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  105,
+                  110,
+                  115,
+                  116,
+                  105,
+                  116,
+                  117,
+                  116,
+                  105,
+                  111,
+                  110,
+                  97,
+                  108,
+                  95,
+                  105,
+                  100,
+                  101,
+                  110,
+                  116,
+                  105,
+                  116,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "institutional_identity.identity_hash",
+                "account": "InstitutionalIdentity"
+              }
+            ]
+          }
+        },
+        {
+          "name": "institutional_signature",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  105,
+                  110,
+                  115,
+                  116,
+                  105,
+                  116,
+                  117,
+                  116,
+                  105,
+                  111,
+                  110,
+                  97,
+                  108,
+                  95,
+                  115,
+                  105,
+                  103,
+                  110,
+                  97,
+                  116,
+                  117,
+                  114,
+                  101
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "institutional_identity"
+              },
+              {
+                "kind": "arg",
+                "path": "action_hash"
+              }
+            ]
+          }
+        },
+        {
+          "name": "member",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "action_hash",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "migrate_identity_pq",
+      "discriminator": [
+        126,
+        69,
+        238,
+        236,
+        156,
+        255,
+        172,
+        141
+      ],
+      "accounts": [
+        {
+          "name": "identity",
+          "docs": [
+            "Loaded unchecked: legacy accounts are shorter than the current",
+            "`Identity` layout and would fail Anchor deserialization. The",
+            "handler validates discriminator + owner against the raw prefix",
+            "(layout is append-only) before reallocating."
+          ],
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  105,
+                  100,
+                  101,
+                  110,
+                  116,
+                  105,
+                  116,
+                  121
+                ]
+              },
+              {
+                "kind": "arg",
+                "path": "identity_hash"
+              }
+            ]
+          }
+        },
+        {
+          "name": "owner",
+          "docs": [
+            "Identity owner; pays the rent top-up for the appended 40 B."
+          ],
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "identity_hash",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "remove_institutional_member",
+      "discriminator": [
+        238,
+        61,
+        74,
+        242,
+        33,
+        210,
+        134,
+        16
+      ],
+      "accounts": [
+        {
+          "name": "institutional_identity",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  105,
+                  110,
+                  115,
+                  116,
+                  105,
+                  116,
+                  117,
+                  116,
+                  105,
+                  111,
+                  110,
+                  97,
+                  108,
+                  95,
+                  105,
+                  100,
+                  101,
+                  110,
+                  116,
+                  105,
+                  116,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "institutional_identity.identity_hash",
+                "account": "InstitutionalIdentity"
+              }
+            ]
+          }
+        },
+        {
+          "name": "authority",
+          "signer": true
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "member",
+          "type": "pubkey"
+        }
+      ]
+    },
+    {
       "name": "request_court_guardianship",
       "discriminator": [
         161,
@@ -482,6 +1043,99 @@
         {
           "name": "scope_notes",
           "type": "string"
+        }
+      ]
+    },
+    {
+      "name": "request_pq_rotation",
+      "discriminator": [
+        107,
+        222,
+        154,
+        202,
+        233,
+        170,
+        75,
+        79
+      ],
+      "accounts": [
+        {
+          "name": "identity",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  105,
+                  100,
+                  101,
+                  110,
+                  116,
+                  105,
+                  116,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "identity.identity_hash",
+                "account": "Identity"
+              }
+            ]
+          }
+        },
+        {
+          "name": "pq_rotation",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  113,
+                  95,
+                  114,
+                  111,
+                  116,
+                  97,
+                  116,
+                  105,
+                  111,
+                  110
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "identity"
+              }
+            ]
+          }
+        },
+        {
+          "name": "owner",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "new_root",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        },
+        {
+          "name": "new_epoch",
+          "type": "u64"
         }
       ]
     },
@@ -648,26 +1302,40 @@
       ]
     },
     {
-      "name": "request_pq_rotation",
+      "name": "revoke_institutional_identity",
       "discriminator": [
-        107,
-        222,
-        154,
-        202,
-        233,
-        170,
-        75,
-        79
+        33,
+        248,
+        139,
+        10,
+        78,
+        181,
+        104,
+        235
       ],
       "accounts": [
         {
-          "name": "identity",
+          "name": "institutional_identity",
           "writable": true,
           "pda": {
             "seeds": [
               {
                 "kind": "const",
                 "value": [
+                  105,
+                  110,
+                  115,
+                  116,
+                  105,
+                  116,
+                  117,
+                  116,
+                  105,
+                  111,
+                  110,
+                  97,
+                  108,
+                  95,
                   105,
                   100,
                   101,
@@ -680,126 +1348,8 @@
               },
               {
                 "kind": "account",
-                "path": "identity.identity_hash"
-              }
-            ]
-          }
-        },
-        {
-          "name": "pq_rotation",
-          "writable": true,
-          "pda": {
-            "seeds": [
-              {
-                "kind": "const",
-                "value": [
-                  112,
-                  113,
-                  95,
-                  114,
-                  111,
-                  116,
-                  97,
-                  116,
-                  105,
-                  111,
-                  110
-                ]
-              },
-              {
-                "kind": "account",
-                "path": "identity"
-              }
-            ]
-          }
-        },
-        {
-          "name": "owner",
-          "writable": true,
-          "signer": true
-        },
-        {
-          "name": "system_program",
-          "address": "11111111111111111111111111111111"
-        }
-      ],
-      "args": [
-        {
-          "name": "new_root",
-          "type": {
-            "array": [
-              "u8",
-              32
-            ]
-          }
-        },
-        {
-          "name": "new_epoch",
-          "type": "u64"
-        }
-      ]
-    },
-    {
-      "name": "cancel_pq_rotation",
-      "discriminator": [
-        30,
-        80,
-        147,
-        137,
-        224,
-        247,
-        24,
-        86
-      ],
-      "accounts": [
-        {
-          "name": "identity",
-          "pda": {
-            "seeds": [
-              {
-                "kind": "const",
-                "value": [
-                  105,
-                  100,
-                  101,
-                  110,
-                  116,
-                  105,
-                  116,
-                  121
-                ]
-              },
-              {
-                "kind": "account",
-                "path": "identity.identity_hash"
-              }
-            ]
-          }
-        },
-        {
-          "name": "pq_rotation",
-          "writable": true,
-          "pda": {
-            "seeds": [
-              {
-                "kind": "const",
-                "value": [
-                  112,
-                  113,
-                  95,
-                  114,
-                  111,
-                  116,
-                  97,
-                  116,
-                  105,
-                  111,
-                  110
-                ]
-              },
-              {
-                "kind": "account",
-                "path": "identity"
+                "path": "institutional_identity.identity_hash",
+                "account": "InstitutionalIdentity"
               }
             ]
           }
@@ -812,20 +1362,24 @@
       "args": []
     },
     {
-      "name": "apply_pq_rotation",
+      "name": "set_institutional_threshold",
+      "docs": [
+        "Authority-only: change how many distinct member signatures an",
+        "institutional action needs. Bounded by the current member count."
+      ],
       "discriminator": [
-        32,
-        56,
-        169,
-        86,
-        185,
-        176,
-        64,
-        117
+        77,
+        223,
+        79,
+        247,
+        55,
+        177,
+        135,
+        81
       ],
       "accounts": [
         {
-          "name": "identity",
+          "name": "institutional_identity",
           "writable": true,
           "pda": {
             "seeds": [
@@ -833,79 +1387,19 @@
                 "kind": "const",
                 "value": [
                   105,
-                  100,
-                  101,
                   110,
+                  115,
                   116,
                   105,
                   116,
-                  121
-                ]
-              },
-              {
-                "kind": "account",
-                "path": "identity.identity_hash"
-              }
-            ]
-          }
-        },
-        {
-          "name": "pq_rotation",
-          "writable": true,
-          "pda": {
-            "seeds": [
-              {
-                "kind": "const",
-                "value": [
-                  112,
-                  113,
-                  95,
-                  114,
-                  111,
+                  117,
                   116,
+                  105,
+                  111,
+                  110,
                   97,
-                  116,
-                  105,
-                  111,
-                  110
-                ]
-              },
-              {
-                "kind": "account",
-                "path": "identity"
-              }
-            ]
-          }
-        },
-        {
-          "name": "caller",
-          "writable": true,
-          "signer": true
-        }
-      ],
-      "args": []
-    },
-    {
-      "name": "migrate_identity_pq",
-      "discriminator": [
-        126,
-        69,
-        238,
-        236,
-        156,
-        255,
-        172,
-        141
-      ],
-      "accounts": [
-        {
-          "name": "identity",
-          "writable": true,
-          "pda": {
-            "seeds": [
-              {
-                "kind": "const",
-                "value": [
+                  108,
+                  95,
                   105,
                   100,
                   101,
@@ -917,15 +1411,15 @@
                 ]
               },
               {
-                "kind": "arg",
-                "path": "identity_hash"
+                "kind": "account",
+                "path": "institutional_identity.identity_hash",
+                "account": "InstitutionalIdentity"
               }
             ]
           }
         },
         {
-          "name": "owner",
-          "writable": true,
+          "name": "authority",
           "signer": true
         },
         {
@@ -935,7 +1429,170 @@
       ],
       "args": [
         {
-          "name": "identity_hash",
+          "name": "required_signatures",
+          "type": "u8"
+        }
+      ]
+    },
+    {
+      "name": "suspend_institutional_identity",
+      "discriminator": [
+        122,
+        136,
+        67,
+        25,
+        236,
+        177,
+        185,
+        216
+      ],
+      "accounts": [
+        {
+          "name": "institutional_identity",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  105,
+                  110,
+                  115,
+                  116,
+                  105,
+                  116,
+                  117,
+                  116,
+                  105,
+                  111,
+                  110,
+                  97,
+                  108,
+                  95,
+                  105,
+                  100,
+                  101,
+                  110,
+                  116,
+                  105,
+                  116,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "institutional_identity.identity_hash",
+                "account": "InstitutionalIdentity"
+              }
+            ]
+          }
+        },
+        {
+          "name": "authority",
+          "signer": true
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "verify_institutional_signature",
+      "discriminator": [
+        173,
+        29,
+        243,
+        181,
+        54,
+        184,
+        1,
+        252
+      ],
+      "accounts": [
+        {
+          "name": "institutional_identity",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  105,
+                  110,
+                  115,
+                  116,
+                  105,
+                  116,
+                  117,
+                  116,
+                  105,
+                  111,
+                  110,
+                  97,
+                  108,
+                  95,
+                  105,
+                  100,
+                  101,
+                  110,
+                  116,
+                  105,
+                  116,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "institutional_identity.identity_hash",
+                "account": "InstitutionalIdentity"
+              }
+            ]
+          }
+        },
+        {
+          "name": "institutional_signature",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  105,
+                  110,
+                  115,
+                  116,
+                  105,
+                  116,
+                  117,
+                  116,
+                  105,
+                  111,
+                  110,
+                  97,
+                  108,
+                  95,
+                  115,
+                  105,
+                  103,
+                  110,
+                  97,
+                  116,
+                  117,
+                  114,
+                  101
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "institutional_identity"
+              },
+              {
+                "kind": "arg",
+                "path": "action_hash"
+              }
+            ]
+          }
+        }
+      ],
+      "args": [
+        {
+          "name": "action_hash",
           "type": {
             "array": [
               "u8",
@@ -961,15 +1618,28 @@
       ]
     },
     {
-      "name": "Succession",
+      "name": "InstitutionalIdentity",
       "discriminator": [
-        51,
-        87,
-        221,
-        243,
+        16,
+        195,
+        74,
+        158,
         105,
-        19,
-        68,
+        206,
+        33,
+        215
+      ]
+    },
+    {
+      "name": "InstitutionalSignature",
+      "discriminator": [
+        95,
+        142,
+        123,
+        53,
+        141,
+        159,
+        147,
         109
       ]
     },
@@ -984,6 +1654,19 @@
         47,
         202,
         181
+      ]
+    },
+    {
+      "name": "Succession",
+      "discriminator": [
+        51,
+        87,
+        221,
+        243,
+        105,
+        19,
+        68,
+        109
       ]
     }
   ],
@@ -1041,6 +1724,136 @@
       ]
     },
     {
+      "name": "InstitutionalIdentityCreated",
+      "discriminator": [
+        247,
+        161,
+        189,
+        179,
+        147,
+        165,
+        83,
+        110
+      ]
+    },
+    {
+      "name": "InstitutionalIdentityRevoked",
+      "discriminator": [
+        20,
+        225,
+        104,
+        188,
+        187,
+        146,
+        189,
+        36
+      ]
+    },
+    {
+      "name": "InstitutionalIdentitySuspended",
+      "discriminator": [
+        151,
+        246,
+        65,
+        47,
+        245,
+        154,
+        82,
+        184
+      ]
+    },
+    {
+      "name": "InstitutionalMemberAdded",
+      "discriminator": [
+        70,
+        131,
+        245,
+        42,
+        244,
+        91,
+        129,
+        52
+      ]
+    },
+    {
+      "name": "InstitutionalMemberRemoved",
+      "discriminator": [
+        50,
+        21,
+        208,
+        97,
+        223,
+        167,
+        136,
+        21
+      ]
+    },
+    {
+      "name": "InstitutionalSigned",
+      "discriminator": [
+        18,
+        233,
+        178,
+        213,
+        115,
+        28,
+        79,
+        76
+      ]
+    },
+    {
+      "name": "InstitutionalThresholdUpdated",
+      "discriminator": [
+        91,
+        60,
+        60,
+        114,
+        121,
+        246,
+        222,
+        77
+      ]
+    },
+    {
+      "name": "PqRotationApplied",
+      "discriminator": [
+        207,
+        114,
+        164,
+        8,
+        9,
+        228,
+        67,
+        186
+      ]
+    },
+    {
+      "name": "PqRotationCancelled",
+      "discriminator": [
+        245,
+        213,
+        170,
+        206,
+        12,
+        86,
+        133,
+        199
+      ]
+    },
+    {
+      "name": "PqRotationRequested",
+      "discriminator": [
+        82,
+        212,
+        87,
+        225,
+        99,
+        49,
+        100,
+        183
+      ]
+    },
+    {
       "name": "SuccessionCancelled",
       "discriminator": [
         67,
@@ -1090,45 +1903,6 @@
         61,
         206,
         98
-      ]
-    },
-    {
-      "name": "PqRotationRequested",
-      "discriminator": [
-        82,
-        212,
-        87,
-        225,
-        99,
-        49,
-        100,
-        183
-      ]
-    },
-    {
-      "name": "PqRotationApplied",
-      "discriminator": [
-        207,
-        114,
-        164,
-        8,
-        9,
-        228,
-        67,
-        186
-      ]
-    },
-    {
-      "name": "PqRotationCancelled",
-      "discriminator": [
-        245,
-        213,
-        170,
-        206,
-        12,
-        86,
-        133,
-        199
       ]
     }
   ],
@@ -1280,48 +2054,39 @@
     },
     {
       "code": 6029,
-      "name": "InstitutionalIdentityExists",
-      "msg": "Institutional identity is already created for this name."
+      "name": "InstitutionalIdentityExists"
     },
     {
       "code": 6030,
-      "name": "InstitutionalNotActive",
-      "msg": "Institutional identity is not active (SUSPENDED or REVOKED)."
+      "name": "InstitutionalNotActive"
     },
     {
       "code": 6031,
-      "name": "NotInstitutionalMember",
-      "msg": "Wallet is not a member of this institutional identity."
+      "name": "NotInstitutionalMember"
     },
     {
       "code": 6032,
-      "name": "NotInstitutionalAuthority",
-      "msg": "Wallet is not the authority wallet of this institutional identity."
+      "name": "NotInstitutionalAuthority"
     },
     {
       "code": 6033,
-      "name": "InsufficientInstitutionalSignatures",
-      "msg": "Institutional signature threshold not met."
+      "name": "InsufficientInstitutionalSignatures"
     },
     {
       "code": 6034,
-      "name": "AlreadySigned",
-      "msg": "Institutional signature already recorded for this member and action."
+      "name": "AlreadySigned"
     },
     {
       "code": 6035,
-      "name": "TooManyMembers",
-      "msg": "Member count exceeds maximum."
+      "name": "TooManyMembers"
     },
     {
       "code": 6036,
-      "name": "InvalidInstitutionalThreshold",
-      "msg": "Required signatures exceed member count."
+      "name": "InvalidInstitutionalThreshold"
     },
     {
       "code": 6037,
-      "name": "PqKeysetRootInvalid",
-      "msg": "The supplied PQ keyset root is all zeros or otherwise invalid."
+      "name": "PqKeysetRootInvalid"
     },
     {
       "code": 6038,
@@ -1342,6 +2107,10 @@
       "code": 6041,
       "name": "PqRotationRootUnchanged",
       "msg": "PQ rotation root must differ from the current root"
+    },
+    {
+      "code": 6042,
+      "name": "InvalidInstitutionalSignature"
     }
   ],
   "types": [
@@ -1498,6 +2267,10 @@
           },
           {
             "name": "pq_keyset_root",
+            "docs": [
+              "32-byte Merkle root over the identity's multi-scheme PQ keyset.",
+              "On-chain commitment; full public keys live off-chain in signed manifests."
+            ],
             "type": {
               "array": [
                 "u8",
@@ -1507,6 +2280,9 @@
           },
           {
             "name": "pq_keyset_epoch",
+            "docs": [
+              "Monotonic rotation counter for the PQ keyset."
+            ],
             "type": "u64"
           }
         ]
@@ -1536,6 +2312,437 @@
           },
           {
             "name": "recovery",
+            "type": "pubkey"
+          }
+        ]
+      }
+    },
+    {
+      "name": "InstitutionalIdentity",
+      "docs": [
+        "Institutional identity — represents a government agency, company, or",
+        "other organisation that interacts with the protocol through an",
+        "authorized member set rather than a single individual wallet.",
+        "",
+        "PDA: `[\"institutional_identity\", name.as_bytes()]`."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "name",
+            "docs": [
+              "Human-readable institution name (e.g. \"Ministry of Lands\")."
+            ],
+            "type": "string"
+          },
+          {
+            "name": "identity_hash",
+            "docs": [
+              "Hash of the institutional credential / charter document."
+            ],
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "authority_wallet",
+            "docs": [
+              "Primary authority wallet — can add/remove members and rotate status."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "members",
+            "docs": [
+              "Authorized member wallets (default-padded slots; zero = empty)."
+            ],
+            "type": {
+              "array": [
+                "pubkey",
+                8
+              ]
+            }
+          },
+          {
+            "name": "member_count",
+            "docs": [
+              "Number of non-default members."
+            ],
+            "type": "u8"
+          },
+          {
+            "name": "required_signatures",
+            "docs": [
+              "Threshold of distinct member signatures required for an institutional action."
+            ],
+            "type": "u8"
+          },
+          {
+            "name": "status",
+            "docs": [
+              "ACTIVE, SUSPENDED, REVOKED."
+            ],
+            "type": "u8"
+          },
+          {
+            "name": "created_at",
+            "type": "i64"
+          },
+          {
+            "name": "updated_at",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "InstitutionalIdentityCreated",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "institutional_identity",
+            "type": "pubkey"
+          },
+          {
+            "name": "name",
+            "type": "string"
+          },
+          {
+            "name": "authority_wallet",
+            "type": "pubkey"
+          },
+          {
+            "name": "required_signatures",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "InstitutionalIdentityRevoked",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "institutional_identity",
+            "type": "pubkey"
+          },
+          {
+            "name": "revoked_by",
+            "type": "pubkey"
+          }
+        ]
+      }
+    },
+    {
+      "name": "InstitutionalIdentitySuspended",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "institutional_identity",
+            "type": "pubkey"
+          },
+          {
+            "name": "suspended_by",
+            "type": "pubkey"
+          }
+        ]
+      }
+    },
+    {
+      "name": "InstitutionalMemberAdded",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "institutional_identity",
+            "type": "pubkey"
+          },
+          {
+            "name": "member_wallet",
+            "type": "pubkey"
+          },
+          {
+            "name": "added_by",
+            "type": "pubkey"
+          }
+        ]
+      }
+    },
+    {
+      "name": "InstitutionalMemberRemoved",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "institutional_identity",
+            "type": "pubkey"
+          },
+          {
+            "name": "member_wallet",
+            "type": "pubkey"
+          },
+          {
+            "name": "removed_by",
+            "type": "pubkey"
+          }
+        ]
+      }
+    },
+    {
+      "name": "InstitutionalSignature",
+      "docs": [
+        "Record of institutional signatures on a specific action. One account",
+        "per (institutional_identity, action_hash) accumulates member signatures",
+        "until the threshold is met.",
+        "",
+        "PDA: `[\"institutional_signature\", institutional_identity.key(), action_hash]`."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "institutional_identity",
+            "docs": [
+              "The institutional identity that authorized the signature."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "action_hash",
+            "docs": [
+              "Hash of the action / payload that was signed."
+            ],
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "signer_wallets",
+            "docs": [
+              "Member wallets that have signed (default-padded slots; zero = empty)."
+            ],
+            "type": {
+              "array": [
+                "pubkey",
+                8
+              ]
+            }
+          },
+          {
+            "name": "signer_count",
+            "docs": [
+              "Number of distinct members that have signed."
+            ],
+            "type": "u8"
+          },
+          {
+            "name": "signed_at",
+            "docs": [
+              "Unix timestamp when the last signature was recorded."
+            ],
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "InstitutionalSigned",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "institutional_identity",
+            "type": "pubkey"
+          },
+          {
+            "name": "member_wallet",
+            "type": "pubkey"
+          },
+          {
+            "name": "action_hash",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "signatures_count",
+            "type": "u8"
+          },
+          {
+            "name": "required",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "InstitutionalThresholdUpdated",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "institutional_identity",
+            "type": "pubkey"
+          },
+          {
+            "name": "previous",
+            "type": "u8"
+          },
+          {
+            "name": "required_signatures",
+            "type": "u8"
+          },
+          {
+            "name": "updated_by",
+            "type": "pubkey"
+          }
+        ]
+      }
+    },
+    {
+      "name": "PqRotation",
+      "docs": [
+        "Temporary PDA holding a pending timelocked PQ keyset rotation (ADR-030",
+        "Phase 2). Created by `request_pq_rotation`, closed by",
+        "`apply_pq_rotation` (after `effective_at`) or `cancel_pq_rotation`;",
+        "rent is refunded to the closer, so the steady-state cost is only the",
+        "+40 B on `Identity`.",
+        "",
+        "PDA: `[\"pq_rotation\", identity.key()]`."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "identity",
+            "docs": [
+              "The `Identity` PDA this rotation applies to."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "new_root",
+            "docs": [
+              "Committed Merkle root over the new PQ keyset."
+            ],
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "new_epoch",
+            "docs": [
+              "Must equal `Identity.pq_keyset_epoch + 1` at request time."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "requested_at",
+            "type": "i64"
+          },
+          {
+            "name": "effective_at",
+            "docs": [
+              "`requested_at + PQ_ROTATION_DELAY_SECS`; apply is rejected before."
+            ],
+            "type": "i64"
+          },
+          {
+            "name": "requested_by",
+            "type": "pubkey"
+          }
+        ]
+      }
+    },
+    {
+      "name": "PqRotationApplied",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "identity",
+            "type": "pubkey"
+          },
+          {
+            "name": "keyset_root",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "keyset_epoch",
+            "type": "u64"
+          },
+          {
+            "name": "applied_by",
+            "type": "pubkey"
+          }
+        ]
+      }
+    },
+    {
+      "name": "PqRotationCancelled",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "identity",
+            "type": "pubkey"
+          },
+          {
+            "name": "cancelled_by",
+            "type": "pubkey"
+          }
+        ]
+      }
+    },
+    {
+      "name": "PqRotationRequested",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "identity",
+            "type": "pubkey"
+          },
+          {
+            "name": "new_root",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "new_epoch",
+            "type": "u64"
+          },
+          {
+            "name": "effective_at",
+            "type": "i64"
+          },
+          {
+            "name": "requested_by",
             "type": "pubkey"
           }
         ]
@@ -1710,121 +2917,6 @@
           {
             "name": "effective_at",
             "type": "i64"
-          }
-        ]
-      }
-    },
-    {
-      "name": "PqRotation",
-      "type": {
-        "kind": "struct",
-        "fields": [
-          {
-            "name": "identity",
-            "type": "pubkey"
-          },
-          {
-            "name": "new_root",
-            "type": {
-              "array": [
-                "u8",
-                32
-              ]
-            }
-          },
-          {
-            "name": "new_epoch",
-            "type": "u64"
-          },
-          {
-            "name": "requested_at",
-            "type": "i64"
-          },
-          {
-            "name": "effective_at",
-            "type": "i64"
-          },
-          {
-            "name": "requested_by",
-            "type": "pubkey"
-          }
-        ]
-      }
-    },
-    {
-      "name": "PqRotationRequested",
-      "type": {
-        "kind": "struct",
-        "fields": [
-          {
-            "name": "identity",
-            "type": "pubkey"
-          },
-          {
-            "name": "new_root",
-            "type": {
-              "array": [
-                "u8",
-                32
-              ]
-            }
-          },
-          {
-            "name": "new_epoch",
-            "type": "u64"
-          },
-          {
-            "name": "effective_at",
-            "type": "i64"
-          },
-          {
-            "name": "requested_by",
-            "type": "pubkey"
-          }
-        ]
-      }
-    },
-    {
-      "name": "PqRotationApplied",
-      "type": {
-        "kind": "struct",
-        "fields": [
-          {
-            "name": "identity",
-            "type": "pubkey"
-          },
-          {
-            "name": "keyset_root",
-            "type": {
-              "array": [
-                "u8",
-                32
-              ]
-            }
-          },
-          {
-            "name": "keyset_epoch",
-            "type": "u64"
-          },
-          {
-            "name": "applied_by",
-            "type": "pubkey"
-          }
-        ]
-      }
-    },
-    {
-      "name": "PqRotationCancelled",
-      "type": {
-        "kind": "struct",
-        "fields": [
-          {
-            "name": "identity",
-            "type": "pubkey"
-          },
-          {
-            "name": "cancelled_by",
-            "type": "pubkey"
           }
         ]
       }

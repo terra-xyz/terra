@@ -57,6 +57,8 @@ export default function WelcomePage() {
   const offChainParcels = useAppStore((state) => state.offChainParcels)
   const loadingOffChain = useAppStore((state) => state.loadingOffChain)
   const refreshOffChain = useAppStore((state) => state.refreshOffChain)
+  const dataMode = useAppStore((state) => state.dataMode)
+  const demoMode = dataMode === 'demo'
   const ownedParcels = useMemo(
     () => publicKey ? parcels.filter((parcel) => parcel.holder === publicKey.toBase58()) : [],
     [parcels, publicKey],
@@ -113,8 +115,8 @@ export default function WelcomePage() {
   }, [])
 
   const recent = useMemo(
-    () => [...demoItems, ...apiItems].sort((a, b) => b.at - a.at).slice(0, 6),
-    [apiItems, demoItems],
+    () => [...(demoMode ? demoItems : []), ...apiItems].sort((a, b) => b.at - a.at).slice(0, 6),
+    [apiItems, demoItems, demoMode],
   )
 
   return (

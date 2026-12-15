@@ -520,6 +520,7 @@ export default function DemoPage() {
                     collapsibleHud
                     focus={sceneFocus}
                     basemap="imagery"
+                    demoMode
                     resizeKey={mapResizeKey}
                     graphicsTier="high"
                     autoTier

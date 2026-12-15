@@ -81,6 +81,8 @@ interface TerraGlobeProps {
   /** Parcel/building/POI name labels follow progressive disclosure (hidden until close zoom). */
   showLabels?: boolean
   basemap?: 'imagery' | 'terrain' | 'osm'
+  /** Demo mode enables bundled GLB houses / demo fallbacks; live mode never does. */
+  demoMode?: boolean
   /** Bumped by the layout when a panel reflows the map container; forces a viewport resize. */
   resizeKey?: number
   /** Resolved graphics tier driving terrain, imagery depth, resolution and render mode. */
@@ -169,6 +171,7 @@ export default function TerraGlobe({
   onMapZoom,
   showLabels = true,
   basemap = 'imagery',
+  demoMode = false,
   resizeKey = 0,
   graphicsTier = 'high',
   autoTier = true,
@@ -188,6 +191,7 @@ export default function TerraGlobe({
 }: TerraGlobeProps) {
   const { t } = useLocale()
   const [hudOpen, setHudOpen] = useState(false)
+  const [nearGround, setNearGround] = useState(false)
   const containerRef = useRef<HTMLDivElement>(null)
   const viewerRef = useRef<Cesium.Viewer | null>(null)
   const drawingRef = useRef(false)
@@ -344,6 +348,7 @@ export default function TerraGlobe({
       // camera is within 4 km of the ground (React bails out on no-ops).
       const near = h <= 4000
       nearGroundRef.current = near
+      setNearGround((prev) => (prev === near ? prev : near))
       const heightStable =
         !force && lastReported >= 0 && Math.abs(h - lastReported) <= Math.max(lastReported * 0.06, 1)
       const lonlatStable =
@@ -407,6 +412,11 @@ export default function TerraGlobe({
     // public resolutionScale in the TS types even though runtime reads one).
     viewer.resolutionScale = settings.resolutionScale
     viewer.scene.requestRenderMode = settings.requestRenderMode
+    // Without this, the advancing Cesium clock requests a render every frame
+    // and requestRenderMode never actually sleeps when the camera is idle.
+    viewer.scene.maximumRenderTimeChange = settings.requestRenderMode
+      ? Number.POSITIVE_INFINITY
+      : 0.0
     try {
       viewer.scene.msaaSamples = settings.msaaSamples
     } catch {
@@ -423,7 +433,7 @@ export default function TerraGlobe({
     if (!TIER_SETTINGS[graphicsTier].terrain) {
       viewer.terrainProvider = new Cesium.EllipsoidTerrainProvider()
       viewer.scene.globe.depthTestAgainstTerrain = false
-      viewer.scene.globe.enableLighting = true
+      viewer.scene.globe.enableLighting = false
       terrainActiveRef.current = false
       onTerrainStatusRef.current?.('flat')
       viewer.scene.requestRender()
@@ -435,7 +445,7 @@ export default function TerraGlobe({
       if (!resolution) {
         viewer.terrainProvider = new Cesium.EllipsoidTerrainProvider()
         viewer.scene.globe.depthTestAgainstTerrain = false
-        viewer.scene.globe.enableLighting = true
+        viewer.scene.globe.enableLighting = false
         terrainActiveRef.current = false
         onTerrainStatusRef.current?.('flat')
         viewer.scene.requestRender()
@@ -724,7 +734,17 @@ export default function TerraGlobe({
 
   useEffect(() => {
     viewerRef.current?.scene.requestRender()
-  }, [offChainParcels, roads, pois, plannedRoads, showLabels, drawVertices])
+  }, [
+    offChainParcels,
+    roads,
+    pois,
+    plannedRoads,
+    showLabels,
+    drawVertices,
+    drawKind,
+    highlightParcelId,
+    highlightBuildingId,
+  ])
 
   // Presentation houses aligned with DEMO_BUILDINGS. Progressive by design:
   // nothing loads at startup — models stream in only once the camera is close
@@ -733,7 +753,7 @@ export default function TerraGlobe({
   const nearGroundRef = useRef(false)
   useEffect(() => {
     const viewer = viewerRef.current
-    if (!viewer || !nearGroundRef.current) return
+    if (!viewer || !demoMode || !nearGround) return
     let cancelled = false
     const primitives: Cesium.Model[] = []
     const modelUrls = [
@@ -786,12 +806,14 @@ export default function TerraGlobe({
 
     return () => {
       cancelled = true
+      if (viewer.isDestroyed()) return
       for (const model of primitives) {
         viewer.scene.primitives.remove(model)
         if (!model.isDestroyed()) model.destroy()
       }
+      viewer.scene.requestRender()
     }
-  }, [graphicsTier])
+  }, [graphicsTier, demoMode, nearGround])
 
   // ---- extruded building footprints (tier-capped) -------------------------
   // Ground-relative heights clamp roof and base to the surface; manual
@@ -873,7 +895,7 @@ export default function TerraGlobe({
       })
     return () => {
       cancelled = true
-      if (tileset) {
+      if (tileset && !viewer.isDestroyed()) {
         viewer.scene.primitives.remove(tileset)
         if (!tileset.isDestroyed()) tileset.destroy()
         viewer.scene.requestRender()
@@ -1051,13 +1073,19 @@ export default function TerraGlobe({
     viewer.scene.requestRender()
 
     return () => {
-      // Destroy rendered models and revoke blob URLs on unmount
-      modelPrimitives.forEach((model, nodeId) => {
-        model.destroy()
-        const url = modelBlobUrls.get(nodeId)
-        if (url) URL.revokeObjectURL(url)
-        modelBlobUrls.delete(nodeId)
-      })
+      // Destroy rendered models and revoke blob URLs on unmount. The viewer
+      // may already be destroyed during route teardown, so guard scene access.
+      if (!viewer.isDestroyed()) {
+        modelPrimitives.forEach((model, nodeId) => {
+          model.destroy()
+          const url = modelBlobUrls.get(nodeId)
+          if (url) URL.revokeObjectURL(url)
+          modelBlobUrls.delete(nodeId)
+        })
+        viewer.scene.requestRender()
+      } else {
+        modelBlobUrls.forEach((url) => URL.revokeObjectURL(url))
+      }
       renderedModels.clear()
       modelPrimitives.clear()
       modelBlobUrls.clear()
@@ -1279,21 +1307,9 @@ export default function TerraGlobe({
       target instanceof HTMLSelectElement ||
       (target instanceof HTMLElement && target.isContentEditable)
 
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (isTypingTarget(event.target)) return
-      if (['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE'].includes(event.code)) {
-        event.preventDefault()
-        keys.add(event.code)
-      }
-    }
-    const onKeyUp = (event: KeyboardEvent) => keys.delete(event.code)
-    const clearKeys = () => keys.clear()
-
-    window.addEventListener('keydown', onKeyDown)
-    window.addEventListener('keyup', onKeyUp)
-    window.addEventListener('blur', clearKeys)
-
+    let moveFrame: number | null = null
     const moveCameraWhileNavigating = () => {
+      moveFrame = null
       if (keys.size === 0) return
       const viewer = viewerRef.current
       if (!viewer) return
@@ -1316,14 +1332,32 @@ export default function TerraGlobe({
       if (keys.has('KeyD')) camera.moveRight(speed)
       if (keys.has('KeyQ')) camera.moveDown(speed)
       if (keys.has('KeyE')) camera.moveUp(speed)
+      viewer.scene.requestRender()
+      moveFrame = window.requestAnimationFrame(moveCameraWhileNavigating)
     }
-    viewerRef.current?.scene.postRender.addEventListener(moveCameraWhileNavigating)
+    const startMoving = () => {
+      if (moveFrame === null) moveFrame = window.requestAnimationFrame(moveCameraWhileNavigating)
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (isTypingTarget(event.target)) return
+      if (['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE'].includes(event.code)) {
+        event.preventDefault()
+        keys.add(event.code)
+        startMoving()
+      }
+    }
+    const onKeyUp = (event: KeyboardEvent) => keys.delete(event.code)
+    const clearKeys = () => keys.clear()
+
+    window.addEventListener('keydown', onKeyDown)
+    window.addEventListener('keyup', onKeyUp)
+    window.addEventListener('blur', clearKeys)
 
     return () => {
       window.removeEventListener('keydown', onKeyDown)
       window.removeEventListener('keyup', onKeyUp)
       window.removeEventListener('blur', clearKeys)
-      viewerRef.current?.scene.postRender.removeEventListener(moveCameraWhileNavigating)
+      if (moveFrame !== null) window.cancelAnimationFrame(moveFrame)
     }
   }, [webglError])
 
@@ -1347,6 +1381,7 @@ export default function TerraGlobe({
               viewCommand={viewCommand}
               offChainParcels={offChainParcels}
               buildings={buildings}
+              demoMode={demoMode}
               onParcelClick={onParcelClick}
               onBuildingClick={onBuildingClick}
               highlightParcelId={highlightParcelId}
@@ -1358,7 +1393,7 @@ export default function TerraGlobe({
               offChainParcels={offChainParcels}
               roads={roads}
               pois={pois}
-              buildings={buildings.length > 0 ? buildings : DEMO_BUILDINGS}
+              buildings={buildings.length > 0 ? buildings : demoMode ? DEMO_BUILDINGS : []}
               plannedRoads={plannedRoads}
               drawing={drawing}
               drawKind={drawKind}

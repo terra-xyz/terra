@@ -16,6 +16,7 @@ interface ThreeAtlasFallbackProps {
   onCameraMoved?: (cam: { longitude: number; latitude: number; height: number }) => void
   offChainParcels?: OffChainParcel[]
   buildings?: OsmBuildingFootprint[]
+  demoMode?: boolean
   onParcelClick?: (id: string) => void
   onBuildingClick?: (osmId: number) => void
 }
@@ -45,6 +46,7 @@ export default function ThreeAtlasFallback({
   viewCommand,
   offChainParcels,
   buildings,
+  demoMode = false,
   highlightParcelId,
   highlightBuildingId,
   onParcelClick,
@@ -199,8 +201,9 @@ export default function ThreeAtlasFallback({
       outline.userData.parcelId = parcel.id
       content.add(outline)
     }
-    // Extruded footprints (~6.48 scene units per metre).
-    const buildingList = (buildings?.length ? buildings : DEMO_BUILDINGS).slice(0, 90)
+    // Extruded footprints (~6.48 scene units per metre). Demo mode may fall
+    // back to the bundled illustrative buildings; live mode never does.
+    const buildingList = (buildings?.length ? buildings : demoMode ? DEMO_BUILDINGS : []).slice(0, 90)
     for (const b of buildingList) {
       const ring = b.geometry?.coordinates?.[0] ?? []
       if (ring.length < 3) continue
@@ -259,7 +262,7 @@ export default function ThreeAtlasFallback({
         })
       }
     }
-  }, [offChainParcels, buildings, highlightParcelId, highlightBuildingId])
+  }, [offChainParcels, buildings, demoMode, highlightParcelId, highlightBuildingId])
 
   // Focus fly-to + one-shot front/street/reset view commands (Cesium parity).
   const lastViewNonce = useRef(0)

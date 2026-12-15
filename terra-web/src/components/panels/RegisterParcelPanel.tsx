@@ -57,6 +57,8 @@ export default function RegisterParcelPanel({
   const refreshParcels = useAppStore((s) => s.refreshParcels)
   const refreshOffChain = useAppStore((s) => s.refreshOffChain)
   const setLastSignature = useAppStore((s) => s.setLastSignature)
+  const dataMode = useAppStore((s) => s.dataMode)
+  const demoMode = dataMode === 'demo'
 
   const [name, setName] = useState('')
   const [busy, setBusy] = useState(false)
@@ -101,9 +103,9 @@ export default function RegisterParcelPanel({
   }
 
   /**
-   * Offline demo registration (no wallet / no API): same real SHA-256 hashes
-   * and geometry metrics as the on-chain flow, stored on this device and
-   * shown immediately on the globe.
+   * Demo-mode registration (no wallet, no API write, no chain state): same
+   * local SHA-256 hashes and geometry metrics as the on-chain flow, stored on
+   * this device and shown immediately on the globe in demo mode.
    */
   const onDemoRegister = async () => {
     setBusy(true)
@@ -122,21 +124,6 @@ export default function RegisterParcelPanel({
       const centroid = polygonCentroid(ring)
       const now = new Date().toISOString()
 
-      // Best-effort persistence when the API happens to be up.
-      let savedToApi = false
-      try {
-        await api.createParcel({
-          name: name.trim(),
-          holder: 'demo:local',
-          status: 'registered',
-          geometry,
-        })
-        savedToApi = true
-        await refreshOffChain()
-      } catch {
-        // offline — the local record below is enough for the demo
-      }
-
       const local: OffChainParcel = {
         id: idHex,
         name: name.trim(),
@@ -152,9 +139,7 @@ export default function RegisterParcelPanel({
       const details =
         `${area.toFixed(0)} m² · centroid ${centroid[1].toFixed(6)}, ${centroid[0].toFixed(6)} · ` +
         `sha256 ${geometryHash.slice(0, 16)}…`
-      const demoMsg = savedToApi
-        ? t('demoStoredApi', { details })
-        : t('demoStoredLocal', { details })
+      const demoMsg = t('demoStoredLocal', { details })
       setMsg(demoMsg)
       reportTx('register_parcel', true, demoMsg)
       onClearDrawing()
@@ -253,9 +238,11 @@ export default function RegisterParcelPanel({
         <span className="text-[11px] text-muted">{t('verticesCount', { n: drawVertices.length })}</span>
       </div>
 
-      {!publicKey && (
-        <p className="text-[12px] text-amber-700">{t('noWalletBlurb')}</p>
-      )}
+      {demoMode ? (
+        <p className="text-[12px] text-indigo-700">{t('demoModeRegisterHint')}</p>
+      ) : !publicKey ? (
+        <p className="text-[12px] text-amber-700">{t('liveModeNoWallet')}</p>
+      ) : null}
 
       <div className="flex gap-2">
         <button className="btn btn-secondary flex-1 justify-center" onClick={onToggleDrawing}>
@@ -361,15 +348,15 @@ export default function RegisterParcelPanel({
 
       <button
         className="btn btn-primary w-full justify-center"
-        disabled={!canSubmit || busy}
-        onClick={publicKey ? onRegister : onDemoRegister}
+        disabled={!canSubmit || busy || (!demoMode && !publicKey)}
+        onClick={demoMode ? onDemoRegister : onRegister}
       >
         {busy ? <Loader2 size={14} className="animate-spin" /> : null}
         {busy
           ? t('registering')
-          : publicKey
-            ? t('registerOnchain')
-            : t('demoRegisterLocal')}
+          : demoMode
+            ? t('demoRegisterLocal')
+            : t('registerOnchain')}
       </button>
 
       {report && (

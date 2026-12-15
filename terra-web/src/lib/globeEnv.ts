@@ -23,6 +23,7 @@ import { lodFromHeight, lodFromLeafletZoom } from './lod'
 import { parseGeoJSON, type OffChainParcel, type OsmBuildingFootprint, type RoadRow, type PoiRow } from './api'
 import { selectBuildingsForTier } from './atlasLayers'
 import { type FocusTarget } from '../components/map/TerraGlobe'
+import { DEMO_BUILDINGS } from './demoData'
 import { type QuadCoverRow, type FetchedAsset } from './runtime'
 import { type SceneNodeRow } from './runtime'
 import { polygonCentroid, type LonLat } from './geo'
@@ -102,7 +103,8 @@ export function useGlobeEnv(source: GlobeEnvSource = {}): GlobeEnv {
   const refreshOffChain = useAppStore((s) => s.refreshOffChain)
   const loadStats = useAppStore((s) => s.loadStats)
   const selectedOffChain = useAppStore((s) => s.selectedOffChain)
-  const demoMode = useAppStore((s) => s.demoMode)
+  const dataMode = useAppStore((s) => s.dataMode)
+  const usingDemo = dataMode === 'demo'
 
   // Immersive atlas chrome.
   useEffect(() => {
@@ -238,8 +240,6 @@ export function useGlobeEnv(source: GlobeEnvSource = {}): GlobeEnv {
     () => (layers.parcels && lod >= 4 ? offChainParcels : []),
     [layers.parcels, lod, offChainParcels],
   )
-  const usingDemo = demoMode
-
   const visibleRoads = useMemo(
     () => (layers.roads && lod >= 3 ? roads : []),
     [layers.roads, lod, roads],
@@ -249,9 +249,8 @@ export function useGlobeEnv(source: GlobeEnvSource = {}): GlobeEnv {
     [layers.pois, lod, pois],
   )
   const visibleBuildings = useMemo(() => {
-    if (lod < 5) return []
-    if (!layers.buildings && !usingDemo) return []
-    const source = buildings?.length ? buildings : []
+    if (lod < 5 || !layers.buildings) return []
+    const source = buildings?.length ? buildings : usingDemo ? DEMO_BUILDINGS : []
     return selectBuildingsForTier(source, TIER_SETTINGS[graphicsTier].buildingCap, graphicsTier)
   }, [lod, layers.buildings, buildings, graphicsTier, usingDemo])
   const showLabels = layers.labels && lod >= TIER_SETTINGS[graphicsTier].labelMinLod

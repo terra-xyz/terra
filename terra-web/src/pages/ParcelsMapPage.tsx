@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { MapContainer, TileLayer, Popup, Polygon, CircleMarker } from 'react-leaflet'
 import 'leaflet/dist/leaflet.css'
 import {
@@ -15,6 +15,8 @@ import {
   Building2,
 } from 'lucide-react'
 import { api, parseGeoJSON, type OffChainParcel } from '../lib/api'
+import { DEMO_PARCELS } from '../lib/demoData'
+import { useAppStore } from '../store/appStore'
 import { useLocale } from '../lib/locale'
 
 // ============================================================================
@@ -175,63 +177,71 @@ function PolygonLayer({ parcels }: { parcels: OffChainParcel[] }) {
 
 export default function ParcelsMapPage() {
   const { t } = useLocale()
+  const dataMode = useAppStore((s) => s.dataMode)
+  const setDataMode = useAppStore((s) => s.setDataMode)
+  const demoMode = dataMode === 'demo'
   const [parcels, setParcels] = useState<OffChainParcel[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [zoom, setZoom] = useState(10)
   const [center, setCenter] = useState<[number, number]>([4.0511, 9.7679])
   const [selectedParcel, setSelectedParcel] = useState<OffChainParcel | null>(null)
-
-  const loadParcels = useCallback(async () => {
-    setLoading(true)
-    setError(null)
-    try {
-      const list = await api.listParcels()
-      setParcels(list)
-      if (list.length > 0) {
-        const first = list[0]
-        const geo = parseGeoJSON<{ coordinates: number[][][] }>(first.geometry)
-        if (geo?.coordinates?.[0]?.[0]) {
-          setCenter([geo.coordinates[0][0][1] as number, geo.coordinates[0][0][0] as number])
-        }
-      }
-    } catch (err) {
-      if (err instanceof Error) {
-        setError(err.message.includes('404') ? t('noParcels') : err.message)
-      } else {
-        setError(t('errUnknown'))
-      }
-    } finally {
-      setLoading(false)
-    }
-  }, [t])
+  const [refreshTick, setRefreshTick] = useState(0)
 
   useEffect(() => {
     let cancelled = false
     ;(async () => {
       setLoading(true)
       setError(null)
+      if (dataMode === 'demo') {
+        setParcels(DEMO_PARCELS)
+        setSelectedParcel((prev) =>
+          prev && DEMO_PARCELS.some((p) => p.id === prev.id)
+            ? DEMO_PARCELS.find((p) => p.id === prev.id) ?? null
+            : null,
+        )
+        const firstDemo = DEMO_PARCELS[0]
+        const demoGeo = parseGeoJSON<{ coordinates: number[][][] }>(firstDemo?.geometry ?? null)
+        if (demoGeo?.coordinates?.[0]?.[0]) {
+          setCenter([demoGeo.coordinates[0][0][1] as number, demoGeo.coordinates[0][0][0] as number])
+        }
+        setLoading(false)
+        return
+      }
       try {
         const list = await api.listParcels()
-        if (!cancelled) {
-          setParcels(list)
+        if (cancelled) return
+        setParcels(list)
+        setSelectedParcel((prev) =>
+          prev && list.some((p) => p.id === prev.id)
+            ? list.find((p) => p.id === prev.id) ?? null
+            : null,
+        )
+        if (list.length > 0) {
+          const first = list[0]
+          const geo = parseGeoJSON<{ coordinates: number[][][] }>(first.geometry)
+          if (geo?.coordinates?.[0]?.[0]) {
+            setCenter([geo.coordinates[0][0][1] as number, geo.coordinates[0][0][0] as number])
+          }
         }
       } catch (err) {
-        if (!cancelled) {
-          if (err instanceof Error) {
-            setError(err.message.includes('404') ? t('noParcels') : err.message)
-          } else {
-            setError(t('errUnknown'))
-          }
+        if (cancelled) return
+        setParcels([])
+        if (err instanceof Error) {
+          setError(err.message.includes('404') ? t('noParcels') : err.message)
+        } else {
+          setError(t('errUnknown'))
         }
       } finally {
         if (!cancelled) setLoading(false)
       }
     })()
-    return () => { cancelled = true }
-  }, [t])
+    return () => {
+      cancelled = true
+    }
+  }, [dataMode, t, refreshTick])
 
-  const clusters = createClusters(parcels, zoom)
+  const clusters = useMemo(() => createClusters(parcels, zoom), [parcels, zoom])
   const circleStyle = { color: '#3b82f6', fillColor: 'rgba(59, 130, 246, 0.2)', fillOpacity: 0.5, weight: 2 }
 
   return (
@@ -255,9 +265,12 @@ export default function ParcelsMapPage() {
             </span>
             <span className="parcels-map__stat-label">{t('verifiedParcels')}</span>
           </div>
+          {demoMode && (
+            <span className="data-mode-banner">{t('dataModeDemoBanner')}</span>
+          )}
           <button
             className="btn btn-secondary parcels-map__refresh-btn"
-            onClick={loadParcels}
+            onClick={() => setRefreshTick((tick) => tick + 1)}
             disabled={loading}
           >
             <RefreshCw size={14} /> {t('refresh')}
@@ -284,6 +297,7 @@ export default function ParcelsMapPage() {
           {...{
             center,
             zoom,
+            preferCanvas: true,
             onZoomEnd: (e: { target: { getZoom: () => number } }) => setZoom(e.target.getZoom()),
             onMoveEnd: (e: { target: { getCenter: () => { lat: number; lng: number } } }) => {
               const c = e.target.getCenter()
@@ -351,14 +365,24 @@ export default function ParcelsMapPage() {
             <Building2 size={24} className="parcels-map__asset-placeholder-icon" />
             <h3 className="parcels-map__asset-placeholder-title">{t('selectParcel')}</h3>
             <p className="parcels-map__asset-placeholder-desc">{t('selectParcelDesc')}</p>
-            {parcels.length > 0 && (
+            {parcels.length > 0 ? (
               <button
                 className="btn btn-secondary parcels-map__asset-btn"
                 onClick={() => setSelectedParcel(parcels[0])}
               >
                 <Play size={14} /> {t('viewFirstParcel')}
               </button>
-            )}
+            ) : !loading && !demoMode ? (
+              <>
+                <p className="parcels-map__asset-placeholder-desc">{t('liveDataEmptyHint')}</p>
+                <button
+                  className="btn btn-secondary parcels-map__asset-btn"
+                  onClick={() => setDataMode('demo')}
+                >
+                  {t('switchToDemo')}
+                </button>
+              </>
+            ) : null}
           </div>
         )}
       </aside>

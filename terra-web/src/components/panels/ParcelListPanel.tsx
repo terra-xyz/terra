@@ -31,7 +31,11 @@ export default function ParcelListPanel({
   const refresh = useAppStore((s) => s.refreshParcels)
   const selected = useAppStore((s) => s.selectedParcel)
   const offChainParcels = useAppStore((s) => s.offChainParcels)
-  const demoMode = useAppStore((s) => s.demoMode)
+  const loadingOffChain = useAppStore((s) => s.loadingOffChain)
+  const offChainError = useAppStore((s) => s.offChainError)
+  const dataMode = useAppStore((s) => s.dataMode)
+  const setDataMode = useAppStore((s) => s.setDataMode)
+  const demoMode = dataMode === 'demo'
   const selectedOff = useAppStore((s) => s.selectedOffChain)
   const normalizedQuery = query.trim().toLocaleLowerCase()
   const filteredParcels = useMemo(
@@ -56,7 +60,7 @@ export default function ParcelListPanel({
     [buildings, normalizedQuery],
   )
 
-  if (loading) {
+  if (loading || (dataMode === 'live' && loadingOffChain && offChainParcels.length === 0)) {
     return (
       <div className="p-3 flex justify-center py-6">
         <Loader2 size={18} className="animate-spin text-muted" />
@@ -65,14 +69,25 @@ export default function ParcelListPanel({
   }
 
   if (parcels.length === 0 && offChainParcels.length === 0 && buildings.length === 0) {
+    const emptyError = error ?? (dataMode === 'live' ? offChainError : null)
     return (
       <div className="p-3 text-center">
         <p className="text-muted text-[12px] mb-2">
-          {error ? error : t('noParcelsYet')}
+          {emptyError ? emptyError : t('noParcelsYet')}
         </p>
-        <button className="btn btn-secondary w-full justify-center" onClick={refresh}>
-          <RefreshCw size={14} /> {t('refresh')}
-        </button>
+        {dataMode === 'live' && (
+          <p className="text-muted text-[11px] mb-2">{t('liveDataEmptyHint')}</p>
+        )}
+        <div className="flex gap-2">
+          <button className="btn btn-secondary flex-1 justify-center" onClick={refresh}>
+            <RefreshCw size={14} /> {t('refresh')}
+          </button>
+          {dataMode === 'live' && (
+            <button className="btn btn-ghost flex-1 justify-center" onClick={() => setDataMode('demo')}>
+              {t('switchToDemo')}
+            </button>
+          )}
+        </div>
       </div>
     )
   }

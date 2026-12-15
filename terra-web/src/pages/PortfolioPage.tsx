@@ -48,7 +48,8 @@ export default function PortfolioPage() {
   const address = publicKey?.toBase58() ?? null
   const parcels = useAppStore((state) => state.parcels)
   const offChainParcels = useAppStore((state) => state.offChainParcels)
-  const demoMode = useAppStore((state) => state.demoMode)
+  const dataMode = useAppStore((state) => state.dataMode)
+  const demoMode = dataMode === 'demo'
   const refreshParcels = useAppStore((state) => state.refreshParcels)
   const refreshOffChain = useAppStore((state) => state.refreshOffChain)
   const selectParcel = useAppStore((state) => state.selectParcel)

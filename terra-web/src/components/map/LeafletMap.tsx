@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import * as L from 'leaflet'
 import {
   MapContainer,
@@ -202,9 +202,13 @@ export default function LeafletMap({
     ? Math.max(12, Math.min(20, Math.round(20 - Math.log2(focus.height / 60))))
     : DEFAULT_ZOOM
 
-  const parcels = offChainParcels
-    .map((p) => ({ parcel: p, ring: parcelRing(p) }))
-    .filter((x): x is { parcel: OffChainParcel; ring: Ring } => x.ring !== null)
+  const parcels = useMemo(
+    () =>
+      offChainParcels
+        .map((p) => ({ parcel: p, ring: parcelRing(p) }))
+        .filter((x): x is { parcel: OffChainParcel; ring: Ring } => x.ring !== null),
+    [offChainParcels],
+  )
 
   const drawPath: Ring = drawVertices.map((v) => [v.lat, v.lon])
   if (drawKind === 'parcel' && drawVertices.length >= 3) drawPath.push(drawPath[0])
@@ -215,6 +219,7 @@ export default function LeafletMap({
         center: focus ? [focus.latitude, focus.longitude] : CENTER,
         zoom: initialZoom,
         zoomControl: false,
+        preferCanvas: true,
         className: 'leaflet-container',
         style: { width: '100%', height: '100%' },
       }}

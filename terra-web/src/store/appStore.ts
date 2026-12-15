@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import { api, type OffChainParcel, type GeoStats, type FusionStats } from '../lib/api'
 import { DEMO_PARCELS, DEMO_GEO_STATS, DEMO_FUSION_STATS } from '../lib/demoData'
+import { DEFAULT_DATA_MODE, mergeParcels, parcelsForMode, type DataMode } from '../lib/dataMode'
 import { bytesToHex } from '../lib/codec'
 import type { ParcelAccount, RightsAccount } from '../lib/program'
 
@@ -25,10 +26,13 @@ interface AppState {
   offChainError: string | null
   refreshOffChain: () => Promise<void>
 
-  // Demo layer: true when the bundle's sample data is shown (API down or DB
-  // empty). localParcels are demo registrations made without a wallet/API
-  // (persisted in localStorage so they survive a refresh).
-  demoMode: boolean
+  // Explicit data source mode: live API records or bundled demo records.
+  // There is no silent fallback — the user chooses in the header.
+  dataMode: DataMode
+  setDataMode: (mode: DataMode) => void
+
+  // localParcels are demo registrations made without a wallet/API (persisted
+  // in localStorage so they survive a refresh; shown in demo mode only).
   localParcels: OffChainParcel[]
   addLocalParcel: (p: OffChainParcel) => void
 
@@ -45,18 +49,6 @@ interface AppState {
 
   lastSignature: string | null
   setLastSignature: (sig: string | null) => void
-}
-
-/** First list wins on duplicate ids (locals are prepended, so they stay on top). */
-function mergeParcels(locals: OffChainParcel[], rest: OffChainParcel[]): OffChainParcel[] {
-  const seen = new Set<string>()
-  const out: OffChainParcel[] = []
-  for (const p of [...locals, ...rest]) {
-    if (seen.has(p.id)) continue
-    seen.add(p.id)
-    out.push(p)
-  }
-  return out
 }
 
 export const useAppStore = create<AppState>()(
@@ -104,56 +96,74 @@ export const useAppStore = create<AppState>()(
         }
       },
 
+      dataMode: DEFAULT_DATA_MODE,
+      setDataMode: (mode) => {
+        if (get().dataMode === mode) return
+        set({
+          dataMode: mode,
+          offChainParcels: [],
+          offChainError: null,
+          selectedOffChain: null,
+        })
+        void get().refreshOffChain()
+        void get().loadStats()
+      },
+
       offChainParcels: [],
       loadingOffChain: false,
       offChainError: null,
       refreshOffChain: async () => {
-        set({ loadingOffChain: true, offChainError: null })
+        const mode = get().dataMode
         const locals = get().localParcels
+        set({ loadingOffChain: true, offChainError: null })
+        if (mode === 'demo') {
+          set({
+            offChainParcels: parcelsForMode(mode, locals, [], DEMO_PARCELS),
+            loadingOffChain: false,
+          })
+          return
+        }
         try {
           const list = await api.listParcels()
-          if (list.length === 0) {
-            // Fresh/empty database — seed the bundled demo so a bare install
-            // is still presentable.
-            set({
-              offChainParcels: mergeParcels(locals, DEMO_PARCELS),
-              demoMode: true,
-              loadingOffChain: false,
-            })
-          } else {
-            set({
-              offChainParcels: mergeParcels(locals, list),
-              demoMode: false,
-              loadingOffChain: false,
-            })
-          }
-        } catch (err) {
+          if (get().dataMode !== mode) return
           set({
-            offChainParcels: mergeParcels(locals, DEMO_PARCELS),
-            demoMode: true,
+            offChainParcels: parcelsForMode(mode, locals, list, DEMO_PARCELS),
+            loadingOffChain: false,
+          })
+        } catch (err) {
+          if (get().dataMode !== mode) return
+          set({
+            offChainParcels: [],
             loadingOffChain: false,
             offChainError: err instanceof Error ? err.message : 'Failed to load off-chain parcels',
           })
         }
       },
 
-      demoMode: false,
       localParcels: [],
       addLocalParcel: (p) => {
         const locals = [p, ...get().localParcels.filter((x) => x.id !== p.id)]
         set({
           localParcels: locals,
-          offChainParcels: mergeParcels(locals, get().offChainParcels.filter((x) => x.id !== p.id)),
+          ...(get().dataMode === 'demo'
+            ? { offChainParcels: mergeParcels(locals, get().offChainParcels.filter((x) => x.id !== p.id)) }
+            : {}),
         })
       },
 
       geoStats: null,
       fusionStats: null,
       loadStats: async () => {
+        const mode = get().dataMode
+        if (mode === 'demo') {
+          set({ geoStats: DEMO_GEO_STATS, fusionStats: DEMO_FUSION_STATS })
+          return
+        }
         const [geoStats, fusionStats] = await Promise.allSettled([api.geoStats(), api.fusionStats()])
+        if (get().dataMode !== mode) return
         set({
-          geoStats: geoStats.status === 'fulfilled' ? geoStats.value : DEMO_GEO_STATS,
-          fusionStats: fusionStats.status === 'fulfilled' ? fusionStats.value : DEMO_FUSION_STATS,
+          geoStats: geoStats.status === 'fulfilled' ? geoStats.value : null,
+          fusionStats: fusionStats.status === 'fulfilled' ? fusionStats.value : null,
         })
       },
 
@@ -168,9 +178,8 @@ export const useAppStore = create<AppState>()(
     }),
     {
       name: 'terra.demo',
-      // Only the user-created local parcels are persisted; everything else is
-      // runtime state.
-      partialize: (s) => ({ localParcels: s.localParcels }),
+      // Persist the user's chosen data mode and local demo parcels only.
+      partialize: (s) => ({ localParcels: s.localParcels, dataMode: s.dataMode }),
     },
   ),
 )

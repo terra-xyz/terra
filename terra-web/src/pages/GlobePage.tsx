@@ -121,7 +121,8 @@ export default function GlobePage() {
   const selectParcel = useAppStore((s) => s.selectParcel)
   const selectedOffChain = useAppStore((s) => s.selectedOffChain)
   const selectOffChain = useAppStore((s) => s.selectOffChain)
-  const demoMode = useAppStore((s) => s.demoMode)
+  const dataMode = useAppStore((s) => s.dataMode)
+  const demoMode = dataMode === 'demo'
 
   // Immersive atlas chrome: the global header floats over the globe and the
   // document itself stops scrolling (Google-Earth-style full-viewport map).
@@ -291,17 +292,42 @@ export default function GlobePage() {
 
   const camMoveTickRef = useRef(0)
   const [camMoveTick, setCamMoveTick] = useState(0)
+  const lastReadoutAtRef = useRef(0)
+  const readoutTimerRef = useRef<number | null>(null)
+
+  const flushCameraReadout = useCallback(() => {
+    lastReadoutAtRef.current = performance.now()
+    setCameraReadout(lastCamRef.current)
+    camMoveTickRef.current += 1
+    setCamMoveTick(camMoveTickRef.current)
+  }, [])
+
+  useEffect(() => () => {
+    if (readoutTimerRef.current !== null) {
+      window.clearTimeout(readoutTimerRef.current)
+      readoutTimerRef.current = null
+    }
+  }, [])
 
   const onCameraMoved = useCallback((cam: { longitude: number; latitude: number; height: number }) => {
     lastCamRef.current = cam
-    setCameraReadout(cam)
     setLod((prev) => {
       const next = lodFromHeight(cam.height)
       return next === prev ? prev : next
     })
-    camMoveTickRef.current += 1
-    setCamMoveTick(camMoveTickRef.current)
-  }, [])
+    const now = performance.now()
+    const elapsed = now - lastReadoutAtRef.current
+    if (elapsed >= 100) {
+      flushCameraReadout()
+      return
+    }
+    if (readoutTimerRef.current === null) {
+      readoutTimerRef.current = window.setTimeout(() => {
+        readoutTimerRef.current = null
+        flushCameraReadout()
+      }, 100 - elapsed)
+    }
+  }, [flushCameraReadout])
 
   const onMapZoom = useCallback((zoom: number) => {
     setLod((prev) => {
@@ -344,26 +370,26 @@ export default function GlobePage() {
     () => (layers.parcels && lod >= 4 ? offChainParcels : []),
     [layers.parcels, lod, offChainParcels],
   )
-  const usingDemo = demoMode
-
   const visibleRoads = useMemo(
-    () => (layers.roads && lod >= 3 ? roads ?? [] : []),
-    [layers.roads, lod, roads],
+    () => (layers.roads && lod >= 3 ? (demoMode ? DEMO_ROADS : roads ?? []) : []),
+    [layers.roads, lod, roads, demoMode],
   )
   const visiblePois = useMemo(
-    () => (layers.pois && lod >= 4 ? pois ?? [] : []),
-    [layers.pois, lod, pois],
+    () => (layers.pois && lod >= 4 ? (demoMode ? DEMO_POIS : pois ?? []) : []),
+    [layers.pois, lod, pois, demoMode],
+  )
+  const modeBuildings = useMemo(
+    () => (demoMode ? (layers.buildings ? DEMO_BUILDINGS : []) : buildings ?? []),
+    [demoMode, layers.buildings, buildings],
   )
   const visibleBuildings = useMemo(() => {
-    if (lod < 5) return []
-    if (!layers.buildings && !usingDemo) return []
-    const source = buildings?.length ? buildings : usingDemo ? DEMO_BUILDINGS : []
+    if (lod < 5 || !layers.buildings) return []
     return selectBuildingsForTier(
-      source,
+      modeBuildings,
       TIER_SETTINGS[resolvedTier].buildingCap,
       resolvedTier,
     )
-  }, [lod, layers.buildings, buildings, resolvedTier, usingDemo])
+  }, [lod, layers.buildings, modeBuildings, resolvedTier])
   const showLabels = layers.labels && lod >= TIER_SETTINGS[resolvedTier].labelMinLod
 
   // 3D reconstruction models for the selected parcel (RFC-013 Ph.C). Only
@@ -468,33 +494,35 @@ export default function GlobePage() {
     return model?.uri ?? null
   }, [parcelModels, selectedParcelId, resolvedTier, tilesetOverride])
 
-  // Lazily fetch each dataset the first time its layer is switched on.
+  // Lazily fetch each dataset the first time its layer is switched on
+  // (live mode only; demo mode derives its rows from the bundled dataset).
   useEffect(() => {
+    if (demoMode) return
     let cancelled = false
     if (layers.roads && roads === null) {
       api
         .roads()
         .then((rows) => {
-          if (!cancelled) setRoads(rows.length > 0 ? rows : DEMO_ROADS)
+          if (!cancelled) setRoads(rows)
         })
         .catch(() => {
-          if (!cancelled) setRoads(DEMO_ROADS)
+          if (!cancelled) setRoads([])
         })
     }
     if (layers.pois && pois === null) {
       api
         .poisFusion()
         .then((rows) => {
-          if (!cancelled) setPois(rows.length > 0 ? rows : DEMO_POIS)
+          if (!cancelled) setPois(rows)
         })
         .catch(() => {
-          if (!cancelled) setPois(DEMO_POIS)
+          if (!cancelled) setPois([])
         })
     }
     return () => {
       cancelled = true
     }
-  }, [layers.roads, layers.pois, roads, pois])
+  }, [demoMode, layers.roads, layers.pois, roads, pois])
 
   // ---- buildings: viewport-bounded, tier-capped (never fetched on Low) -----
   const buildingQueryRef = useRef({ lon: Number.NaN, lat: Number.NaN, tier: '', token: 0 })
@@ -504,6 +532,7 @@ export default function GlobePage() {
       tier: GraphicsTier,
       layerOn: boolean,
     ) => {
+      if (demoMode) return
       const cap = TIER_SETTINGS[tier].buildingCap
       // Buildings are only drawn within a few km of the camera, so at
       // neighbourhood-plus heights we skip the OSM query entirely; reset the
@@ -538,7 +567,7 @@ export default function GlobePage() {
           if (buildingQueryRef.current.token === token) setBuildings([])
         })
     },
-    [],
+    [demoMode],
   )
   useEffect(() => {
     refreshBuildings(lastCamRef.current, resolvedTier, layers.buildings)
@@ -966,8 +995,7 @@ export default function GlobePage() {
 
   const onBuildingClick = useCallback(
     (osmId: number) => {
-      const found = buildings?.find((b) => b.osm_id === osmId)
-        ?? DEMO_BUILDINGS.find((b) => b.osm_id === osmId)
+      const found = modeBuildings.find((b) => b.osm_id === osmId)
       if (!found) return
       selectParcel(null)
       selectOffChain(null)
@@ -984,22 +1012,8 @@ export default function GlobePage() {
         setFocus({ longitude, latitude, height: closeUpHeight, duration: 0.8 })
       }
     },
-    [buildings, changeSidenavOpen, selectOffChain, selectParcel],
+    [changeSidenavOpen, modeBuildings, selectOffChain, selectParcel],
   )
-
-  const focusDemoBuilding = useCallback((osmId: number) => {
-    const building = DEMO_BUILDINGS.find((item) => item.osm_id === osmId)
-    if (!building) return
-    const ring = buildingRing(building)
-    if (!ring) return
-    const [longitude, latitude] = polygonCentroid(ring)
-    setSelectedBuilding(building)
-    selectParcel(null)
-    selectOffChain(null)
-    setTab('browse')
-    changeSidenavOpen(true)
-    setFocus({ longitude, latitude, height: 120, duration: 0.9 })
-  }, [changeSidenavOpen, selectOffChain, selectParcel])
 
   const openRepresentation = useCallback(
     (title: string, ring: LonLat[], source: 'parcel' | 'building') => {
@@ -1227,6 +1241,7 @@ export default function GlobePage() {
           onMapZoom={onMapZoom}
           showLabels={showLabels}
           basemap={basemap}
+          demoMode={demoMode}
           resizeKey={mapResizeKey}
           onWebGLStatus={(status) => {
             setWebglStatus(status)
@@ -1320,6 +1335,7 @@ export default function GlobePage() {
           <span>{cameraReadout.latitude.toFixed(4)}°, {cameraReadout.longitude.toFixed(4)}°</span>
           <span>{Math.round(cameraReadout.height).toLocaleString()} m</span>
           <span>{t('zoomDetail')} {lod}</span>
+          {demoMode && <span className="data-mode-banner">{t('dataModeDemoBanner')}</span>}
         </div>
 
         <div className="explore-heading">
@@ -1750,8 +1766,8 @@ export default function GlobePage() {
             <ParcelListPanel
               onSelect={onSelectParcel}
               onSelectOffChain={onSelectOffChain}
-              buildings={DEMO_BUILDINGS}
-              onSelectBuilding={(building) => focusDemoBuilding(building.osm_id)}
+              buildings={modeBuildings}
+              onSelectBuilding={(building) => onBuildingClick(building.osm_id)}
               selectedBuildingId={null}
             />
           )}

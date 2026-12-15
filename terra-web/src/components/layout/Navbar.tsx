@@ -44,6 +44,8 @@ const navigation: { to: string; label: TranslationKey; icon: typeof Compass; end
 export default function Navbar({ theme, onToggleTheme }: Props) {
   const { publicKey, walletName } = useWallet()
   const refreshParcels = useAppStore((s) => s.refreshParcels)
+  const dataMode = useAppStore((s) => s.dataMode)
+  const setDataMode = useAppStore((s) => s.setDataMode)
   const { locale, setLocale, t } = useLocale()
 
   useEffect(() => {
@@ -89,6 +91,28 @@ export default function Navbar({ theme, onToggleTheme }: Props) {
       </details>
 
       <div className="header-actions">
+        <div className="data-mode-switch" role="group" aria-label={t('dataModeGroup')}>
+          <button
+            type="button"
+            className={dataMode === 'live' ? 'active' : ''}
+            aria-pressed={dataMode === 'live'}
+            title={t('dataModeLiveTitle')}
+            onClick={() => setDataMode('live')}
+          >
+            <span className="data-mode-dot live" aria-hidden="true" />
+            <span className="data-mode-label">{t('dataModeLive')}</span>
+          </button>
+          <button
+            type="button"
+            className={dataMode === 'demo' ? 'active demo' : ''}
+            aria-pressed={dataMode === 'demo'}
+            title={t('dataModeDemoTitle')}
+            onClick={() => setDataMode('demo')}
+          >
+            <span className="data-mode-dot demo" aria-hidden="true" />
+            <span className="data-mode-label">{t('dataModeDemo')}</span>
+          </button>
+        </div>
         <span className="network-indicator"><span /> Solana devnet</span>
         <label className="locale-select">
           <Languages size={14} aria-hidden="true" />
