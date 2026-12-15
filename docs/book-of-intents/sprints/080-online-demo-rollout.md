@@ -108,9 +108,9 @@ programs`, activated at epoch 1224), and Agave 4.5 no longer bundles
   `TERRA_RPC_URL`, S3 credentials, `RUST_LOG=info`, `TERRA_ZK_MODE=disabled`),
   then re-run `scripts/devnet-smoke-test.sh` against
   `https://terra-gscx.onrender.com`.
-- GitHub API/push credential check: the previously supplied token now returns
-  `401 Bad credentials`; repository push for this sprint's tooling/doc updates
-  requires a fresh token from the founder.
+- The GitHub REST API rejected the supplied token as `401 Bad credentials`,
+  but the scoped `git push` to `terra-xyz dev` succeeded; the tooling/doc
+  updates are published on `dev` (`f3eda32` plus the Book correction commit).
 
 ## Housekeeping
 
