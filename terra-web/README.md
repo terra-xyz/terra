@@ -133,9 +133,9 @@ remain explicitly labelled demo/simulation surfaces regardless of map data mode.
   single-flight. The 2D Leaflet fallback uses canvas rendering (`preferCanvas`).
 - Demo mode derives its rows from `lib/demoData.ts`; live mode never substitutes
   demo buildings/roads/houses.
-- **Bundle budgets:** entry 333.4 KB gz (lazy Cesium 1002.4 KB gz, total
-  1934.1 KB gz) within `scripts/check-bundle.mjs` ceilings; Cesium is never in
-  the initial graph.
+- **Bundle budgets:** entry 335.8 KB gz (initial 343.1 KB gz, lazy Cesium
+  1002.4 KB gz, total 1943.3 KB gz) within `scripts/check-bundle.mjs` ceilings;
+  Cesium is never in the initial graph.
 
 ## IDL
 
