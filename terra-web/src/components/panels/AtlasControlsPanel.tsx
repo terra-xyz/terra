@@ -24,14 +24,15 @@ import {
 } from '../../lib/atlasLayers'
 import type { TierPreference } from '../../lib/perfTier'
 import { LOD_LEVELS } from '../../lib/lod'
+import type { ViewPreset } from '../../lib/navigation'
 
 interface Props {
   /** Camera jump target picked from the search results. */
   onFlyTo: (result: SearchResult) => void
   /** Exact coordinate navigation: decimal degrees + altitude in metres. */
   onGotoCoordinates: (longitude: number, latitude: number, height: number) => void
-  /** One-shot camera commands (reset / north-up / tilt). */
-  onCommand: (kind: 'reset' | 'north' | 'tilt') => void
+  /** One-shot camera commands (reset / north-up / tilt / presets). */
+  onCommand: (kind: 'reset' | 'north' | 'tilt' | ViewPreset) => void
   onToggleMeasure: () => void
   measuring: boolean
   layers: AtlasLayers

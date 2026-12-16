@@ -7,6 +7,7 @@ import { parseGeoJSON, type OffChainParcel, type OsmBuildingFootprint } from '..
 import type { FocusTarget, ViewCommand } from './TerraGlobe'
 import { buildingHeightM } from '../../lib/atlasLayers'
 import { assetUrl } from '../../lib/assets'
+import { headingPitchBasis, presetHeadingPitch } from '../../lib/navigation'
 
 interface ThreeAtlasFallbackProps {
   focus?: FocusTarget | null
@@ -264,20 +265,65 @@ export default function ThreeAtlasFallback({
     }
   }, [offChainParcels, buildings, demoMode, highlightParcelId, highlightBuildingId])
 
-  // Focus fly-to + one-shot front/street/reset view commands (Cesium parity).
+  // Focus fly-to + one-shot camera commands/presets (Cesium parity).
   const lastViewNonce = useRef(0)
   useEffect(() => {
     const ctx = ctxRef.current
     if (viewCommand && viewCommand.nonce !== lastViewNonce.current) {
       lastViewNonce.current = viewCommand.nonce
-      const t = viewCommand.longitude != null && viewCommand.latitude != null
-        ? project(viewCommand.longitude, viewCommand.latitude)
-        : null
-      if (t && ctx) {
+      const kind = viewCommand.kind
+      const t =
+        viewCommand.longitude != null && viewCommand.latitude != null
+          ? project(viewCommand.longitude, viewCommand.latitude)
+          : null
+      if (ctx && t && (kind === 'front' || kind === 'street')) {
         t.y = 3
-        const s = viewCommand.kind === 'street'
-        ctx.camera.position.copy(t).add(new THREE.Vector3(s ? 12 : 40, s ? 3 : 14, s ? -8 : -24))
+        const isStreet = kind === 'street'
+        ctx.camera.position
+          .copy(t)
+          .add(new THREE.Vector3(isStreet ? 12 : 40, isStreet ? 3 : 14, isStreet ? -8 : -24))
         ctx.controls.target.copy(t)
+        ctx.controls.update()
+        ctx.renderer.render(ctx.scene, ctx.camera)
+        return
+      }
+      if (ctx && (kind === 'home' || kind === 'reset')) {
+        const base = focus
+          ? project(focus.longitude, focus.latitude)
+          : project(11.501, 3.847)
+        const distance = focus
+          ? Math.max(40, Math.min(2400, focus.height * 0.06 + 40))
+          : 900
+        ctx.camera.position
+          .copy(base)
+          .add(new THREE.Vector3(distance * 0.5, distance * 0.45, distance * 0.6))
+        ctx.controls.target.copy(base)
+        ctx.controls.update()
+        ctx.renderer.render(ctx.scene, ctx.camera)
+        return
+      }
+      if (
+        ctx &&
+        ['top', 'bottom', 'front', 'back', 'left', 'right', 'north', 'south'].includes(
+          kind,
+        )
+      ) {
+        const target = t ? t.clone() : ctx.controls.target.clone()
+        target.y = 3
+        const radius = Math.max(24, ctx.camera.position.distanceTo(target))
+        const pose = presetHeadingPitch(
+          kind as 'top' | 'bottom' | 'front' | 'back' | 'left' | 'right' | 'north' | 'south',
+          0,
+          -35,
+        )
+        const basis = headingPitchBasis(pose.heading, pose.pitch, 0)
+        ctx.camera.position.set(
+          target.x - basis.direction.x * radius,
+          target.y - basis.direction.z * radius,
+          target.z + basis.direction.y * radius,
+        )
+        ctx.controls.target.copy(target)
+        ctx.camera.lookAt(target)
         ctx.controls.update()
         ctx.renderer.render(ctx.scene, ctx.camera)
         return

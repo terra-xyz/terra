@@ -1,5 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState } from 'react'
-import { Move3d } from 'lucide-react'
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import {
   CallbackProperty,
   Cartesian2,
@@ -42,6 +41,25 @@ import {
 } from '../../lib/api'
 import { buildingHeightM, roadStyle, type PlannedRoad } from '../../lib/atlasLayers'
 import { sanitizeRing } from '../../lib/geo'
+import {
+  clampPitch,
+  frameForMode,
+  headingPitchBasis,
+  movementStepMeters,
+  normalizeDegrees,
+  orbitDeltaFromDrag,
+  panMetersFromDrag,
+  presetHeadingPitch,
+  shortestAngleDelta,
+  type AxisId,
+  type CameraSnapshot,
+  type NavigationMode,
+  type OrbitDirection,
+  type PanDirection,
+  type Vec3,
+  type ViewPreset,
+} from '../../lib/navigation'
+import NavigationHud from './NavigationHud'
 import { FpsWatchdog, TIER_SETTINGS, type GraphicsTier } from '../../lib/perfTier'
 import { resolveTerrain, type TerrainStatus } from '../../lib/cesiumTerrain'
 import { type FetchedAsset, type SceneNodeRow } from '../../lib/runtime'
@@ -74,9 +92,9 @@ export interface FocusTarget {
 
 type DrawKind = 'parcel' | 'road' | 'measure'
 
-/** One-shot camera commands driven from the page (reset / north-up / tilt). */
+/** One-shot camera commands driven from the page / sidebar / HUD. */
 export interface ViewCommand {
-  kind: 'reset' | 'north' | 'tilt' | 'front' | 'street'
+  kind: 'reset' | 'tilt' | 'front' | 'street' | ViewPreset
   longitude?: number
   latitude?: number
   /** Bumped per press so repeating the same command re-fires the effect. */
@@ -155,6 +173,8 @@ interface TerraGlobeProps {
   highlightParcelId?: string | null
   /** Building the sidebar has selected — drawn with a brighter volume. */
   highlightBuildingId?: number | null
+  /** Selected parcel/building center used by Object inspection mode. */
+  navigationTarget?: { longitude: number; latitude: number; height?: number } | null
 }
 
 function basemapProvider(
@@ -204,6 +224,119 @@ function pickedIdOf(picked: unknown): string {
   return ''
 }
 
+function groundTargetFallback(viewer: CesiumWidget): Cartesian3 {
+  const carto = viewer.camera.positionCartographic
+  return Cartesian3.fromRadians(carto.longitude, carto.latitude, 0)
+}
+
+function viewCenterTarget(viewer: CesiumWidget): Cartesian3 {
+  const center = new Cartesian2(
+    viewer.canvas.clientWidth / 2,
+    viewer.canvas.clientHeight / 2,
+  )
+  return (
+    viewer.camera.pickEllipsoid(center, viewer.scene.globe.ellipsoid) ??
+    groundTargetFallback(viewer)
+  )
+}
+
+function enuBasisAt(target: Cartesian3): {
+  east: Cartesian3
+  north: Cartesian3
+  up: Cartesian3
+} {
+  const transform = Transforms.eastNorthUpToFixedFrame(target)
+  return {
+    east: Matrix4.multiplyByPointAsVector(transform, Cartesian3.UNIT_X, new Cartesian3()),
+    north: Matrix4.multiplyByPointAsVector(transform, Cartesian3.UNIT_Y, new Cartesian3()),
+    up: Matrix4.multiplyByPointAsVector(transform, Cartesian3.UNIT_Z, new Cartesian3()),
+  }
+}
+
+function cameraSpaceAxes(
+  viewer: CesiumWidget,
+  frame: 'ENU' | 'ECEF',
+): [Vec3, Vec3, Vec3] {
+  const camera = viewer.camera
+  const right = camera.rightWC
+  const up = camera.upWC
+  const forward = camera.directionWC
+  let worldAxes: [Cartesian3, Cartesian3, Cartesian3]
+  if (frame === 'ENU') {
+    const basis = enuBasisAt(groundTargetFallback(viewer))
+    worldAxes = [basis.east, basis.north, basis.up]
+  } else {
+    worldAxes = [Cartesian3.UNIT_X, Cartesian3.UNIT_Y, Cartesian3.UNIT_Z]
+  }
+  const viewVec = (axis: Cartesian3): Vec3 => ({
+    x: Cartesian3.dot(axis, right),
+    y: Cartesian3.dot(axis, up),
+    z: Cartesian3.dot(axis, forward),
+  })
+  return [viewVec(worldAxes[0]), viewVec(worldAxes[1]), viewVec(worldAxes[2])]
+}
+
+function localPose(
+  target: Cartesian3,
+  headingDeg: number,
+  pitchDeg: number,
+  range: number,
+): { destination: Cartesian3; direction: Cartesian3; up: Cartesian3 } {
+  const basis = headingPitchBasis(headingDeg, pitchDeg, 0)
+  const transform = Transforms.eastNorthUpToFixedFrame(target)
+  const direction = Matrix4.multiplyByPointAsVector(
+    transform,
+    new Cartesian3(basis.direction.x, basis.direction.y, basis.direction.z),
+    new Cartesian3(),
+  )
+  const up = Matrix4.multiplyByPointAsVector(
+    transform,
+    new Cartesian3(basis.up.x, basis.up.y, basis.up.z),
+    new Cartesian3(),
+  )
+  Cartesian3.normalize(direction, direction)
+  Cartesian3.normalize(up, up)
+  const offset = Cartesian3.multiplyByScalar(direction, range, new Cartesian3())
+  const destination = Cartesian3.subtract(target, offset, new Cartesian3())
+  return { destination, direction, up }
+}
+
+function viewFromWorldAxis(
+  target: Cartesian3,
+  axisWorld: Cartesian3,
+  sign: 1 | -1,
+  range: number,
+): { destination: Cartesian3; direction: Cartesian3; up: Cartesian3 } {
+  const destination = Cartesian3.add(
+    target,
+    Cartesian3.multiplyByScalar(axisWorld, sign * range, new Cartesian3()),
+    new Cartesian3(),
+  )
+  const direction = Cartesian3.normalize(
+    Cartesian3.subtract(target, destination, new Cartesian3()),
+    new Cartesian3(),
+  )
+  const basis = enuBasisAt(target)
+  let upHint = basis.up
+  if (Math.abs(Cartesian3.dot(upHint, direction)) > 0.97) {
+    upHint = basis.north
+  }
+  let up = Cartesian3.subtract(
+    upHint,
+    Cartesian3.multiplyByScalar(
+      direction,
+      Cartesian3.dot(upHint, direction),
+      new Cartesian3(),
+    ),
+    new Cartesian3(),
+  )
+  if (Cartesian3.magnitude(up) < 1e-6) {
+    up = Cartesian3.clone(basis.east)
+  }
+  Cartesian3.normalize(up, up)
+  return { destination, direction, up }
+}
+
 export default function TerraGlobe({
   offChainParcels,
   roads,
@@ -247,18 +380,99 @@ export default function TerraGlobe({
   viewCommand = null,
   highlightParcelId = null,
   highlightBuildingId = null,
+  navigationTarget = null,
 }: TerraGlobeProps) {
   const { t } = useLocale()
-  const [hudOpen, setHudOpen] = useState(false)
   const [nearGround, setNearGround] = useState(false)
+  const [navMode, setNavMode] = useState<NavigationMode>('orbit')
+  const [navSpeed, setNavSpeed] = useState(1)
+  const shellRef = useRef<HTMLDivElement>(null)
   const containerRef = useRef<HTMLDivElement>(null)
   const viewerRef = useRef<CesiumWidget | null>(null)
   const drawingRef = useRef(false)
   const appliedBasemapRef = useRef<string | null>(null)
   const terrainActiveRef = useRef(false)
+  const navModeRef = useRef<NavigationMode>('orbit')
+  const navSpeedRef = useRef(1)
+  const orbitTargetRef = useRef<Cartesian3 | null>(null)
+  const orbitAnimRef = useRef<{
+    target: Cartesian3
+    currentHeading: number
+    currentPitch: number
+    currentRange: number
+    desiredHeading: number
+    desiredPitch: number
+    desiredRange: number
+    frame: number | null
+  } | null>(null)
+  const navMoveDirsRef = useRef<Set<PanDirection>>(new Set())
+  const navOrbitHoldRef = useRef<Set<OrbitDirection>>(new Set())
+  const navLoopFrameRef = useRef<number | null>(null)
+  const navLoopLastRef = useRef(0)
+  const touchPointersRef = useRef<Map<number, { x: number; y: number }>>(new Map())
+  const touchLastRef = useRef<{ x: number; y: number; dist: number } | null>(null)
+  const cameraSubscribersRef = useRef<Set<() => void>>(new Set())
+  const cameraSnapshotRef = useRef<CameraSnapshot>({
+    longitude: DEFAULT_FOCUS.longitude,
+    latitude: DEFAULT_FOCUS.latitude,
+    height: DEFAULT_FOCUS.height,
+    heading: 0,
+    pitch: -90,
+    roll: 0,
+    mode: 'orbit',
+    frame: 'ECEF',
+    speed: 1,
+    gizmoAxes: [
+      { x: 1, y: 0, z: 0 },
+      { x: 0, y: 1, z: 0 },
+      { x: 0, y: 0, z: 1 },
+    ],
+    target: null,
+  })
   // Bumped whenever the terrain provider changes so effects that sample
   // terrain heights (building bases) can re-run after tiles become available.
   const [webglError, setWebglError] = useState<string | null>(null)
+  const getCameraSnapshot = useCallback(() => cameraSnapshotRef.current, [])
+  const subscribeCameraSnapshot = useCallback((listener: () => void) => {
+    cameraSubscribersRef.current.add(listener)
+    return () => {
+      cameraSubscribersRef.current.delete(listener)
+    }
+  }, [])
+  const publishCameraSnapshot = useCallback((viewer: CesiumWidget) => {
+    if (viewer.isDestroyed()) return
+    const cam = viewer.camera
+    const carto = cam.positionCartographic
+    if (!carto) return
+    const mode = navModeRef.current
+    const frame = frameForMode(mode)
+    const targetCarto = orbitTargetRef.current
+      ? Cartographic.fromCartesian(orbitTargetRef.current)
+      : null
+    const validTarget =
+      targetCarto &&
+      Number.isFinite(targetCarto.longitude) &&
+      Number.isFinite(targetCarto.latitude)
+    cameraSnapshotRef.current = {
+      longitude: CesiumMath.toDegrees(carto.longitude),
+      latitude: CesiumMath.toDegrees(carto.latitude),
+      height: carto.height,
+      heading: CesiumMath.toDegrees(cam.heading),
+      pitch: CesiumMath.toDegrees(cam.pitch),
+      roll: normalizeDegrees(CesiumMath.toDegrees(cam.roll)),
+      mode,
+      frame,
+      speed: navSpeedRef.current,
+      gizmoAxes: cameraSpaceAxes(viewer, frame),
+      target: validTarget
+        ? {
+            longitude: CesiumMath.toDegrees(targetCarto.longitude),
+            latitude: CesiumMath.toDegrees(targetCarto.latitude),
+          }
+        : null,
+    }
+    for (const listener of cameraSubscribersRef.current) listener()
+  }, [])
   const onWebGLStatusRef = useRef(onWebGLStatus)
   useEffect(() => {
     onWebGLStatusRef.current = onWebGLStatus
@@ -307,7 +521,6 @@ export default function TerraGlobe({
   // jank; remember that the *next* double-click belongs to the drawing
   // gesture that just finished and must not reach Cesium's zoomTo.
   const pendingDblSwallowRef = useRef(false)
-  const axisDragRef = useRef<{ axis: 'X' | 'Y' | 'Z'; x: number; y: number } | null>(null)
   const onWebGLContextLost = (event: Event) => {
     event.preventDefault()
     onWebGLStatusRef.current?.('WebGL context lost. Terra is restoring the 3D view.')
@@ -401,15 +614,22 @@ export default function TerraGlobe({
     let lastReported = -1
     let lastLon = Number.NaN
     let lastLat = Number.NaN
+    let lastHeading = Number.NaN
+    let lastPitch = Number.NaN
+    let lastRoll = Number.NaN
     viewer.camera.percentageChanged = 0.02
     const reportCamera = (force: boolean) => {
       // During a 2D/3D morph Cesium moves the camera through intermediate
       // positions that are not meaningful; restore() reports the final view.
       if (viewer.scene.mode === SceneMode.MORPHING) return
-      const carto = viewer.camera.positionCartographic
+      const camera = viewer.camera
+      const carto = camera.positionCartographic
       const h = carto?.height ?? 0
       const lon = CesiumMath.toDegrees(carto?.longitude ?? 0)
       const lat = CesiumMath.toDegrees(carto?.latitude ?? 0)
+      const heading = CesiumMath.toDegrees(camera.heading)
+      const pitch = CesiumMath.toDegrees(camera.pitch)
+      const roll = CesiumMath.toDegrees(camera.roll)
       // Progressive content: presentation models only stream in once the
       // camera is within 4 km of the ground (React bails out on no-ops).
       const near = h <= 4000
@@ -426,18 +646,39 @@ export default function TerraGlobe({
         !Number.isNaN(lastLon) &&
         Math.abs(lon - lastLon) < lonLatTol &&
         Math.abs(lat - lastLat) < lonLatTol
-      if (heightStable && lonlatStable) return
+      const orientationStable =
+        !force &&
+        !Number.isNaN(lastHeading) &&
+        Math.abs(heading - lastHeading) < 0.05 &&
+        Math.abs(pitch - lastPitch) < 0.05 &&
+        Math.abs(roll - lastRoll) < 0.05
+      if (heightStable && lonlatStable && orientationStable) return
+      const geometryChanged = force || !heightStable || !lonlatStable
       lastReported = h
       lastLon = lon
       lastLat = lat
-      onCameraMovedRef.current?.({
-        longitude: lon,
-        latitude: lat,
-        height: h,
-      })
+      lastHeading = heading
+      lastPitch = pitch
+      lastRoll = roll
+      publishCameraSnapshot(viewer)
+      if (geometryChanged) {
+        onCameraMovedRef.current?.({
+          longitude: lon,
+          latitude: lat,
+          height: h,
+        })
+      }
     }
     const onCamChange = () => reportCamera(false)
-    const onCamMoveEnd = () => reportCamera(true)
+    const onCamMoveEnd = () => {
+      if (
+        !orbitAnimRef.current &&
+        viewer.scene.mode === SceneMode.SCENE3D
+      ) {
+        orbitTargetRef.current = viewCenterTarget(viewer)
+      }
+      reportCamera(true)
+    }
     reportCamera(true)
     viewer.camera.changed.addEventListener(onCamChange)
     viewer.camera.moveEnd.addEventListener(onCamMoveEnd)
@@ -1449,31 +1690,447 @@ export default function TerraGlobe({
     viewer.scene.requestRender()
   }, [drawVertices, drawKind, drawValidity, drawLabel, drawCentroid, drawing, t])
 
-  // ---- one-shot camera commands (reset / north-up / tilt) -------------------
+  // ---- 3D navigation controller: modes, orbit, pan/fly, presets ----------
+  const stopOrbitAnimation = useCallback(() => {
+    const state = orbitAnimRef.current
+    if (state?.frame != null) window.cancelAnimationFrame(state.frame)
+    orbitAnimRef.current = null
+  }, [])
+
+  const startOrbit = useCallback(
+    (
+      target: Cartesian3,
+      desiredHeading: number,
+      desiredPitch: number,
+      desiredRange: number,
+    ) => {
+      const viewer = viewerRef.current
+      if (!viewer || viewer.isDestroyed()) return
+      let state = orbitAnimRef.current
+      if (!state || state.target !== target) {
+        if (state?.frame != null) window.cancelAnimationFrame(state.frame)
+        state = {
+          target,
+          currentHeading: CesiumMath.toDegrees(viewer.camera.heading),
+          currentPitch: CesiumMath.toDegrees(viewer.camera.pitch),
+          currentRange: Math.max(
+            0.01,
+            Cartesian3.distance(viewer.camera.positionWC, target),
+          ),
+          desiredHeading,
+          desiredPitch,
+          desiredRange,
+          frame: null,
+        }
+        orbitAnimRef.current = state
+      } else {
+        state.desiredHeading = desiredHeading
+        state.desiredPitch = desiredPitch
+        state.desiredRange = desiredRange
+      }
+      const step = () => {
+        const current = orbitAnimRef.current
+        if (!current || current !== state || viewer.isDestroyed()) return
+        const ease = 0.22
+        const dh = shortestAngleDelta(current.currentHeading, current.desiredHeading)
+        current.currentHeading = normalizeDegrees(current.currentHeading + dh * ease)
+        current.currentPitch += (current.desiredPitch - current.currentPitch) * ease
+        current.currentRange +=
+          (current.desiredRange - current.currentRange) * ease
+        const pose = localPose(
+          current.target,
+          current.currentHeading,
+          current.currentPitch,
+          current.currentRange,
+        )
+        viewer.camera.setView({
+          destination: pose.destination,
+          orientation: { direction: pose.direction, up: pose.up },
+        })
+        viewer.scene.requestRender()
+        const done =
+          Math.abs(dh) < 0.05 &&
+          Math.abs(current.desiredPitch - current.currentPitch) < 0.05 &&
+          Math.abs(current.desiredRange - current.currentRange) <=
+            Math.max(0.001, current.desiredRange * 0.0005)
+        if (done) {
+          const finalPose = localPose(
+            current.target,
+            current.desiredHeading,
+            current.desiredPitch,
+            current.desiredRange,
+          )
+          viewer.camera.setView({
+            destination: finalPose.destination,
+            orientation: { direction: finalPose.direction, up: finalPose.up },
+          })
+          orbitAnimRef.current = null
+          publishCameraSnapshot(viewer)
+          return
+        }
+        current.frame = window.requestAnimationFrame(step)
+      }
+      if (state.frame == null) state.frame = window.requestAnimationFrame(step)
+    },
+    [publishCameraSnapshot],
+  )
+
+  const orbitBy = useCallback(
+    (dHeading: number, dPitch: number) => {
+      const viewer = viewerRef.current
+      if (!viewer) return
+      const target = orbitTargetRef.current ?? viewCenterTarget(viewer)
+      orbitTargetRef.current = target
+      const active = orbitAnimRef.current
+      const sameTarget = active && active.target === target
+      const baseHeading = sameTarget
+        ? active.desiredHeading
+        : CesiumMath.toDegrees(viewer.camera.heading)
+      const basePitch = sameTarget
+        ? active.desiredPitch
+        : CesiumMath.toDegrees(viewer.camera.pitch)
+      const baseRange = sameTarget
+        ? active.desiredRange
+        : Math.max(
+            0.01,
+            Cartesian3.distance(viewer.camera.positionWC, target),
+          )
+      startOrbit(
+        target,
+        normalizeDegrees(baseHeading + dHeading),
+        clampPitch(basePitch + dPitch),
+        baseRange,
+      )
+    },
+    [startOrbit],
+  )
+
+  const flyToPreset = useCallback(
+    (preset: ViewPreset) => {
+      const viewer = viewerRef.current
+      if (!viewer) return
+      stopOrbitAnimation()
+      navMoveDirsRef.current.clear()
+      navOrbitHoldRef.current.clear()
+      const camera = viewer.camera
+      if (preset === 'home') {
+        orbitTargetRef.current = null
+        camera.flyTo({
+          destination: Cartesian3.fromDegrees(
+            DEFAULT_FOCUS.longitude,
+            DEFAULT_FOCUS.latitude,
+            DEFAULT_FOCUS.height,
+          ),
+          orientation: {
+            heading: 0,
+            pitch: -CesiumMath.PI_OVER_TWO,
+            roll: 0,
+          },
+          duration: 1.0,
+        })
+        return
+      }
+      const target =
+        navModeRef.current === 'object' && navigationTarget
+          ? Cartesian3.fromDegrees(
+              navigationTarget.longitude,
+              navigationTarget.latitude,
+              navigationTarget.height ?? 0,
+            )
+          : (orbitTargetRef.current ?? viewCenterTarget(viewer))
+      orbitTargetRef.current = target
+      const range = Math.max(0.01, Cartesian3.distance(camera.positionWC, target))
+      const pose = presetHeadingPitch(
+        preset,
+        CesiumMath.toDegrees(camera.heading),
+        CesiumMath.toDegrees(camera.pitch),
+      )
+      const view = localPose(target, pose.heading, pose.pitch, range)
+      camera.flyTo({
+        destination: view.destination,
+        orientation: { direction: view.direction, up: view.up },
+        duration: 0.9,
+      })
+    },
+    [navigationTarget, stopOrbitAnimation],
+  )
+
+  const setTargetUnderCenter = useCallback(() => {
+    const viewer = viewerRef.current
+    if (!viewer) return
+    orbitTargetRef.current = viewCenterTarget(viewer)
+    publishCameraSnapshot(viewer)
+  }, [publishCameraSnapshot])
+
+  const selectObjectTarget = useCallback(() => {
+    if (!navigationTarget) return
+    orbitTargetRef.current = Cartesian3.fromDegrees(
+      navigationTarget.longitude,
+      navigationTarget.latitude,
+      navigationTarget.height ?? 0,
+    )
+    const viewer = viewerRef.current
+    if (viewer) publishCameraSnapshot(viewer)
+  }, [navigationTarget, publishCameraSnapshot])
+
+  const handleAxisClick = useCallback((axis: AxisId, sign: 1 | -1) => {
+    const viewer = viewerRef.current
+    if (!viewer) return
+    stopOrbitAnimation()
+    const target = orbitTargetRef.current ?? viewCenterTarget(viewer)
+    orbitTargetRef.current = target
+    const range = Math.max(
+      0.01,
+      Cartesian3.distance(viewer.camera.positionWC, target),
+    )
+    const frame = frameForMode(navModeRef.current)
+    let axisWorld: Cartesian3
+    if (frame === 'ENU') {
+      const basis = enuBasisAt(target)
+      axisWorld =
+        axis === 'X' ? basis.east : axis === 'Y' ? basis.north : basis.up
+    } else {
+      axisWorld =
+        axis === 'X'
+          ? Cartesian3.UNIT_X
+          : axis === 'Y'
+            ? Cartesian3.UNIT_Y
+            : Cartesian3.UNIT_Z
+    }
+    const pose = viewFromWorldAxis(target, axisWorld, sign, range)
+    viewer.camera.flyTo({
+      destination: pose.destination,
+      orientation: { direction: pose.direction, up: pose.up },
+      duration: 0.8,
+    })
+  }, [stopOrbitAnimation])
+
+  const handleModeChange = useCallback(
+    (mode: NavigationMode) => {
+      navModeRef.current = mode
+      setNavMode(mode)
+      navMoveDirsRef.current.clear()
+      navOrbitHoldRef.current.clear()
+      const viewer = viewerRef.current
+      if (!viewer) return
+      if (mode === 'object') {
+        orbitTargetRef.current = navigationTarget
+          ? Cartesian3.fromDegrees(
+              navigationTarget.longitude,
+              navigationTarget.latitude,
+              navigationTarget.height ?? 0,
+            )
+          : viewCenterTarget(viewer)
+      }
+      publishCameraSnapshot(viewer)
+    },
+    [navigationTarget, publishCameraSnapshot],
+  )
+
+  const handleSpeedChange = useCallback(
+    (next: number) => {
+      const clamped = Math.max(0.25, Math.min(8, Math.round(next * 100) / 100))
+      navSpeedRef.current = clamped
+      setNavSpeed(clamped)
+      const viewer = viewerRef.current
+      if (viewer) publishCameraSnapshot(viewer)
+    },
+    [publishCameraSnapshot],
+  )
+
+  const setCesiumCameraInputs = useCallback((enabled: boolean) => {
+    const viewer = viewerRef.current
+    if (!viewer || viewer.isDestroyed()) return
+    viewer.scene.screenSpaceCameraController.enableInputs = enabled
+  }, [])
+
+  const handleGizmoDragStart = useCallback(() => {
+    setCesiumCameraInputs(false)
+  }, [setCesiumCameraInputs])
+  const handleGizmoDrag = useCallback(
+    (dx: number, dy: number) => {
+      const delta = orbitDeltaFromDrag(dx, dy, navSpeedRef.current)
+      orbitBy(delta.headingDelta, delta.pitchDelta)
+    },
+    [orbitBy],
+  )
+  const handleGizmoDragEnd = useCallback(() => {
+    setCesiumCameraInputs(true)
+  }, [setCesiumCameraInputs])
+
+  const ensureNavigationLoop = useCallback(() => {
+    if (navLoopFrameRef.current !== null) return
+    navLoopLastRef.current = performance.now()
+    const tick = (now: number) => {
+      const viewer = viewerRef.current
+      if (!viewer || viewer.isDestroyed()) {
+        navLoopFrameRef.current = null
+        return
+      }
+      const deltaMs = Math.min(64, Math.max(1, now - navLoopLastRef.current))
+      navLoopLastRef.current = now
+      const mode = navModeRef.current
+      const speed = navSpeedRef.current
+      const camera = viewer.camera
+      const height = camera.positionCartographic?.height ?? 1
+      const stepMeters = movementStepMeters(height, speed, mode, deltaMs)
+      let moved = false
+      if (navMoveDirsRef.current.size > 0) {
+        const enu = enuBasisAt(groundTargetFallback(viewer))
+        for (const direction of navMoveDirsRef.current) {
+          if (mode === 'free') {
+            if (direction === 'forward' || direction === 'north')
+              camera.moveForward(stepMeters)
+            else if (direction === 'back' || direction === 'south')
+              camera.moveBackward(stepMeters)
+            else if (direction === 'left' || direction === 'west')
+              camera.moveLeft(stepMeters)
+            else if (direction === 'right' || direction === 'east')
+              camera.moveRight(stepMeters)
+            else if (direction === 'up') camera.move(enu.up, stepMeters)
+            else camera.move(enu.up, -stepMeters)
+          } else if (direction === 'east' || direction === 'right')
+            camera.move(enu.east, stepMeters)
+          else if (direction === 'west' || direction === 'left')
+            camera.move(enu.east, -stepMeters)
+          else if (direction === 'north' || direction === 'forward')
+            camera.move(enu.north, stepMeters)
+          else if (direction === 'south' || direction === 'back')
+            camera.move(enu.north, -stepMeters)
+          else if (direction === 'up') camera.move(enu.up, stepMeters)
+          else camera.move(enu.up, -stepMeters)
+        }
+        moved = true
+        if (orbitTargetRef.current) orbitTargetRef.current = viewCenterTarget(viewer)
+      }
+      if (navOrbitHoldRef.current.size > 0) {
+        const orbitStep = 55 * speed * (deltaMs / 1000)
+        let dh = 0
+        let dp = 0
+        for (const direction of navOrbitHoldRef.current) {
+          if (direction === 'left') dh -= orbitStep
+          else if (direction === 'right') dh += orbitStep
+          else if (direction === 'up') dp -= orbitStep
+          else dp += orbitStep
+        }
+        if (dh !== 0 || dp !== 0) orbitBy(dh, dp)
+      }
+      if (moved) {
+        viewer.scene.requestRender()
+        publishCameraSnapshot(viewer)
+      }
+      if (
+        navMoveDirsRef.current.size > 0 ||
+        navOrbitHoldRef.current.size > 0
+      ) {
+        navLoopFrameRef.current = window.requestAnimationFrame(tick)
+      } else {
+        navLoopFrameRef.current = null
+      }
+    }
+    navLoopFrameRef.current = window.requestAnimationFrame(tick)
+  }, [orbitBy, publishCameraSnapshot])
+
+  const handleMoveStart = useCallback(
+    (direction: PanDirection) => {
+      stopOrbitAnimation()
+      navMoveDirsRef.current.add(direction)
+      ensureNavigationLoop()
+    },
+    [ensureNavigationLoop, stopOrbitAnimation],
+  )
+  const handleMoveEnd = useCallback((direction: PanDirection) => {
+    navMoveDirsRef.current.delete(direction)
+  }, [])
+  const handleOrbitStart = useCallback(
+    (direction: OrbitDirection) => {
+      navOrbitHoldRef.current.add(direction)
+      ensureNavigationLoop()
+    },
+    [ensureNavigationLoop],
+  )
+  const handleOrbitEnd = useCallback((direction: OrbitDirection) => {
+    navOrbitHoldRef.current.delete(direction)
+  }, [])
+
+  useEffect(() => {
+    navModeRef.current = navMode
+    navSpeedRef.current = navSpeed
+  }, [navMode, navSpeed])
+
+  useEffect(() => {
+    const viewer = viewerRef.current
+    if (!viewer) return
+    if (navMode === 'object' && navigationTarget) {
+      orbitTargetRef.current = Cartesian3.fromDegrees(
+        navigationTarget.longitude,
+        navigationTarget.latitude,
+        navigationTarget.height ?? 0,
+      )
+    }
+    publishCameraSnapshot(viewer)
+  }, [navMode, navSpeed, navigationTarget, publishCameraSnapshot])
+
+  useEffect(() => {
+    return () => {
+      stopOrbitAnimation()
+      if (navLoopFrameRef.current !== null) {
+        window.cancelAnimationFrame(navLoopFrameRef.current)
+        navLoopFrameRef.current = null
+      }
+    }
+  }, [stopOrbitAnimation])
+
+  useEffect(() => {
+    const shell = shellRef.current
+    if (!shell) return
+    const cancelOrbitOnMapGesture = (event: Event) => {
+      const target = event.target
+      if (
+        target instanceof HTMLCanvasElement &&
+        !target.closest('.nav-hud')
+      ) {
+        stopOrbitAnimation()
+      }
+    }
+    shell.addEventListener('pointerdown', cancelOrbitOnMapGesture, true)
+    shell.addEventListener('wheel', cancelOrbitOnMapGesture, {
+      capture: true,
+      passive: true,
+    })
+    return () => {
+      shell.removeEventListener('pointerdown', cancelOrbitOnMapGesture, true)
+      shell.removeEventListener('wheel', cancelOrbitOnMapGesture, true)
+    }
+  }, [stopOrbitAnimation])
+
+  // ---- one-shot camera commands (reset / north-up / tilt / presets) ---------
   useEffect(() => {
     const viewer = viewerRef.current
     if (!viewer || !viewCommand) return
     const camera = viewer.camera
-    if (viewCommand.kind === 'reset') {
-      camera.flyTo({
-        destination: Cartesian3.fromDegrees(
-          DEFAULT_FOCUS.longitude,
-          DEFAULT_FOCUS.latitude,
-          DEFAULT_FOCUS.height,
-        ),
-        duration: 1.0,
-      })
+    const kind = viewCommand.kind
+    if (kind === 'reset' || kind === 'home') {
+      flyToPreset('home')
       return
     }
-    if (viewCommand.kind === 'north') {
-      camera.setView({
-        destination: camera.position,
-        orientation: { heading: 0, pitch: camera.pitch, roll: 0 },
-      })
-      viewer.scene.requestRender()
+    if (
+      kind === 'north' ||
+      kind === 'south' ||
+      kind === 'top' ||
+      kind === 'bottom' ||
+      kind === 'left' ||
+      kind === 'right' ||
+      kind === 'back'
+    ) {
+      flyToPreset(kind)
       return
     }
-    if (viewCommand.kind === 'front' && viewCommand.longitude != null && viewCommand.latitude != null) {
+    if (
+      kind === 'front' &&
+      viewCommand.longitude != null &&
+      viewCommand.latitude != null
+    ) {
       const target = Cartesian3.fromDegrees(viewCommand.longitude, viewCommand.latitude, 0)
       const transform = Transforms.eastNorthUpToFixedFrame(target)
       const localDestination = new Cartesian3(32, -18, 10)
@@ -1490,7 +2147,11 @@ export default function TerraGlobe({
       })
       return
     }
-    if (viewCommand.kind === 'street' && viewCommand.longitude != null && viewCommand.latitude != null) {
+    if (kind === 'front') {
+      flyToPreset('front')
+      return
+    }
+    if (kind === 'street' && viewCommand.longitude != null && viewCommand.latitude != null) {
       const target = Cartesian3.fromDegrees(viewCommand.longitude, viewCommand.latitude)
       const transform = Transforms.eastNorthUpToFixedFrame(target)
       const destination = Matrix4.multiplyByPoint(
@@ -1527,15 +2188,18 @@ export default function TerraGlobe({
       distance,
     )
     camera.lookAt(target, offset)
-    // lookAt pins the camera to the target; release so free navigation works.
     camera.lookAtTransform(Matrix4.IDENTITY)
     viewer.scene.requestRender()
-  }, [viewCommand])
+  }, [viewCommand, flyToPreset])
 
   // ---- focus camera ---------------------------------------------------------
   useEffect(() => {
     const viewer = viewerRef.current
     if (!viewer || !focus) return
+    stopOrbitAnimation()
+    navMoveDirsRef.current.clear()
+    navOrbitHoldRef.current.clear()
+    orbitTargetRef.current = Cartesian3.fromDegrees(focus.longitude, focus.latitude, 0)
     viewer.camera.flyTo({
       destination: Cartesian3.fromDegrees(
         focus.longitude,
@@ -1544,7 +2208,7 @@ export default function TerraGlobe({
       ),
       duration: focus.duration ?? 1.2,
     })
-  }, [focus])
+  }, [focus, stopOrbitAnimation])
 
   useEffect(() => {
     const viewer = viewerRef.current
@@ -1646,77 +2310,284 @@ export default function TerraGlobe({
     return () => mo.disconnect()
   }, [webglError])
 
+  // ---- keyboard navigation (mode-aware, smooth rAF, shift-independent) ----
   useEffect(() => {
-    const keys = new Set<string>()
+    const bindingsRef = new Map<
+      string,
+      { move?: PanDirection; orbit?: OrbitDirection }
+    >()
     const isTypingTarget = (target: EventTarget | null) =>
       target instanceof HTMLInputElement ||
       target instanceof HTMLTextAreaElement ||
       target instanceof HTMLSelectElement ||
       (target instanceof HTMLElement && target.isContentEditable)
 
-    let moveFrame: number | null = null
-    const moveCameraWhileNavigating = () => {
-      moveFrame = null
-      if (keys.size === 0) return
-      const viewer = viewerRef.current
-      if (!viewer) return
-      const camera = viewer.camera as unknown as {
-        positionCartographic: Cartographic
-        moveForward: (m: number) => void
-        moveBackward: (m: number) => void
-        moveLeft: (m: number) => void
-        moveRight: (m: number) => void
-        moveDown: (m: number) => void
-        moveUp: (m: number) => void
+    const keyBinding = (
+      code: string,
+      mode: NavigationMode,
+    ): { move?: PanDirection; orbit?: OrbitDirection } | null => {
+      switch (code) {
+        case 'KeyW':
+          return { move: mode === 'free' ? 'forward' : 'north' }
+        case 'KeyS':
+          return { move: mode === 'free' ? 'back' : 'south' }
+        case 'KeyA':
+          return { move: mode === 'free' ? 'left' : 'west' }
+        case 'KeyD':
+          return { move: mode === 'free' ? 'right' : 'east' }
+        case 'KeyQ':
+          return { move: 'down' }
+        case 'KeyE':
+          return { move: 'up' }
+        case 'ArrowLeft':
+          return mode === 'ground' ? { move: 'west' } : { orbit: 'left' }
+        case 'ArrowRight':
+          return mode === 'ground' ? { move: 'east' } : { orbit: 'right' }
+        case 'ArrowUp':
+          return mode === 'ground' ? { move: 'north' } : { orbit: 'up' }
+        case 'ArrowDown':
+          return mode === 'ground' ? { move: 'south' } : { orbit: 'down' }
+        default:
+          return null
       }
-      const speed = Math.max(
-        0.001,
-        camera.positionCartographic.height * 0.0015 * (keys.has('ShiftLeft') || keys.has('ShiftRight') ? 5 : 1),
-      )
-      if (keys.has('KeyW')) camera.moveForward(speed)
-      if (keys.has('KeyS')) camera.moveBackward(speed)
-      if (keys.has('KeyA')) camera.moveLeft(speed)
-      if (keys.has('KeyD')) camera.moveRight(speed)
-      if (keys.has('KeyQ')) camera.moveDown(speed)
-      if (keys.has('KeyE')) camera.moveUp(speed)
-      viewer.scene.requestRender()
-      moveFrame = window.requestAnimationFrame(moveCameraWhileNavigating)
     }
-    const startMoving = () => {
-      if (moveFrame === null) moveFrame = window.requestAnimationFrame(moveCameraWhileNavigating)
+
+    const clearAll = () => {
+      bindingsRef.clear()
+      navMoveDirsRef.current.clear()
+      navOrbitHoldRef.current.clear()
     }
     const onKeyDown = (event: KeyboardEvent) => {
       if (isTypingTarget(event.target)) return
-      if (['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE'].includes(event.code)) {
-        event.preventDefault()
-        keys.add(event.code)
-        startMoving()
+      const binding = keyBinding(event.code, navModeRef.current)
+      if (!binding) return
+      event.preventDefault()
+      if (bindingsRef.has(event.code)) return
+      bindingsRef.set(event.code, binding)
+      if (binding.move) {
+        stopOrbitAnimation()
+        navMoveDirsRef.current.add(binding.move)
+      } else if (binding.orbit) {
+        navOrbitHoldRef.current.add(binding.orbit)
       }
+      ensureNavigationLoop()
     }
-    const onKeyUp = (event: KeyboardEvent) => keys.delete(event.code)
-    const clearKeys = () => keys.clear()
+    const onKeyUp = (event: KeyboardEvent) => {
+      const binding = bindingsRef.get(event.code)
+      if (!binding) return
+      bindingsRef.delete(event.code)
+      if (binding.move) navMoveDirsRef.current.delete(binding.move)
+      if (binding.orbit) navOrbitHoldRef.current.delete(binding.orbit)
+    }
 
     window.addEventListener('keydown', onKeyDown)
     window.addEventListener('keyup', onKeyUp)
-    window.addEventListener('blur', clearKeys)
-
+    window.addEventListener('blur', clearAll)
     return () => {
       window.removeEventListener('keydown', onKeyDown)
       window.removeEventListener('keyup', onKeyUp)
-      window.removeEventListener('blur', clearKeys)
-      if (moveFrame !== null) window.cancelAnimationFrame(moveFrame)
+      window.removeEventListener('blur', clearAll)
+      clearAll()
     }
-  }, [webglError])
+  }, [ensureNavigationLoop, stopOrbitAnimation])
 
-  const rotateAxisDrag = (axis: 'X' | 'Y' | 'Z', dx: number, dy: number) => {
-    const viewer = viewerRef.current
-    if (!viewer) return
-    const amount = 0.006
-    if (axis === 'X') viewer.camera.rotateRight(dx * amount)
-    if (axis === 'Y') viewer.camera.rotateUp(-dy * amount)
-    if (axis === 'Z') viewer.camera.twistRight((dx - dy) * amount)
-    viewer.scene.requestRender()
-  }
+  // ---- touch navigation: one-finger orbit/pan, two-finger pan + pinch ------
+  useEffect(() => {
+    const shell = shellRef.current
+    if (!shell) return
+    const touchPointers = touchPointersRef.current
+    let twoFinger:
+      | {
+          centerX: number
+          centerY: number
+          dist: number
+          position: Cartesian3
+          direction: Cartesian3
+          up: Cartesian3
+          east: Cartesian3
+          north: Cartesian3
+          worldUp: Cartesian3
+          height: number
+          pitch: number
+        }
+      | null = null
+
+    const centroid = () => {
+      const points = [...touchPointers.values()]
+      if (points.length === 0) return null
+      const x = points.reduce((sum, point) => sum + point.x, 0) / points.length
+      const y = points.reduce((sum, point) => sum + point.y, 0) / points.length
+      const dist =
+        points.length >= 2
+          ? Math.hypot(points[0].x - points[1].x, points[0].y - points[1].y)
+          : 0
+      return { x, y, dist }
+    }
+
+    const captureTwoFingerStart = (viewer: CesiumWidget) => {
+      const points = [...touchPointers.values()]
+      if (points.length < 2) return null
+      const centerX = (points[0].x + points[1].x) / 2
+      const centerY = (points[0].y + points[1].y) / 2
+      const dist = Math.max(
+        1,
+        Math.hypot(points[0].x - points[1].x, points[0].y - points[1].y),
+      )
+      const enu = enuBasisAt(groundTargetFallback(viewer))
+      const camera = viewer.camera
+      return {
+        centerX,
+        centerY,
+        dist,
+        position: Cartesian3.clone(camera.positionWC, new Cartesian3()),
+        direction: Cartesian3.clone(camera.directionWC, new Cartesian3()),
+        up: Cartesian3.clone(camera.upWC, new Cartesian3()),
+        east: Cartesian3.clone(enu.east),
+        north: Cartesian3.clone(enu.north),
+        worldUp: Cartesian3.clone(enu.up),
+        height: Math.max(0.01, camera.positionCartographic?.height ?? 1),
+        pitch: camera.pitch,
+      }
+    }
+
+    const onPointerDown = (event: PointerEvent) => {
+      if (event.pointerType !== 'touch') return
+      if (drawingRef.current) return
+      const target = event.target
+      if (!(target instanceof HTMLCanvasElement)) return
+      event.preventDefault()
+      event.stopPropagation()
+      touchPointers.set(event.pointerId, {
+        x: event.clientX,
+        y: event.clientY,
+      })
+      if (touchPointers.size >= 2 && !twoFinger) {
+        const viewer = viewerRef.current
+        if (viewer) twoFinger = captureTwoFingerStart(viewer)
+      }
+      touchLastRef.current = centroid()
+      try {
+        shell.setPointerCapture(event.pointerId)
+      } catch {
+        /* synthetic events may not support pointer capture */
+      }
+    }
+
+    const onPointerMove = (event: PointerEvent) => {
+      if (!touchPointers.has(event.pointerId)) return
+      event.preventDefault()
+      event.stopPropagation()
+      touchPointers.set(event.pointerId, {
+        x: event.clientX,
+        y: event.clientY,
+      })
+      const viewer = viewerRef.current
+      if (!viewer) return
+      const next = centroid()
+      const last = touchLastRef.current
+      if (!next || !last) {
+        touchLastRef.current = next
+        return
+      }
+      const camera = viewer.camera
+      const count = touchPointers.size
+      if (count >= 2) {
+        if (!twoFinger) {
+          twoFinger = captureTwoFingerStart(viewer)
+          if (!twoFinger) return
+        }
+        // Absolute-baseline two-finger gesture: compute camera pose from the
+        // gesture start so sequential pointermove events cannot drift zoom.
+        const dx = next.x - twoFinger.centerX
+        const dy = next.y - twoFinger.centerY
+        const pan = panMetersFromDrag(dx, dy, twoFinger.height, viewer.canvas.clientHeight)
+        const destination = Cartesian3.clone(twoFinger.position, new Cartesian3())
+        Cartesian3.add(
+          destination,
+          Cartesian3.multiplyByScalar(twoFinger.east, pan.east, new Cartesian3()),
+          destination,
+        )
+        Cartesian3.add(
+          destination,
+          Cartesian3.multiplyByScalar(twoFinger.north, pan.north, new Cartesian3()),
+          destination,
+        )
+        const ratio = Math.max(0.2, Math.min(10, next.dist / twoFinger.dist))
+        const newHeight = Math.max(0.01, twoFinger.height / ratio)
+        const vertical =
+          Math.max(
+            0.2,
+            Math.abs(Cartesian3.dot(twoFinger.direction, twoFinger.worldUp)),
+          )
+        const forward = (twoFinger.height - newHeight) / vertical
+        if (Math.abs(forward) > 1e-6) {
+          Cartesian3.add(
+            destination,
+            Cartesian3.multiplyByScalar(twoFinger.direction, forward, new Cartesian3()),
+            destination,
+          )
+        }
+        camera.setView({
+          destination,
+          orientation: {
+            direction: twoFinger.direction,
+            up: twoFinger.up,
+          },
+        })
+        if (orbitTargetRef.current) {
+          orbitTargetRef.current = viewCenterTarget(viewer)
+        }
+      } else if (navModeRef.current === 'ground' || navModeRef.current === 'free') {
+        const dx = next.x - last.x
+        const dy = next.y - last.y
+        const height = Math.max(0.01, camera.positionCartographic?.height ?? 1)
+        const pan = panMetersFromDrag(dx, dy, height, viewer.canvas.clientHeight)
+        const enu = enuBasisAt(groundTargetFallback(viewer))
+        camera.move(enu.east, pan.east)
+        camera.move(enu.north, pan.north)
+        if (orbitTargetRef.current) {
+          orbitTargetRef.current = viewCenterTarget(viewer)
+        }
+      } else {
+        const dx = next.x - last.x
+        const dy = next.y - last.y
+        const delta = orbitDeltaFromDrag(dx, dy, navSpeedRef.current)
+        orbitBy(delta.headingDelta, delta.pitchDelta)
+      }
+      viewer.scene.requestRender()
+      publishCameraSnapshot(viewer)
+      touchLastRef.current = next
+    }
+
+    const endPointer = (event: PointerEvent) => {
+      if (!touchPointers.has(event.pointerId)) return
+      event.stopPropagation()
+      touchPointers.delete(event.pointerId)
+      if (touchPointers.size < 2) twoFinger = null
+      touchLastRef.current =
+        touchPointers.size > 0 ? centroid() : null
+    }
+
+    shell.addEventListener('pointerdown', onPointerDown, {
+      capture: true,
+      passive: false,
+    })
+    shell.addEventListener('pointermove', onPointerMove, {
+      capture: true,
+      passive: false,
+    })
+    shell.addEventListener('pointerup', endPointer, true)
+    shell.addEventListener('pointercancel', endPointer, true)
+    return () => {
+      shell.removeEventListener('pointerdown', onPointerDown, true)
+      shell.removeEventListener('pointermove', onPointerMove, true)
+      shell.removeEventListener('pointerup', endPointer, true)
+      shell.removeEventListener('pointercancel', endPointer, true)
+      touchPointers.clear()
+      touchLastRef.current = null
+      twoFinger = null
+    }
+  }, [orbitBy, publishCameraSnapshot])
 
   if (webglError) {
     return (
@@ -1771,150 +2642,31 @@ export default function TerraGlobe({
   }
 
   return (
-    <div className="terra-3d-shell w-full h-full">
+    <div ref={shellRef} className="terra-3d-shell w-full h-full">
       <div ref={containerRef} className="w-full h-full" />
-      <div className={`terra-nav-dock${collapsibleHud ? ' terra-nav-dock--collapsible' : ''}`}>
-      <div
-        className={`terra-navigation-hud${collapsibleHud && !hudOpen ? ' terra-hud-collapsed' : ''}`}
-        aria-label="3D navigation controls"
-      >
-        <div className="terra-axis-gizmo" aria-label="World axes">
-          <svg
-            viewBox="0 0 92 92"
-            role="img"
-            aria-label="Drag an axis to rotate the camera"
-            onPointerDown={(event) => {
-              const target = event.target as SVGElement
-              const label = target.textContent?.trim()
-              const axis = label === 'X' || label === 'Y' || label === 'Z' ? label : 'X'
-              axisDragRef.current = { axis, x: event.clientX, y: event.clientY }
-              event.currentTarget.setPointerCapture(event.pointerId)
-            }}
-            onPointerMove={(event) => {
-              const drag = axisDragRef.current
-              if (!drag) return
-              rotateAxisDrag(drag.axis, event.clientX - drag.x, event.clientY - drag.y)
-              drag.x = event.clientX
-              drag.y = event.clientY
-            }}
-            onPointerUp={() => { axisDragRef.current = null }}
-            onPointerCancel={() => { axisDragRef.current = null }}
-          >
-            <circle cx="46" cy="46" r="31" className="terra-axis-ring" />
-            <line x1="46" y1="46" x2="46" y2="8" className="terra-axis-z" />
-            <line x1="46" y1="46" x2="82" y2="61" className="terra-axis-x" />
-            <line x1="46" y1="46" x2="15" y2="70" className="terra-axis-y" />
-            <circle cx="46" cy="46" r="3" fill="#fff" />
-            <text x="43" y="7" className="terra-axis-label terra-axis-label-z" onClick={() => {
-              const viewer = viewerRef.current
-              if (!viewer) return
-              const canvasCenter = new Cartesian2(
-                viewer.canvas.clientWidth / 2,
-                viewer.canvas.clientHeight / 2,
-              )
-              const target = viewer.camera.pickEllipsoid(canvasCenter, viewer.scene.globe.ellipsoid)
-                ?? viewer.scene.globe.ellipsoid.cartographicToCartesian(viewer.camera.positionCartographic)
-              viewer.camera.lookAtTransform(Matrix4.IDENTITY)
-              viewer.camera.lookAt(target, new Cartesian3(0, 0, 90))
-            }}>Z</text>
-            <text x="83" y="68" className="terra-axis-label terra-axis-label-x" onClick={() => {
-              const viewer = viewerRef.current
-              if (!viewer) return
-              const canvasCenter = new Cartesian2(viewer.canvas.clientWidth / 2, viewer.canvas.clientHeight / 2)
-              const target = viewer.camera.pickEllipsoid(canvasCenter, viewer.scene.globe.ellipsoid)
-              if (!target) return
-              viewer.camera.lookAtTransform(Matrix4.IDENTITY)
-              viewer.camera.lookAt(
-                target,
-                new Cartesian3(70, 0, 25),
-              )
-            }}>X</text>
-            <text x="5" y="78" className="terra-axis-label terra-axis-label-y" onClick={() => {
-              const viewer = viewerRef.current
-              if (!viewer) return
-              const canvasCenter = new Cartesian2(viewer.canvas.clientWidth / 2, viewer.canvas.clientHeight / 2)
-              const target = viewer.camera.pickEllipsoid(canvasCenter, viewer.scene.globe.ellipsoid)
-              if (!target) return
-              viewer.camera.lookAtTransform(Matrix4.IDENTITY)
-              viewer.camera.lookAt(
-                target,
-                new Cartesian3(0, 70, 25),
-              )
-            }}>Y</text>
-          </svg>
-        </div>
-        <div className="terra-axis-move" aria-label="Axis move">
-          {(
-            [
-              ['X−', 'Move west (X−)', 'west'],
-              ['Y−', 'Move south (Y−)', 'south'],
-              ['Z−', 'Descend (Z−)', 'down'],
-              ['X+', 'Move east (X+)', 'east'],
-              ['Y+', 'Move north (Y+)', 'north'],
-              ['Z+', 'Ascend (Z+)', 'up'],
-            ] as const
-          ).map(([label, title, dir]) => (
-            <button
-              key={label}
-              type="button"
-              title={title}
-              aria-label={title}
-              onClick={() => {
-                const viewer = viewerRef.current
-                if (!viewer) return
-                const step = Math.max(
-                  0.01,
-                  viewer.camera.positionCartographic.height * 0.12,
-                )
-                // World-ENU movement: independent of the camera heading, so
-                // X/Y/Z each slide along their own axis in both directions.
-                // Cesium's Camera exposes moveWest/East/South/North at runtime
-                // (they pre-transform the ENU vector into the camera frame); the
-                // TS types omit them, so we call through the runtime object.
-                const cam = viewer.camera as unknown as {
-                  moveWest: (m: number) => void
-                  moveEast: (m: number) => void
-                  moveSouth: (m: number) => void
-                  moveNorth: (m: number) => void
-                  moveDown: (m: number) => void
-                  moveUp: (m: number) => void
-                }
-                if (dir === 'west') cam.moveWest(step)
-                else if (dir === 'east') cam.moveEast(step)
-                else if (dir === 'south') cam.moveSouth(step)
-                else if (dir === 'north') cam.moveNorth(step)
-                else if (dir === 'down') cam.moveDown(step)
-                else cam.moveUp(step)
-                viewer.scene.requestRender()
-              }}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-      </div>
-      <div
-        className={`terra-flight-pad${collapsibleHud && !hudOpen ? ' terra-hud-collapsed' : ''}`}
-        title="WASD to move · Q/E altitude · Shift faster"
-      >
-        {(['W','A','S','D','Q','E'] as const).map((k) => <button key={k} onClick={() => {
-          window.dispatchEvent(new KeyboardEvent('keydown', { code: `Key${k}` }))
-          window.setTimeout(() => window.dispatchEvent(new KeyboardEvent('keyup', { code: `Key${k}` })), 160)
-        }}>{k}</button>)}
-      </div>
-      {collapsibleHud && (
-        <button
-          type="button"
-          className={`terra-hud-toggle${hudOpen ? ' is-open' : ''}`}
-          aria-expanded={hudOpen}
-          aria-label={hudOpen ? t('navHudHide') : t('navHudShow')}
-          title={hudOpen ? t('navHudHide') : t('navHudShow')}
-          onClick={() => setHudOpen((open) => !open)}
-        >
-          <Move3d size={17} />
-        </button>
+      {viewMode === '3d' && (
+        <NavigationHud
+          getSnapshot={getCameraSnapshot}
+          subscribe={subscribeCameraSnapshot}
+          mode={navMode}
+          speed={navSpeed}
+          collapsible={collapsibleHud}
+          hasObjectTarget={Boolean(navigationTarget)}
+          onModeChange={handleModeChange}
+          onSpeedChange={handleSpeedChange}
+          onPreset={flyToPreset}
+          onSetTargetCenter={setTargetUnderCenter}
+          onSelectObjectTarget={selectObjectTarget}
+          onOrbitStart={handleOrbitStart}
+          onOrbitEnd={handleOrbitEnd}
+          onMoveStart={handleMoveStart}
+          onMoveEnd={handleMoveEnd}
+          onGizmoDragStart={handleGizmoDragStart}
+          onGizmoDrag={handleGizmoDrag}
+          onGizmoDragEnd={handleGizmoDragEnd}
+          onAxisClick={handleAxisClick}
+        />
       )}
-      </div>
     </div>
   )
 }

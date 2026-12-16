@@ -61,6 +61,7 @@ import {
 } from '../lib/atlasLayers'
 import { lineLengthM, polygonAreaM2, polygonCentroid, snapPoint, validateRing, type LonLat } from '../lib/geo'
 import { fetchIpLocation } from '../lib/geolocate'
+import type { ViewPreset } from '../lib/navigation'
 import {
   BookOpen,
   Box,
@@ -1039,7 +1040,7 @@ export default function GlobePage() {
     setFocus({ longitude, latitude, height, duration: 1.2 })
   }, [])
 
-  const runViewCommand = useCallback((kind: 'reset' | 'north' | 'tilt') => {
+  const runViewCommand = useCallback((kind: ViewPreset | 'reset' | 'tilt') => {
     hasUserCameraInteractedRef.current = true
     setViewCommand({ kind, nonce: Date.now() })
   }, [])
@@ -1095,6 +1096,21 @@ export default function GlobePage() {
     if (!poly || poly.type !== 'Polygon' || poly.coordinates[0].length < 3) return null
     return poly.coordinates[0].map(([lon, lat]) => [lon, lat] as LonLat)
   }, [selectedOffRecord])
+
+  const navigationTarget = useMemo(() => {
+    if (selectedOffRing && selectedOffRing.length >= 3) {
+      const [longitude, latitude] = polygonCentroid(selectedOffRing)
+      return { longitude, latitude }
+    }
+    if (selectedBuilding) {
+      const ring = buildingRing(selectedBuilding)
+      if (ring && ring.length >= 3) {
+        const [longitude, latitude] = polygonCentroid(ring)
+        return { longitude, latitude }
+      }
+    }
+    return null
+  }, [selectedOffRing, selectedBuilding])
 
   const focusParcel = useCallback((parcel: OffChainParcel) => {
     const nextFocus = parcelFocus(parcel)
@@ -1441,6 +1457,7 @@ export default function GlobePage() {
             onBuildingClick={onBuildingClick}
             highlightParcelId={selectedOffRecord?.id ?? null}
             highlightBuildingId={selectedBuilding?.osm_id ?? null}
+            navigationTarget={navigationTarget}
             onCameraMoved={onCameraMoved}
             onMapZoom={onMapZoom}
             showLabels={showLabels}
