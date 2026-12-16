@@ -1,6 +1,36 @@
-import { useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { Move3d } from 'lucide-react'
-import * as Cesium from 'cesium'
+import {
+  CallbackProperty,
+  Cartesian2,
+  Cartesian3,
+  Cartographic,
+  Cesium3DTileset,
+  ClassificationType,
+  Color,
+  ConstantProperty,
+  DistanceDisplayCondition,
+  EllipsoidTerrainProvider,
+  Entity,
+  HeadingPitchRange,
+  HeadingPitchRoll,
+  HeightReference,
+  ImageryLayer,
+  Ion,
+  Math as CesiumMath,
+  Matrix4,
+  Model,
+  PerspectiveFrustum,
+  PolygonHierarchy,
+  PolylineDashMaterialProperty,
+  SceneMode,
+  ScreenSpaceEventHandler,
+  ScreenSpaceEventType,
+  Transforms,
+  UrlTemplateImageryProvider,
+  CesiumWidget,
+  defined,
+} from 'cesium'
 import 'cesium/Build/Cesium/Widgets/widgets.css'
 import { DEFAULT_FOCUS } from '../../lib/constants'
 import {
@@ -11,19 +41,20 @@ import {
   type OsmBuildingFootprint,
 } from '../../lib/api'
 import { buildingHeightM, roadStyle, type PlannedRoad } from '../../lib/atlasLayers'
+import { sanitizeRing } from '../../lib/geo'
 import { FpsWatchdog, TIER_SETTINGS, type GraphicsTier } from '../../lib/perfTier'
 import { resolveTerrain, type TerrainStatus } from '../../lib/cesiumTerrain'
 import { type FetchedAsset, type SceneNodeRow } from '../../lib/runtime'
 import { type QuadCellRow, type QuadCoverRow } from '../../lib/runtime'
-import LeafletMap from './LeafletMap'
-import ThreeAtlasFallback from './ThreeAtlasFallback'
+const LeafletMap = lazy(() => import('./LeafletMap'))
+const ThreeAtlasFallback = lazy(() => import('./ThreeAtlasFallback'))
 import { DEMO_BUILDINGS } from '../../lib/demoData'
 import { assetUrl } from '../../lib/assets'
 import { useLocale } from '../../lib/locale'
 
 // Ion stays off by default: world terrain and 3D tiles are an explicit,
 // per-browser upgrade (the token lives in localStorage, never in this file).
-Cesium.Ion.defaultAccessToken = ''
+Ion.defaultAccessToken = ''
 
 
 export interface DrawVertex {
@@ -62,8 +93,17 @@ interface TerraGlobeProps {
   drawKind?: DrawKind
   drawVertices: DrawVertex[]
   onDrawVertexAdd: (v: DrawVertex) => void
+  /** Move an existing vertex (drag handle). */
+  onDrawVertexMove?: (index: number, v: DrawVertex) => void
+  /** Insert a vertex at an edge midpoint. */
+  onDrawVertexInsert?: (index: number, v: DrawVertex) => void
   /** Called when the user double-clicks (or clicks the first corner) to close the ring. */
   onDrawFinish: () => void
+  /** Live validity of the in-progress polygon. */
+  drawValidity?: 'draft' | 'valid' | 'invalid'
+  /** Optional area/measurement label shown at the draw centroid. */
+  drawLabel?: string | null
+  drawCentroid?: { lon: number; lat: number } | null
   onParcelClick: (id: string) => void
   onBuildingClick?: (osmId: number) => void
   /** Fetch an unfetched runtime scene node's component asset. */
@@ -120,22 +160,22 @@ interface TerraGlobeProps {
 function basemapProvider(
   style: 'imagery' | 'terrain' | 'osm',
   maxLevel: number,
-): Cesium.UrlTemplateImageryProvider {
+): UrlTemplateImageryProvider {
   if (style === 'osm') {
-    return new Cesium.UrlTemplateImageryProvider({
+    return new UrlTemplateImageryProvider({
       url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
       maximumLevel: Math.min(19, maxLevel),
       credit: '© OpenStreetMap contributors',
     })
   }
   if (style === 'terrain') {
-    return new Cesium.UrlTemplateImageryProvider({
+    return new UrlTemplateImageryProvider({
       url: 'https://tile.opentopomap.org/{z}/{x}/{y}.png',
       maximumLevel: Math.min(19, maxLevel),
       credit: '© OpenTopoMap contributors, SRTM · map data © OpenStreetMap contributors',
     })
   }
-  return new Cesium.UrlTemplateImageryProvider({
+  return new UrlTemplateImageryProvider({
     // Keyless Esri World Imagery — free satellite tiles, no API key needed.
     url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
     maximumLevel: Math.min(19, maxLevel),
@@ -143,11 +183,25 @@ function basemapProvider(
   })
 }
 
-function removeEntitiesByIdPrefix(viewer: Cesium.Viewer, prefixes: string[]): void {
+function removeEntitiesByIdPrefix(viewer: CesiumWidget, prefixes: string[]): void {
   const doomed = viewer.entities.values.filter((entity) =>
     prefixes.some((prefix) => String(entity.id).startsWith(prefix)),
   )
   for (const entity of doomed) viewer.entities.remove(entity)
+}
+
+/** Resolve the entity/primitive id from a Cesium scene.pick result. Entity
+ *  picks expose the Entity object as `picked.id`; primitive picks expose their
+ *  string id directly. */
+function pickedIdOf(picked: unknown): string {
+  if (!picked || typeof picked !== 'object') return ''
+  const id = (picked as { id?: unknown }).id
+  if (id == null) return ''
+  if (typeof id === 'object' && typeof (id as { id?: unknown }).id === 'string') {
+    return (id as { id: string }).id
+  }
+  if (typeof id === 'string') return id
+  return ''
 }
 
 export default function TerraGlobe({
@@ -160,7 +214,12 @@ export default function TerraGlobe({
   drawKind = 'parcel',
   drawVertices,
   onDrawVertexAdd,
+  onDrawVertexMove,
+  onDrawVertexInsert,
   onDrawFinish,
+  drawValidity = 'draft',
+  drawLabel = null,
+  drawCentroid = null,
   onParcelClick,
   onBuildingClick,
   viewMode,
@@ -193,7 +252,7 @@ export default function TerraGlobe({
   const [hudOpen, setHudOpen] = useState(false)
   const [nearGround, setNearGround] = useState(false)
   const containerRef = useRef<HTMLDivElement>(null)
-  const viewerRef = useRef<Cesium.Viewer | null>(null)
+  const viewerRef = useRef<CesiumWidget | null>(null)
   const drawingRef = useRef(false)
   const appliedBasemapRef = useRef<string | null>(null)
   const terrainActiveRef = useRef(false)
@@ -209,9 +268,27 @@ export default function TerraGlobe({
     onCameraMovedRef.current = onCameraMoved
   })
   const onDrawFinishRef = useRef(onDrawFinish)
+  const drawCursorRef = useRef<{ lon: number; lat: number; h?: number } | null>(null)
+  const drawVerticesRef = useRef(drawVertices)
+  const drawKindRef = useRef(drawKind)
+  const onDrawVertexMoveRef = useRef(onDrawVertexMove)
+  const onDrawVertexInsertRef = useRef(onDrawVertexInsert)
+  const drawDragRef = useRef<{ index: number; moved: boolean } | null>(null)
   useEffect(() => {
     onDrawFinishRef.current = onDrawFinish
   })
+  useEffect(() => {
+    onDrawVertexMoveRef.current = onDrawVertexMove
+  })
+  useEffect(() => {
+    onDrawVertexInsertRef.current = onDrawVertexInsert
+  })
+  useEffect(() => {
+    drawVerticesRef.current = drawVertices
+  }, [drawVertices])
+  useEffect(() => {
+    drawKindRef.current = drawKind
+  }, [drawKind])
   const onFpsRef = useRef(onFps)
   useEffect(() => {
     onFpsRef.current = onFps
@@ -245,9 +322,11 @@ export default function TerraGlobe({
     const container = containerRef.current
     if (!container) return
 
-    let viewer: Cesium.Viewer
+    let viewer: CesiumWidget
     try {
-      viewer = new Cesium.Viewer(container, {
+      // CesiumWidget is the engine-only scene host (no Viewer widget chrome),
+      // which keeps the lazy map bundle smaller and faster to boot.
+      viewer = new CesiumWidget(container, {
         contextOptions: {
           webgl: {
             alpha: false,
@@ -260,58 +339,42 @@ export default function TerraGlobe({
             failIfMajorPerformanceCaveat: false,
           },
         },
-        // The custom 2D/3D + basemap controls are the single source of truth;
-        // Cesium's own widget chrome (scene mode, geocoder, home, fullscreen)
-        // is disabled so the two never desync.
-        baseLayerPicker: false,
-        geocoder: false,
-        homeButton: false,
-        sceneModePicker: false,
-        navigationHelpButton: false,
-        animation: false,
-        timeline: false,
-        fullscreenButton: false,
-        infoBox: false,
-        selectionIndicator: false,
-        baseLayer: new Cesium.ImageryLayer(
+        baseLayer: new ImageryLayer(
           basemapProvider(basemap, TIER_SETTINGS[graphicsTier].imageryMaxLevel),
         ),
         // Terrain streams in asynchronously below, gated by the graphics tier:
         // the globe starts on the flat ellipsoid and gains relief when the
         // tier allows it (keyless mesh, or ion world terrain with a token).
-        terrain: undefined,
       })
       appliedBasemapRef.current = `${basemap}@${TIER_SETTINGS[graphicsTier].imageryMaxLevel}`
 
       viewer.scene.globe.enableLighting = false
-      viewer.scene.globe.baseColor = Cesium.Color.fromCssColorString('#dfe3e1')
+      viewer.scene.globe.baseColor = Color.fromCssColorString('#dfe3e1')
       viewer.scene.globe.showGroundAtmosphere = false
       if (viewer.scene.skyAtmosphere) viewer.scene.skyAtmosphere.show = false
       const navigation = viewer.scene.screenSpaceCameraController
-      navigation.minimumZoomDistance = 2
+      // Centimetre-level zoom precision in 3D (1 cm minimum camera distance).
+      navigation.minimumZoomDistance = 0.01
       navigation.maximumZoomDistance = 50000000
       navigation.enableCollisionDetection = true
       navigation.inertiaSpin = 0.92
       navigation.inertiaTranslate = 0.85
       navigation.inertiaZoom = 0.88
-      navigation.zoomFactor = 4
+      navigation.zoomFactor = 2
+      try {
+        ;(viewer.camera.frustum as PerspectiveFrustum).near = 0.001
+      } catch {
+        /* orthographic or unsupported frustum */
+      }
       viewer.camera.setView({
-        destination: Cesium.Cartesian3.fromDegrees(
+        destination: Cartesian3.fromDegrees(
           DEFAULT_FOCUS.longitude,
           DEFAULT_FOCUS.latitude,
           DEFAULT_FOCUS.height,
         ),
       })
-      Cesium.GeoJsonDataSource.load(assetUrl('continents.geojson'), {
-        stroke: Cesium.Color.fromCssColorString('#f0ead7'),
-        fill: Cesium.Color.fromCssColorString('#b9b29a').withAlpha(0.96),
-        strokeWidth: 1.4,
-        clampToGround: true,
-      }).then((continents) => {
-        if (!viewer.isDestroyed()) viewer.dataSources.add(continents)
-      }).catch((error: unknown) => {
-        console.warn('Bundled continent fallback could not be loaded', error)
-      })
+      // The basemap imagery renders the globe; no bundled vector polygons are
+      // loaded here (avoids heavy polygon workers and a Cesium rhumb-subdivision crash).
       const canvas = viewer.scene.canvas
       canvas.addEventListener('webglcontextlost', onWebGLContextLost)
       canvas.addEventListener('webglcontextrestored', onWebGLContextRestored)
@@ -332,29 +395,37 @@ export default function TerraGlobe({
     onWebGLStatusRef.current?.(null)
     if (import.meta.env.DEV) {
       // Dev-only handle so headless/CDP debugging can inspect the live scene.
-      ;(window as unknown as { __terraViewer?: Cesium.Viewer }).__terraViewer = viewer
-      ;(window as unknown as { __terraCesium?: typeof Cesium }).__terraCesium = Cesium
+      ;(window as unknown as { __terraViewer?: CesiumWidget }).__terraViewer = viewer
     }
 
     let lastReported = -1
     let lastLon = Number.NaN
     let lastLat = Number.NaN
+    viewer.camera.percentageChanged = 0.02
     const reportCamera = (force: boolean) => {
+      // During a 2D/3D morph Cesium moves the camera through intermediate
+      // positions that are not meaningful; restore() reports the final view.
+      if (viewer.scene.mode === SceneMode.MORPHING) return
       const carto = viewer.camera.positionCartographic
       const h = carto?.height ?? 0
-      const lon = Cesium.Math.toDegrees(carto?.longitude ?? 0)
-      const lat = Cesium.Math.toDegrees(carto?.latitude ?? 0)
+      const lon = CesiumMath.toDegrees(carto?.longitude ?? 0)
+      const lat = CesiumMath.toDegrees(carto?.latitude ?? 0)
       // Progressive content: presentation models only stream in once the
       // camera is within 4 km of the ground (React bails out on no-ops).
       const near = h <= 4000
       nearGroundRef.current = near
       setNearGround((prev) => (prev === near ? prev : near))
+      // Tolerance shrinks with the camera height so the coordinate/height
+      // readout stays responsive at metre and centimetre zoom levels.
+      const heightTol = Math.max(lastReported * 0.06, 0.001)
+      const baseHeight = lastReported > 0 ? lastReported : 1e7
+      const lonLatTol = Math.min(0.0004, Math.max(1e-9, baseHeight * 1e-8))
       const heightStable =
-        !force && lastReported >= 0 && Math.abs(h - lastReported) <= Math.max(lastReported * 0.06, 1)
+        !force && lastReported >= 0 && Math.abs(h - lastReported) <= heightTol
       const lonlatStable =
         !Number.isNaN(lastLon) &&
-        Math.abs(lon - lastLon) < 0.0004 &&
-        Math.abs(lat - lastLat) < 0.0004
+        Math.abs(lon - lastLon) < lonLatTol &&
+        Math.abs(lat - lastLat) < lonLatTol
       if (heightStable && lonlatStable) return
       lastReported = h
       lastLon = lon
@@ -380,8 +451,7 @@ export default function TerraGlobe({
       viewerRef.current = null
       appliedBasemapRef.current = null
       if (import.meta.env.DEV) {
-        delete (window as unknown as { __terraViewer?: Cesium.Viewer }).__terraViewer
-        delete (window as unknown as { __terraCesium?: typeof Cesium }).__terraCesium
+        delete (window as unknown as { __terraViewer?: CesiumWidget }).__terraViewer
       }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- viewer is built once; basemap changes swap imagery below
@@ -431,7 +501,7 @@ export default function TerraGlobe({
     if (!viewer) return
     let cancelled = false
     if (!TIER_SETTINGS[graphicsTier].terrain) {
-      viewer.terrainProvider = new Cesium.EllipsoidTerrainProvider()
+      viewer.terrainProvider = new EllipsoidTerrainProvider()
       viewer.scene.globe.depthTestAgainstTerrain = false
       viewer.scene.globe.enableLighting = false
       terrainActiveRef.current = false
@@ -443,7 +513,7 @@ export default function TerraGlobe({
     resolveTerrain(graphicsTier).then((resolution) => {
       if (cancelled) return
       if (!resolution) {
-        viewer.terrainProvider = new Cesium.EllipsoidTerrainProvider()
+        viewer.terrainProvider = new EllipsoidTerrainProvider()
         viewer.scene.globe.depthTestAgainstTerrain = false
         viewer.scene.globe.enableLighting = false
         terrainActiveRef.current = false
@@ -499,15 +569,46 @@ export default function TerraGlobe({
     drawingRef.current = drawing
   }, [drawing])
 
-  // ---- left-click: draw vertex OR select parcel / building -----------------
+  // ---- left-click: draw vertex OR edit handle OR select parcel / building --
   useEffect(() => {
     const viewer = viewerRef.current
     if (!viewer) return
 
     const handler = viewer.screenSpaceEventHandler
-    const action = (movement: Cesium.ScreenSpaceEventHandler.PositionedEvent) => {
+    const action = (movement: ScreenSpaceEventHandler.PositionedEvent) => {
       const now = performance.now()
       pendingDblSwallowRef.current = false
+      if (now < suppressPickRef.current) return
+      const picked = viewer.scene.pick(movement.position)
+      const pickedId = pickedIdOf(picked)
+      // Midpoint handles insert a vertex even after the ring has been closed
+      // for editing (the geometry stays open for adjustment until submit).
+      const midMatch = pickedId.match(/^draw-mid-(\d+)$/)
+      if (midMatch && drawKindRef.current !== 'measure' && drawVerticesRef.current.length >= 2) {
+        const edgeIndex = Number(midMatch[1])
+        const verts = drawVerticesRef.current
+        const a = verts[edgeIndex]
+        const b = verts[(edgeIndex + 1) % verts.length]
+        if (a && b) {
+          onDrawVertexInsertRef.current?.(edgeIndex + 1, {
+            lon: (a.lon + b.lon) / 2,
+            lat: (a.lat + b.lat) / 2,
+            h: terrainActiveRef.current ? undefined : 0,
+          })
+          suppressPickRef.current = now + 350
+        }
+        return
+      }
+      // Clicking the first vertex closes the ring (roads finish at 2 corners,
+      // parcels at 3; measurements stay open).
+      if (pickedId === 'draw-v-1') {
+        const needed = drawKindRef.current === 'road' ? 2 : 3
+        if (drawKindRef.current !== 'measure' && drawVerticesRef.current.length >= needed) {
+          suppressPickRef.current = now + 400
+          onDrawFinishRef.current?.()
+          return
+        }
+      }
       if (drawingRef.current) {
         // Second physical click of a double click: close the ring instead of
         // adding a near-duplicate vertex (pixel tolerance, not metres — picks
@@ -530,7 +631,7 @@ export default function TerraGlobe({
         // order flips: globe.pick can return a far-side hit tens of km along
         // the ray, so only trust it if the ellipsoid misses.
         const ray = viewer.camera.getPickRay(movement.position)
-        let cartesian: Cesium.Cartesian3 | undefined
+        let cartesian: Cartesian3 | undefined
         if (terrainActiveRef.current) {
           if (ray) cartesian = viewer.scene.globe.pick(ray, viewer.scene)
           if (!cartesian) {
@@ -541,23 +642,20 @@ export default function TerraGlobe({
           if (!cartesian && ray) cartesian = viewer.scene.globe.pick(ray, viewer.scene)
         }
         if (!cartesian) return
-        const carto = Cesium.Cartographic.fromCartesian(cartesian)
+        const carto = Cartographic.fromCartesian(cartesian)
         onDrawVertexAdd({
-          lon: Cesium.Math.toDegrees(carto.longitude),
-          lat: Cesium.Math.toDegrees(carto.latitude),
+          lon: CesiumMath.toDegrees(carto.longitude),
+          lat: CesiumMath.toDegrees(carto.latitude),
           h: carto.height,
         })
       } else {
-        if (now < suppressPickRef.current) return
-        const picked = viewer.scene.pick(movement.position)
-        const pickedId = picked?.id != null ? String(picked.id) : ''
         const demoModelMatch = pickedId.match(/^demo-house-(-?\d+)$/)
         if (demoModelMatch) {
           onBuildingClick?.(Number(demoModelMatch[1]))
           return
         }
-        const entity: Cesium.Entity | undefined =
-          picked && Cesium.defined(picked.id) ? (picked.id as Cesium.Entity) : undefined
+        const entity: Entity | undefined =
+          picked && defined(picked.id) ? (picked.id as Entity) : undefined
         const props = entity?.properties
         const parcelId: string | undefined = props?.terId?.getValue(undefined)
         if (parcelId) {
@@ -575,11 +673,87 @@ export default function TerraGlobe({
       }
     }
 
-    handler.setInputAction(action, Cesium.ScreenSpaceEventType.LEFT_CLICK)
+    handler.setInputAction(action, ScreenSpaceEventType.LEFT_CLICK)
     return () => {
-      handler.removeInputAction(Cesium.ScreenSpaceEventType.LEFT_CLICK)
+      handler.removeInputAction(ScreenSpaceEventType.LEFT_CLICK)
     }
   }, [onDrawVertexAdd, onParcelClick, onBuildingClick, runtimeNodes, onFetchComponent])
+
+  // ---- geometry editor: vertex drag + live cursor rubber band --------------
+  useEffect(() => {
+    const viewer = viewerRef.current
+    if (!viewer) return
+    const handler = viewer.screenSpaceEventHandler
+    const groundAt = (position: Cartesian2) => {
+      const ray = viewer.camera.getPickRay(position)
+      let cartesian: Cartesian3 | undefined
+      if (terrainActiveRef.current) {
+        if (ray) cartesian = viewer.scene.globe.pick(ray, viewer.scene)
+        if (!cartesian) {
+          cartesian = viewer.camera.pickEllipsoid(position, viewer.scene.globe.ellipsoid)
+        }
+      } else {
+        cartesian = viewer.camera.pickEllipsoid(position, viewer.scene.globe.ellipsoid)
+        if (!cartesian && ray) cartesian = viewer.scene.globe.pick(ray, viewer.scene)
+      }
+      if (!cartesian) return null
+      const carto = Cartographic.fromCartesian(cartesian)
+      return {
+        lon: CesiumMath.toDegrees(carto.longitude),
+        lat: CesiumMath.toDegrees(carto.latitude),
+        h: carto.height,
+      }
+    }
+    const controller = viewer.scene.screenSpaceCameraController
+    const setCameraDrag = (enabled: boolean) => {
+      controller.enableRotate = enabled
+      controller.enableTranslate = enabled
+      controller.enableTilt = enabled
+    }
+    const onMouseMove = (movement: ScreenSpaceEventHandler.MotionEvent) => {
+      const drag = drawDragRef.current
+      if (!drawingRef.current && !drag) {
+        drawCursorRef.current = null
+        return
+      }
+      const ground = groundAt(movement.endPosition)
+      if (drawingRef.current) drawCursorRef.current = ground
+      if (drag && ground) {
+        drag.moved = true
+        onDrawVertexMoveRef.current?.(drag.index, ground)
+        suppressPickRef.current = performance.now() + 400
+      }
+      viewer.scene.requestRender()
+    }
+    const onLeftDown = (movement: ScreenSpaceEventHandler.PositionedEvent) => {
+      if (drawVerticesRef.current.length === 0) return
+      const picked = viewer.scene.pick(movement.position)
+      const id = pickedIdOf(picked)
+      const vertexMatch = id.match(/^draw-v-(\d+)$/)
+      if (vertexMatch) {
+        drawDragRef.current = { index: Number(vertexMatch[1]) - 1, moved: false }
+        // Do not let Cesium's camera orbit/pan while dragging a vertex handle.
+        setCameraDrag(false)
+      }
+    }
+    const onLeftUp = () => {
+      const drag = drawDragRef.current
+      drawDragRef.current = null
+      if (drag) setCameraDrag(true)
+      if (drag?.moved) suppressPickRef.current = performance.now() + 400
+    }
+    handler.setInputAction(onMouseMove, ScreenSpaceEventType.MOUSE_MOVE)
+    handler.setInputAction(onLeftDown, ScreenSpaceEventType.LEFT_DOWN)
+    handler.setInputAction(onLeftUp, ScreenSpaceEventType.LEFT_UP)
+    return () => {
+      handler.removeInputAction(ScreenSpaceEventType.MOUSE_MOVE)
+      handler.removeInputAction(ScreenSpaceEventType.LEFT_DOWN)
+      handler.removeInputAction(ScreenSpaceEventType.LEFT_UP)
+      if (!viewer.isDestroyed()) setCameraDrag(true)
+      drawDragRef.current = null
+      drawCursorRef.current = null
+    }
+  }, [])
 
   // ---- double-click: finish the ring while drawing (keep Cesium default) ---
   useEffect(() => {
@@ -587,10 +761,10 @@ export default function TerraGlobe({
     if (!viewer) return
     const handler = viewer.screenSpaceEventHandler
     const prev =
-      handler.getInputAction(Cesium.ScreenSpaceEventType.LEFT_DOUBLE_CLICK) as
-        | Cesium.ScreenSpaceEventHandler.PositionedEventCallback
+      handler.getInputAction(ScreenSpaceEventType.LEFT_DOUBLE_CLICK) as
+        | ScreenSpaceEventHandler.PositionedEventCallback
         | undefined
-    handler.setInputAction((movement: Cesium.ScreenSpaceEventHandler.PositionedEvent) => {
+    handler.setInputAction((movement: ScreenSpaceEventHandler.PositionedEvent) => {
       if (drawingRef.current) {
         pendingDblSwallowRef.current = false
         onDrawFinishRef.current?.()
@@ -601,10 +775,10 @@ export default function TerraGlobe({
         return
       }
       prev?.(movement)
-    }, Cesium.ScreenSpaceEventType.LEFT_DOUBLE_CLICK)
+    }, ScreenSpaceEventType.LEFT_DOUBLE_CLICK)
     return () => {
-      if (prev) handler.setInputAction(prev, Cesium.ScreenSpaceEventType.LEFT_DOUBLE_CLICK)
-      else handler.removeInputAction(Cesium.ScreenSpaceEventType.LEFT_DOUBLE_CLICK)
+      if (prev) handler.setInputAction(prev, ScreenSpaceEventType.LEFT_DOUBLE_CLICK)
+      else handler.removeInputAction(ScreenSpaceEventType.LEFT_DOUBLE_CLICK)
     }
   }, [])
 
@@ -622,23 +796,24 @@ export default function TerraGlobe({
     for (const parcel of offChainParcels) {
       const poly = parseGeoJSON<{ type: string; coordinates: number[][][] }>(parcel.geometry)
       if (!poly || poly.type !== 'Polygon') continue
-      const ring = poly.coordinates[0]
-      const hierarchy = ring.map(([lon, lat]) => Cesium.Cartesian3.fromDegrees(lon, lat))
+      const ring = sanitizeRing(poly.coordinates[0])
+      if (ring.length < 3) continue
+      const hierarchy = ring.map(([lon, lat]) => Cartesian3.fromDegrees(lon, lat))
       const selected = parcel.id === highlightParcelId
       const parcelEntity = viewer.entities.add({
         id: `ter-${parcel.id}`,
         name: parcel.name,
         polygon: {
-          hierarchy: new Cesium.PolygonHierarchy(hierarchy),
-          heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
+          hierarchy: new PolygonHierarchy(hierarchy),
+          heightReference: HeightReference.CLAMP_TO_GROUND,
           material: selected
-            ? Cesium.Color.fromCssColorString('#34d399').withAlpha(0.14)
-            : Cesium.Color.fromCssColorString('#b7c0c5').withAlpha(0.02),
+            ? Color.fromCssColorString('#34d399').withAlpha(0.14)
+            : Color.fromCssColorString('#b7c0c5').withAlpha(0.02),
           outline: true,
           outlineColor: selected
-            ? Cesium.Color.fromCssColorString('#34d399').withAlpha(0.95)
-            : Cesium.Color.fromCssColorString('#d6c98f').withAlpha(0.58),
-          classificationType: Cesium.ClassificationType.TERRAIN,
+            ? Color.fromCssColorString('#34d399').withAlpha(0.95)
+            : Color.fromCssColorString('#d6c98f').withAlpha(0.58),
+          classificationType: ClassificationType.TERRAIN,
         },
         properties: {
           terId: parcel.id,
@@ -650,16 +825,16 @@ export default function TerraGlobe({
           show: showLabels,
           text: parcel.name,
           font: '12px sans-serif',
-          fillColor: Cesium.Color.WHITE,
-          pixelOffset: new Cesium.Cartesian2(0, -18),
+          fillColor: Color.WHITE,
+          pixelOffset: new Cartesian2(0, -18),
           disableDepthTestDistance: Number.POSITIVE_INFINITY,
-          eyeOffset: new Cesium.Cartesian3(0, 0, -50),
-          distanceDisplayCondition: new Cesium.DistanceDisplayCondition(0, 4000),
+          eyeOffset: new Cartesian3(0, 0, -50),
+          distanceDisplayCondition: new DistanceDisplayCondition(0, 4000),
         },
       })
       if (parcelEntity.polygon) {
-        parcelEntity.polygon.distanceDisplayCondition = new Cesium.ConstantProperty(
-          new Cesium.DistanceDisplayCondition(0, 9000),
+        parcelEntity.polygon.distanceDisplayCondition = new ConstantProperty(
+          new DistanceDisplayCondition(0, 9000),
         )
       }
     }
@@ -674,11 +849,11 @@ export default function TerraGlobe({
       viewer.entities.add({
         id: `road-${road.id}`,
         polyline: {
-          positions: poly.coordinates.map(([lon, lat]) => Cesium.Cartesian3.fromDegrees(lon, lat)),
+          positions: poly.coordinates.map(([lon, lat]) => Cartesian3.fromDegrees(lon, lat)),
           width: style.width,
-          material: Cesium.Color.fromCssColorString(style.color).withAlpha(0.95),
+          material: Color.fromCssColorString(style.color).withAlpha(0.95),
           clampToGround: true,
-          distanceDisplayCondition: new Cesium.DistanceDisplayCondition(0, 150_000),
+          distanceDisplayCondition: new DistanceDisplayCondition(0, 150_000),
         },
       })
     }
@@ -691,27 +866,27 @@ export default function TerraGlobe({
       if (lon == null || lat == null) continue
       viewer.entities.add({
         id: `poi-${poi.id}`,
-        position: Cesium.Cartesian3.fromDegrees(lon, lat),
+        position: Cartesian3.fromDegrees(lon, lat),
         point: {
           pixelSize: 7,
-          color: Cesium.Color.fromCssColorString('#4285f4'),
-          outlineColor: Cesium.Color.WHITE,
+          color: Color.fromCssColorString('#4285f4'),
+          outlineColor: Color.WHITE,
           outlineWidth: 2,
-          heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
+          heightReference: HeightReference.CLAMP_TO_GROUND,
           disableDepthTestDistance: Number.POSITIVE_INFINITY,
-          distanceDisplayCondition: new Cesium.DistanceDisplayCondition(0, 60_000),
+          distanceDisplayCondition: new DistanceDisplayCondition(0, 60_000),
         },
         label:
           showLabels && poi.name
             ? {
                 text: poi.name,
                 font: '11px sans-serif',
-                fillColor: Cesium.Color.WHITE,
+                fillColor: Color.WHITE,
                 showBackground: true,
-                backgroundColor: Cesium.Color.BLACK.withAlpha(0.45),
-                pixelOffset: new Cesium.Cartesian2(0, -14),
+                backgroundColor: Color.BLACK.withAlpha(0.45),
+                pixelOffset: new Cartesian2(0, -14),
                 disableDepthTestDistance: Number.POSITIVE_INFINITY,
-                distanceDisplayCondition: new Cesium.DistanceDisplayCondition(0, 12_000),
+                distanceDisplayCondition: new DistanceDisplayCondition(0, 12_000),
               }
             : undefined,
       })
@@ -723,9 +898,9 @@ export default function TerraGlobe({
       viewer.entities.add({
         id: `plan-${planned.id}`,
         polyline: {
-          positions: planned.vertices.map((v) => Cesium.Cartesian3.fromDegrees(v.lon, v.lat)),
+          positions: planned.vertices.map((v) => Cartesian3.fromDegrees(v.lon, v.lat)),
           width: 4,
-          material: Cesium.Color.fromCssColorString('#2dd4bf').withAlpha(0.95),
+          material: Color.fromCssColorString('#2dd4bf').withAlpha(0.95),
           clampToGround: true,
         },
       })
@@ -742,6 +917,10 @@ export default function TerraGlobe({
     showLabels,
     drawVertices,
     drawKind,
+    drawValidity,
+    drawLabel,
+    drawCentroid,
+    drawing,
     highlightParcelId,
     highlightBuildingId,
   ])
@@ -755,7 +934,7 @@ export default function TerraGlobe({
     const viewer = viewerRef.current
     if (!viewer || !demoMode || !nearGround) return
     let cancelled = false
-    const primitives: Cesium.Model[] = []
+    const primitives: Model[] = []
     const modelUrls = [
       assetUrl('models/house_scene.glb'),
       assetUrl('models/modern-house.glb'),
@@ -768,7 +947,7 @@ export default function TerraGlobe({
       const usable = ring.slice(0, -1)
       const lon = usable.reduce((sum, point) => sum + point[0], 0) / usable.length
       const lat = usable.reduce((sum, point) => sum + point[1], 0) / usable.length
-      const centre = Cesium.Cartesian3.fromDegrees(lon, lat, 0)
+      const centre = Cartesian3.fromDegrees(lon, lat, 0)
       const url = modelUrls[index % modelUrls.length]
       // Single-flight queue: wait for the previous GLB (and a short breath)
       // before starting the next request.
@@ -776,11 +955,11 @@ export default function TerraGlobe({
         await new Promise((resolve) => window.setTimeout(resolve, 350))
         if (cancelled) return
         try {
-          const model = await Cesium.Model.fromGltfAsync({
+          const model = await Model.fromGltfAsync({
             url,
-            modelMatrix: Cesium.Transforms.headingPitchRollToFixedFrame(
+            modelMatrix: Transforms.headingPitchRollToFixedFrame(
               centre,
-              new Cesium.HeadingPitchRoll(index * Math.PI / 9, 0, 0),
+              new HeadingPitchRoll(index * Math.PI / 9, 0, 0),
             ),
             maximumScale: 1,
           })
@@ -793,7 +972,7 @@ export default function TerraGlobe({
           model.scale = url.endsWith('house_scene.glb')
             ? 0.48 + (index % 3) * 0.07
             : 0.24 + (index % 4) * 0.05
-          model.distanceDisplayCondition = new Cesium.DistanceDisplayCondition(0, 900)
+          model.distanceDisplayCondition = new DistanceDisplayCondition(0, 900)
           model.id = `demo-house-${building.osm_id}`
           viewer.scene.primitives.add(model)
           primitives.push(model)
@@ -829,26 +1008,26 @@ export default function TerraGlobe({
     // primitives stay invisible, so extrude against the ellipsoid instead.
     const groundClamp = terrainActiveRef.current
     for (const building of buildings) {
-      const ring = building.geometry?.coordinates?.[0]
-      if (!ring || ring.length < 4) continue
-      const hierarchy = ring.map(([lon, lat]) => Cesium.Cartesian3.fromDegrees(lon, lat))
+      const ring = sanitizeRing(building.geometry?.coordinates?.[0])
+      if (ring.length < 3) continue
+      const hierarchy = ring.map(([lon, lat]) => Cartesian3.fromDegrees(lon, lat))
       const selected = building.osm_id === highlightBuildingId
       viewer.entities.add({
         id: `bld-${building.osm_id}`,
         polygon: {
-          hierarchy: new Cesium.PolygonHierarchy(hierarchy),
+          hierarchy: new PolygonHierarchy(hierarchy),
           height: 0,
           extrudedHeight: buildingHeightM(building),
           ...(groundClamp
             ? {
-                heightReference: Cesium.HeightReference.RELATIVE_TO_GROUND,
-                extrudedHeightReference: Cesium.HeightReference.RELATIVE_TO_GROUND,
+                heightReference: HeightReference.RELATIVE_TO_GROUND,
+                extrudedHeightReference: HeightReference.RELATIVE_TO_GROUND,
               }
             : {}),
           material: selected
-            ? Cesium.Color.fromCssColorString('#5eead4').withAlpha(0.85)
-            : Cesium.Color.fromCssColorString('#9fb6c9').withAlpha(0.72),
-          distanceDisplayCondition: new Cesium.DistanceDisplayCondition(0, 6000),
+            ? Color.fromCssColorString('#5eead4').withAlpha(0.85)
+            : Color.fromCssColorString('#9fb6c9').withAlpha(0.72),
+          distanceDisplayCondition: new DistanceDisplayCondition(0, 6000),
         },
         properties: {
           bldId: building.osm_id,
@@ -859,12 +1038,12 @@ export default function TerraGlobe({
             ? {
                 text: building.name,
                 font: '11px sans-serif',
-                fillColor: Cesium.Color.WHITE,
-                pixelOffset: new Cesium.Cartesian2(0, -14),
+                fillColor: Color.WHITE,
+                pixelOffset: new Cartesian2(0, -14),
                 disableDepthTestDistance: Number.POSITIVE_INFINITY,
                 showBackground: true,
-                backgroundColor: Cesium.Color.BLACK.withAlpha(0.45),
-                distanceDisplayCondition: new Cesium.DistanceDisplayCondition(0, 2500),
+                backgroundColor: Color.BLACK.withAlpha(0.45),
+                distanceDisplayCondition: new DistanceDisplayCondition(0, 2500),
               }
             : undefined,
       })
@@ -878,9 +1057,9 @@ export default function TerraGlobe({
   useEffect(() => {
     const viewer = viewerRef.current
     if (!viewer || !tilesetUrl) return
-    let tileset: Cesium.Cesium3DTileset | null = null
+    let tileset: Cesium3DTileset | null = null
     let cancelled = false
-    Cesium.Cesium3DTileset.fromUrl(tilesetUrl)
+    Cesium3DTileset.fromUrl(tilesetUrl)
       .then((loaded) => {
         if (cancelled) {
           loaded.destroy()
@@ -915,8 +1094,8 @@ export default function TerraGlobe({
     for (const node of runtimeNodes) {
       const extent = node.spatial_extent
       if (!extent || extent.type !== 'Polygon') continue
-      const ring = extent.coordinates?.[0]
-      if (!ring || ring.length < 4) continue
+      const ring = sanitizeRing(extent.coordinates?.[0])
+      if (ring.length < 3) continue
       if (coverCells) {
         let nMinLon = Infinity
         let nMinLat = Infinity
@@ -939,29 +1118,29 @@ export default function TerraGlobe({
         })
         if (!hitsCell) continue
       }
-      const hierarchy = ring.map(([lon, lat]: [number, number]) => Cesium.Cartesian3.fromDegrees(lon, lat))
+      const hierarchy = ring.map(([lon, lat]: [number, number]) => Cartesian3.fromDegrees(lon, lat))
       const isFetched = fetchedNodeSet.has(node.object_id)
       viewer.entities.add({
         id: `rt-${node.id}`,
         name: node.object_id,
         polygon: {
-          hierarchy: new Cesium.PolygonHierarchy(hierarchy),
+          hierarchy: new PolygonHierarchy(hierarchy),
           height: 0,
           extrudedHeight: isFetched ? 12 : undefined,
           ...(isFetched
             ? {
-                heightReference: Cesium.HeightReference.RELATIVE_TO_GROUND,
-                extrudedHeightReference: Cesium.HeightReference.RELATIVE_TO_GROUND,
+                heightReference: HeightReference.RELATIVE_TO_GROUND,
+                extrudedHeightReference: HeightReference.RELATIVE_TO_GROUND,
               }
             : {}),
           material: isFetched
-            ? Cesium.Color.CYAN.withAlpha(0.5)
-            : Cesium.Color.ORANGE.withAlpha(0.25),
+            ? Color.CYAN.withAlpha(0.5)
+            : Color.ORANGE.withAlpha(0.25),
           outline: true,
           outlineColor: isFetched
-            ? Cesium.Color.CYAN
-            : Cesium.Color.ORANGE,
-          classificationType: Cesium.ClassificationType.TERRAIN,
+            ? Color.CYAN
+            : Color.ORANGE,
+          classificationType: ClassificationType.TERRAIN,
         },
         properties: {
           rtNodeId: node.id,
@@ -974,13 +1153,13 @@ export default function TerraGlobe({
             ? {
                 text: node.object_id.slice(0, 10),
                 font: '10px sans-serif',
-                fillColor: Cesium.Color.WHITE,
-                pixelOffset: new Cesium.Cartesian2(0, -14),
+                fillColor: Color.WHITE,
+                pixelOffset: new Cartesian2(0, -14),
                 disableDepthTestDistance: Number.POSITIVE_INFINITY,
                 showBackground: true,
                 backgroundColor: isFetched
-                  ? Cesium.Color.CYAN.withAlpha(0.7)
-                  : Cesium.Color.ORANGE.withAlpha(0.7),
+                  ? Color.CYAN.withAlpha(0.7)
+                  : Color.ORANGE.withAlpha(0.7),
               }
             : undefined,
       })
@@ -994,7 +1173,7 @@ export default function TerraGlobe({
   // rendering (REQ-027/REQ-028).
   const renderedModelRef = useRef<Set<string>>(new Set())
   const modelBlobUrlRef = useRef<Map<string, string>>(new Map())
-  const modelPrimitiveRef = useRef<Map<string, Cesium.Model>>(new Map())
+  const modelPrimitiveRef = useRef<Map<string, Model>>(new Map())
   useEffect(() => {
     const viewer = viewerRef.current
     if (!viewer) return
@@ -1017,13 +1196,13 @@ export default function TerraGlobe({
       // Use the component package's global_transform for placement if
       // available; otherwise fall back to the footprint centroid.
       const transform = data.transform
-      let modelMatrix: Cesium.Matrix4 | undefined
+      let modelMatrix: Matrix4 | undefined
       if (
         Array.isArray(transform) &&
         transform.length === 16 &&
         transform.every((v): v is number => typeof v === 'number')
       ) {
-        modelMatrix = new Cesium.Matrix4(
+        modelMatrix = new Matrix4(
           transform[0], transform[1], transform[2], transform[3],
           transform[4], transform[5], transform[6], transform[7],
           transform[8], transform[9], transform[10], transform[11],
@@ -1033,27 +1212,27 @@ export default function TerraGlobe({
         // Footprint centroid in degrees (ECEF x/y would be meaningless here).
         const lons = ring.map(([lon]: [number, number]) => lon)
         const lats = ring.map(([, lat]: [number, number]) => lat)
-        modelMatrix = Cesium.Transforms.headingPitchRollToFixedFrame(
-          Cesium.Cartesian3.fromDegrees(
+        modelMatrix = Transforms.headingPitchRollToFixedFrame(
+          Cartesian3.fromDegrees(
             lons.reduce((a: number, b: number) => a + b, 0) / lons.length,
             lats.reduce((a: number, b: number) => a + b, 0) / lats.length,
             0,
           ),
-          new Cesium.HeadingPitchRoll(0, 0, 0),
+          new HeadingPitchRoll(0, 0, 0),
         )
       }
 
-      // Create a blob URL from the GLB bytes so Cesium.Model.fromGltf can load it
+      // Create a blob URL from the GLB bytes so Model.fromGltf can load it
       const blob = new Blob([data.data], { type: 'model/gltf-binary' })
       const url = URL.createObjectURL(blob)
       modelBlobUrls.set(node.object_id, url)
 
-      Cesium.Model.fromGltfAsync({
+      Model.fromGltfAsync({
         url,
         modelMatrix,
         minimumPixelSize: 1,
       })
-        .then((model: Cesium.Model) => {
+        .then((model: Model) => {
           if (renderedModels.has(node.object_id)) {
             model.destroy()
             return
@@ -1097,37 +1276,178 @@ export default function TerraGlobe({
     const viewer = viewerRef.current
     if (!viewer) return
     removeEntitiesByIdPrefix(viewer, ['draw-'])
+    if (drawVertices.length === 0) return
+    const drawColor =
+      drawKind === 'measure'
+        ? '#fb923c'
+        : drawKind === 'road'
+          ? '#2dd4bf'
+          : drawValidity === 'invalid'
+            ? '#ef4444'
+            : drawValidity === 'valid'
+              ? drawing
+                ? '#0ea5e9'
+                : '#10b981'
+              : '#f97316'
+    const lineColor =
+      drawKind === 'parcel'
+        ? drawColor
+        : drawKind === 'road'
+          ? '#2dd4bf'
+          : '#fb923c'
+    const terrainActive = terrainActiveRef.current
 
-    drawVertices.forEach((v, i) => {
+    // translucent polygon preview as soon as three valid vertices exist
+    if (drawKind === 'parcel' && drawVertices.length >= 3 && drawValidity !== 'invalid') {
+      const ring = sanitizeRing(drawVertices.map((v) => [v.lon, v.lat]))
+      if (ring.length >= 3) {
+        const hierarchy = new PolygonHierarchy(
+          ring.map(([lon, lat]) => Cartesian3.fromDegrees(lon, lat)),
+        )
+        const selectedColor = drawing ? '#38bdf8' : '#10b981'
+        viewer.entities.add({
+          id: 'draw-fill',
+          polygon: {
+            hierarchy,
+            ...(terrainActive
+              ? {
+                  heightReference: HeightReference.CLAMP_TO_GROUND,
+                  classificationType: ClassificationType.TERRAIN,
+                }
+              : { height: 0 }),
+            material: Color.fromCssColorString(selectedColor).withAlpha(0.2),
+            outline: false,
+          },
+        })
+      }
+    }
+
+    // area / measurement label at the ring centroid
+    if (drawLabel && drawCentroid && drawVertices.length >= 3) {
       viewer.entities.add({
-        id: `draw-v-${i + 1}`,
-        position: Cesium.Cartesian3.fromDegrees(v.lon, v.lat, v.h ?? 0),
-        point: {
-          pixelSize: 8,
-          color: drawKind === 'measure' ? Cesium.Color.ORANGE : Cesium.Color.LIME,
-          outlineColor: Cesium.Color.BLACK,
-          outlineWidth: 2,
+        id: 'draw-label',
+        position: Cartesian3.fromDegrees(
+          drawCentroid.lon,
+          drawCentroid.lat,
+          terrainActive ? 0 : 0,
+        ),
+        label: {
+          text: drawLabel,
+          font: '600 12px sans-serif',
+          fillColor: Color.WHITE,
+          showBackground: true,
+          backgroundColor: Color.fromCssColorString(
+            drawValidity === 'invalid' ? '#7f1d1d' : '#0c4a6e',
+          ).withAlpha(0.82),
+          pixelOffset: new Cartesian2(0, 0),
+          disableDepthTestDistance: Number.POSITIVE_INFINITY,
         },
       })
+    }
+
+    // vertex handles (first vertex larger with a close-ring hint)
+    drawVertices.forEach((v, i) => {
+      const isFirst = i === 0
+      const closeHint = isFirst && drawKind === 'parcel' && drawVertices.length >= 3
+      viewer.entities.add({
+        id: `draw-v-${i + 1}`,
+        position: Cartesian3.fromDegrees(v.lon, v.lat, terrainActive ? (v.h ?? 0) : 0),
+        point: {
+          pixelSize: isFirst ? 12 : 8,
+          color: Color.WHITE,
+          outlineColor: Color.fromCssColorString(
+            drawValidity === 'invalid' ? '#ef4444' : isFirst ? '#f97316' : lineColor,
+          ),
+          outlineWidth: 2.5,
+          disableDepthTestDistance: Number.POSITIVE_INFINITY,
+        },
+        properties: { drawVertexIndex: i },
+        label: closeHint
+          ? {
+              text: t('closeRing'),
+              font: '10px sans-serif',
+              fillColor: Color.WHITE,
+              showBackground: true,
+              backgroundColor: Color.fromCssColorString('#9a3412').withAlpha(0.88),
+              pixelOffset: new Cartesian2(0, -18),
+              disableDepthTestDistance: Number.POSITIVE_INFINITY,
+            }
+          : undefined,
+      })
     })
+
+    // midpoint handles insert new vertices on click (available while drawing
+    // and while editing a closed parcel/road before submission)
+    if (drawKind !== 'measure' && drawVertices.length >= 2) {
+      const edgeCount = drawKind === 'parcel' && drawVertices.length >= 3
+        ? drawVertices.length
+        : drawVertices.length - 1
+      for (let i = 0; i < edgeCount; i++) {
+        const a = drawVertices[i]
+        const b = drawVertices[(i + 1) % drawVertices.length]
+        if (!a || !b) continue
+        viewer.entities.add({
+          id: `draw-mid-${i}`,
+          position: Cartesian3.fromDegrees(
+            (a.lon + b.lon) / 2,
+            (a.lat + b.lat) / 2,
+            terrainActive ? 0 : 0,
+          ),
+          point: {
+            pixelSize: 5,
+            color: Color.fromCssColorString('#38bdf8').withAlpha(0.75),
+            outlineColor: Color.WHITE,
+            outlineWidth: 1,
+            disableDepthTestDistance: Number.POSITIVE_INFINITY,
+          },
+          properties: { drawMidIndex: i },
+        })
+      }
+    }
+
+    // connecting boundary (open for roads/measure, closed for parcels)
     if (drawVertices.length >= 2) {
-      const path = drawVertices.map((v) => Cesium.Cartesian3.fromDegrees(v.lon, v.lat, v.h ?? 0))
-      // Parcels close into a ring; road alignments and measurements stay open.
+      const path = drawVertices.map((v) =>
+        Cartesian3.fromDegrees(v.lon, v.lat, terrainActive ? (v.h ?? 0) : 0),
+      )
       if (drawKind === 'parcel' && drawVertices.length >= 3) path.push(path[0])
       viewer.entities.add({
         id: 'draw-line',
         polyline: {
           positions: path,
           width: drawKind === 'road' ? 3 : 2,
-          material:
-            drawKind === 'measure'
-              ? Cesium.Color.ORANGE.withAlpha(0.95)
-              : Cesium.Color.LIME.withAlpha(0.9),
-          clampToGround: true,
+          material: Color.fromCssColorString(lineColor).withAlpha(0.95),
+          clampToGround: terrainActive,
         },
       })
     }
-  }, [drawVertices, drawKind])
+
+    // live rubber-band preview from the last vertex to the cursor
+    if (drawing && drawVertices.length >= 1) {
+      const last = drawVertices[drawVertices.length - 1]
+      const positions = new CallbackProperty(() => {
+        const cursor = drawCursorRef.current
+        if (!cursor) return []
+        return [
+          Cartesian3.fromDegrees(last.lon, last.lat, terrainActive ? (last.h ?? 0) : 0),
+          Cartesian3.fromDegrees(cursor.lon, cursor.lat, terrainActive ? (cursor.h ?? 0) : 0),
+        ]
+      }, false)
+      viewer.entities.add({
+        id: 'draw-rubber',
+        polyline: {
+          positions,
+          width: drawKind === 'road' ? 2 : 1.5,
+          material: new PolylineDashMaterialProperty({
+            color: Color.fromCssColorString(lineColor).withAlpha(0.75),
+            dashLength: 10,
+          }),
+          clampToGround: terrainActive,
+        },
+      })
+    }
+    viewer.scene.requestRender()
+  }, [drawVertices, drawKind, drawValidity, drawLabel, drawCentroid, drawing, t])
 
   // ---- one-shot camera commands (reset / north-up / tilt) -------------------
   useEffect(() => {
@@ -1136,7 +1456,7 @@ export default function TerraGlobe({
     const camera = viewer.camera
     if (viewCommand.kind === 'reset') {
       camera.flyTo({
-        destination: Cesium.Cartesian3.fromDegrees(
+        destination: Cartesian3.fromDegrees(
           DEFAULT_FOCUS.longitude,
           DEFAULT_FOCUS.latitude,
           DEFAULT_FOCUS.height,
@@ -1154,15 +1474,15 @@ export default function TerraGlobe({
       return
     }
     if (viewCommand.kind === 'front' && viewCommand.longitude != null && viewCommand.latitude != null) {
-      const target = Cesium.Cartesian3.fromDegrees(viewCommand.longitude, viewCommand.latitude, 0)
-      const transform = Cesium.Transforms.eastNorthUpToFixedFrame(target)
-      const localDestination = new Cesium.Cartesian3(32, -18, 10)
-      const destination = Cesium.Matrix4.multiplyByPoint(transform, localDestination, new Cesium.Cartesian3())
+      const target = Cartesian3.fromDegrees(viewCommand.longitude, viewCommand.latitude, 0)
+      const transform = Transforms.eastNorthUpToFixedFrame(target)
+      const localDestination = new Cartesian3(32, -18, 10)
+      const destination = Matrix4.multiplyByPoint(transform, localDestination, new Cartesian3())
       camera.flyTo({
         destination,
         orientation: {
           heading: 0,
-          pitch: Cesium.Math.toRadians(-16),
+          pitch: CesiumMath.toRadians(-16),
           roll: 0,
         },
         duration: 1.4,
@@ -1171,26 +1491,26 @@ export default function TerraGlobe({
       return
     }
     if (viewCommand.kind === 'street' && viewCommand.longitude != null && viewCommand.latitude != null) {
-      const target = Cesium.Cartesian3.fromDegrees(viewCommand.longitude, viewCommand.latitude)
-      const transform = Cesium.Transforms.eastNorthUpToFixedFrame(target)
-      const destination = Cesium.Matrix4.multiplyByPoint(
+      const target = Cartesian3.fromDegrees(viewCommand.longitude, viewCommand.latitude)
+      const transform = Transforms.eastNorthUpToFixedFrame(target)
+      const destination = Matrix4.multiplyByPoint(
         transform,
-        new Cesium.Cartesian3(12, -8, 2),
-        new Cesium.Cartesian3(),
+        new Cartesian3(12, -8, 2),
+        new Cartesian3(),
       )
-      const observer = Cesium.Matrix4.multiplyByPoint(
+      const observer = Matrix4.multiplyByPoint(
         transform,
-        new Cesium.Cartesian3(0, 0, 2),
-        new Cesium.Cartesian3(),
+        new Cartesian3(0, 0, 2),
+        new Cartesian3(),
       )
       camera.flyTo({
         destination,
         orientation: {
-          direction: Cesium.Cartesian3.normalize(
-            Cesium.Cartesian3.subtract(observer, destination, new Cesium.Cartesian3()),
-            new Cesium.Cartesian3(),
+          direction: Cartesian3.normalize(
+            Cartesian3.subtract(observer, destination, new Cartesian3()),
+            new Cartesian3(),
           ),
-          up: new Cesium.Cartesian3(0, 0, 1),
+          up: new Cartesian3(0, 0, 1),
         },
         duration: 1.4,
         maximumHeight: 20,
@@ -1198,17 +1518,17 @@ export default function TerraGlobe({
       return
     }
     // tilt: swing the camera to a ~45° pitch around the ground point below.
-    const carto = Cesium.Cartographic.fromCartesian(camera.position)
-    const target = Cesium.Cartesian3.fromRadians(carto.longitude, carto.latitude, 0)
+    const carto = Cartographic.fromCartesian(camera.position)
+    const target = Cartesian3.fromRadians(carto.longitude, carto.latitude, 0)
     const distance = camera.positionCartographic?.height ?? 5_000_000
-    const offset = new Cesium.HeadingPitchRange(
+    const offset = new HeadingPitchRange(
       camera.heading,
-      Cesium.Math.toRadians(-45),
+      CesiumMath.toRadians(-45),
       distance,
     )
     camera.lookAt(target, offset)
     // lookAt pins the camera to the target; release so free navigation works.
-    camera.lookAtTransform(Cesium.Matrix4.IDENTITY)
+    camera.lookAtTransform(Matrix4.IDENTITY)
     viewer.scene.requestRender()
   }, [viewCommand])
 
@@ -1217,7 +1537,7 @@ export default function TerraGlobe({
     const viewer = viewerRef.current
     if (!viewer || !focus) return
     viewer.camera.flyTo({
-      destination: Cesium.Cartesian3.fromDegrees(
+      destination: Cartesian3.fromDegrees(
         focus.longitude,
         focus.latitude,
         focus.height,
@@ -1230,7 +1550,7 @@ export default function TerraGlobe({
     const viewer = viewerRef.current
     const scene = viewer?.scene
     if (!viewer || !scene) return
-    const target = viewMode === '2d' ? Cesium.SceneMode.SCENE2D : Cesium.SceneMode.SCENE3D
+    const target = viewMode === '2d' ? SceneMode.SCENE2D : SceneMode.SCENE3D
     if (scene.mode === target) return
 
     // Preserve the current camera across the morph. Cesium otherwise animates
@@ -1240,22 +1560,36 @@ export default function TerraGlobe({
     // Capture the camera in cartographic space. In 2D the camera's world
     // position sits far above the map plane, so restoring `positionWC` in 3D
     // would jump to millions of metres; lon/lat/height works in both modes.
-    const carto = Cesium.Cartographic.clone(camera.positionCartographic)
+    const carto = Cartographic.clone(camera.positionCartographic)
     const restore = () => {
       scene.morphComplete.removeEventListener(restore)
       if (viewer.isDestroyed()) return
-      const destination = Cesium.Cartesian3.fromRadians(
+      const restoredHeight = Math.max(0.01, carto.height)
+      const destination = Cartesian3.fromRadians(
         carto.longitude,
         carto.latitude,
-        Math.max(100, carto.height),
+        restoredHeight,
       )
       camera.setView({
         destination,
         orientation: {
           heading: 0,
-          pitch: -Cesium.Math.PI_OVER_TWO,
+          pitch: -CesiumMath.PI_OVER_TWO,
           roll: 0,
         },
+      })
+      // Cesium swaps the perspective/orthographic frustum during a morph;
+      // keep the near plane at centimetre scale so 1 cm camera heights do not
+      // clip the globe surface.
+      const frustum = camera.frustum as unknown as { near?: number }
+      if (typeof frustum.near === 'number') frustum.near = 0.001
+      // Report the restored camera explicitly: setView does not always cross
+      // Cesium's camera.changed threshold, and the page status bar must reflect
+      // the preserved location and centimetre-scale height.
+      onCameraMovedRef.current?.({
+        longitude: CesiumMath.toDegrees(carto.longitude),
+        latitude: CesiumMath.toDegrees(carto.latitude),
+        height: restoredHeight,
       })
       scene.requestRender()
     }
@@ -1314,7 +1648,7 @@ export default function TerraGlobe({
       const viewer = viewerRef.current
       if (!viewer) return
       const camera = viewer.camera as unknown as {
-        positionCartographic: Cesium.Cartographic
+        positionCartographic: Cartographic
         moveForward: (m: number) => void
         moveBackward: (m: number) => void
         moveLeft: (m: number) => void
@@ -1323,7 +1657,7 @@ export default function TerraGlobe({
         moveUp: (m: number) => void
       }
       const speed = Math.max(
-        1.5,
+        0.001,
         camera.positionCartographic.height * 0.0015 * (keys.has('ShiftLeft') || keys.has('ShiftRight') ? 5 : 1),
       )
       if (keys.has('KeyW')) camera.moveForward(speed)
@@ -1375,7 +1709,8 @@ export default function TerraGlobe({
     return (
       <div className="globe-shell">
         <div className="globe-map">
-          {viewMode === '3d' ? (
+          <Suspense fallback={null}>
+          {viewMode === '3d' && !drawing ? (
             <ThreeAtlasFallback
               focus={focus}
               viewCommand={viewCommand}
@@ -1398,18 +1733,25 @@ export default function TerraGlobe({
               drawing={drawing}
               drawKind={drawKind}
               drawVertices={drawVertices}
+              drawValidity={drawValidity}
+              drawLabel={drawLabel}
+              drawCentroid={drawCentroid}
               onDrawVertexAdd={onDrawVertexAdd}
+              onDrawVertexMove={onDrawVertexMove}
+              onDrawVertexInsert={onDrawVertexInsert}
               onDrawFinish={onDrawFinish}
               onParcelClick={onParcelClick}
               onBuildingClick={onBuildingClick}
               focus={focus}
               onZoom={onMapZoom}
+              onCameraMoved={onCameraMoved}
               basemap={basemap}
               resizeKey={resizeKey}
               showLabels={showLabels}
               imageryMaxLevel={TIER_SETTINGS[graphicsTier].imageryMaxLevel}
             />
           )}
+          </Suspense>
         </div>
       </div>
     )
@@ -1453,37 +1795,37 @@ export default function TerraGlobe({
             <text x="43" y="7" className="terra-axis-label terra-axis-label-z" onClick={() => {
               const viewer = viewerRef.current
               if (!viewer) return
-              const canvasCenter = new Cesium.Cartesian2(
+              const canvasCenter = new Cartesian2(
                 viewer.canvas.clientWidth / 2,
                 viewer.canvas.clientHeight / 2,
               )
               const target = viewer.camera.pickEllipsoid(canvasCenter, viewer.scene.globe.ellipsoid)
                 ?? viewer.scene.globe.ellipsoid.cartographicToCartesian(viewer.camera.positionCartographic)
-              viewer.camera.lookAtTransform(Cesium.Matrix4.IDENTITY)
-              viewer.camera.lookAt(target, new Cesium.Cartesian3(0, 0, 90))
+              viewer.camera.lookAtTransform(Matrix4.IDENTITY)
+              viewer.camera.lookAt(target, new Cartesian3(0, 0, 90))
             }}>Z</text>
             <text x="83" y="68" className="terra-axis-label terra-axis-label-x" onClick={() => {
               const viewer = viewerRef.current
               if (!viewer) return
-              const canvasCenter = new Cesium.Cartesian2(viewer.canvas.clientWidth / 2, viewer.canvas.clientHeight / 2)
+              const canvasCenter = new Cartesian2(viewer.canvas.clientWidth / 2, viewer.canvas.clientHeight / 2)
               const target = viewer.camera.pickEllipsoid(canvasCenter, viewer.scene.globe.ellipsoid)
               if (!target) return
-              viewer.camera.lookAtTransform(Cesium.Matrix4.IDENTITY)
+              viewer.camera.lookAtTransform(Matrix4.IDENTITY)
               viewer.camera.lookAt(
                 target,
-                new Cesium.Cartesian3(70, 0, 25),
+                new Cartesian3(70, 0, 25),
               )
             }}>X</text>
             <text x="5" y="78" className="terra-axis-label terra-axis-label-y" onClick={() => {
               const viewer = viewerRef.current
               if (!viewer) return
-              const canvasCenter = new Cesium.Cartesian2(viewer.canvas.clientWidth / 2, viewer.canvas.clientHeight / 2)
+              const canvasCenter = new Cartesian2(viewer.canvas.clientWidth / 2, viewer.canvas.clientHeight / 2)
               const target = viewer.camera.pickEllipsoid(canvasCenter, viewer.scene.globe.ellipsoid)
               if (!target) return
-              viewer.camera.lookAtTransform(Cesium.Matrix4.IDENTITY)
+              viewer.camera.lookAtTransform(Matrix4.IDENTITY)
               viewer.camera.lookAt(
                 target,
-                new Cesium.Cartesian3(0, 70, 25),
+                new Cartesian3(0, 70, 25),
               )
             }}>Y</text>
           </svg>
@@ -1508,7 +1850,7 @@ export default function TerraGlobe({
                 const viewer = viewerRef.current
                 if (!viewer) return
                 const step = Math.max(
-                  3,
+                  0.01,
                   viewer.camera.positionCartographic.height * 0.12,
                 )
                 // World-ENU movement: independent of the camera heading, so

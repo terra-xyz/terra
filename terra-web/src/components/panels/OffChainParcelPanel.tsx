@@ -36,7 +36,7 @@ export default function OffChainParcelPanel({
   const { t } = useLocale()
   const ring = useMemo(() => parseRing(parcel.geometry), [parcel.geometry])
   const metrics = useMemo(() => {
-    if (!ring || ring.length < 4) return null
+    if (!ring || ring.length < 3) return null
     const c = polygonCentroid(ring)
     const b = polygonBbox(ring)
     const closed =
@@ -89,11 +89,11 @@ export default function OffChainParcelPanel({
       <dl className="grid grid-cols-2 gap-x-4 gap-y-1 text-[12px]">
         <div className="flex justify-between">
           <dt className="text-muted">{t('labelArea')}</dt>
-          <dd className="font-medium">{metrics ? `${metrics.area.toFixed(0)} m²` : '—'}</dd>
+          <dd className="font-medium">{metrics ? `${metrics.area.toFixed(2)} m²` : '—'}</dd>
         </div>
         <div className="flex justify-between">
           <dt className="text-muted">{t('labelPerimeter')}</dt>
-          <dd className="font-medium">{metrics ? `${Math.round(metrics.perimeter)} m` : '—'}</dd>
+          <dd className="font-medium">{metrics ? `${metrics.perimeter.toFixed(2)} m` : '—'}</dd>
         </div>
         <div className="flex justify-between">
           <dt className="text-muted">{t('labelVertices')}</dt>
@@ -103,7 +103,21 @@ export default function OffChainParcelPanel({
           <dt className="text-muted">{t('labelCreated')}</dt>
           <dd className="font-medium">{parcel.created_at.slice(0, 10)}</dd>
         </div>
+        <div className="flex justify-between">
+          <dt className="text-muted">{t('labelUpdated')}</dt>
+          <dd className="font-medium">{parcel.updated_at.slice(0, 10)}</dd>
+        </div>
+        <div className="flex justify-between">
+          <dt className="text-muted">{t('labelHolder')}</dt>
+          <dd className="font-mono text-[10px] break-all text-right">{parcel.holder}</dd>
+        </div>
       </dl>
+
+      {parcel.onchain_id && (
+        <p className="font-mono text-[10px] text-muted break-all">
+          {t('labelOnchainPda')}: {parcel.onchain_id}
+        </p>
+      )}
 
       {metrics && (
         <div className="border rounded p-2 text-[11px] space-y-1">
@@ -111,11 +125,11 @@ export default function OffChainParcelPanel({
             <MapPin size={12} /> {t('labelGeometry')}
           </h4>
           <p className="font-mono text-[11px] break-all">
-            centroid: {metrics.centroid[1].toFixed(5)}, {metrics.centroid[0].toFixed(5)}
+            {t('labelCentroid')}: {metrics.centroid[1].toFixed(7)}, {metrics.centroid[0].toFixed(7)}
           </p>
           <p className="font-mono text-[11px] break-all">
-            bbox: [{metrics.bbox.minLon.toFixed(4)}, {metrics.bbox.minLat.toFixed(4)},{' '}
-            {metrics.bbox.maxLon.toFixed(4)}, {metrics.bbox.maxLat.toFixed(4)}]
+            {t('labelBbox')}: [{metrics.bbox.minLon.toFixed(6)}, {metrics.bbox.minLat.toFixed(6)},{' '}
+            {metrics.bbox.maxLon.toFixed(6)}, {metrics.bbox.maxLat.toFixed(6)}]
           </p>
           <p className="font-mono text-[11px] break-all">
             sha256:{' '}
@@ -159,7 +173,6 @@ export default function OffChainParcelPanel({
         </div>
       )}
 
-      <p className="font-mono text-[10px] text-muted break-all">holder: {parcel.holder}</p>
     </div>
   )
 }

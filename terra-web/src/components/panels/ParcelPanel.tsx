@@ -161,12 +161,19 @@ export default function ParcelPanel({
       <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[12px]">
         <dt className="text-muted">{t('labelHolder')}</dt>
         <dd className="font-mono break-all">{holder || '—'}</dd>
-        {isHolder && <dt className="text-muted">{t('youBadge')}</dt>}
+        {isHolder && (
+          <>
+            <dt className="text-muted">{t('youBadge')}</dt>
+            <dd />
+          </>
+        )}
+        <dt className="text-muted">{t('labelParcelAddress')}</dt>
+        <dd className="font-mono break-all text-[10px]">{address}</dd>
         <dt className="text-muted">{t('labelParcelId')}</dt>
         <dd className="font-mono break-all text-[10px]">{idHex}</dd>
         <dt className="text-muted">{t('labelGeoHash')}</dt>
         <dd className="font-mono break-all text-[10px]">
-          {bytesToHex(account.geometryHash).slice(0, 24)}…
+          {bytesToHex(account.geometryHash)}
         </dd>
         <dt className="text-muted">{t('labelCreated')}</dt>
         <dd>{new Date(Number(account.createdAt) * 1000).toLocaleString()}</dd>

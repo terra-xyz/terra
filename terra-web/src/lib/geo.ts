@@ -274,3 +274,26 @@ export function validateRing(vertices: LonLat[]): RingValidation {
   if (polygonAreaM2(vertices) < 1) return { ok: false, error: 'validationTinyArea' }
   return { ok: true }
 }
+
+/** Filter invalid/duplicate points and drop the closing point so Cesium/Leaflet
+ *  always receive a clean open ring with at least three distinct vertices. */
+export function sanitizeRing(points: unknown): LonLat[] {
+  if (!Array.isArray(points)) return []
+  const out: LonLat[] = []
+  for (const point of points) {
+    if (!Array.isArray(point) || point.length < 2) continue
+    const lon = Number(point[0])
+    const lat = Number(point[1])
+    if (!Number.isFinite(lon) || !Number.isFinite(lat)) continue
+    if (lon < -180 || lon > 180 || lat < -90 || lat > 90) continue
+    const prev = out[out.length - 1]
+    if (prev && Math.abs(prev[0] - lon) < 1e-12 && Math.abs(prev[1] - lat) < 1e-12) continue
+    out.push([lon, lat])
+  }
+  if (out.length > 1) {
+    const first = out[0]
+    const last = out[out.length - 1]
+    if (Math.abs(first[0] - last[0]) < 1e-12 && Math.abs(first[1] - last[1]) < 1e-12) out.pop()
+  }
+  return out.length >= 3 ? out : []
+}

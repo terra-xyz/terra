@@ -179,11 +179,7 @@ export function useGlobeEnv(source: GlobeEnvSource = {}): GlobeEnv {
       const [lon, lat, h] = c.split(',').map(Number)
       if (Number.isFinite(lon) && Number.isFinite(lat)) {
         const cameraHeight =
-          Number.isFinite(h) && h >= 100
-            ? h
-            : Number.isFinite(h) && h > 0
-              ? Math.max(25_000, 591657550 / 2 ** h)
-              : 2_500_000
+          Number.isFinite(h) && h > 0 ? Math.max(0.01, h) : DEFAULT_FOCUS.height
         return {
           longitude: lon,
           latitude: lat,

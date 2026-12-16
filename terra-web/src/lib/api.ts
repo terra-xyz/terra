@@ -12,6 +12,8 @@ export interface OffChainParcel {
   area_m2: number | null
   created_at: string
   updated_at: string
+  /** On-chain Parcel PDA address (base58) when linked to a chain record. */
+  onchain_id?: string | null
 }
 
 export interface NewParcelInput {

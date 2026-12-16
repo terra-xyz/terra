@@ -2875,6 +2875,11 @@ header .wallet-adapter-button {
   color: #f1f5ed;
 }
 .measure-bar b { color: #fff; }
+body.atlas-immersive .measure-bar {
+  top: calc(max(10px, env(safe-area-inset-top)) + 70px);
+  left: 76px;
+  z-index: 1160;
+}
 .measure-bar .btn { color: #d3ddd0; min-height: 0; padding: 3px 7px; font-size: 11px; }
 .measure-bar .btn:hover:not(:disabled) { background: #ffffff18; color: #fff; }
 .measure-bar .text-muted { color: #a9b5a6; }
@@ -5768,91 +5773,6 @@ body.atlas-immersive .globe-layout > main {
 body.atlas-immersive .globe-stage { height: 100%; }
 body.atlas-immersive .explore-heading { display: none; }
 
-/* --- floating search pill ------------------------------------------------- */
-.atlas-search-pill {
-  position: absolute;
-  z-index: 1150;
-  top: 80px;
-  left: 76px;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  width: min(520px, calc(100% - 500px));
-  height: 46px;
-  padding: 0 14px;
-  border: 1px solid color-mix(in srgb, var(--border) 82%, transparent);
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--surface) 91%, transparent);
-  box-shadow: 0 14px 40px rgba(8, 14, 10, 0.22);
-  backdrop-filter: blur(20px) saturate(1.3);
-  -webkit-backdrop-filter: blur(20px) saturate(1.3);
-  color: var(--muted);
-}
-.atlas-search-pill:focus-within {
-  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
-  box-shadow: 0 16px 44px rgba(8, 14, 10, 0.28);
-}
-.atlas-search-pill input {
-  flex: 1;
-  min-width: 0;
-  border: 0;
-  background: transparent;
-  color: var(--ink);
-  font: inherit;
-  font-size: 13.5px;
-  outline: none;
-}
-.atlas-search-pill input::placeholder { color: var(--muted); }
-.atlas-search-clear {
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  border: 0;
-  border-radius: 50%;
-  background: transparent;
-  color: var(--muted);
-  cursor: pointer;
-}
-.atlas-search-clear:hover { background: var(--accent-soft); color: var(--ink); }
-.atlas-search-spinner { animation: atlas-spin 0.9s linear infinite; color: var(--muted); }
-@keyframes atlas-spin { to { transform: rotate(360deg); } }
-.atlas-search-pill-results {
-  position: absolute;
-  top: calc(100% + 8px);
-  left: 0;
-  right: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  max-height: 320px;
-  padding: 6px;
-  overflow-y: auto;
-  border: 1px solid var(--border);
-  border-radius: 16px;
-  background: color-mix(in srgb, var(--surface) 96%, transparent);
-  box-shadow: 0 24px 60px rgba(8, 14, 10, 0.28);
-  backdrop-filter: blur(24px);
-}
-.atlas-search-pill-results button {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
-  width: 100%;
-  padding: 9px 11px;
-  border: 0;
-  border-radius: 10px;
-  background: transparent;
-  color: var(--ink);
-  font: inherit;
-  font-size: 12.5px;
-  text-align: left;
-  cursor: pointer;
-}
-.atlas-search-pill-results button:hover { background: var(--accent-soft); }
-.atlas-search-pill-results small { flex: none; color: var(--muted); font-size: 10px; }
-
 /* --- map tool rail (left edge) ------------------------------------------- */
 .atlas-rail {
   position: absolute;
@@ -6079,13 +5999,12 @@ body.atlas-immersive .panel-tabs button[aria-pressed='true'] {
     padding: 0 8px;
     gap: 8px;
   }
-  .atlas-search-pill {
+  body.atlas-immersive .measure-bar {
     top: calc(70px + env(safe-area-inset-top));
     left: 10px;
     right: 10px;
     width: auto;
-    height: 44px;
-    padding: 0 12px;
+    justify-content: center;
   }
   .atlas-rail { display: none; }
   .atlas-statusbar { display: none; }
@@ -6148,7 +6067,6 @@ body.atlas-immersive .panel-tabs button[aria-pressed='true'] {
 }
 
 @media (min-width: 1800px) {
-  .atlas-search-pill { width: 640px; }
   body.atlas-immersive .map-controls.is-shifted { right: 482px; }
   body.atlas-immersive .sidenav--side,
   body.atlas-immersive .sidenav--over,
@@ -8138,3 +8056,89 @@ body.atlas-immersive .compact-nav > summary span { display: none; }
 :root[data-theme='dark'] .pq-flag.err { color: #ffc4bd; background: #462523; border-color: #713a35; }
 :root[data-theme='dark'] .pq-flag.info { color: #c9d5ff; background: #2b3450; border-color: #3d4a70; }
 :root[data-theme='dark'] .pq-flag.mut { color: #c6cdc3; background: #303630; border-color: #414a41; }
+
+/* --- geometry editor controls and map markers ------------------------------ */
+.draw-editor-panel {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 8px 10px;
+  background: var(--bg);
+}
+.draw-editor-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  font-weight: 700;
+}
+.draw-editor-hint {
+  margin: 5px 0 0;
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.45;
+}
+.draw-validity-status {
+  padding: 2px 6px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+}
+.draw-validity-status.draft { color: #9a3412; background: #ffedd5; }
+.draw-validity-status.valid { color: #065f46; background: #d1fae5; }
+.draw-validity-status.invalid { color: #991b1b; background: #fee2e2; }
+:root[data-theme='dark'] .draw-validity-status.draft { color: #fdba74; background: #431407; }
+:root[data-theme='dark'] .draw-validity-status.valid { color: #a7f3d0; background: #064e3b; }
+:root[data-theme='dark'] .draw-validity-status.invalid { color: #fecaca; background: #7f1d1d; }
+.terra-draw-icon { background: transparent; border: 0; }
+.terra-draw-vertex {
+  display: block;
+  width: 14px;
+  height: 14px;
+  margin: 2px;
+  border: 2px solid #0ea5e9;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.35);
+  box-sizing: border-box;
+}
+.terra-draw-vertex.is-first {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  border-color: #f97316;
+}
+.terra-draw-label {
+  display: inline-block;
+  padding: 4px 7px;
+  border-radius: 6px;
+  color: #fff;
+  font: 600 11px/1.2 var(--font-mono);
+  white-space: nowrap;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+  transform: translate(-50%, -50%);
+}
+
+/* Fast map boot preview: the small Leaflet chunk renders map tiles while the
+   lazy Cesium globe chunk downloads; it is non-interactive until Cesium takes
+   over (or stays as the WebGL fallback). */
+.map-boot {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.map-boot-status {
+  position: absolute;
+  left: 50%;
+  bottom: 20px;
+  z-index: 5;
+  transform: translateX(-50%);
+  padding: 6px 11px;
+  border-radius: 999px;
+  background: rgba(8, 14, 10, 0.78);
+  color: #e8f0e4;
+  font: 600 11px var(--font-display), sans-serif;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+  backdrop-filter: blur(10px);
+}

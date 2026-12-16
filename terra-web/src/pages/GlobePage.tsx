@@ -1,8 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { NavLink, useSearchParams } from 'react-router-dom'
-import TerraGlobe, { type DrawVertex, type FocusTarget, type ViewCommand } from '../components/map/TerraGlobe'
+import type { DrawVertex, FocusTarget, ViewCommand } from '../components/map/TerraGlobe'
 import AtlasControlsPanel from '../components/panels/AtlasControlsPanel'
-import AtlasSearchPill from '../components/map/AtlasSearchPill'
 import Sidenav, { type SidenavMode } from '../components/layout/Sidenav'
 import { lodFromHeight, lodFromLeafletZoom, LOD_TARGET_HEIGHT } from '../lib/lod'
 import RegisterParcelPanel from '../components/panels/RegisterParcelPanel'
@@ -60,7 +59,8 @@ import {
   type AtlasLayers,
   type PlannedRoad,
 } from '../lib/atlasLayers'
-import { lineLengthM, polygonCentroid, snapPoint, type LonLat } from '../lib/geo'
+import { lineLengthM, polygonAreaM2, polygonCentroid, snapPoint, validateRing, type LonLat } from '../lib/geo'
+import { fetchIpLocation } from '../lib/geolocate'
 import {
   BookOpen,
   Box,
@@ -105,6 +105,12 @@ function parcelFocus(parcel: OffChainParcel | null): FocusTarget | null {
   return { longitude, latitude, height: 1800 }
 }
 
+// The Cesium bundle is by far the heaviest chunk; load the globe lazily so
+// the atlas shell paints immediately and a lightweight Leaflet preview can
+// stand in while Cesium downloads/parses.
+const TerraGlobe = lazy(() => import('../components/map/TerraGlobe'))
+const LeafletMapPreview = lazy(() => import('../components/map/LeafletMap'))
+
 const TIER_LABEL: Record<GraphicsTier, TranslationKey> = {
   low: 'tierLow',
   medium: 'tierMedium',
@@ -112,9 +118,45 @@ const TIER_LABEL: Record<GraphicsTier, TranslationKey> = {
   ultra: 'tierUltra',
 }
 
+function parseCameraParam(c: string | null): FocusTarget | null {
+  if (!c) return null
+  const [lon, lat, h] = c.split(',').map(Number)
+  if (!Number.isFinite(lon) || !Number.isFinite(lat)) return null
+  const cameraHeight =
+    Number.isFinite(h) && h > 0 ? Math.max(0.01, h) : DEFAULT_FOCUS.height
+  return { longitude: lon, latitude: lat, height: cameraHeight, duration: 0 }
+}
+
+function formatHeight(height: number): string {
+  if (!Number.isFinite(height)) return '—'
+  if (height < 1) return `${(height * 100).toFixed(2)} cm`
+  if (height < 1000) return `${height.toFixed(height < 10 ? 2 : 1)} m`
+  return `${(height / 1000).toLocaleString(undefined, { maximumFractionDigits: 2 })} km`
+}
+
+function coordPrecision(height: number): number {
+  if (height < 1) return 7
+  if (height < 10) return 6
+  if (height < 100) return 5
+  return 4
+}
+
+function formatCameraParam(cam: { longitude: number; latitude: number; height: number }): string {
+  const digits = coordPrecision(cam.height)
+  const height = cam.height < 100 ? cam.height.toFixed(3) : Math.round(cam.height).toString()
+  return `${cam.longitude.toFixed(digits)},${cam.latitude.toFixed(digits)},${height}`
+}
+
+function initialFocus(): FocusTarget {
+  const fromUrl = parseCameraParam(new URLSearchParams(window.location.search).get('c'))
+  if (fromUrl) return fromUrl
+  return parcelFocus(useAppStore.getState().selectedOffChain) ?? { ...DEFAULT_FOCUS }
+}
+
 export default function GlobePage() {
   const { t } = useLocale()
   const offChainParcels = useAppStore((s) => s.offChainParcels)
+  const onChainParcels = useAppStore((s) => s.parcels)
   const refreshOffChain = useAppStore((s) => s.refreshOffChain)
   const loadStats = useAppStore((s) => s.loadStats)
   const selectedParcel = useAppStore((s) => s.selectedParcel)
@@ -137,6 +179,41 @@ export default function GlobePage() {
   const [drawKind, setDrawKind] = useState<'parcel' | 'road' | 'measure'>('parcel')
   const [webglStatus, setWebglStatus] = useState<string | null>(null)
   const [drawVertices, setDrawVertices] = useState<DrawVertex[]>([])
+  const drawValidation = useMemo(
+    () =>
+      drawVertices.length >= 3
+        ? validateRing(drawVertices.map((v) => [v.lon, v.lat] as LonLat))
+        : null,
+    [drawVertices],
+  )
+  const drawValidity: 'draft' | 'valid' | 'invalid' =
+    drawKind !== 'parcel'
+      ? 'draft'
+      : drawVertices.length < 3
+        ? 'draft'
+        : drawValidation?.ok
+          ? 'valid'
+          : 'invalid'
+  const drawAreaM2 = useMemo(
+    () =>
+      drawVertices.length >= 3
+        ? polygonAreaM2(drawVertices.map((v) => [v.lon, v.lat] as LonLat))
+        : 0,
+    [drawVertices],
+  )
+  const drawCentroid = useMemo(() => {
+    if (drawKind !== 'parcel' || drawVertices.length < 3) return null
+    const [lon, lat] = polygonCentroid(drawVertices.map((v) => [v.lon, v.lat] as LonLat))
+    return { lon, lat }
+  }, [drawKind, drawVertices])
+  const drawLabel = useMemo(() => {
+    if (drawKind === 'parcel' && drawVertices.length >= 3) return `${drawAreaM2.toFixed(2)} m²`
+    if (drawKind === 'measure' && drawVertices.length >= 2) {
+      const length = lineLengthM(drawVertices.map((v) => [v.lon, v.lat] as LonLat))
+      return length >= 1000 ? `${(length / 1000).toFixed(3)} km` : `${length.toFixed(2)} m`
+    }
+    return null
+  }, [drawKind, drawVertices, drawAreaM2])
   const [tab, setTab] = useState<'register' | 'browse' | 'plan' | 'media' | 'scene'>('browse')
   const [layers, setLayers] = useState<AtlasLayers>(loadAtlasLayers)
   const [plannedRoads, setPlannedRoads] = useState<PlannedRoad[]>(loadPlannedRoads)
@@ -154,29 +231,8 @@ export default function GlobePage() {
   const [viewMode, setViewMode] = useState<'3d' | '2d'>(() =>
     localStorage.getItem('terra-map-view') === '2d' ? '2d' : '3d',
   )
-  const [focus, setFocus] = useState<FocusTarget>(() => {
-    // Deep link: ?c=lon,lat,height — shared camera position (GEV share links).
-    const c = new URLSearchParams(window.location.search).get('c')
-    if (c) {
-      const [lon, lat, h] = c.split(',').map(Number)
-      if (Number.isFinite(lon) && Number.isFinite(lat)) {
-        const cameraHeight =
-          Number.isFinite(h) && h >= 100
-            ? h
-            : Number.isFinite(h) && h > 0
-              ? Math.max(25_000, 591657550 / 2 ** h)
-              : 2_500_000
-        return {
-          longitude: lon,
-          latitude: lat,
-          height: cameraHeight,
-          duration: 0,
-        }
-      }
-    }
-    return parcelFocus(useAppStore.getState().selectedOffChain) ?? DEFAULT_FOCUS
-  })
-  const [lod, setLod] = useState(() => lodFromHeight(DEFAULT_FOCUS.height))
+  const [focus, setFocus] = useState<FocusTarget>(initialFocus)
+  const [lod, setLod] = useState(() => lodFromHeight(initialFocus().height))
   /** Quadtree cover cells for the current camera frustum (Chapter 13 §13.3),
    * derived from camera bounds each time the camera moves. */
   const [coverCells, setCoverCells] = useState<QuadCoverRow | null>(null)
@@ -188,10 +244,14 @@ export default function GlobePage() {
       return saved === 'osm' || saved === 'terrain' ? saved : 'imagery'
     },
   )
-  const lastCamRef = useRef({ ...DEFAULT_FOCUS })
+  const lastCamRef = useRef({ ...focus })
   // Mirror of the camera for render output: refs must not be read during
   // render (React compiler rule), so the status bar reads this state instead.
-  const [cameraReadout, setCameraReadout] = useState({ ...DEFAULT_FOCUS })
+  const [cameraReadout, setCameraReadout] = useState({ ...focus })
+  const hasUserCameraInteractedRef = useRef(false)
+  const markUserCameraInteraction = useCallback(() => {
+    hasUserCameraInteractedRef.current = true
+  }, [])
 
   useEffect(() => {
     localStorage.setItem('terra-atlas-basemap', basemap)
@@ -343,17 +403,50 @@ export default function GlobePage() {
   }, [])
 
   const jumpToLod = useCallback((target: number) => {
+    hasUserCameraInteractedRef.current = true
     const clamped = Math.max(0, Math.min(target, LOD_TARGET_HEIGHT.length - 1))
     setFocus({ ...lastCamRef.current, height: LOD_TARGET_HEIGHT[clamped], duration: 0.9 })
   }, [])
 
   const zoomStep = useCallback((factor: number) => {
+    hasUserCameraInteractedRef.current = true
     const height = lastCamRef.current.height * factor
     setFocus({
       ...lastCamRef.current,
-      height: Math.min(20_000_000, Math.max(5, height)),
+      height: Math.min(50_000_000, Math.max(0.01, height)),
       duration: 0.45,
     })
+  }, [])
+
+  // Approximate visitor location from IP (no permission prompt). If blocked or
+  // offline, the neutral whole-globe overview remains. Only applies before any
+  // user interaction and only when no explicit ?c= / ?parcel= target exists.
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search)
+    if (params.get('c') || params.get('parcel') || useAppStore.getState().selectedOffChain) return
+    let cancelled = false
+    void fetchIpLocation().then((location) => {
+      if (cancelled || !location || hasUserCameraInteractedRef.current) return
+      setFocus({
+        longitude: location.longitude,
+        latitude: location.latitude,
+        height: 25_000,
+        duration: 1.4,
+      })
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE'].includes(event.code)) {
+        hasUserCameraInteractedRef.current = true
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
   }, [])
 
   // Initial load of off-chain data + stats.
@@ -599,33 +692,36 @@ export default function GlobePage() {
   }
 
   /** Derive quadtree cover cells from the camera frustum (Chapter 13 §13.3). */
-  const refreshCoverCellsForCam = async (cam: {
-    longitude: number
-    latitude: number
-    height: number
-  }) => {
-    const camBounds = cameraViewBounds(
-      {
-        lon: cam.longitude,
-        lat: cam.latitude,
-        heightM: cam.height,
-        headingDeg: 0,
-        pitchDeg: -45,
-        rollDeg: 0,
-      },
-      viewportRef.current,
-    )
-    void getQuadCover({
-      min_lon: camBounds.minLon,
-      min_lat: camBounds.minLat,
-      max_lon: camBounds.maxLon,
-      max_lat: camBounds.maxLat,
-    }).then((cells: QuadCoverRow) => setCoverCells(cells))
-  }
+  const refreshCoverCellsForCam = useCallback(
+    async (cam: { longitude: number; latitude: number; height: number }) => {
+      if (demoMode) return
+      const camBounds = cameraViewBounds(
+        {
+          lon: cam.longitude,
+          lat: cam.latitude,
+          heightM: cam.height,
+          headingDeg: 0,
+          pitchDeg: -45,
+          rollDeg: 0,
+        },
+        viewportRef.current,
+      )
+      void getQuadCover({
+        min_lon: camBounds.minLon,
+        min_lat: camBounds.minLat,
+        max_lon: camBounds.maxLon,
+        max_lat: camBounds.maxLat,
+      }).then((cells: QuadCoverRow) => setCoverCells(cells))
+    },
+    [demoMode],
+  )
 
   // Auto-create/resolve manifest when camera enters a new region (grid cell).
   // Resolves scene graph at current LOD whenever manifest or LOD changes.
   useEffect(() => {
+    // Demo mode is fully local/illustrative: never query or auto-create
+    // runtime manifests in the live API.
+    if (demoMode) return
     const cam = lastCamRef.current
     const regionId = `region-${Math.round(cam.longitude)}-${Math.round(cam.latitude)}`
     // Already resolved this region: just ensure the scene graph matches LOD.
@@ -679,10 +775,11 @@ export default function GlobePage() {
     return () => {
       cancelled = true
     }
-  }, [camMoveTick, currentRegion, currentManifest, sceneGraph])
+  }, [camMoveTick, currentRegion, currentManifest, sceneGraph, demoMode, refreshCoverCellsForCam])
 
   // Manual trigger: create/resolve manifest for current camera region
   const createManifestForRegion = useCallback(async () => {
+    if (demoMode) return
     const cam = lastCamRef.current
     const regionId = `region-${Math.round(cam.longitude)}-${Math.round(cam.latitude)}`
     const regionName = `${cam.latitude.toFixed(2)}°N, ${cam.longitude.toFixed(2)}°E`
@@ -706,7 +803,7 @@ export default function GlobePage() {
     } catch (err) {
       setSceneError(err instanceof Error ? err.message : String(err))
     }
-  }, [])
+  }, [demoMode])
 
   // ---- Distributed runtime scene graph (REQ-027 / REQ-028) ----
   const fetchComponent = useCallback(
@@ -805,14 +902,12 @@ export default function GlobePage() {
   useEffect(() => {
     const timer = window.setTimeout(() => {
       refreshBuildings(lastCamRef.current, resolvedTier, layers.buildings)
-      // Shareable camera link: keep ?c=lon,lat,height in sync (replaceState
-      // so history is not spammed by every pan/zoom).
+      // Shareable camera link: keep ?c=lon,lat,height in sync only after the
+      // user has actually moved the camera (never write the default overview).
+      if (!hasUserCameraInteractedRef.current) return
       const cam = lastCamRef.current
       const url = new URL(window.location.href)
-      url.searchParams.set(
-        'c',
-        `${cam.longitude.toFixed(5)},${cam.latitude.toFixed(5)},${Math.round(cam.height)}`,
-      )
+      url.searchParams.set('c', formatCameraParam(cam))
       window.history.replaceState(null, '', url)
     }, 2200)
     return () => window.clearTimeout(timer)
@@ -883,6 +978,44 @@ export default function GlobePage() {
     [drawKind, drawVertices, finishDrawing, snapGeom, snapGrid, snapRings],
   )
 
+  const onVertexMove = useCallback(
+    (index: number, raw: DrawVertex) => {
+      setDrawVertices((prev) => {
+        if (!prev[index]) return prev
+        const own = prev
+          .filter((_, i) => i !== index)
+          .map((v) => [v.lon, v.lat] as LonLat)
+        const [lon, lat] = snapPoint([raw.lon, raw.lat], {
+          own,
+          rings: snapGeom ? snapRings : undefined,
+          grid: snapGrid,
+        })
+        const next = prev.slice()
+        next[index] = { lon, lat, h: raw.h }
+        return next
+      })
+    },
+    [snapGeom, snapGrid, snapRings],
+  )
+
+  const onVertexInsert = useCallback(
+    (index: number, raw: DrawVertex) => {
+      setDrawVertices((prev) => {
+        if (prev.length < 2) return prev
+        const own = prev.map((v) => [v.lon, v.lat] as LonLat)
+        const [lon, lat] = snapPoint([raw.lon, raw.lat], {
+          own: snapGeom ? own : undefined,
+          rings: snapGeom ? snapRings : undefined,
+          grid: snapGrid,
+        })
+        const next = prev.slice()
+        next.splice(index, 0, { lon, lat, h: raw.h })
+        return next
+      })
+    },
+    [snapGeom, snapGrid, snapRings],
+  )
+
   const onVertexUndo = useCallback(() => setDrawVertices((vs) => vs.slice(0, -1)), [])
 
   const onVertexRemove = useCallback(
@@ -897,14 +1030,17 @@ export default function GlobePage() {
 
   // ---- sidebar controls: search / camera / goto ----------------------------
   const pickSearch = useCallback((r: SearchResult) => {
+    hasUserCameraInteractedRef.current = true
     setFocus({ longitude: r.longitude, latitude: r.latitude, height: r.height, duration: 1.4 })
   }, [])
 
   const gotoCoordinates = useCallback((longitude: number, latitude: number, height: number) => {
+    hasUserCameraInteractedRef.current = true
     setFocus({ longitude, latitude, height, duration: 1.2 })
   }, [])
 
   const runViewCommand = useCallback((kind: 'reset' | 'north' | 'tilt') => {
+    hasUserCameraInteractedRef.current = true
     setViewCommand({ kind, nonce: Date.now() })
   }, [])
 
@@ -928,13 +1064,29 @@ export default function GlobePage() {
 
   const selectedSummary = useMemo(() => {
     if (!selectedParcel) return null
-    const off = offChainParcels.find((p) => p.holder === selectedParcel.holder)
+    const off =
+      offChainParcels.find(
+        (p) =>
+          (p.onchain_id && p.onchain_id === selectedParcel.address) ||
+          (p.holder === selectedParcel.holder && p.name === selectedParcel.account.name),
+      ) ?? null
     return { onchain: selectedParcel, off }
   }, [selectedParcel, offChainParcels])
 
   const selectedOffRecord = selectedOffChain ?? selectedSummary?.off ?? null
   // Off-chain geometry linked to the selected on-chain parcel (detail actions).
   const linkedOffParcel = selectedSummary?.off ?? null
+  // On-chain record linked to the selected off-chain map parcel, if any.
+  const selectedOffChainOnchain = useMemo(() => {
+    if (!selectedOffChain) return null
+    return (
+      onChainParcels.find(
+        (p) =>
+          (selectedOffChain.onchain_id && p.address === selectedOffChain.onchain_id) ||
+          (p.holder === selectedOffChain.holder && p.account.name === selectedOffChain.name),
+      ) ?? null
+    )
+  }, [selectedOffChain, onChainParcels])
   const selectedOffRing = useMemo(() => {
     if (!selectedOffRecord) return null
     const poly = parseGeoJSON<{ type: string; coordinates: number[][][] }>(
@@ -968,6 +1120,7 @@ export default function GlobePage() {
       selectOffChain(parcel)
       setSelectedBuilding(null)
       setRepr(null)
+      setTab('browse')
       changeSidenavOpen(true)
       focusParcel(parcel)
     },
@@ -1027,14 +1180,19 @@ export default function GlobePage() {
   )
 
   const toggleParcelDraw = useCallback(() => {
-    if (drawing && drawKind === 'parcel') {
+    if (drawKind === 'parcel' && drawing) {
       setDrawing(false)
+      return
+    }
+    if (drawKind === 'parcel' && drawVertices.length > 0) {
+      // Resume placing corners on the existing draft instead of discarding it.
+      setDrawing(true)
       return
     }
     setDrawKind('parcel')
     setDrawVertices([])
     setDrawing(true)
-  }, [drawing, drawKind])
+  }, [drawing, drawKind, drawVertices.length])
 
   const toggleRoadDraw = useCallback(() => {
     if (drawing && drawKind === 'road') {
@@ -1162,7 +1320,7 @@ export default function GlobePage() {
     const base = `${window.location.origin}${import.meta.env.BASE_URL}atlas`
     const url = shareTarget
       ? `${base}?parcel=${encodeURIComponent(shareTarget.id)}`
-      : `${base}?c=${cam.longitude.toFixed(5)},${cam.latitude.toFixed(5)},${Math.round(cam.height)}`
+      : `${base}?c=${formatCameraParam(cam)}`
     const confirm = () => {
       setShareCopied(true)
       window.setTimeout(() => setShareCopied(false), 2000)
@@ -1218,49 +1376,95 @@ export default function GlobePage() {
             {t('atlasWebglNotice', { status: webglStatus })}
           </div>
         )}
-        <div className="globe-stage">
-        <TerraGlobe
-          offChainParcels={shownParcels}
-          roads={visibleRoads}
-          pois={visiblePois}
-          buildings={visibleBuildings}
-          plannedRoads={plannedRoads}
-          viewMode={viewMode}
-          collapsibleHud
-          focus={focus}
-          drawing={drawing}
-          drawKind={drawKind}
-          drawVertices={drawVertices}
-          onDrawVertexAdd={onVertexAdd}
-          onDrawFinish={finishDrawing}
-          onParcelClick={onParcelClick}
-          onBuildingClick={onBuildingClick}
-          highlightParcelId={selectedOffRecord?.id ?? null}
-          highlightBuildingId={selectedBuilding?.osm_id ?? null}
-          onCameraMoved={onCameraMoved}
-          onMapZoom={onMapZoom}
-          showLabels={showLabels}
-          basemap={basemap}
-          demoMode={demoMode}
-          resizeKey={mapResizeKey}
-          onWebGLStatus={(status) => {
-            setWebglStatus(status)
-          }}
-          graphicsTier={resolvedTier}
-          autoTier={tierPref === 'auto'}
-          onFps={setFps}
-          onTierCapped={onTierCapped}
-          onTerrainStatus={setTerrainStatus}
-          tilesetUrl={tilesetUrl}
-          runtimeNodes={culledNodes}
-          coverCells={coverCells}
-          fetchedNodeIds={fetchedNodeIds}
-          fetchedAssets={fetchedAssets}
-          onFetchComponent={fetchComponent}
-          viewCommand={viewCommand}
-        />
+        <div
+          className="globe-stage"
+          onPointerDown={markUserCameraInteraction}
+          onWheel={markUserCameraInteraction}
+          onTouchStart={markUserCameraInteraction}
+        >
+        <Suspense
+          fallback={
+            <div className="map-boot" aria-busy="true">
+              <Suspense fallback={null}>
+                <LeafletMapPreview
+                  offChainParcels={shownParcels}
+                  roads={visibleRoads}
+                  pois={visiblePois}
+                  buildings={
+                    visibleBuildings.length > 0
+                      ? visibleBuildings
+                      : demoMode
+                        ? DEMO_BUILDINGS
+                        : []
+                  }
+                  plannedRoads={plannedRoads}
+                  drawing={false}
+                  drawKind="parcel"
+                  drawVertices={[]}
+                  onDrawVertexAdd={() => {}}
+                  onDrawFinish={() => {}}
+                  onParcelClick={onParcelClick}
+                  onBuildingClick={onBuildingClick}
+                  focus={focus}
+                  basemap={basemap}
+                  resizeKey={mapResizeKey}
+                  showLabels={showLabels}
+                  imageryMaxLevel={TIER_SETTINGS[resolvedTier].imageryMaxLevel}
+                />
+              </Suspense>
+              <div className="map-boot-status" role="status">
+                {t('loadingEllipsis')}
+              </div>
+            </div>
+          }
+        >
+          <TerraGlobe
+            offChainParcels={shownParcels}
+            roads={visibleRoads}
+            pois={visiblePois}
+            buildings={visibleBuildings}
+            plannedRoads={plannedRoads}
+            viewMode={viewMode}
+            collapsibleHud
+            focus={focus}
+            drawing={drawing}
+            drawKind={drawKind}
+            drawVertices={drawVertices}
+            drawValidity={drawValidity}
+            drawLabel={drawLabel}
+            drawCentroid={drawCentroid}
+            onDrawVertexAdd={onVertexAdd}
+            onDrawVertexMove={onVertexMove}
+            onDrawVertexInsert={onVertexInsert}
+            onDrawFinish={finishDrawing}
+            onParcelClick={onParcelClick}
+            onBuildingClick={onBuildingClick}
+            highlightParcelId={selectedOffRecord?.id ?? null}
+            highlightBuildingId={selectedBuilding?.osm_id ?? null}
+            onCameraMoved={onCameraMoved}
+            onMapZoom={onMapZoom}
+            showLabels={showLabels}
+            basemap={basemap}
+            demoMode={demoMode}
+            resizeKey={mapResizeKey}
+            onWebGLStatus={(status) => {
+              setWebglStatus(status)
+            }}
+            graphicsTier={resolvedTier}
+            autoTier={tierPref === 'auto'}
+            onFps={setFps}
+            onTierCapped={onTierCapped}
+            onTerrainStatus={setTerrainStatus}
+            tilesetUrl={tilesetUrl}
+            runtimeNodes={culledNodes}
+            coverCells={coverCells}
+            fetchedNodeIds={fetchedNodeIds}
+            fetchedAssets={fetchedAssets}
+            onFetchComponent={fetchComponent}
+            viewCommand={viewCommand}
+          />
+        </Suspense>
 
-        <AtlasSearchPill onPick={pickSearch} />
 
         <nav className="atlas-rail" aria-label={t('mapControlsTitle')}>
           <button
@@ -1332,8 +1536,11 @@ export default function GlobePage() {
         </div>
 
         <div className="atlas-statusbar">
-          <span>{cameraReadout.latitude.toFixed(4)}°, {cameraReadout.longitude.toFixed(4)}°</span>
-          <span>{Math.round(cameraReadout.height).toLocaleString()} m</span>
+          <span>
+            {cameraReadout.latitude.toFixed(coordPrecision(cameraReadout.height))}°,{' '}
+            {cameraReadout.longitude.toFixed(coordPrecision(cameraReadout.height))}°
+          </span>
+          <span>{formatHeight(cameraReadout.height)}</span>
           <span>{t('zoomDetail')} {lod}</span>
           {demoMode && <span className="data-mode-banner">{t('dataModeDemoBanner')}</span>}
         </div>
@@ -1426,7 +1633,10 @@ export default function GlobePage() {
           </div>
           <button
             className="map-icon-button"
-            onClick={() => setFocus({ ...DEFAULT_FOCUS })}
+            onClick={() => {
+              hasUserCameraInteractedRef.current = true
+              setFocus({ ...DEFAULT_FOCUS, duration: 0.9 })
+            }}
             title={t('returnPilotArea')}
             aria-label={t('returnPilotArea')}
           >
@@ -1531,6 +1741,9 @@ export default function GlobePage() {
             <RegisterParcelPanel
               drawing={drawing}
               drawVertices={drawVertices}
+              validation={drawValidation}
+              areaM2={drawAreaM2}
+              centroid={drawCentroid}
               onToggleDrawing={toggleParcelDraw}
               onClearDrawing={() => setDrawVertices([])}
               onUndoVertex={onVertexUndo}
@@ -1609,7 +1822,7 @@ export default function GlobePage() {
                     className="btn btn-ghost px-2 py-1 text-[10px]"
                     onClick={createManifestForRegion}
                     title={t('createManifestTitle')}
-                    disabled={sceneResolving}
+                    disabled={sceneResolving || demoMode}
                   >
                     {t('createManifestAction')}
                   </button>
@@ -1716,20 +1929,26 @@ export default function GlobePage() {
                   linkedOffParcel ? () => streetViewOf(linkedOffParcel) : undefined
                 }
               />
+              {linkedOffParcel && (
+                <div className="border-t">
+                  <OffChainParcelPanel parcel={linkedOffParcel} />
+                </div>
+              )}
               <SpatialHistoryPanel
                 parcelPubkey={selectedParcel.address}
                 onOpenModel={(uri) =>
                   setTilesetOverride({ parcelId: selectedParcel.address, uri })
                 }
               />
-              {selectedSummary?.off && (
-                <div className="px-3 pb-3 text-[12px] text-muted">
-                  {t('offChainRecord')} <b>{selectedSummary.off.status}</b> ·{' '}
-                  {selectedSummary.off.area_m2 != null
-                    ? `${selectedSummary.off.area_m2.toFixed(0)} m²`
-                    : t('noArea')}
-                </div>
-              )}
+              <div className="px-3 pb-3">
+                <button
+                  type="button"
+                  className="btn btn-secondary w-full justify-center"
+                  onClick={() => setTab('media')}
+                >
+                  {t('openVerificationMedia')}
+                </button>
+              </div>
             </>
           ) : selectedOffChain ? (
             <>
@@ -1753,6 +1972,36 @@ export default function GlobePage() {
                   selectedOffChain ? () => streetViewOf(selectedOffChain) : undefined
                 }
               />
+              {selectedOffChainOnchain && (
+                <div className="border-t">
+                  <div className="px-3 pt-2 text-[11px] font-semibold text-muted">
+                    {t('linkedOnchainRecord')}
+                  </div>
+                  <ParcelPanel
+                    address={selectedOffChainOnchain.address}
+                    account={selectedOffChainOnchain.account}
+                    holder={selectedOffChainOnchain.holder}
+                  />
+                  <SpatialHistoryPanel
+                    parcelPubkey={selectedOffChainOnchain.address}
+                    onOpenModel={(uri) =>
+                      setTilesetOverride({
+                        parcelId: selectedOffChainOnchain.address,
+                        uri,
+                      })
+                    }
+                  />
+                </div>
+              )}
+              <div className="px-3 pb-3">
+                <button
+                  type="button"
+                  className="btn btn-secondary w-full justify-center"
+                  onClick={() => setTab('media')}
+                >
+                  {t('openVerificationMedia')}
+                </button>
+              </div>
             </>
           ) : selectedBuilding ? (
             <BuildingPanel

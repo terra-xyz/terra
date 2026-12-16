@@ -13,6 +13,7 @@ import {
   lineLengthM,
   validateRing,
   type LonLat,
+  type RingValidation,
 } from '../../lib/geo'
 import { reportTx } from '../../lib/txStore'
 import type { DrawVertex } from '../map/TerraGlobe'
@@ -22,6 +23,9 @@ import { useLocale } from '../../lib/locale'
 interface Props {
   drawing: boolean
   drawVertices: DrawVertex[]
+  validation?: RingValidation | null
+  areaM2?: number
+  centroid?: { lon: number; lat: number } | null
   onToggleDrawing: () => void
   onClearDrawing: () => void
   onUndoVertex: () => void
@@ -43,6 +47,9 @@ function fmtArea(m2: number): string {
 export default function RegisterParcelPanel({
   drawing,
   drawVertices,
+  validation: validationProp,
+  areaM2,
+  centroid: centroidProp,
   onToggleDrawing,
   onClearDrawing,
   onUndoVertex,
@@ -71,15 +78,24 @@ export default function RegisterParcelPanel({
   const n = drawVertices.length
   // Metrics + O(n²) self-intersection validation only recompute when a
   // vertex changes — keeps 1000-vertex rings responsive while drawing.
-  const { perimeter, area, validation } = useMemo(() => {
+  const { perimeter, area, validation, centroid } = useMemo(() => {
     const pts = drawVertices.map((v) => [v.lon, v.lat] as LonLat)
     const m = pts.length
+    const c =
+      centroidProp ??
+      (m >= 3
+        ? (() => {
+            const [lon, lat] = polygonCentroid(pts)
+            return { lon, lat }
+          })()
+        : null)
     return {
       perimeter: m >= 3 ? polygonPerimeterM(pts) : m === 2 ? lineLengthM(pts) : 0,
-      area: m >= 3 ? polygonAreaM2(pts) : 0,
-      validation: m >= 3 ? validateRing(pts) : null,
+      area: areaM2 ?? (m >= 3 ? polygonAreaM2(pts) : 0),
+      validation: validationProp !== undefined ? validationProp : m >= 3 ? validateRing(pts) : null,
+      centroid: c,
     }
-  }, [drawVertices])
+  }, [drawVertices, validationProp, areaM2, centroidProp])
   const canSubmit = name.trim() !== '' && validation?.ok === true
 
   // Backspace undoes the last vertex while drawing (but not while typing).
@@ -244,10 +260,35 @@ export default function RegisterParcelPanel({
         <p className="text-[12px] text-amber-700">{t('liveModeNoWallet')}</p>
       ) : null}
 
+      <div className="draw-editor-panel">
+        <div className="draw-editor-head">
+          <span>{t('geometryEditor')}</span>
+          <span
+            className={`draw-validity-status ${
+              validation?.ok ? 'valid' : drawVertices.length >= 3 ? 'invalid' : 'draft'
+            }`}
+          >
+            {validation?.ok
+              ? t('geometryValid')
+              : drawVertices.length >= 3 && validation
+                ? t(validation.error)
+                : t('validationNeed3')}
+          </span>
+        </div>
+        <p className="draw-editor-hint">
+          {drawing ? t('parcelDrawHint') : t('drawEditHint')} {t('drawMoveHint')}{' '}
+          {t('drawInsertHint')}
+        </p>
+      </div>
+
       <div className="flex gap-2">
         <button className="btn btn-secondary flex-1 justify-center" onClick={onToggleDrawing}>
           {drawing ? <Square size={14} /> : <PencilRuler size={14} />}
-          {drawing ? t('stopDrawing') : t('drawParcel')}
+          {drawing
+            ? t('stopDrawing')
+            : drawVertices.length > 0
+              ? t('continueDrawing')
+              : t('drawParcel')}
         </button>
         <button
           className="btn btn-ghost"
@@ -258,18 +299,19 @@ export default function RegisterParcelPanel({
         </button>
       </div>
 
-      {drawing && (
-        <p className="text-[12px] text-muted">{t('parcelDrawHint')}</p>
-      )}
-
       {n >= 2 && (
-        <div className="text-[12px] text-muted flex gap-3">
+        <div className="text-[12px] text-muted flex flex-wrap gap-x-3 gap-y-1">
           <span>
             {t('labelPerimeter')} <b>{fmtDist(perimeter)}</b>
           </span>
           {n >= 3 && (
             <span>
               {t('labelArea')} <b>{fmtArea(area)}</b>
+            </span>
+          )}
+          {n >= 3 && centroid && (
+            <span className="font-mono">
+              {t('labelCentroid')}: {centroid.lat.toFixed(7)}, {centroid.lon.toFixed(7)}
             </span>
           )}
         </div>

@@ -6,6 +6,7 @@ import {
   Polygon,
   Polyline,
   CircleMarker,
+  Marker,
   Tooltip,
   useMap,
   useMapEvents,
@@ -20,6 +21,9 @@ import {
   type OsmBuildingFootprint,
 } from '../../lib/api'
 import { roadStyle, type PlannedRoad } from '../../lib/atlasLayers'
+import { sanitizeRing } from '../../lib/geo'
+import { heightFromLeafletZoom, leafletZoomFromHeight } from '../../lib/lod'
+import { useLocale } from '../../lib/locale'
 import type { DrawVertex } from './TerraGlobe'
 
 export interface LeafletMapProps {
@@ -31,13 +35,19 @@ export interface LeafletMapProps {
   drawing: boolean
   drawKind: 'parcel' | 'road' | 'measure'
   drawVertices: DrawVertex[]
+  drawValidity?: 'draft' | 'valid' | 'invalid'
+  drawLabel?: string | null
+  drawCentroid?: { lon: number; lat: number } | null
   onDrawVertexAdd: (v: DrawVertex) => void
+  onDrawVertexMove?: (index: number, v: DrawVertex) => void
+  onDrawVertexInsert?: (index: number, v: DrawVertex) => void
   onDrawFinish: () => void
   onParcelClick: (id: string) => void
   onBuildingClick?: (osmId: number) => void
   focus?: { longitude: number; latitude: number; height: number; duration?: number } | null
   basemap?: 'imagery' | 'terrain' | 'osm'
   onZoom?: (zoom: number) => void
+  onCameraMoved?: (cam: { longitude: number; latitude: number; height: number }) => void
   showLabels?: boolean
   /** Bumped by the layout when a panel reflows the map container; invalidates size. */
   resizeKey?: number
@@ -65,6 +75,30 @@ const TILE_STYLES = {
 
 const CENTER: [number, number] = [DEFAULT_FOCUS.latitude, DEFAULT_FOCUS.longitude]
 const DEFAULT_ZOOM = 13
+const MAX_MAP_ZOOM = 26
+
+type LeafletEventLike = { target?: unknown; originalEvent?: Event }
+type LeafletMarkerLike = { getLatLng: () => { lat: number; lng: number } }
+
+function vertexIcon(first: boolean): ReturnType<typeof L.divIcon> {
+  return L.divIcon({
+    className: 'terra-draw-icon',
+    html: `<span class="terra-draw-vertex${first ? ' is-first' : ''}"></span>`,
+    iconSize: first ? [22, 22] : [18, 18],
+    iconAnchor: first ? [11, 11] : [9, 9],
+  })
+}
+
+function labelIcon(text: string, state: 'draft' | 'valid' | 'invalid'): ReturnType<typeof L.divIcon> {
+  const bg = state === 'invalid' ? '#7f1d1d' : state === 'valid' ? '#0c4a6e' : '#9a3412'
+  const safe = text.replace(/[<>&]/g, '')
+  return L.divIcon({
+    className: 'terra-draw-icon',
+    html: `<span class="terra-draw-label" style="background:${bg}">${safe}</span>`,
+    iconSize: [0, 0],
+    iconAnchor: [0, 0],
+  })
+}
 
 function ClickHandler({
   drawing,
@@ -82,8 +116,6 @@ function ClickHandler({
   const map = useMap()
   const lastClickRef = useRef<{ t: number; x: number; y: number } | null>(null)
 
-  // Lock double-click zoom while a draw is in progress (or a ring is pending),
-  // so closing the ring never zooms the map underneath the cursor.
   useEffect(() => {
     if (zoomLock) map.doubleClickZoom.disable()
     else map.doubleClickZoom.enable()
@@ -92,10 +124,10 @@ function ClickHandler({
   useMapEvents({
     click(e: { containerPoint: { x: number; y: number }; latlng: { lat: number; lng: number } }) {
       if (!drawing) return
+      if (performance.now() < suppressUntilRef.current) return
       const now = performance.now()
       const prev = lastClickRef.current
       lastClickRef.current = { t: now, x: e.containerPoint.x, y: e.containerPoint.y }
-      // Second physical click of a double click closes the ring.
       if (
         prev &&
         now - prev.t < 300 &&
@@ -111,6 +143,24 @@ function ClickHandler({
   return null
 }
 
+function DrawCursorTracker({
+  drawing,
+  onCursor,
+}: {
+  drawing: boolean
+  onCursor: (latlng: { lat: number; lng: number } | null) => void
+}) {
+  useMapEvents({
+    mousemove(e: { latlng: { lat: number; lng: number } }) {
+      if (drawing) onCursor({ lat: e.latlng.lat, lng: e.latlng.lng })
+    },
+    mouseout() {
+      onCursor(null)
+    },
+  })
+  return null
+}
+
 function ResizeInvalidator({ resizeKey }: { resizeKey: number }) {
   const map = useMap()
   useEffect(() => {
@@ -119,7 +169,6 @@ function ResizeInvalidator({ resizeKey }: { resizeKey: number }) {
   return null
 }
 
-/** Default zoom control sits top-left where the stats pill overlaps it. */
 function ZoomBottomLeft() {
   const map = useMap()
   useEffect(() => {
@@ -136,7 +185,7 @@ function FocusController({ focus }: { focus: LeafletMapProps['focus'] }) {
   const map = useMap()
   useEffect(() => {
     if (!focus) return
-    const zoom = Math.max(12, Math.min(20, Math.round(20 - Math.log2(focus.height / 60))))
+    const zoom = leafletZoomFromHeight(focus.height)
     map.flyTo([focus.latitude, focus.longitude], zoom, { duration: focus.duration ?? 1.2 })
   }, [focus, map])
   return null
@@ -167,12 +216,38 @@ function MapZoomState({ onZoom }: { onZoom: (zoom: number) => void }) {
   return null
 }
 
+function CameraReporter({
+  onCameraMoved,
+}: {
+  onCameraMoved?: (cam: { longitude: number; latitude: number; height: number }) => void
+}) {
+  const map = useMap()
+  useEffect(() => {
+    if (!onCameraMoved) return
+    const report = () => {
+      const center = map.getCenter()
+      onCameraMoved({
+        longitude: center.lng,
+        latitude: center.lat,
+        height: heightFromLeafletZoom(map.getZoom()),
+      })
+    }
+    report()
+    map.on('moveend zoomend', report)
+    return () => {
+      map.off('moveend zoomend', report)
+    }
+  }, [map, onCameraMoved])
+  return null
+}
+
 type Ring = [number, number][]
 
 function parcelRing(parcel: OffChainParcel): Ring | null {
   const poly = parseGeoJSON<{ type: string; coordinates: number[][][] }>(parcel.geometry)
   if (!poly || poly.type !== 'Polygon') return null
-  return poly.coordinates[0].map(([lon, lat]) => [lat, lon] as [number, number])
+  const ring = sanitizeRing(poly.coordinates[0])
+  return ring.length >= 3 ? ring.map(([lon, lat]) => [lat, lon] as [number, number]) : null
 }
 
 export default function LeafletMap({
@@ -184,23 +259,29 @@ export default function LeafletMap({
   drawing,
   drawKind,
   drawVertices,
+  drawValidity = 'draft',
+  drawLabel = null,
+  drawCentroid = null,
   onDrawVertexAdd,
+  onDrawVertexMove,
+  onDrawVertexInsert,
   onDrawFinish,
   onParcelClick,
   onBuildingClick,
   focus,
   onZoom,
+  onCameraMoved,
   basemap = 'imagery',
   resizeKey = 0,
   showLabels = true,
   imageryMaxLevel,
 }: LeafletMapProps) {
+  const { t } = useLocale()
   const tiles = TILE_STYLES[basemap]
   const suppressUntilRef = useRef(0)
   const [mapZoom, setMapZoom] = useState(DEFAULT_ZOOM)
-  const initialZoom = focus
-    ? Math.max(12, Math.min(20, Math.round(20 - Math.log2(focus.height / 60))))
-    : DEFAULT_ZOOM
+  const [cursor, setCursor] = useState<{ lat: number; lng: number } | null>(null)
+  const initialZoom = focus ? leafletZoomFromHeight(focus.height) : DEFAULT_ZOOM
 
   const parcels = useMemo(
     () =>
@@ -210,8 +291,44 @@ export default function LeafletMap({
     [offChainParcels],
   )
 
-  const drawPath: Ring = drawVertices.map((v) => [v.lat, v.lon])
-  if (drawKind === 'parcel' && drawVertices.length >= 3) drawPath.push(drawPath[0])
+  const drawPositions: Ring = drawVertices.map((v) => [v.lat, v.lon])
+  const drawPath: Ring = drawPositions.slice()
+  if (drawKind === 'parcel' && drawVertices.length >= 3) drawPath.push(drawPositions[0])
+
+  const drawColor =
+    drawKind === 'measure'
+      ? '#fb923c'
+      : drawKind === 'road'
+        ? '#2dd4bf'
+        : drawValidity === 'invalid'
+          ? '#ef4444'
+          : drawValidity === 'valid'
+            ? drawing
+              ? '#0ea5e9'
+              : '#10b981'
+            : '#f97316'
+  const lineColor =
+    drawKind === 'parcel'
+      ? drawColor
+      : drawKind === 'road'
+        ? '#2dd4bf'
+        : '#fb923c'
+
+  const midpoints = useMemo(() => {
+    if (drawKind === 'measure' || drawVertices.length < 2) return []
+    const edgeCount =
+      drawKind === 'parcel' && drawVertices.length >= 3
+        ? drawVertices.length
+        : drawVertices.length - 1
+    const out: { index: number; lat: number; lon: number }[] = []
+    for (let i = 0; i < edgeCount; i += 1) {
+      const a = drawVertices[i]
+      const b = drawVertices[(i + 1) % drawVertices.length]
+      if (!a || !b) continue
+      out.push({ index: i, lat: (a.lat + b.lat) / 2, lon: (a.lon + b.lon) / 2 })
+    }
+    return out
+  }, [drawKind, drawVertices])
 
   return (
     <MapContainer
@@ -220,6 +337,10 @@ export default function LeafletMap({
         zoom: initialZoom,
         zoomControl: false,
         preferCanvas: true,
+        minZoom: 0,
+        maxZoom: MAX_MAP_ZOOM,
+        zoomSnap: 0.25,
+        zoomDelta: 0.5,
         className: 'leaflet-container',
         style: { width: '100%', height: '100%' },
       }}
@@ -232,7 +353,7 @@ export default function LeafletMap({
             imageryMaxLevel !== undefined
               ? Math.min(tiles.maxNativeZoom, imageryMaxLevel)
               : tiles.maxNativeZoom,
-          maxZoom: 22,
+          maxZoom: MAX_MAP_ZOOM,
           attribution: tiles.attribution,
         }}
       />
@@ -243,9 +364,11 @@ export default function LeafletMap({
         onFinish={onDrawFinish}
         suppressUntilRef={suppressUntilRef}
       />
+      <DrawCursorTracker drawing={drawing} onCursor={setCursor} />
       <FocusController focus={focus} />
       <ZoomReporter onZoom={onZoom} />
       <MapZoomState onZoom={setMapZoom} />
+      <CameraReporter onCameraMoved={onCameraMoved} />
       <ResizeInvalidator resizeKey={resizeKey} />
 
       {mapZoom >= 13 && roads.map((road) => {
@@ -262,8 +385,8 @@ export default function LeafletMap({
       })}
 
       {mapZoom >= 16 && buildings.map((building) => {
-        const ring = building.geometry?.coordinates?.[0]
-        if (!ring || ring.length < 4) return null
+        const ring = sanitizeRing(building.geometry?.coordinates?.[0])
+        if (ring.length < 3) return null
         return (
           <Fragment key={`bld-${building.osm_id}`}>
           <Polygon
@@ -343,23 +466,123 @@ export default function LeafletMap({
         </Polygon>
       ))}
 
-      {drawVertices.map((v, i) => (
-        <CircleMarker
-          key={`draw-${i + 1}`}
+      {drawKind === 'parcel' && drawVertices.length >= 3 && drawValidity !== 'invalid' && (
+        <Polygon
           {...{
-            center: [v.lat, v.lon],
-            radius: 4,
-            pathOptions: { color: '#000000', fillColor: '#7fff00', fillOpacity: 1, weight: 1 },
+            positions: drawPositions,
+            pathOptions: {
+              stroke: false,
+              fillColor: drawing ? '#38bdf8' : '#10b981',
+              fillOpacity: 0.2,
+            },
+            interactive: false,
+          }}
+        />
+      )}
+
+      {drawLabel && drawCentroid && drawVertices.length >= 3 && (
+        <Marker
+          {...{
+            position: [drawCentroid.lat, drawCentroid.lon],
+            icon: labelIcon(drawLabel, drawValidity),
+            interactive: false,
+          }}
+        />
+      )}
+
+      {drawVertices.length > 1 && (
+        <Polyline
+          {...{
+            positions: drawPath,
+            pathOptions: {
+              color: lineColor,
+              weight: drawKind === 'road' ? 3 : 2,
+              opacity: 0.95,
+            },
+            interactive: false,
+          }}
+        />
+      )}
+
+      {midpoints.map((mid) => (
+        <CircleMarker
+          key={`draw-mid-${mid.index}`}
+          {...{
+            center: [mid.lat, mid.lon],
+            radius: 3,
+            pathOptions: {
+              color: '#ffffff',
+              fillColor: '#38bdf8',
+              fillOpacity: 0.75,
+              weight: 1,
+            },
+            eventHandlers: {
+              click: (event: LeafletEventLike) => {
+                const evt = event.originalEvent ?? (event as unknown as Event)
+                L.DomEvent.stopPropagation(evt)
+                if (performance.now() < suppressUntilRef.current) return
+                suppressUntilRef.current = performance.now() + 350
+                onDrawVertexInsert?.(mid.index + 1, { lon: mid.lon, lat: mid.lat, h: 0 })
+              },
+            },
           }}
         />
       ))}
-      {drawVertices.length > 1 && (
+
+      {drawVertices.map((v, i) => {
+        const first = i === 0
+        return (
+          <Marker
+            key={`draw-${i + 1}`}
+            {...{
+              position: [v.lat, v.lon],
+              icon: vertexIcon(first),
+              draggable: true,
+              eventHandlers: {
+                drag: (event: LeafletEventLike) => {
+                  const latlng = (event.target as LeafletMarkerLike).getLatLng()
+                  suppressUntilRef.current = performance.now() + 350
+                  onDrawVertexMove?.(i, { lon: latlng.lng, lat: latlng.lat })
+                },
+                dragend: (event: LeafletEventLike) => {
+                  const latlng = (event.target as LeafletMarkerLike).getLatLng()
+                  suppressUntilRef.current = performance.now() + 350
+                  onDrawVertexMove?.(i, { lon: latlng.lng, lat: latlng.lat })
+                },
+                click: (event: LeafletEventLike) => {
+                  const evt = event.originalEvent ?? (event as unknown as Event)
+                  L.DomEvent.stopPropagation(evt)
+                  if (performance.now() < suppressUntilRef.current) return
+                  if (first && drawKind === 'parcel' && drawVertices.length >= 3) {
+                    onDrawFinish()
+                  }
+                },
+              },
+            }}
+          >
+            {first && drawKind === 'parcel' && drawVertices.length >= 3 ? (
+              <Tooltip {...{ permanent: true, direction: 'top', offset: [0, -12] }}>
+                {t('closeRing')}
+              </Tooltip>
+            ) : null}
+          </Marker>
+        )
+      })}
+
+      {drawing && cursor && drawVertices.length >= 1 && (
         <Polyline
-          positions={drawPath}
-          pathOptions={{
-            color: drawKind === 'measure' ? '#d97706' : '#7fff00',
-            weight: drawKind === 'road' ? 3 : 2,
-            dashArray: drawKind === 'road' ? undefined : '4 6',
+          {...{
+            positions: [
+              [drawVertices[drawVertices.length - 1].lat, drawVertices[drawVertices.length - 1].lon],
+              [cursor.lat, cursor.lng],
+            ],
+            pathOptions: {
+              color: lineColor,
+              weight: 1.5,
+              opacity: 0.75,
+              dashArray: '5 6',
+            },
+            interactive: false,
           }}
         />
       )}

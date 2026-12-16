@@ -135,7 +135,7 @@ export default function AtlasControlsPanel({
       setCoordError(t('gotoInvalid'))
       return
     }
-    if (!Number.isFinite(alt) || alt < 1 || alt > 20_000_000) {
+    if (!Number.isFinite(alt) || alt < 0.01 || alt > 20_000_000) {
       setCoordError(t('gotoInvalid'))
       return
     }
@@ -229,6 +229,8 @@ export default function AtlasControlsPanel({
               />
               <input
                 inputMode="decimal"
+                min="0.01"
+                step="any"
                 value={coords.alt}
                 onChange={(e) => setCoords((c) => ({ ...c, alt: e.target.value }))}
                 placeholder={t('labelAltitude')}

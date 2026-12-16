@@ -4,7 +4,7 @@
 
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
-import { DEFAULT_FOCUS } from './constants'
+import { PILOT_FOCUS } from './constants'
 import type { LonLat } from './geo'
 import { sha256Hex } from './geo'
 
@@ -157,7 +157,7 @@ interface VaultState {
 }
 
 /**
- * Deterministic demo geometry: a 5-vertex closed ring near DEFAULT_FOCUS.
+ * Deterministic demo geometry: a 5-vertex closed ring near PILOT_FOCUS.
  * Seeded by index so history/undo of "New shape" stays reproducible.
  */
 export function labShape(index: number): LonLat[] {
@@ -170,8 +170,8 @@ export function labShape(index: number): LonLat[] {
     t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296
   }
-  const baseLon = DEFAULT_FOCUS.longitude + (rand() - 0.5) * 0.02
-  const baseLat = DEFAULT_FOCUS.latitude + (rand() - 0.5) * 0.015
+  const baseLon = PILOT_FOCUS.longitude + (rand() - 0.5) * 0.02
+  const baseLat = PILOT_FOCUS.latitude + (rand() - 0.5) * 0.015
   const size = 0.004 + rand() * 0.004
   const wobble = size * (0.4 + rand() * 0.5)
   const corners: LonLat[] = [

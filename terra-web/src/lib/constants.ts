@@ -67,14 +67,24 @@ export const API_BASE = resolvePublicEndpoint(
   { allowLoopback: allowDevEndpoints, allowCredentials: false },
 )
 
-// Camera/journal default focus — neutral equatorial position. The globe
-// initializes here; users navigate to their region of interest. Deliberately
-// not hardcoded to any specific country to remain jurisdiction-agnostic.
-export const DEFAULT_FOCUS = {
+// Neutral whole-globe overview, used when no explicit camera (?c=), selected
+// parcel, or approximate IP location is available. Deliberately not tied to a
+// specific jurisdiction.
+export const GLOBE_OVERVIEW = {
   longitude: 0,
-  latitude: 0,
-  height: 15000,
+  latitude: 20,
+  height: 20_000_000,
 }
+
+// Demo / pilot-region helper focus (Soa/Yaoundé sample data).
+export const PILOT_FOCUS = {
+  longitude: 11.501,
+  latitude: 3.847,
+  height: 15_000,
+}
+
+// Backwards-compatible alias for pages that want the neutral overview.
+export const DEFAULT_FOCUS = GLOBE_OVERVIEW
 
 // Parcel statuses on-chain (must match lib.rs `parcel_status` module).
 export const PARCEL_STATUS: Record<number, TranslationKey> = {

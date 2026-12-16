@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Coins, FileText, RefreshCw, Scale } from 'lucide-react'
 import { api, type Dispute, type Escrow, type OffChainParcel } from '../../lib/api'
-import { DEFAULT_FOCUS } from '../../lib/constants'
+import { PILOT_FOCUS } from '../../lib/constants'
 import { useLocale, type TranslationKey } from '../../lib/locale'
 import { useWallet } from '../../lib/wallet'
 
@@ -91,8 +91,8 @@ function statusLabel(keys: Record<string, TranslationKey>, status: string, t: Tr
 }
 
 function squareGeometry(offset: number): { type: 'Polygon'; coordinates: number[][][] } {
-  const lon = DEFAULT_FOCUS.longitude + offset
-  const lat = DEFAULT_FOCUS.latitude
+  const lon = PILOT_FOCUS.longitude + offset
+  const lat = PILOT_FOCUS.latitude
   const d = 0.0004
   const ring: number[][] = [
     [lon - d, lat - d],
