@@ -36,7 +36,7 @@ pnpm dev         # Vite dev server (serves at /)
 pnpm build       # tsc -b && vite build && postbuild (404.html + .nojekyll)
 pnpm build:check # build + bundle-budget gate (R-012)
 pnpm lint        # ESLint (CI gate)
-pnpm test        # vitest run (181 tests)
+pnpm test        # vitest run (188 tests)
 pnpm preview     # Preview production build
 ```
 
@@ -152,7 +152,7 @@ The header carries a persisted two-state switch (`terra.demo` store key
   and uses the same exact clamp for touch pinch, buttons and LOD jumps. Repeated
   max-zoom attempts always read `1.00 cm` (`0.01 m`).
 - **Bundle budgets:** entry 336.2 KB gz (initial 343.6 KB gz, lazy Cesium
-  1003.6 KB gz, total 1961.5 KB gz; total ceiling raised 1950 → 2000 KB for the
+  1003.6 KB gz, total 1961.6 KB gz; total ceiling raised 1950 → 2000 KB for the
   lazy claims board/public readback routes) within `scripts/check-bundle.mjs`;
   Cesium is never in the initial graph.
 
@@ -197,10 +197,12 @@ the root README and `terra-core/Anchor.toml`.
 
 ## Current status
 
-- Build, lint, tsc, **181/181** vitest tests and bundle budget are green (local
-  2026-12-16 for Sprint 086 code commit `2e28e2a`; entry 336.2 KB gz, initial
-  343.6 KB gz, lazy Cesium 1003.6 KB gz, total 1961.5 KB gz; total budget 2000;
-  CI run `49748669371` green and Pages run `49748669399` deployed for `62b7080`).
+- Build, lint, tsc, **188/188** vitest tests (20 files) and bundle budget are
+  green (local 2026-12-16 for Sprint 086 follow-up code commit `f451f17`;
+  entry 336.2 KB gz, initial 343.6 KB gz, lazy Cesium 1003.6 KB gz, total
+  1961.6 KB gz; total budget 2000; CI run `49752311427` green and Pages run
+  `49752311374` deployed for `f451f17`; live chunks verified with the
+  local-preview label and no `api-key=`).
 - Shared Atlas map element, rail-opened 3D-only navigation HUD, deterministic
   1 cm max zoom, full Demo/Live isolation, `/claims` claims board and public
   `/parcel/:address` readback shipped in Sprint 085.
@@ -210,11 +212,18 @@ the root README and `terra-core/Anchor.toml`.
   decisions + 128-byte reasons, non-owner enforced in the program, with
   2-approval quorum auto-verification. `./scripts/claims-e2e.sh` is the
   one-command 3-keypair E2E flow.
-- Claims-board gaps still open: claim evidence still uses the claim-bound
-  `Evidence` PDA rather than task-bound `EvidenceManifest`/`EvidenceArtifact`;
-  public IPFS/Arweave endpoints are not configured in Pages so uploads show an
-  explicit local-preview notice unless env-configured; stranger-verified README
-  test and live-site Phantom extension flow remain to be run manually.
+- Evidence adapters are tested (`evidenceUpload.test.ts`, 7 tests: local
+  preview, IPFS, Arweave, generic endpoint, hash re-check/errors) and evidence
+  cards tag providers; unconfigured local references are explicitly labelled
+  `Local preview — not publicly resolvable`. Fresh-clone README E2E and a mock
+  Kubo-compatible IPFS upload + gateway re-check path were verified on devnet.
+- Claims-board schema boundary: claim evidence uses the claim-bound `Evidence`
+  PDA (RFC-012 legacy single-evidence path); task-bound
+  `EvidenceManifest`/`EvidenceArtifact` are the separate verification-task
+  evidence schema and are not used for claim evidence. Public IPFS/Arweave
+  endpoints are still not configured in Pages, so uploads remain labelled
+  local preview unless env-configured; live-site Phantom extension flow remains
+  to be run manually.
 - Existing limitations: browser-wallet E2E is still manual; hosted provisioning
   (`osm_loaded:false`, VRF oracle key, durable evidence storage, always-on
   maintenance) is Q-032; `ThreeAtlasFallback` lacks the full Cesium nav
