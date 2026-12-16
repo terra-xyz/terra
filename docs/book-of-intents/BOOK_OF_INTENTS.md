@@ -6,22 +6,22 @@ maintained continuously and must stay sufficient context for a competent AI
 agent or human to continue the project without the founder repeating
 instructions.
 
-**Audit basis:** repository state at Sprint 087 code commit `874965d` (dev/main,
-pushed to `terra-xyz`), re-verified 2026-12-16 (frontend vitest **188/188** (20
+**Audit basis:** repository state at Sprint 088 code commit `e238a25` (dev/main,
+pushed to `terra-xyz`), re-verified 2026-12-16 (frontend vitest **190/190** (21
 files), tsc/eslint clean, build + bundle PASS entry 336.2 KB gz / initial 343.6
-KB gz / lazy Cesium 1003.6 KB gz / total 1962.4 KB gz (total ceiling 2000);
-IDL 183 instructions / 85 accounts / 170 events / 281 errors; devnet E2E passed
-with claim-bound EvidenceManifest + EvidenceArtifact PDAs, including fresh-clone
-README run and mock IPFS route; CI run `49780691165` `green` across all
-jobs (registry BPF **316/316**, API **345/345** with Postgres, frontend
-188/188) and Pages run `49780691076` deployed for `874965d` (verified serving
-`index-DhhbBvSv.js`, `ClaimsBoardPage-vTkZRWMy.js`, `ClaimEvidenceList-BUzfotcq.js`
-with Manifest/Artifact UI and no `api-key=`); prior CI `49752311427`/Pages
-`49752311374` for `f451f17`, `49748669371`/`49748669399` for `62b7080`; ZK E2E
-prover→verifier added). Sprint 087 adds claim evidence dual-write to
-EvidenceManifest/EvidenceArtifact PDAs deployed to devnet; Sprint 086 adds
-on-chain ClaimReview + owner guards and the one-command P0 claims E2E (see
-CHANGELOG).
+KB gz / lazy Cesium 1003.6 KB gz / total 1969.5 KB gz (total ceiling 2000);
+IDL registry 183 instructions / 85 accounts / 170 events / 281 errors,
+identity 28 instructions / 9 accounts / 25 events / 55 errors; devnet E2E
+passed for claims and personhood NULLIFIER credentials; CI run `49788876292`
+`green` across all jobs (registry BPF **316/316**, identity BPF **32/32**,
+API **345/345** with Postgres, frontend 190/190) and Pages run `49788876145`
+success for `e238a25` (verified serving `index-B61f-kpZ.js` + `PortfolioPage-FLb1ud-1.js` + `ClaimsBoardPage-BFj4rv9_.js` + `ClaimEvidenceList-BpVHovUZ.js` and no
+`api-key=`); prior CI `49780691165`/Pages `49780691076` for `874965d`, prior
+`49752311427`/`49752311374` for `f451f17`; ZK E2E prover→verifier added).
+Sprint 088 adds privacy-preserving personhood/nullifier credentials to
+`terra_identity` and Portfolio status; Sprint 087 adds claim evidence
+dual-write to EvidenceManifest/EvidenceArtifact PDAs; Sprint 086 adds on-chain
+ClaimReview + owner guards and the one-command P0 claims E2E (see CHANGELOG).
 
 ## Canonical trust principle
 
@@ -176,18 +176,18 @@ chapters (02, 06, 08, 15) are founder-review-gated research specifications.
 ## Executive summary
 
 **What Terra has today (verified 2026-12-16):**
-- **On-chain:** `terra_registry` + `terra_identity` implement parcel registry, RRR rights, vaults (incl. hybrid PQ envelope rotation), escrow, disputes, staking/slashing, validator registry/profiles/reputation, verification sessions/claims/attestations, evidence manifests, Groth16 ZK ownership proofs, time-bound credentials/rights, cross-border identity, world registry, spatial assets/versioned geometry/3D models/snapshots, subdivision/amalgamation/succession/forfeiture, identity/succession/guardianship, institutional signing + PQ rotation, RFC-016 privacy/security PDAs, and `PqRootAnchor`. Both programs are deployed on devnet and upgraded **SBPFv3** (2026-12-15); IDLs are synced (registry 183/85/170/281, identity 20/5/18/43); claim evidence dual-writes Evidence + claim-bound EvidenceManifest/EvidenceArtifact. CI run `49780691165` `green` (registry BPF **316**, identity BPF **30**, Localnet Lifecycle E2E).
+- **On-chain:** `terra_registry` + `terra_identity` implement parcel registry, RRR rights, vaults (incl. hybrid PQ envelope rotation), escrow, disputes, staking/slashing, validator registry/profiles/reputation, verification sessions/claims/attestations, evidence manifests, Groth16 ZK ownership proofs, time-bound credentials/rights, cross-border identity, world registry, spatial assets/versioned geometry/3D models/snapshots, subdivision/amalgamation/succession/forfeiture, identity/succession/guardianship, institutional signing + PQ rotation, RFC-016 privacy/security PDAs, and `PqRootAnchor`. Both programs are deployed on devnet and upgraded **SBPFv3** (2026-12-15); IDLs are synced (registry 183/85/170/281, identity 28/9/25/55); claim evidence dual-writes Evidence + claim-bound EvidenceManifest/EvidenceArtifact; `terra_identity` now has an admin-allowlisted personhood issuer registry + privacy-preserving global-nullifier attestation/renewal/revocation/verify. CI run `49788876292` `green` (registry BPF **316**, identity BPF **32**, Localnet Lifecycle E2E).
 - **Hosted services:** Render API <https://terra-gscx.onrender.com> serves current code (`/health` 200 DB up, `/mirror/audit` 15 tables, read routes 200, worker routes 401), Pages <https://terra-xyz.github.io/terra/> serves the merged frontend, Supabase `qgtstweelyankeqftepx` is migrated through **0070**, and hosted smoke is **14/14**. Live/Demo data mode is explicit and persisted (Sprint 082).
 - **Backend API:** 38 route modules including mirror/account indexers, evidence intake/quarantine/verification, worker auth, stories replay/GeoJSON/schema, spatial/geo, ZK, settlement, PQ manifests, and derived compute. API baseline **345/345** with Postgres; privileged endpoints verify Ed25519/PQ signatures and fail closed.
 - **Crypto/privacy:** real ML-DSA/ML-KEM/SLH-DSA adapters + hybrid `X25519MLKEM768 → HKDF-SHA256 → AES-256-GCM-SIV` envelope (**37 lib + 6 ACVP**, +1 ignored); PQ manifests/institutional signatures/dual root checkpoints wired off-chain; `PrivacyState` mirrored and enforced on component reads with expiring audited local measures; route-by-route, not yet global middleware. Independent crypto audit and Q-037 custody remain open.
 - **Geo-engine:** sealed-road reachability (Dijkstra), canonical geometry digest `terra-geom-v2`, OSM road graph/parquet ingestion, server-side `/geo/route` code; **hosted `/health` currently reports `osm_loaded:false`** so OSM-backed routes are unavailable until Q-032 provisioning.
-- **Frontend:** React 19 + Vite with Cesium globe (Leaflet/Three fallbacks), explicit **Live data / Demo data** switch, progressive LOD/tier caps, Cesium request-on-demand render fix, story engine, `/lab`, `/demo`, `/mvp`, `/verify`, `/transactions`, `/portfolio`, `/worker`, `/pq`, `/parcels-map`, `/disputes`, `/escrow-flow`, `/zk-identity`, `/claims`, `/parcel/:address`, shared `AtlasMap` element, rail-gated 3D navigation, deterministic 1 cm zoom, full Demo/Live isolation, on-chain ClaimReview approve/reject reasons, claim-bound EvidenceManifest/EvidenceArtifact dual-write UI, labelled evidence providers/local previews, i18n (en/fr/ru/zh), hand-rolled CSS, bundle discipline gate; vitest **188/188** (20 files), bundle PASS (entry 336.2 KB gz, initial 343.6 KB gz, lazy Cesium 1003.6 KB gz, total 1962.4 KB gz, ceiling 2000).
+- **Frontend:** React 19 + Vite with Cesium globe (Leaflet/Three fallbacks), explicit **Live data / Demo data** switch, progressive LOD/tier caps, Cesium request-on-demand render fix, story engine, `/lab`, `/demo`, `/mvp`, `/verify`, `/transactions`, `/portfolio`, `/worker`, `/pq`, `/parcels-map`, `/disputes`, `/escrow-flow`, `/zk-identity`, `/claims`, `/parcel/:address`, shared `AtlasMap` element, rail-gated 3D navigation, deterministic 1 cm zoom, full Demo/Live isolation, on-chain ClaimReview approve/reject reasons, claim-bound EvidenceManifest/EvidenceArtifact dual-write UI, labelled evidence providers/local previews, personhood status + on-chain `bind_identity`, i18n (en/fr/ru/zh), hand-rolled CSS, bundle discipline gate; vitest **190/190** (21 files), bundle PASS (entry 336.2 KB gz, initial 343.6 KB gz, lazy Cesium 1003.6 KB gz, total 1969.5 KB gz, ceiling 2000).
 
 **What is still missing / founder-gated:**
 - **Q-032 hosted provisioning:** OSM PBF loaded (`osm_loaded:true`), durable evidence object store with ≥2 independent replicas, `VRF_ORACLE_PUBKEY` (fail-closed without it), always-on maintenance/indexer/monitor, epoch-close scheduler, ≥2 funded authority keys with handoff.
 - **Browser-wallet E2E** ("stranger on devnet"): connect Phantom on the live site, register parcel, upload evidence, pay/verify, see quorum-verified geometry through the indexer, export proof, open a dispute.
 - **Founder/security gates:** external protocol + ZK circuit audit and production Groth16 MPC ceremony (Q-009), RFC-005 staking governance reconfirm, bounded pause + multisig upgrade authority, Q-039 PQ member-key rotation, Q-003/Q-004/Q-005/Q-037 decisions, mainnet gate Q-006.
-- **Identity uniqueness:** `terra_identity` implements wallet/credential-hash binding, recovery/succession/guardianship, institutional multi-signature identities and PQ rotation; it does **not** yet verify one-human-one-identity (no proof-of-personhood issuer/nullifier registry).
+- **Identity uniqueness (pilot):** `terra_identity` implements wallet/credential-hash binding, recovery/succession/guardianship, institutional multi-signature identities, PQ rotation and the Sprint 088 personhood MVP (admin-allowlisted issuer registry, owner+issuer-signed `PersonhoodAttestation`, global `PersonhoodNullifier` = one identity per nullifier, renewal/revocation/read-only verification; no PII/biometrics on-chain). The registry admin is the bootstrap deployer key; independent issuer governance, cross-issuer shared-nullifier derivation and privacy audit remain pilot-stage.
 - **Partial layers:** privacy enforcement is not global middleware; storage-provider notification/cache invalidation incomplete; reconstruction marketplace/coverage investment economics remain spec-only; institutional credential semantics/residency/lien chapters remain `SPECIFIED ONLY`; external audit/fuzzing/time-warp CI open; exposed Helius key must be rotated (R-034).
 - **Truth constraints:** `terra-geom-v2` is the only canonical 3D digest; on-chain stores only 32-byte PQ commitments (full PQ signatures verified off-chain); a registered `ThreeDModel` or globe render is not a verified physical object or a distributed synchronized runtime; task economics applies to verification tasks, not reconstruction; protocol records are claims/evidence, never legal title (R-005).
 

@@ -100,7 +100,7 @@ cargo test -p terra-identity --lib
 # RFC-012 structural tests
 cargo test -p terra-registry --test rfc012_structure
 
-# Identity BPF integration tests (30 tests; requires SBF build)
+# Identity BPF integration tests (32 tests; requires SBF build)
 cargo test -p terra-identity --test integration
 
 # Registry BPF integration tests (316 tests, ~7 min; requires a fresh
@@ -120,6 +120,11 @@ make test
 TERRA_RPC_URL=https://api.devnet.solana.com \
 TERRA_PAYER_KEYPAIR=/path/to/funded-keypair.json \
   ./scripts/claims-e2e.sh
+
+# Personhood/nullifier E2E (issuer allowlist + global nullifier; funded admin required)
+TERRA_RPC_URL=https://api.devnet.solana.com \
+TERRA_ADMIN_KEYPAIR=/path/to/funded-keypair.json \
+  ./scripts/personhood-e2e.sh
 
 # Full CI mirror — run before pushing to dev/main
 make ci
@@ -248,21 +253,21 @@ Immutable audit entries for tracking system events.
 
 | Suite | Count | Notes |
 |-------|------:|-------|
-| terra-registry lib | 170 | Guards, quorum, staking, subdivision, zk, tasks, observations, fraud governance, task economics, device identities, cross-border bindings, spatial/elevation quorum, vault algorithms, PQ root anchor, … |
+| terra-registry lib | 171 | Guards, quorum, staking, subdivision, zk, tasks, observations, fraud governance, task economics, device identities, cross-border bindings, spatial/elevation quorum, vault algorithms, PQ root anchor, … |
 | terra-identity lib | 7 | Unique-validator helpers |
 | rfc012_structure | 21 | RFC document structural checks |
-| terra-identity integration | 30 | BPF happy paths + guard rails + institutional signing |
-| terra-registry integration | 314 | Full instruction matrix (~7 min, single-threaded) |
-| terra-api | 344 | Route validation, storage, indexer/identity mirrors, evidence intake/verification, workers; DB-backed cases require `DATABASE_URL` |
+| terra-identity integration | 32 | BPF happy paths + guard rails + institutional signing |
+| terra-registry integration | 316 | Full instruction matrix (~7 min, single-threaded) |
+| terra-api | 345 | Route validation, storage, indexer/identity mirrors, evidence intake/verification, workers; DB-backed cases require `DATABASE_URL` |
 | terra-geo | 45 (+1 ignored) | Reachability + `terra-geom-v2` canonical digest |
 | terra-zk-membership | 6 | Membership circuit / frame tests |
 | terra-crypto | 37 lib + 6 ACVP (+1 ignored) | ML-DSA/ML-KEM/SLH-DSA adapters + hybrid envelope |
-| terra-web | 188 | Frontend vitest (see `terra-web/README.md`) |
+| terra-web | 190 | Frontend vitest (see `terra-web/README.md`) |
 
-Verified locally and in CI run `49780691165` (`green` for commit `874965d`; all jobs incl. Localnet Lifecycle E2E). `cargo fmt --check` + `cargo clippy -D
+Verified locally and in CI run `49788876292` (`green` for commit `e238a25`; all jobs incl. Localnet Lifecycle E2E). `cargo fmt --check` + `cargo clippy -D
 warnings` clean on Rust 1.100.1. Checked-in IDLs match source:
 `terra_registry` **183 instructions / 85 accounts / 170 events / 281 errors**,
-`terra_identity` **20 / 5 / 18 / 43** (`terra-core/idl/*.json` and
+`terra_identity` **28 / 9 / 25 / 55** (`terra-core/idl/*.json` and
 `terra-web/src/idl/*.json` synced). CI pins Solana 3.1.14 / SBPFv0 for the
 `solana-program-test` runtime; devnet deployment requires SBPFv3
 (`./build.sh` uses `--arch v3`).
@@ -283,7 +288,7 @@ runs against Supabase `qgtstweelyankeqftepx` migrated through **0070**;
 rotation upgrade), escrow, staking/slashing, disputes, cross-border identity,
 time-bound credentials/rights, world registry, spatial assets/versioned
 geometry/3D models/snapshots, subdivision/amalgamation/succession/forfeiture,
-identity/succession/guardianship/institutional signing/PQ rotation, Groth16 ZK
+identity/succession/guardianship/institutional signing/PQ rotation/personhood issuer-allowlist + global nullifier credentials, Groth16 ZK
 ownership proofs, RFC-016 security/privacy governance PDAs + instructions,
 PQ root anchor (`PqRootAnchor` / `publish_pq_root_anchor`), and ZK membership
 circuit. Migration `0001`–`0070` schema is applied on managed PostGIS.

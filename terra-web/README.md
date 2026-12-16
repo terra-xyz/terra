@@ -36,7 +36,7 @@ pnpm dev         # Vite dev server (serves at /)
 pnpm build       # tsc -b && vite build && postbuild (404.html + .nojekyll)
 pnpm build:check # build + bundle-budget gate (R-012)
 pnpm lint        # ESLint (CI gate)
-pnpm test        # vitest run (188 tests)
+pnpm test        # vitest run (190 tests)
 pnpm preview     # Preview production build
 ```
 
@@ -152,7 +152,7 @@ The header carries a persisted two-state switch (`terra.demo` store key
   and uses the same exact clamp for touch pinch, buttons and LOD jumps. Repeated
   max-zoom attempts always read `1.00 cm` (`0.01 m`).
 - **Bundle budgets:** entry 336.2 KB gz (initial 343.6 KB gz, lazy Cesium
-  1003.6 KB gz, total 1962.4 KB gz; total ceiling raised 1950 → 2000 KB for the
+  1003.6 KB gz, total 1969.5 KB gz; total ceiling raised 1950 → 2000 KB for the
   lazy claims board/public readback routes) within `scripts/check-bundle.mjs`;
   Cesium is never in the initial graph.
 
@@ -162,7 +162,7 @@ The header carries a persisted two-state switch (`terra.demo` store key
 `terra-core/idl/`; TS type helpers are generated alongside them.
 
 **Synced (2026-12-16):** registry **183 instructions / 85 accounts / 170 events /
-281 errors**; identity **20 instructions / 5 accounts / 18 events / 43 errors**.
+281 errors**; identity **28 instructions / 9 accounts / 25 events / 55 errors**.
 After changing programs, regenerate from `terra-core` (`make idl` / `./build.sh`)
 and copy both JSON IDLs into `terra-web/src/idl/`.
 
@@ -197,12 +197,12 @@ the root README and `terra-core/Anchor.toml`.
 
 ## Current status
 
-- Build, lint, tsc, **188/188** vitest tests (20 files) and bundle budget are
-  green (local 2026-12-16 for Sprint 087 code commit `874965d`; entry 336.2 KB
-  gz, initial 343.6 KB gz, lazy Cesium 1003.6 KB gz, total 1962.4 KB gz; total
-  budget 2000; CI run `49780691165` `green` and Pages run `49780691076`
-  deployed for `874965d`; live chunks verified with Manifest/Artifact PDA UI
-  and no `api-key=`).
+- Build, lint, tsc, **190/190** vitest tests (21 files) and bundle budget are
+  green (local 2026-12-16 for Sprint 088 code commit `e238a25`; entry 336.2 KB
+  gz, initial 343.6 KB gz, lazy Cesium 1003.6 KB gz, total 1969.5 KB gz; total
+  budget 2000; CI run `49788876292` `green` and Pages run `49788876145`
+  success for `e238a25`; live chunks verified `index-B61f-kpZ.js` + `PortfolioPage-FLb1ud-1.js` + `ClaimsBoardPage-BFj4rv9_.js` + `ClaimEvidenceList-BpVHovUZ.js` and no
+  `api-key=`).
 - Shared Atlas map element, rail-opened 3D-only navigation HUD, deterministic
   1 cm max zoom, full Demo/Live isolation, `/claims` claims board and public
   `/parcel/:address` readback shipped in Sprint 085.
@@ -212,6 +212,15 @@ the root README and `terra-core/Anchor.toml`.
   decisions + 128-byte reasons, non-owner enforced in the program, with
   2-approval quorum auto-verification. `./scripts/claims-e2e.sh` is the
   one-command 3-keypair E2E flow.
+- Identity/personhood UI: `lib/personhood.ts` reads `PersonhoodAttestation` /
+  `PersonhoodIssuer` over RPC and derives the personhood PDAs; Portfolio binds
+  the identity PDA on-chain (`bind_identity`) before the API mirror and shows
+  `Personhood verified` / no-attestation / revoked states with a pseudonymous
+  nullifier (no PII on-chain). Program: issuer allowlist + global
+  `PersonhoodNullifier` PDA (`one identity per nullifier`), issuer + owner
+  signatures, renewal/revocation/verify. Pilot caveat: registry admin is the
+  bootstrap deployer key and cross-issuer shared-nullifier derivation/issuer
+  independence are not yet independently audited or piloted.
 - Evidence adapters are tested (`evidenceUpload.test.ts`, 7 tests: local
   preview, IPFS, Arweave, generic endpoint, hash re-check/errors) and evidence
   cards tag providers; unconfigured local references are explicitly labelled
