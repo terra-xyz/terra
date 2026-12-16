@@ -1,6 +1,6 @@
 # Sprint 083 — Centimetre map zoom, Terra Geometry Editor v1, IP/globe initial focus, single search, full parcel details, faster map boot
 
-Date: 2026-12-16. Code commit `ef799e7`, docs sync `def6d3c` on `dev`/`main`
+Date: 2026-12-16. Code commits `ef799e7` + follow-up `38abdd9`, docs sync `def6d3c` on `dev`/`main`
 (frontend-only; no on-chain program, API route, or database migration changed).
 
 ## Request
@@ -27,7 +27,10 @@ geometry editor (Blender/Polygonal-Lasso-inspired); and eliminate the Cesium
   clamping to 100 m, re-applies the near plane, and reports the restored camera
   explicitly; intermediate morph camera positions are ignored; camera readout
   tolerance shrinks with height; keyboard/axis navigation scales to millimetre
-  steps at close zoom.
+  steps at close zoom. Follow-up commit `38abdd9`: rapid 2D/3D toggles complete any in-flight
+  `scene.morph` before starting the next transition and skip restore when the
+  captured cartographic is non-finite, eliminating the observed `DeveloperError:
+  position has a NaN component` race in dev-server logs.
 - `terra-web/src/pages/GlobePage.tsx`: status bar shows cm (`1.00 cm`) and 7
   decimal coordinates below 1 m; share links and `?c=` use the same
   height-aware precision (`formatCameraParam`).
@@ -124,7 +127,7 @@ geometry editor (Blender/Polygonal-Lasso-inspired); and eliminate the Cesium
   `vitest run` **161/161** (17 files; +3 geolocate tests, +2 sanitizeRing tests,
   extended LOD tests); `tsc -b && vite build && postbuild && check-bundle`
   PASS — entry **333.4 KB gz**, initial **340.8 KB gz**, lazy Cesium
-  **1002.4 KB gz**, total **1934.0 KB gz**.
+  **1002.4 KB gz**, total **1934.1 KB gz**.
 - Browser-verified on local dev/preview (Chrome/CDP):
   - Cesium 3D and 2D `0.01 m` height readout `3.8661000°, 11.5154000°`,
     `1.00 cm`, `Zoom detail 8`; 2D↔3D toggle preserved the cm camera and near
@@ -150,7 +153,8 @@ geometry editor (Blender/Polygonal-Lasso-inspired); and eliminate the Cesium
 
 ## Publication and CI/Pages verification
 
-- Pushed `dev` and fast-forwarded `main` to `def6d3c` on `terra-xyz`.
+- Pushed `dev` and fast-forwarded `main` to `def6d3c` on `terra-xyz`; follow-up
+  morph guard `38abdd9` was committed and pushed on top.
 - GitHub Actions **CI run `49688333182` completed success** for `def6d3c`
   (all jobs, including Frontend Type Check + Tests, API Build/Tests, On-chain
   Program Tests incl. BPF + Localnet Lifecycle E2E, and Secret Scan).

@@ -45,7 +45,7 @@ Physical world observation is a first-class layer, not an afterthought. Validato
 - **Database:** managed Supabase `qgtstweelyankeqftepx` migrated through **0070** (all 70 migrations applied).
 - **CI:** GitHub Actions run `49676568589` green across all jobs (On-chain Program Tests incl. Clippy/BPF suites, API Build Check, API Tests, Frontend Type Check + Tests, Secret Scan, Localnet Lifecycle E2E).
 - **Frontend data modes:** the header switch `Live data` / `Demo data` is explicit and persisted. Live mode shows API records only (no silent demo fallback); demo mode shows bundled/local records labelled as demo and performs no API writes. Map rendering uses Cesium request-on-demand (`maximumRenderTimeChange = Infinity`), progressive LOD/tier caps, throttled camera readouts, and Leaflet canvas rendering.
-- **Tests:** `terra-registry` lib **170**, `terra-identity` lib **7**, RFC-012 structural **21**, registry BPF integration **314**, identity BPF **30**, API **344** (with Postgres), geo **45 (+1 ignored)**, zk-membership **6**, crypto **37 lib + 6 ACVP (+1 ignored)**, frontend vitest **161/161**; bundle check PASS (entry 333.4 KB gz, Cesium 1002.4 KB gz lazy, total 1934.0 KB gz).
+- **Tests:** `terra-registry` lib **170**, `terra-identity` lib **7**, RFC-012 structural **21**, registry BPF integration **314**, identity BPF **30**, API **344** (with Postgres), geo **45 (+1 ignored)**, zk-membership **6**, crypto **37 lib + 6 ACVP (+1 ignored)**, frontend vitest **161/161**; bundle check PASS (entry 333.4 KB gz, Cesium 1002.4 KB gz lazy, total 1934.1 KB gz).
 - **Checked-in IDLs match source:** `terra_registry` **181 instructions / 84 accounts / 169 events / 278 errors**; `terra_identity` **20 / 5 / 18 / 43** — both `terra-core/idl/*.json` and `terra-web/src/idl/*.json` are synced.
 - **Remaining MVP gates:** Q-032 hosted provisioning (`osm_loaded:false`, `VRF_ORACLE_PUBKEY` unset, durable object store, always-on maintenance/indexer), browser-wallet E2E from the live site, exposed Helius key rotation (R-034), and founder-gated Q-003/Q-004/Q-005/Q-039. Protocol/RFC-016 live-cluster verification and external audit remain open as tracked in the Book.
 - All Rust workspace crates are on **edition 2024**.
@@ -308,7 +308,7 @@ pnpm dev
 | Crypto (ADR-030 candidate) | `cargo test -p terra-crypto` | 37 lib + 6 ACVP (+1 ignored) |
 | Migrations on real PostGIS 16 | CI service + local scratch instance | 70/70 apply |
 | Frontend types + tests | `pnpm exec tsc -b` + `pnpm lint` + `pnpm test` | clean / 154 pass |
-| Bundle budget | `pnpm build:check` | PASS (entry 333.4 KB gz, lazy Cesium 1002.4 KB gz, total 1934.0 KB gz) |
+| Bundle budget | `pnpm build:check` | PASS (entry 333.4 KB gz, lazy Cesium 1002.4 KB gz, total 1934.1 KB gz) |
 | Lints | `cargo fmt --check`, `cargo clippy -- -D warnings` | clean (Rust 1.100.1) |
 
 ### Devnet checklist

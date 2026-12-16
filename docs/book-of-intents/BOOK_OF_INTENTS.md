@@ -6,8 +6,8 @@ maintained continuously and must stay sufficient context for a competent AI
 agent or human to continue the project without the founder repeating
 instructions.
 
-**Audit basis:** repository state at Sprint 083 code commit `ef799e7` + docs
-commit `def6d3c` (dev/main), re-verified 2026-12-16 (API 344/344 with Postgres,
+**Audit basis:** repository state at Sprint 083 code commits `ef799e7` +
+`38abdd9` + docs commit `def6d3c` (dev/main), re-verified 2026-12-16 (API 344/344 with Postgres,
 geo-engine 45 passed +1 ignored, vitest 161/161, tsc/eslint clean, build +
 bundle PASS; CI run `49688333182` green and Pages run `49688333147` deployed for
 `def6d3c`; BPF count re-confirmed in source: 314 `#[tokio::test]` in
@@ -171,7 +171,7 @@ chapters (02, 06, 08, 15) are founder-review-gated research specifications.
 - **Backend API:** 38 route modules including mirror/account indexers, evidence intake/quarantine/verification, worker auth, stories replay/GeoJSON/schema, spatial/geo, ZK, settlement, PQ manifests, and derived compute. API baseline **344/344** with Postgres; privileged endpoints verify Ed25519/PQ signatures and fail closed.
 - **Crypto/privacy:** real ML-DSA/ML-KEM/SLH-DSA adapters + hybrid `X25519MLKEM768 → HKDF-SHA256 → AES-256-GCM-SIV` envelope (**37 lib + 6 ACVP**, +1 ignored); PQ manifests/institutional signatures/dual root checkpoints wired off-chain; `PrivacyState` mirrored and enforced on component reads with expiring audited local measures; route-by-route, not yet global middleware. Independent crypto audit and Q-037 custody remain open.
 - **Geo-engine:** sealed-road reachability (Dijkstra), canonical geometry digest `terra-geom-v2`, OSM road graph/parquet ingestion, server-side `/geo/route` code; **hosted `/health` currently reports `osm_loaded:false`** so OSM-backed routes are unavailable until Q-032 provisioning.
-- **Frontend:** React 19 + Vite with Cesium globe (Leaflet/Three fallbacks), explicit **Live data / Demo data** switch, progressive LOD/tier caps, Cesium request-on-demand render fix, story engine, `/lab`, `/demo`, `/mvp`, `/verify`, `/transactions`, `/portfolio`, `/worker`, `/pq`, `/parcels-map`, `/disputes`, `/escrow-flow`, `/zk-identity`, i18n (en/fr/ru/zh), hand-rolled CSS, bundle discipline gate; vitest **161/161**, bundle PASS (entry 333.4 KB gz, lazy Cesium 1002.4 KB gz, total 1934.0 KB gz).
+- **Frontend:** React 19 + Vite with Cesium globe (Leaflet/Three fallbacks), explicit **Live data / Demo data** switch, progressive LOD/tier caps, Cesium request-on-demand render fix, story engine, `/lab`, `/demo`, `/mvp`, `/verify`, `/transactions`, `/portfolio`, `/worker`, `/pq`, `/parcels-map`, `/disputes`, `/escrow-flow`, `/zk-identity`, i18n (en/fr/ru/zh), hand-rolled CSS, bundle discipline gate; vitest **161/161**, bundle PASS (entry 333.4 KB gz, lazy Cesium 1002.4 KB gz, total 1934.1 KB gz).
 
 **What is still missing / founder-gated:**
 - **Q-032 hosted provisioning:** OSM PBF loaded (`osm_loaded:true`), durable evidence object store with ≥2 independent replicas, `VRF_ORACLE_PUBKEY` (fail-closed without it), always-on maintenance/indexer/monitor, epoch-close scheduler, ≥2 funded authority keys with handoff.

@@ -134,7 +134,7 @@ remain explicitly labelled demo/simulation surfaces regardless of map data mode.
 - Demo mode derives its rows from `lib/demoData.ts`; live mode never substitutes
   demo buildings/roads/houses.
 - **Bundle budgets:** entry 333.4 KB gz (lazy Cesium 1002.4 KB gz, total
-  1934.0 KB gz) within `scripts/check-bundle.mjs` ceilings; Cesium is never in
+  1934.1 KB gz) within `scripts/check-bundle.mjs` ceilings; Cesium is never in
   the initial graph.
 
 ## IDL
