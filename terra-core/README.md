@@ -103,7 +103,7 @@ cargo test -p terra-registry --test rfc012_structure
 # Identity BPF integration tests (30 tests; requires SBF build)
 cargo test -p terra-identity --test integration
 
-# Registry BPF integration tests (315 tests, ~7 min; requires a fresh
+# Registry BPF integration tests (316 tests, ~7 min; requires a fresh
 # `anchor build --skip-lint` — setup() refuses stale target/deploy/*.so)
 cargo test -p terra-registry --test integration -- --test-threads=1
 
@@ -187,7 +187,7 @@ terra-core/
 │   │   │   ├── world_registry.rs # Country allocation & genesis
 │   │   │   └── verification/   # Claims, ClaimReview, sessions, challenges, …
 │   │   └── tests/
-│   │       ├── integration.rs  # 315 BPF integration tests
+│   │       ├── integration.rs  # 316 BPF integration tests
 │   │       └── rfc012_structure.rs # 21 structural tests
 │   └── terra_identity/         # Identity program
 │       ├── src/
@@ -257,11 +257,11 @@ Immutable audit entries for tracking system events.
 | terra-geo | 45 (+1 ignored) | Reachability + `terra-geom-v2` canonical digest |
 | terra-zk-membership | 6 | Membership circuit / frame tests |
 | terra-crypto | 37 lib + 6 ACVP (+1 ignored) | ML-DSA/ML-KEM/SLH-DSA adapters + hybrid envelope |
-| terra-web | 154 | Frontend vitest (see `terra-web/README.md`) |
+| terra-web | 188 | Frontend vitest (see `terra-web/README.md`) |
 
-Verified locally and in CI run `49676568589` (commit `773c977`; all jobs green including Localnet Lifecycle E2E). `cargo fmt --check` + `cargo clippy -D
+Verified locally and in CI run `49780691165` (`green` for commit `874965d`; all jobs incl. Localnet Lifecycle E2E). `cargo fmt --check` + `cargo clippy -D
 warnings` clean on Rust 1.100.1. Checked-in IDLs match source:
-`terra_registry` **182 instructions / 85 accounts / 170 events / 281 errors**,
+`terra_registry` **183 instructions / 85 accounts / 170 events / 281 errors**,
 `terra_identity` **20 / 5 / 18 / 43** (`terra-core/idl/*.json` and
 `terra-web/src/idl/*.json` synced). CI pins Solana 3.1.14 / SBPFv0 for the
 `solana-program-test` runtime; devnet deployment requires SBPFv3

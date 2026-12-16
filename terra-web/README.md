@@ -152,7 +152,7 @@ The header carries a persisted two-state switch (`terra.demo` store key
   and uses the same exact clamp for touch pinch, buttons and LOD jumps. Repeated
   max-zoom attempts always read `1.00 cm` (`0.01 m`).
 - **Bundle budgets:** entry 336.2 KB gz (initial 343.6 KB gz, lazy Cesium
-  1003.6 KB gz, total 1961.6 KB gz; total ceiling raised 1950 → 2000 KB for the
+  1003.6 KB gz, total 1962.4 KB gz; total ceiling raised 1950 → 2000 KB for the
   lazy claims board/public readback routes) within `scripts/check-bundle.mjs`;
   Cesium is never in the initial graph.
 
@@ -161,7 +161,7 @@ The header carries a persisted two-state switch (`terra.demo` store key
 `src/idl/terra_registry.json` and `src/idl/terra_identity.json` are synced from
 `terra-core/idl/`; TS type helpers are generated alongside them.
 
-**Synced (2026-12-16):** registry **182 instructions / 85 accounts / 170 events /
+**Synced (2026-12-16):** registry **183 instructions / 85 accounts / 170 events /
 281 errors**; identity **20 instructions / 5 accounts / 18 events / 43 errors**.
 After changing programs, regenerate from `terra-core` (`make idl` / `./build.sh`)
 and copy both JSON IDLs into `terra-web/src/idl/`.
@@ -198,11 +198,11 @@ the root README and `terra-core/Anchor.toml`.
 ## Current status
 
 - Build, lint, tsc, **188/188** vitest tests (20 files) and bundle budget are
-  green (local 2026-12-16 for Sprint 086 follow-up code commit `f451f17`;
-  entry 336.2 KB gz, initial 343.6 KB gz, lazy Cesium 1003.6 KB gz, total
-  1961.6 KB gz; total budget 2000; CI run `49752311427` green and Pages run
-  `49752311374` deployed for `f451f17`; live chunks verified with the
-  local-preview label and no `api-key=`).
+  green (local 2026-12-16 for Sprint 087 code commit `874965d`; entry 336.2 KB
+  gz, initial 343.6 KB gz, lazy Cesium 1003.6 KB gz, total 1962.4 KB gz; total
+  budget 2000; CI run `49780691165` `green` and Pages run `49780691076`
+  deployed for `874965d`; live chunks verified with Manifest/Artifact PDA UI
+  and no `api-key=`).
 - Shared Atlas map element, rail-opened 3D-only navigation HUD, deterministic
   1 cm max zoom, full Demo/Live isolation, `/claims` claims board and public
   `/parcel/:address` readback shipped in Sprint 085.
@@ -217,13 +217,15 @@ the root README and `terra-core/Anchor.toml`.
   cards tag providers; unconfigured local references are explicitly labelled
   `Local preview — not publicly resolvable`. Fresh-clone README E2E and a mock
   Kubo-compatible IPFS upload + gateway re-check path were verified on devnet.
-- Claims-board schema boundary: claim evidence uses the claim-bound `Evidence`
-  PDA (RFC-012 legacy single-evidence path); task-bound
-  `EvidenceManifest`/`EvidenceArtifact` are the separate verification-task
-  evidence schema and are not used for claim evidence. Public IPFS/Arweave
-  endpoints are still not configured in Pages, so uploads remain labelled
-  local preview unless env-configured; live-site Phantom extension flow remains
-  to be run manually.
+- Claim evidence writes the claim-bound `Evidence` PDA **and** claim-bound
+  `EvidenceManifest` (`["claim_evidence_manifest", claim, submitter, nonce]`)
+  + `EvidenceArtifact` (`["evidence_artifact", manifest, 0]`) PDAs with hash
+  and URL in one `add_claim_evidence` transaction; board/public evidence cards
+  show Manifest/Artifact explorer links and mark pre-existing evidence as
+  `Legacy Evidence PDA`. Task-bound manifests for VerificationTask flows are
+  separate. Public IPFS/Arweave endpoints are still not configured in Pages,
+  so uploads remain labelled local preview unless env-configured; live-site
+  Phantom extension flow remains to be run manually.
 - Existing limitations: browser-wallet E2E is still manual; hosted provisioning
   (`osm_loaded:false`, VRF oracle key, durable evidence storage, always-on
   maintenance) is Q-032; `ThreeAtlasFallback` lacks the full Cesium nav
