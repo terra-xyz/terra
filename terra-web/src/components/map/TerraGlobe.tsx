@@ -1551,6 +1551,11 @@ export default function TerraGlobe({
     const scene = viewer?.scene
     if (!viewer || !scene) return
     const target = viewMode === '2d' ? SceneMode.SCENE2D : SceneMode.SCENE3D
+    // Rapid 2D/3D toggling can enter this effect while Cesium is mid-morph,
+    // when the camera cartographic may still be transitional/non-finite.
+    // Complete the in-flight morph first, then start the requested transition
+    // from a stable camera state.
+    if (scene.mode === SceneMode.MORPHING) scene.completeMorph()
     if (scene.mode === target) return
 
     // Preserve the current camera across the morph. Cesium otherwise animates
@@ -1561,9 +1566,17 @@ export default function TerraGlobe({
     // position sits far above the map plane, so restoring `positionWC` in 3D
     // would jump to millions of metres; lon/lat/height works in both modes.
     const carto = Cartographic.clone(camera.positionCartographic)
+    const validCarto =
+      Number.isFinite(carto.longitude) &&
+      Number.isFinite(carto.latitude) &&
+      Number.isFinite(carto.height)
     const restore = () => {
       scene.morphComplete.removeEventListener(restore)
       if (viewer.isDestroyed()) return
+      if (!validCarto) {
+        scene.requestRender()
+        return
+      }
       const restoredHeight = Math.max(0.01, carto.height)
       const destination = Cartesian3.fromRadians(
         carto.longitude,
