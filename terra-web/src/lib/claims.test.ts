@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import {
+  claimEvidenceManifestPda,
   claimPda,
   claimReviewPda,
   claimStatusLabel,
+  evidenceArtifactPda,
   evidencePda,
   evidenceTypeForFile,
   explorerAddressUrl,
@@ -99,6 +101,12 @@ describe('claims board helpers', () => {
     expect(claimReviewPda(claim, other).toBase58()).not.toBe(claimReviewPda(claim, claim).toBase58())
     expect(evidencePda(claim, 0).toBase58()).toBe(evidencePda(claim, 0).toBase58())
     expect(evidencePda(claim, 1).toBase58()).not.toBe(evidencePda(claim, 0).toBase58())
+    const manifest = claimEvidenceManifestPda(claim, claim, 0)
+    expect(manifest.toBase58()).toBe(claimEvidenceManifestPda(claim, claim, 0).toBase58())
+    expect(claimEvidenceManifestPda(claim, claim, 1).toBase58()).not.toBe(manifest.toBase58())
+    expect(claimEvidenceManifestPda(claim, other, 0).toBase58()).not.toBe(manifest.toBase58())
+    expect(evidenceArtifactPda(manifest, 0).toBase58()).toBe(evidenceArtifactPda(manifest, 0).toBase58())
+    expect(evidenceArtifactPda(manifest, 1).toBase58()).not.toBe(evidenceArtifactPda(manifest, 0).toBase58())
     expect(explorerAddressUrl('11111111111111111111111111111111')).toContain('explorer.solana.com/address/')
     expect(explorerTxUrl('sig')).toBe('https://explorer.solana.com/tx/sig?cluster=devnet')
     expect(shortAddress('abcdefghijklmnopqrstuvwxyz', 4, 4)).toBe('abcd…wxyz')

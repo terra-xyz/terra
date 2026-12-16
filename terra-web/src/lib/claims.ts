@@ -2,9 +2,10 @@
 // read/write helpers over the deployed terra_registry program (devnet).
 //
 // The helpers here are intentionally explicit about what the current program
-// stores on-chain: Claim, Evidence, Observation and VerificationAttestation
-// accounts. Claim-level evidence is anchored in the program's `Evidence` PDA
-// (the task-bound EvidenceManifest/EvidenceArtifact PDAs are a separate flow).
+// stores on-chain: Claim, Evidence, Observation, VerificationAttestation,
+// ClaimReview, and claim-bound EvidenceManifest/EvidenceArtifact accounts.
+// New claim evidence uploads dual-write Evidence + EvidenceManifest +
+// EvidenceArtifact in one `add_claim_evidence` instruction.
 import { BorshCoder, BN } from '@coral-xyz/anchor'
 import {
   PublicKey,
@@ -58,6 +59,29 @@ export interface EvidenceAccount {
   storageReference: string
   createdAt: number
   observedAt: number
+}
+
+export interface EvidenceManifestAccount {
+  address: string
+  taskId: Uint8Array
+  submitter: string
+  nonce: number
+  observation: string
+  artifactCount: number
+  rootHash: Uint8Array
+  createdAt: number
+}
+
+export interface EvidenceArtifactAccount {
+  address: string
+  manifest: string
+  artifactIndex: number
+  kind: number
+  source: number
+  provenance: number
+  contentHash: Uint8Array
+  storageReference: string
+  createdAt: number
 }
 
 export interface ObservationAccount {
@@ -137,6 +161,8 @@ export interface EvidenceRecord {
   storageReference: string
   createdAt: number
   observedAt: number
+  manifestAddress: string | null
+  artifactAddress: string | null
   signatures: string[]
 }
 
@@ -275,6 +301,26 @@ export function claimPda(parcel: PublicKey, claimId: Uint8Array): PublicKey {
 
 export function evidencePda(claim: PublicKey, nonce: number): PublicKey {
   return pda(['evidence', claim.toBuffer(), Uint8Array.of(nonce & 0xff)])
+}
+
+export function claimEvidenceManifestPda(
+  claim: PublicKey,
+  submitter: PublicKey,
+  nonce: number,
+): PublicKey {
+  return pda([
+    'claim_evidence_manifest',
+    claim.toBuffer(),
+    submitter.toBuffer(),
+    Uint8Array.of(nonce & 0xff),
+  ])
+}
+
+export function evidenceArtifactPda(manifest: PublicKey, artifactIndex = 0): PublicKey {
+  const le = new Uint8Array(2)
+  le[0] = artifactIndex & 0xff
+  le[1] = (artifactIndex >> 8) & 0xff
+  return pda(['evidence_artifact', manifest.toBuffer(), le])
 }
 
 export function observationPda(claim: PublicKey, validator: PublicKey): PublicKey {
@@ -452,6 +498,35 @@ function decodeEvidence(raw: RawAccount): EvidenceAccount {
   }
 }
 
+function decodeEvidenceManifest(raw: RawAccount): EvidenceManifestAccount {
+  const a = coder.accounts.decode('EvidenceManifest', raw.account.data as never) as Record<string, unknown>
+  return {
+    address: raw.publicKey.toBase58(),
+    taskId: asBytes(a.task_id),
+    submitter: String((a.submitter as PublicKey).toBase58?.() ?? a.submitter),
+    nonce: Number(a.nonce),
+    observation: String((a.observation as PublicKey).toBase58?.() ?? a.observation),
+    artifactCount: Number(a.artifact_count),
+    rootHash: asBytes(a.root_hash),
+    createdAt: asBigInt(a.created_at),
+  }
+}
+
+function decodeEvidenceArtifact(raw: RawAccount): EvidenceArtifactAccount {
+  const a = coder.accounts.decode('EvidenceArtifact', raw.account.data as never) as Record<string, unknown>
+  return {
+    address: raw.publicKey.toBase58(),
+    manifest: String((a.manifest as PublicKey).toBase58?.() ?? a.manifest),
+    artifactIndex: Number(a.artifact_index),
+    kind: Number(a.kind),
+    source: Number(a.source),
+    provenance: Number(a.provenance),
+    contentHash: asBytes(a.content_hash),
+    storageReference: String(a.storage_reference ?? ''),
+    createdAt: asBigInt(a.created_at),
+  }
+}
+
 function decodeObservation(raw: RawAccount): ObservationAccount {
   const a = coder.accounts.decode('Observation', raw.account.data as never) as Record<string, unknown>
   const locationRaw = asBytes(a.location)
@@ -587,6 +662,67 @@ export async function fetchEvidenceForClaim(
   return decoded.filter((e) => e.claim === claim.toBase58()).sort((a, b) => a.nonce - b.nonce)
 }
 
+export async function fetchEvidenceManifestsForClaim(
+  conn: Connection,
+  claim: PublicKey,
+): Promise<EvidenceManifestAccount[]> {
+  const raws = await fetchAccountsByClaim(conn, claim)
+  const decoded = await decodeMany(raws, decodeEvidenceManifest)
+  const claimHex = bytesToHex(claim.toBuffer())
+  return decoded
+    .filter((m) => bytesToHex(m.taskId) === claimHex)
+    .sort((a, b) => a.nonce - b.nonce)
+}
+
+export async function fetchEvidenceArtifactsForManifests(
+  conn: Connection,
+  manifests: EvidenceManifestAccount[],
+): Promise<EvidenceArtifactAccount[]> {
+  const pks: PublicKey[] = []
+  for (const manifest of manifests) {
+    const manifestKey = new PublicKey(manifest.address)
+    for (let index = 0; index < manifest.artifactCount; index++) {
+      pks.push(evidenceArtifactPda(manifestKey, index))
+    }
+  }
+  if (pks.length === 0) return []
+  const infos = await conn.getMultipleAccountsInfo(pks)
+  const artifacts: EvidenceArtifactAccount[] = []
+  for (let i = 0; i < infos.length; i++) {
+    const info = infos[i]
+    if (!info || !info.owner.equals(PROGRAM_ID)) continue
+    try {
+      artifacts.push(
+        decodeEvidenceArtifact({
+          publicKey: pks[i],
+          account: { data: info.data as unknown as TransactionInstruction['data'] },
+        }),
+      )
+    } catch {
+      // skip unexpectedly shaped account
+    }
+  }
+  return artifacts
+}
+
+function matchEvidenceManifest(
+  evidence: EvidenceAccount,
+  manifests: EvidenceManifestAccount[],
+  artifacts: EvidenceArtifactAccount[],
+): { manifestAddress: string | null; artifactAddress: string | null } {
+  const manifest = manifests.find(
+    (m) => m.submitter === evidence.submittedBy && m.nonce === evidence.nonce,
+  )
+  if (!manifest) return { manifestAddress: null, artifactAddress: null }
+  const artifact = artifacts.find(
+    (a) => a.manifest === manifest.address && a.artifactIndex === 0,
+  )
+  return {
+    manifestAddress: manifest.address,
+    artifactAddress: artifact?.address ?? null,
+  }
+}
+
 export async function fetchObservationsForClaim(
   conn: Connection,
   claim: PublicKey,
@@ -674,11 +810,14 @@ export async function fetchEnrichedClaim(
   const claim = await fetchClaimAccount(conn, address)
   if (!claim) return null
   const claimKey = new PublicKey(address)
-  const [evidenceAccounts, attestationAccounts, reviewAccounts] = await Promise.all([
-    fetchEvidenceForClaim(conn, claimKey),
-    fetchAttestationsForClaim(conn, claimKey),
-    fetchClaimReviewsForClaim(conn, claimKey),
-  ])
+  const [evidenceAccounts, manifestAccounts, attestationAccounts, reviewAccounts] =
+    await Promise.all([
+      fetchEvidenceForClaim(conn, claimKey),
+      fetchEvidenceManifestsForClaim(conn, claimKey),
+      fetchAttestationsForClaim(conn, claimKey),
+      fetchClaimReviewsForClaim(conn, claimKey),
+    ])
+  const artifactAccounts = await fetchEvidenceArtifactsForManifests(conn, manifestAccounts)
   const [evidence, attestations, reviews] = await Promise.all([
     Promise.all(
       evidenceAccounts.map(async (e) => ({
@@ -689,6 +828,7 @@ export async function fetchEnrichedClaim(
         storageReference: e.storageReference,
         createdAt: e.createdAt,
         observedAt: e.observedAt,
+        ...matchEvidenceManifest(e, manifestAccounts, artifactAccounts),
         signatures: await fetchClaimTransactions(conn, e.address, 4),
       })),
     ),
@@ -720,27 +860,38 @@ export async function fetchClaimBundle(conn: Connection, address: string): Promi
   const claim = await fetchClaimAccount(conn, address)
   if (!claim) return null
   const claimKey = new PublicKey(address)
-  const [parcel, evidence, observations, attestations, reviews] = await Promise.all([
-    fetchParcelView(conn, claim.parcel),
-    fetchEvidenceForClaim(conn, claimKey),
-    fetchObservationsForClaim(conn, claimKey),
-    fetchAttestationsForClaim(conn, claimKey),
-    fetchClaimReviewsForClaim(conn, claimKey),
-  ])
+  const [parcel, evidence, manifestAccounts, observations, attestations, reviews] =
+    await Promise.all([
+      fetchParcelView(conn, claim.parcel),
+      fetchEvidenceForClaim(conn, claimKey),
+      fetchEvidenceManifestsForClaim(conn, claimKey),
+      fetchObservationsForClaim(conn, claimKey),
+      fetchAttestationsForClaim(conn, claimKey),
+      fetchClaimReviewsForClaim(conn, claimKey),
+    ])
+  const artifactAccounts = await fetchEvidenceArtifactsForManifests(conn, manifestAccounts)
+  const evidencePairs = evidence.map((e) => ({
+    evidence: e,
+    ...matchEvidenceManifest(e, manifestAccounts, artifactAccounts),
+  }))
   const signatureTargets = [
     address,
     ...evidence.map((e) => e.address),
+    ...evidencePairs.flatMap((e) =>
+      [e.manifestAddress, e.artifactAddress].filter((v): v is string => Boolean(v)),
+    ),
     ...attestations.map((a) => a.address),
     ...reviews.map((r) => r.address),
   ]
+  const uniqueSignatureTargets = [...new Set(signatureTargets)]
   const signatures = await Promise.all(
-    signatureTargets.map(async (target) => ({
+    uniqueSignatureTargets.map(async (target) => ({
       address: target,
       signatures: await fetchClaimTransactions(conn, target, 8),
     })),
   )
   const sigByAddress = new Map(signatures.map((row) => [row.address, row.signatures]))
-  const evidenceRecords: EvidenceRecord[] = evidence.map((e) => ({
+  const evidenceRecords: EvidenceRecord[] = evidencePairs.map(({ evidence: e, manifestAddress, artifactAddress }) => ({
     address: e.address,
     nonce: e.nonce,
     evidenceType: e.evidenceType,
@@ -748,6 +899,8 @@ export async function fetchClaimBundle(conn: Connection, address: string): Promi
     storageReference: e.storageReference,
     createdAt: e.createdAt,
     observedAt: e.observedAt,
+    manifestAddress,
+    artifactAddress,
     signatures: sigByAddress.get(e.address) ?? [],
   }))
   const attestationRecords: AttestationRecord[] = attestations.map((a) => ({
@@ -878,7 +1031,12 @@ export async function addEvidenceOnChain(
   conn: Connection,
   wallet: WalletSender,
   input: AddEvidenceInput,
-): Promise<{ evidenceAddress: string; txSignature: string }> {
+): Promise<{
+  evidenceAddress: string
+  manifestAddress: string
+  artifactAddress: string
+  txSignature: string
+}> {
   const claimPk = new PublicKey(input.claimAddress)
   const claim = await fetchClaimAccount(conn, input.claimAddress)
   if (!claim) throw new Error('Claim account not found on devnet.')
@@ -887,13 +1045,17 @@ export async function addEvidenceOnChain(
   }
   if (!isClaimOpen(claim.status)) throw new Error('This claim is finalized; evidence can no longer be attached.')
   if (input.storageReference.length === 0) throw new Error('Evidence storage reference is empty.')
-  if (input.storageReference.length > 128) throw new Error('Evidence storage reference must be 128 characters or fewer for the current program schema.')
+  if (input.storageReference.length > 256) throw new Error('Evidence storage reference must be 256 characters or fewer for the current program schema.')
   const evidencePk = evidencePda(claimPk, claim.evidenceCount)
+  const manifestPk = claimEvidenceManifestPda(claimPk, wallet.publicKey, claim.evidenceCount)
+  const artifactPk = evidenceArtifactPda(manifestPk, 0)
   const observedAt = Math.floor((input.observedAt ?? Date.now()) / 1000)
   const instruction = ix(
-    'add_evidence',
+    'add_claim_evidence',
     [
       { pubkey: evidencePk, isSigner: false, isWritable: true },
+      { pubkey: manifestPk, isSigner: false, isWritable: true },
+      { pubkey: artifactPk, isSigner: false, isWritable: true },
       { pubkey: claimPk, isSigner: false, isWritable: true },
       { pubkey: wallet.publicKey, isSigner: true, isWritable: true },
       { pubkey: SystemProgram.programId, isSigner: false, isWritable: false },
@@ -906,7 +1068,12 @@ export async function addEvidenceOnChain(
     },
   )
   const txSignature = await wallet.send(new Transaction().add(instruction))
-  return { evidenceAddress: evidencePk.toBase58(), txSignature }
+  return {
+    evidenceAddress: evidencePk.toBase58(),
+    manifestAddress: manifestPk.toBase58(),
+    artifactAddress: artifactPk.toBase58(),
+    txSignature,
+  }
 }
 
 export interface SubmitClaimReviewInput {

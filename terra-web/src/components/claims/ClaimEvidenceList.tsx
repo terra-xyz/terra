@@ -66,6 +66,33 @@ export default function ClaimEvidenceList({ evidence, emptyText }: Props) {
               >
                 {shortAddress(item.address)} <ExternalLink size={11} />
               </a>
+              {item.manifestAddress && (
+                <a
+                  className="claim-link"
+                  href={explorerAddressUrl(item.manifestAddress)}
+                  target="_blank"
+                  rel="noreferrer"
+                  title="EvidenceManifest PDA on Solana Explorer"
+                >
+                  Manifest {shortAddress(item.manifestAddress)} <ExternalLink size={11} />
+                </a>
+              )}
+              {item.artifactAddress && (
+                <a
+                  className="claim-link"
+                  href={explorerAddressUrl(item.artifactAddress)}
+                  target="_blank"
+                  rel="noreferrer"
+                  title="EvidenceArtifact PDA on Solana Explorer"
+                >
+                  Artifact {shortAddress(item.artifactAddress)} <ExternalLink size={11} />
+                </a>
+              )}
+              {!item.manifestAddress && (
+                <span className="claim-badge claim-badge-muted" title="Legacy claim-bound Evidence PDA without a claim EvidenceManifest PDAs">
+                  Legacy Evidence PDA
+                </span>
+              )}
             </div>
             <div className="claim-field">
               <span className="claim-field-label">SHA-256</span>

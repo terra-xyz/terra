@@ -153,6 +153,96 @@ export const terraRegistry = {
       "args": []
     },
     {
+      "name": "addClaimEvidence",
+      "docs": [
+        "Attach claim evidence and dual-write the claim-bound EvidenceManifest and EvidenceArtifact PDAs (hash + URL) atomically."
+      ],
+      "discriminator": [
+        143,
+        204,
+        55,
+        175,
+        218,
+        1,
+        13,
+        103
+      ],
+      "accounts": [
+        {
+          "name": "evidence",
+          "writable": true
+        },
+        {
+          "name": "manifest",
+          "writable": true
+        },
+        {
+          "name": "artifact",
+          "writable": true
+        },
+        {
+          "name": "claim",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  108,
+                  97,
+                  105,
+                  109
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "claim.parcel",
+                "account": "Claim"
+              },
+              {
+                "kind": "account",
+                "path": "claim.claim_id",
+                "account": "Claim"
+              }
+            ]
+          }
+        },
+        {
+          "name": "submitter",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "evidence_type",
+          "type": "u8"
+        },
+        {
+          "name": "content_hash",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        },
+        {
+          "name": "storage_reference",
+          "type": "string"
+        },
+        {
+          "name": "observed_at",
+          "type": "i64"
+        }
+      ]
+    },
+    {
       "name": "addEvidence",
       "discriminator": [
         205,

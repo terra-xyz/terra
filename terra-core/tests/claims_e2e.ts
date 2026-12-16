@@ -4,7 +4,8 @@
  * Generates three fresh keypairs (owner + two independent validators), funds
  * them from the configured payer, then on the target cluster:
  *   1. registers a parcel + creates a claim;
- *   2. hashes one evidence artifact in Node and anchors its Evidence PDA;
+ *   2. hashes one evidence artifact in Node and anchors its Evidence,
+ *      EvidenceManifest and EvidenceArtifact PDAs;
  *   3. proves the owner cannot review their own claim (program rejection);
  *   4. records one approval (claim stays PENDING) and a second approval from
  *      a distinct validator (claim becomes VERIFIED).
@@ -130,12 +131,12 @@ async function ensureFunded(connection: Connection, payer: Keypair, target: Keyp
   await sendAndConfirmTransaction(connection, tx, signers, { commitment: "confirmed" });
 }
 
-async function decodeAccount(connection: Connection, address: PublicKey) {
+async function decodeAccount(connection: Connection, address: PublicKey, name = "Claim") {
   const info = await connection.getAccountInfo(address);
   if (!info) return null;
   return (coder.accounts as unknown as {
     decode: (name: string, data: unknown) => Record<string, unknown>;
-  }).decode("Claim", info.data);
+  }).decode(name, info.data);
 }
 
 async function uploadEvidenceIfConfigured(
@@ -215,6 +216,17 @@ async function main() {
   );
   const claimPk = pda(["claim", parcelPk.toBuffer(), claimId]);
   const evidencePk = pda(["evidence", claimPk.toBuffer(), Uint8Array.of(0)]);
+  const manifestPk = pda([
+    "claim_evidence_manifest",
+    claimPk.toBuffer(),
+    owner.publicKey.toBuffer(),
+    Uint8Array.of(0),
+  ]);
+  const artifactPk = pda([
+    "evidence_artifact",
+    manifestPk.toBuffer(),
+    Uint8Array.of(0, 0),
+  ]);
   const reviewPk = (reviewer: PublicKey) =>
     pda(["claim_review", claimPk.toBuffer(), reviewer.toBuffer()]);
 
@@ -263,23 +275,26 @@ async function main() {
     { commitment: "confirmed" }
   );
 
-  // 2. Evidence (hash in Node; optional IPFS upload; anchor Evidence PDA)
+  // 2. Evidence (hash in Node; optional IPFS upload; dual-write Evidence +
+  // claim-bound EvidenceManifest + EvidenceArtifact PDAs)
   const evidenceBytes = new Uint8Array(
     Buffer.from(`terra claims e2e evidence ${Date.now()} ${randomBytes(12).toString("hex")}`)
   );
   const evidenceHashHex = createHash("sha256").update(evidenceBytes).digest("hex");
   const uploaded = await uploadEvidenceIfConfigured(evidenceBytes, "evidence.png");
   if (uploaded.notice) console.log(`Evidence notice: ${uploaded.notice}`);
-  if (uploaded.storageReference.length > 128) {
-    throw new Error("Evidence storage reference exceeds the program's 128-byte limit.");
+  if (uploaded.storageReference.length > 256) {
+    throw new Error("Evidence storage reference exceeds the program's 256-byte limit.");
   }
   const evidenceTx = await sendAndConfirmTransaction(
     CONNECTION,
     new Transaction().add(
       ix(
-        "add_evidence",
+        "add_claim_evidence",
         [
           { pubkey: evidencePk, isSigner: false, isWritable: true },
+          { pubkey: manifestPk, isSigner: false, isWritable: true },
+          { pubkey: artifactPk, isSigner: false, isWritable: true },
           { pubkey: claimPk, isSigner: false, isWritable: true },
           { pubkey: owner.publicKey, isSigner: true, isWritable: true },
           { pubkey: SystemProgram.programId, isSigner: false, isWritable: false },
@@ -295,6 +310,27 @@ async function main() {
     [owner],
     { commitment: "confirmed" }
   );
+
+  const manifest = await decodeAccount(CONNECTION, manifestPk, "EvidenceManifest");
+  const artifact = await decodeAccount(CONNECTION, artifactPk, "EvidenceArtifact");
+  if (!manifest || !artifact) {
+    throw new Error("EvidenceManifest/EvidenceArtifact PDAs were not created.");
+  }
+  if (
+    Number(manifest.artifact_count) !== 1 ||
+    Buffer.from(manifest.root_hash as Uint8Array).toString("hex") !== evidenceHashHex ||
+    Buffer.from(manifest.task_id as Uint8Array).toString("hex") !==
+      Buffer.from(claimPk.toBytes()).toString("hex")
+  ) {
+    throw new Error("EvidenceManifest PDA contents do not match claim/hash.");
+  }
+  if (
+    Number(artifact.artifact_index) !== 0 ||
+    Buffer.from(artifact.content_hash as Uint8Array).toString("hex") !== evidenceHashHex ||
+    String(artifact.storage_reference) !== uploaded.storageReference
+  ) {
+    throw new Error("EvidenceArtifact PDA contents do not match hash/URL.");
+  }
 
   // 3. Owner self-review must fail on-chain.
   const ownerReviewIx = ix(
@@ -380,6 +416,8 @@ async function main() {
   console.log("Parcel PDA:", parcelPk.toBase58(), explorerAddress(parcelPk.toBase58()));
   console.log("Claim PDA:", claimPk.toBase58(), explorerAddress(claimPk.toBase58()));
   console.log("Evidence PDA:", evidencePk.toBase58(), explorerAddress(evidencePk.toBase58()));
+  console.log("EvidenceManifest PDA:", manifestPk.toBase58(), explorerAddress(manifestPk.toBase58()));
+  console.log("EvidenceArtifact PDA:", artifactPk.toBase58(), explorerAddress(artifactPk.toBase58()));
   console.log("Evidence SHA-256:", evidenceHashHex);
   console.log("Evidence URL:", uploaded.url);
   console.log("Review A PDA:", reviewPk(validatorA.publicKey).toBase58());

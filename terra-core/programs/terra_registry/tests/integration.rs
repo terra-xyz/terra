@@ -7619,6 +7619,215 @@ async fn verification_full_e2e() {
 }
 
 #[tokio::test]
+async fn add_claim_evidence_dual_writes_manifest_and_artifact() {
+    let (mut ctx, payer) = setup().await;
+    create_registry_ok(&mut ctx, &payer).await;
+
+    let parcel_pk = register_parcel_ok(&mut ctx, &payer, Pubkey::new_unique()).await;
+    let claim_id: [u8; 32] = [46u8; 32];
+    let (claim_pk, _) = claim_pda(&parcel_pk, &claim_id);
+    let stmt_hash: [u8; 32] = [47u8; 32];
+
+    process(
+        &mut ctx,
+        &payer,
+        Instruction {
+            program_id: PROGRAM_ID,
+            accounts: vec![
+                AccountMeta::new(claim_pk, false),
+                AccountMeta::new_readonly(parcel_pk, false),
+                AccountMeta::new(payer.pubkey(), true),
+                AccountMeta::new_readonly(system_program_id(), false),
+            ],
+            data: {
+                let mut d = discriminator("global", "create_claim").to_vec();
+                d.extend_from_slice(&claim_id);
+                d.push(claim_type::PARCEL_EXISTS);
+                d.extend_from_slice(&stmt_hash);
+                d.push(0u8);
+                d.extend_from_slice(&[0u8; 2]);
+                d
+            },
+        },
+    )
+    .await
+    .expect("create_claim failed");
+
+    let manifest_pda = |claim: &Pubkey, submitter: &Pubkey, nonce: u8| -> Pubkey {
+        Pubkey::find_program_address(
+            &[
+                b"claim_evidence_manifest",
+                claim.as_ref(),
+                submitter.as_ref(),
+                &[nonce],
+            ],
+            &PROGRAM_ID,
+        )
+        .0
+    };
+    let artifact_pda = |manifest: &Pubkey| -> Pubkey {
+        Pubkey::find_program_address(
+            &[b"evidence_artifact", manifest.as_ref(), &0u16.to_le_bytes()],
+            &PROGRAM_ID,
+        )
+        .0
+    };
+    let claim_ix_data = |evidence_type_code: u8, hash: [u8; 32], url: &str| -> Vec<u8> {
+        let mut d = discriminator("global", "add_claim_evidence").to_vec();
+        d.push(evidence_type_code);
+        d.extend_from_slice(&hash);
+        d.extend_from_slice(&borsh_ser(&url.to_string()));
+        d.extend_from_slice(&1_700_000_000_i64.to_le_bytes());
+        d
+    };
+
+    // Wrong submitter cannot attach evidence (or initialize manifest/artifact).
+    let wrong = Keypair::new();
+    process(
+        &mut ctx,
+        &payer,
+        fund_ix(&payer.pubkey(), &wrong.pubkey(), 10_000_000),
+    )
+    .await
+    .unwrap();
+    let bad_ev = evidence_pda(&claim_pk, 0).0;
+    let bad_manifest = manifest_pda(&claim_pk, &wrong.pubkey(), 0);
+    let bad_artifact = artifact_pda(&bad_manifest);
+    let wrong_attempt = process(
+        &mut ctx,
+        &wrong,
+        Instruction {
+            program_id: PROGRAM_ID,
+            accounts: vec![
+                AccountMeta::new(bad_ev, false),
+                AccountMeta::new(bad_manifest, false),
+                AccountMeta::new(bad_artifact, false),
+                AccountMeta::new(claim_pk, false),
+                AccountMeta::new(wrong.pubkey(), true),
+                AccountMeta::new_readonly(system_program_id(), false),
+            ],
+            data: claim_ix_data(evidence_type::PHOTO, [48u8; 32], "ipfs://bad"),
+        },
+    )
+    .await;
+    assert_terra_error(
+        wrong_attempt,
+        TerraError::NotClaimSubmitter,
+        "wrong submitter claim evidence must fail",
+    );
+
+    // Owner dual-writes Evidence + claim-bound EvidenceManifest + EvidenceArtifact.
+    let content_hash: [u8; 32] = [49u8; 32];
+    let storage_reference = format!("https://evidence.example/{}.jpg", "a".repeat(180));
+    assert!(storage_reference.len() > 128 && storage_reference.len() <= 256);
+    let ev_pk = evidence_pda(&claim_pk, 0).0;
+    let manifest_pk = manifest_pda(&claim_pk, &payer.pubkey(), 0);
+    let artifact_pk = artifact_pda(&manifest_pk);
+    process(
+        &mut ctx,
+        &payer,
+        Instruction {
+            program_id: PROGRAM_ID,
+            accounts: vec![
+                AccountMeta::new(ev_pk, false),
+                AccountMeta::new(manifest_pk, false),
+                AccountMeta::new(artifact_pk, false),
+                AccountMeta::new(claim_pk, false),
+                AccountMeta::new(payer.pubkey(), true),
+                AccountMeta::new_readonly(system_program_id(), false),
+            ],
+            data: claim_ix_data(evidence_type::PHOTO, content_hash, &storage_reference),
+        },
+    )
+    .await
+    .expect("add_claim_evidence failed");
+
+    let claim: Claim = read_account(&ctx, claim_pk).await;
+    assert_eq!(claim.evidence_count, 1);
+
+    let evidence: Evidence = read_account(&ctx, ev_pk).await;
+    assert_eq!(evidence.claim, claim_pk);
+    assert_eq!(evidence.nonce, 0);
+    assert_eq!(evidence.submitted_by, payer.pubkey());
+    assert_eq!(evidence.evidence_type, evidence_type::PHOTO);
+    assert_eq!(evidence.content_hash, content_hash);
+    assert_eq!(evidence.storage_reference, storage_reference);
+
+    let manifest: terra_registry::evidence_manifest::EvidenceManifest =
+        read_account(&ctx, manifest_pk).await;
+    assert_eq!(manifest.task_id, claim_pk.to_bytes());
+    assert_eq!(manifest.submitter, payer.pubkey());
+    assert_eq!(manifest.nonce, 0);
+    assert_eq!(manifest.artifact_count, 1);
+    assert_eq!(manifest.root_hash, content_hash);
+
+    let artifact: terra_registry::evidence_manifest::EvidenceArtifact =
+        read_account(&ctx, artifact_pk).await;
+    assert_eq!(artifact.manifest, manifest_pk);
+    assert_eq!(artifact.artifact_index, 0);
+    assert_eq!(
+        artifact.kind,
+        terra_registry::evidence_manifest::artifact_kind::PHOTO
+    );
+    assert_eq!(
+        artifact.source,
+        terra_registry::observation_v2::observation_source::PHONE
+    );
+    assert_eq!(
+        artifact.provenance,
+        terra_registry::observation_v2::observation_provenance::SELF_REPORTED
+    );
+    assert_eq!(artifact.content_hash, content_hash);
+    assert_eq!(artifact.storage_reference, storage_reference);
+
+    // A second evidence item gets a distinct Evidence nonce and manifest PDA.
+    let content_hash_2: [u8; 32] = [50u8; 32];
+    let ev_pk_2 = evidence_pda(&claim_pk, 1).0;
+    let manifest_pk_2 = manifest_pda(&claim_pk, &payer.pubkey(), 1);
+    let artifact_pk_2 = artifact_pda(&manifest_pk_2);
+    assert_ne!(manifest_pk, manifest_pk_2);
+    assert_ne!(artifact_pk, artifact_pk_2);
+    process(
+        &mut ctx,
+        &payer,
+        Instruction {
+            program_id: PROGRAM_ID,
+            accounts: vec![
+                AccountMeta::new(ev_pk_2, false),
+                AccountMeta::new(manifest_pk_2, false),
+                AccountMeta::new(artifact_pk_2, false),
+                AccountMeta::new(claim_pk, false),
+                AccountMeta::new(payer.pubkey(), true),
+                AccountMeta::new_readonly(system_program_id(), false),
+            ],
+            data: claim_ix_data(
+                evidence_type::DOCUMENT,
+                content_hash_2,
+                "https://evidence.example/deed.pdf",
+            ),
+        },
+    )
+    .await
+    .expect("second add_claim_evidence failed");
+    let claim_2: Claim = read_account(&ctx, claim_pk).await;
+    assert_eq!(claim_2.evidence_count, 2);
+    let manifest_2: terra_registry::evidence_manifest::EvidenceManifest =
+        read_account(&ctx, manifest_pk_2).await;
+    assert_eq!(manifest_2.nonce, 1);
+    assert_eq!(manifest_2.root_hash, content_hash_2);
+    let artifact_2: terra_registry::evidence_manifest::EvidenceArtifact =
+        read_account(&ctx, artifact_pk_2).await;
+    assert_eq!(
+        artifact_2.kind,
+        terra_registry::evidence_manifest::artifact_kind::DOCUMENT
+    );
+    assert_eq!(
+        artifact_2.source,
+        terra_registry::observation_v2::observation_source::DOCUMENT
+    );
+}
+
+#[tokio::test]
 async fn claim_review_owner_guard_reason_reject_and_two_approval_quorum() {
     let (mut ctx, payer) = setup().await;
     create_registry_ok(&mut ctx, &payer).await;

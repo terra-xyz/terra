@@ -2181,6 +2181,24 @@ pub mod terra_registry {
         )
     }
 
+    /// Attach claim evidence and dual-write the claim-bound EvidenceManifest
+    /// and EvidenceArtifact PDAs (hash + storage URL) atomically.
+    pub fn add_claim_evidence(
+        ctx: Context<AddClaimEvidence>,
+        evidence_type: u8,
+        content_hash: [u8; 32],
+        storage_reference: String,
+        observed_at: i64,
+    ) -> Result<()> {
+        verification::evidence::add_claim_evidence(
+            ctx,
+            evidence_type,
+            content_hash,
+            storage_reference,
+            observed_at,
+        )
+    }
+
     pub fn submit_observation(
         ctx: Context<SubmitObservation>,
         location: [i64; 2],
@@ -4923,6 +4941,56 @@ pub struct AddEvidence<'info> {
         bump,
     )]
     pub evidence: Account<'info, verification::Evidence>,
+    #[account(
+        mut,
+        seeds = [b"claim", claim.parcel.as_ref(), claim.claim_id.as_ref()],
+        bump,
+    )]
+    pub claim: Account<'info, verification::Claim>,
+    #[account(mut)]
+    pub submitter: Signer<'info>,
+    pub system_program: Program<'info, System>,
+}
+
+#[derive(Accounts)]
+pub struct AddClaimEvidence<'info> {
+    #[account(
+        init,
+        payer = submitter,
+        space = 8 + verification::Evidence::INIT_SPACE,
+        seeds = [
+            b"evidence",
+            claim.key().as_ref(),
+            &[claim.evidence_count],
+        ],
+        bump,
+    )]
+    pub evidence: Account<'info, verification::Evidence>,
+    #[account(
+        init,
+        payer = submitter,
+        space = 8 + evidence_manifest::EvidenceManifest::INIT_SPACE,
+        seeds = [
+            b"claim_evidence_manifest",
+            claim.key().as_ref(),
+            submitter.key().as_ref(),
+            &[claim.evidence_count],
+        ],
+        bump,
+    )]
+    pub manifest: Account<'info, evidence_manifest::EvidenceManifest>,
+    #[account(
+        init,
+        payer = submitter,
+        space = 8 + evidence_manifest::EvidenceArtifact::INIT_SPACE,
+        seeds = [
+            b"evidence_artifact",
+            manifest.key().as_ref(),
+            &0u16.to_le_bytes(),
+        ],
+        bump,
+    )]
+    pub artifact: Account<'info, evidence_manifest::EvidenceArtifact>,
     #[account(
         mut,
         seeds = [b"claim", claim.parcel.as_ref(), claim.claim_id.as_ref()],

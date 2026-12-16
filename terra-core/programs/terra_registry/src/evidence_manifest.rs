@@ -99,6 +99,42 @@ pub fn is_valid_storage_reference(s: &str) -> bool {
     !s.is_empty() && s.len() <= MAX_STORAGE_REFERENCE_LEN
 }
 
+/// Map a legacy claim `evidence_type` code to an RFC-012 `EvidenceArtifact`
+/// kind so claim evidence can be dual-written into `EvidenceManifest` /
+/// `EvidenceArtifact` PDAs without changing the existing claim UI contract.
+pub fn artifact_kind_for_evidence_type(evidence_type: u8) -> u8 {
+    use crate::verification::evidence::evidence_type as et;
+    match evidence_type {
+        et::PHOTO => artifact_kind::PHOTO,
+        et::VIDEO => artifact_kind::VIDEO,
+        et::DOCUMENT | et::TRANSACTION_RECORD | et::PROPERTY_RECORD | et::SIGNATURE => {
+            artifact_kind::DOCUMENT
+        }
+        et::SURVEY | et::GPS_OBSERVATION | et::MAP | et::SATELLITE_OBSERVATION => {
+            artifact_kind::GEOMETRY
+        }
+        _ => artifact_kind::OTHER,
+    }
+}
+
+/// Map a legacy claim `evidence_type` code to an observation source for the
+/// generated claim-bound `EvidenceArtifact`.
+pub fn artifact_source_for_evidence_type(evidence_type: u8) -> u8 {
+    use crate::observation_v2::observation_source as src;
+    use crate::verification::evidence::evidence_type as et;
+    match evidence_type {
+        et::PHOTO => src::PHONE,
+        et::VIDEO => src::CAMERA,
+        et::DOCUMENT | et::TRANSACTION_RECORD | et::PROPERTY_RECORD | et::SIGNATURE => {
+            src::DOCUMENT
+        }
+        et::GPS_OBSERVATION => src::GNSS,
+        et::SATELLITE_OBSERVATION => src::SATELLITE,
+        et::MAP => src::API,
+        _ => src::HUMAN,
+    }
+}
+
 pub fn is_nonzero_hash(h: &[u8; 32]) -> bool {
     !h.iter().all(|b| *b == 0)
 }
@@ -288,6 +324,57 @@ mod tests {
         assert!(manifest_has_room(0));
         assert!(manifest_has_room(MAX_MANIFEST_ARTIFACTS - 1));
         assert!(!manifest_has_room(MAX_MANIFEST_ARTIFACTS));
+    }
+
+    #[test]
+    fn claim_evidence_type_mapping_to_artifact_kind_and_source() {
+        use crate::observation_v2::observation_source as src;
+        use crate::verification::evidence::evidence_type as et;
+        assert_eq!(
+            artifact_kind_for_evidence_type(et::PHOTO),
+            artifact_kind::PHOTO
+        );
+        assert_eq!(artifact_source_for_evidence_type(et::PHOTO), src::PHONE);
+        assert_eq!(
+            artifact_kind_for_evidence_type(et::VIDEO),
+            artifact_kind::VIDEO
+        );
+        assert_eq!(
+            artifact_kind_for_evidence_type(et::DOCUMENT),
+            artifact_kind::DOCUMENT
+        );
+        assert_eq!(
+            artifact_source_for_evidence_type(et::DOCUMENT),
+            src::DOCUMENT
+        );
+        assert_eq!(
+            artifact_kind_for_evidence_type(et::PROPERTY_RECORD),
+            artifact_kind::DOCUMENT
+        );
+        assert_eq!(
+            artifact_kind_for_evidence_type(et::GPS_OBSERVATION),
+            artifact_kind::GEOMETRY
+        );
+        assert_eq!(
+            artifact_source_for_evidence_type(et::GPS_OBSERVATION),
+            src::GNSS
+        );
+        assert_eq!(
+            artifact_kind_for_evidence_type(et::SATELLITE_OBSERVATION),
+            artifact_kind::GEOMETRY
+        );
+        assert_eq!(
+            artifact_source_for_evidence_type(et::SATELLITE_OBSERVATION),
+            src::SATELLITE
+        );
+        assert_eq!(
+            artifact_kind_for_evidence_type(et::WITNESS_STATEMENT),
+            artifact_kind::OTHER
+        );
+        assert_eq!(
+            artifact_source_for_evidence_type(et::WITNESS_STATEMENT),
+            src::HUMAN
+        );
     }
 
     #[test]

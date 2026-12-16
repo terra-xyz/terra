@@ -81,6 +81,8 @@ interface CreatedClaim {
 
 interface UploadResult extends UploadedEvidence {
   evidenceAddress: string
+  manifestAddress: string
+  artifactAddress: string
   txSignature: string
 }
 
@@ -734,6 +736,18 @@ export default function ClaimsBoardPage() {
                       </a>
                     </div>
                     <div>
+                      EvidenceManifest PDA <code>{uploaded.manifestAddress}</code>{' '}
+                      <a className="claim-link" href={explorerAddressUrl(uploaded.manifestAddress)} target="_blank" rel="noreferrer">
+                        Explorer <ExternalLink size={11} />
+                      </a>
+                    </div>
+                    <div>
+                      EvidenceArtifact PDA <code>{uploaded.artifactAddress}</code>{' '}
+                      <a className="claim-link" href={explorerAddressUrl(uploaded.artifactAddress)} target="_blank" rel="noreferrer">
+                        Explorer <ExternalLink size={11} />
+                      </a>
+                    </div>
+                    <div>
                       Transaction <code>{shortAddress(uploaded.txSignature, 10, 8)}</code>{' '}
                       <a className="claim-link" href={explorerTxUrl(uploaded.txSignature)} target="_blank" rel="noreferrer">
                         Explorer <ExternalLink size={11} />
@@ -746,7 +760,7 @@ export default function ClaimsBoardPage() {
                   <div className="claims-upload-box">
                     <div>
                       <strong><Upload size={14} /> Add evidence</strong>
-                      <p>Choose a photo or PDF. SHA-256 is computed in your browser, the blob is uploaded to the configured storage provider, then the hash + URL are written to the program.</p>
+                      <p>Choose a photo or PDF. SHA-256 is computed in your browser, the blob is uploaded to the configured storage provider, then the hash + URL are written to the claim's Evidence, EvidenceManifest and EvidenceArtifact PDAs on devnet.</p>
                     </div>
                     <label className={`btn btn-secondary px-3 py-1.5 upload-label ${uploading ? 'disabled' : ''}`}>
                       {uploading ? <Loader2 size={14} className="spin" /> : <Upload size={14} />}
@@ -973,7 +987,7 @@ export default function ClaimsBoardPage() {
       </div>
 
       <p className="claims-footnote">
-        <FileCheck2 size={12} /> Every transaction links to Solana Explorer. Program accounts: Claim, Evidence, Observation, VerificationAttestation, ClaimReview.
+        <FileCheck2 size={12} /> Every transaction links to Solana Explorer. Program accounts: Claim, Evidence, EvidenceManifest, EvidenceArtifact, Observation, VerificationAttestation, ClaimReview.
       </p>
     </main>
   )
