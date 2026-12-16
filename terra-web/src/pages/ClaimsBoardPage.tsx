@@ -216,6 +216,15 @@ export default function ClaimsBoardPage() {
     setDrawVertices((prev) => (prev.length >= 24 ? prev : [...prev, vertex]))
   }, [])
 
+  const selectClaim = useCallback((address: string) => {
+    setSelectedAddress(address)
+    setUploaded(null)
+    setUploadError(null)
+    setReviewResult(null)
+    setReviewError(null)
+    setReason('')
+  }, [])
+
   const submitClaim = async (event: FormEvent) => {
     event.preventDefault()
     if (!publicKey) return
@@ -239,7 +248,7 @@ export default function ClaimsBoardPage() {
       setLabel('')
       setDrawVertices([])
       setTab('mine')
-      setSelectedAddress(result.claimAddress)
+      selectClaim(result.claimAddress)
       await load()
     } catch (error) {
       setCreateError(errorText(error))
@@ -590,7 +599,7 @@ export default function ClaimsBoardPage() {
                 <span className="claims-count">{myClaims.length}</span>
               </div>
               {loading && myClaims.length === 0 ? (
-                <div className="claims-empty"><Loader2 size={16} className="spin" /> Loading…”</div>
+                <div className="claims-empty"><Loader2 size={16} className="spin" /> Loading…</div>
               ) : myClaims.length === 0 ? (
                 <div className="claims-empty">
                   <strong>No claims yet.</strong>
@@ -603,7 +612,7 @@ export default function ClaimsBoardPage() {
                       key={claim.address}
                       type="button"
                       className={`claims-row ${selectedAddress === claim.address ? 'active' : ''}`}
-                      onClick={() => setSelectedAddress(claim.address)}
+                      onClick={() => selectClaim(claim.address)}
                     >
                       <span className="claims-row-main">
                         <strong>{shortAddress(claim.address, 8, 6)}</strong>
@@ -624,7 +633,7 @@ export default function ClaimsBoardPage() {
                 <span className="claims-count">{queue.length}</span>
               </div>
               {loading && queue.length === 0 ? (
-                <div className="claims-empty"><Loader2 size={16} className="spin" /> Loading…”</div>
+                <div className="claims-empty"><Loader2 size={16} className="spin" /> Loading…</div>
               ) : queue.length === 0 ? (
                 <div className="claims-empty">
                   <strong>No open claims in the queue.</strong>
@@ -639,7 +648,7 @@ export default function ClaimsBoardPage() {
                         key={claim.address}
                         type="button"
                         className={`claims-row ${selectedAddress === claim.address ? 'active' : ''}`}
-                        onClick={() => setSelectedAddress(claim.address)}
+                        onClick={() => selectClaim(claim.address)}
                       >
                         <span className="claims-row-main">
                           <strong>{shortAddress(claim.address, 8, 6)}</strong>
@@ -964,7 +973,7 @@ export default function ClaimsBoardPage() {
       </div>
 
       <p className="claims-footnote">
-        <FileCheck2 size={12} /> Every transaction links to Solana Explorer. Program accounts: Claim, Evidence, Observation, VerificationAttestation.
+        <FileCheck2 size={12} /> Every transaction links to Solana Explorer. Program accounts: Claim, Evidence, Observation, VerificationAttestation, ClaimReview.
       </p>
     </main>
   )

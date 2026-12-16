@@ -37,6 +37,16 @@ export default function ClaimEvidenceList({ evidence, emptyText }: Props) {
         const url = resolveEvidenceUrl(item.storageReference)
         const check = checks[item.address]
         const Icon = item.evidenceType === 1 ? ImageIcon : FileText
+        const localPreview = item.storageReference.startsWith('local://')
+        const providerLabel = localPreview
+          ? 'Local preview — not publicly resolvable'
+          : item.storageReference.startsWith('ipfs://')
+            ? 'IPFS'
+            : item.storageReference.startsWith('ar://')
+              ? 'Arweave'
+              : item.storageReference.startsWith('https://') || item.storageReference.startsWith('http://')
+                ? 'Public URL'
+                : null
         return (
           <article key={item.address} className="claim-evidence-item">
             <div className="claim-evidence-head">
@@ -71,6 +81,9 @@ export default function ClaimEvidenceList({ evidence, emptyText }: Props) {
                   </a>
                 )}
               </span>
+              {providerLabel && (
+                <span className="claim-badge claim-badge-muted">{providerLabel}</span>
+              )}
             </div>
             <div className="claim-evidence-actions">
               <button

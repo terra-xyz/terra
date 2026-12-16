@@ -52,10 +52,6 @@ export async function sha256Hex(input: BufferSource | Uint8Array): Promise<strin
   return toHex(await sha256Bytes(input))
 }
 
-export function sha256HexSyncFallback(input: Uint8Array): string {
-  return toHex(input)
-}
-
 export function isPdfOrImage(file: Pick<File, 'type' | 'name'>): boolean {
   if (file.type === 'application/pdf') return true
   if (file.type.startsWith('image/')) return true
