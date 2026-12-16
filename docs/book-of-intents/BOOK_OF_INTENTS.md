@@ -6,8 +6,8 @@ maintained continuously and must stay sufficient context for a competent AI
 agent or human to continue the project without the founder repeating
 instructions.
 
-**Audit basis:** repository state at Sprint 085 code commit `5e6d3ab` (dev,
-unpushed at doc sync), re-verified 2026-12-16 (API 344/344 with Postgres,
+**Audit basis:** repository state at Sprint 085 code commit `5e6d3ab` + docs `bfc7b17` (dev/main,
+pushed to `terra-xyz`), re-verified 2026-12-16 (API 344/344 with Postgres,
 geo-engine 45 passed +1 ignored, frontend vitest 181/181 (19 files), tsc/eslint
 clean, build + bundle PASS entry 336.2 KB gz / initial 343.6 KB gz / lazy Cesium
 1003.6 KB gz / total 1961.7 KB gz (total ceiling 2000), `cargo check -p
