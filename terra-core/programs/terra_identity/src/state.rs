@@ -1,6 +1,6 @@
 use anchor_lang::prelude::*;
 
-use super::constants::MAX_VALIDATORS;
+use super::constants::{MAX_PERSONHOOD_ISSUER_NAME_LEN, MAX_VALIDATORS};
 
 // ---------------------------------------------------------------------------
 // Account types
@@ -109,4 +109,74 @@ pub struct InstitutionalSignature {
     pub signer_count: u8,
     /// Unix timestamp when the last signature was recorded.
     pub signed_at: i64,
+}
+
+/// Allowlist registry for personhood credential issuers (MVP).
+///
+/// PDA: `["personhood_registry"]`.
+/// The admin bootstraps pilot issuers (e.g. universities/notaries). The
+/// registry is intentionally separate from `Identity` so existing identity
+/// accounts need no migration.
+#[account]
+#[derive(InitSpace)]
+pub struct PersonhoodRegistry {
+    pub admin: Pubkey,
+    pub issuer_count: u16,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+/// Trusted personhood issuer authority (wallet allowed to attest).
+///
+/// PDA: `["personhood_issuer", issuer]`.
+#[account]
+#[derive(InitSpace)]
+pub struct PersonhoodIssuer {
+    /// Issuer signing wallet.
+    pub issuer: Pubkey,
+    /// Human-readable institution / issuer name.
+    #[max_len(MAX_PERSONHOOD_ISSUER_NAME_LEN)]
+    pub name: String,
+    /// ISO 3166-1 alpha-2 jurisdiction or `[0,0]` for global.
+    pub jurisdiction: [u8; 2],
+    /// 0 = active, 1 = suspended, 2 = revoked.
+    pub status: u8,
+    /// Number of identities this issuer has attested.
+    pub attestation_count: u32,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+/// One active (or revoked) personhood credential per identity.
+///
+/// PDA: `["personhood_attestation", identity]`.
+/// Stores only hashes and the pseudonymous nullifier — no PII or biometrics.
+#[account]
+#[derive(InitSpace)]
+pub struct PersonhoodAttestation {
+    pub identity: Pubkey,
+    pub issuer: Pubkey,
+    pub nullifier: [u8; 32],
+    pub credential_hash: [u8; 32],
+    pub issued_at: i64,
+    /// 0 = no expiry.
+    pub expires_at: i64,
+    /// 0 = active; non-zero = revoked unix timestamp.
+    pub revoked_at: i64,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+/// Global nullifier binding: one personhood credential per nullifier.
+///
+/// PDA: `["personhood_nullifier", nullifier]`.
+/// Remains bound to its identity after revocation to prevent re-registering
+/// the same person under a second identity with the same nullifier.
+#[account]
+#[derive(InitSpace)]
+pub struct PersonhoodNullifier {
+    pub nullifier: [u8; 32],
+    pub identity: Pubkey,
+    pub issuer: Pubkey,
+    pub created_at: i64,
 }

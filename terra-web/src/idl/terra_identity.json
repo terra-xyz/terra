@@ -4,7 +4,7 @@
     "name": "terra_identity_program",
     "version": "0.1.0",
     "spec": "0.1.0",
-    "description": "Terra Identity program — PEOPLE domain (identity, succession, guardianship)"
+    "description": "Terra Identity program \u2014 PEOPLE domain (identity, succession, guardianship)"
   },
   "instructions": [
     {
@@ -153,6 +153,193 @@
         }
       ],
       "args": []
+    },
+    {
+      "name": "attest_personhood",
+      "discriminator": [
+        56,
+        197,
+        168,
+        156,
+        217,
+        134,
+        153,
+        198
+      ],
+      "accounts": [
+        {
+          "name": "issuer_account",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  101,
+                  114,
+                  115,
+                  111,
+                  110,
+                  104,
+                  111,
+                  111,
+                  100,
+                  95,
+                  105,
+                  115,
+                  115,
+                  117,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "issuer"
+              }
+            ]
+          }
+        },
+        {
+          "name": "issuer",
+          "signer": true
+        },
+        {
+          "name": "identity",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  105,
+                  100,
+                  101,
+                  110,
+                  116,
+                  105,
+                  116,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "identity.identity_hash",
+                "account": "Identity"
+              }
+            ]
+          }
+        },
+        {
+          "name": "owner",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "attestation",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  101,
+                  114,
+                  115,
+                  111,
+                  110,
+                  104,
+                  111,
+                  111,
+                  100,
+                  95,
+                  97,
+                  116,
+                  116,
+                  101,
+                  115,
+                  116,
+                  97,
+                  116,
+                  105,
+                  111,
+                  110
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "identity"
+              }
+            ]
+          }
+        },
+        {
+          "name": "nullifier_account",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  101,
+                  114,
+                  115,
+                  111,
+                  110,
+                  104,
+                  111,
+                  111,
+                  100,
+                  95,
+                  110,
+                  117,
+                  108,
+                  108,
+                  105,
+                  102,
+                  105,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "arg",
+                "path": "nullifier"
+              }
+            ]
+          }
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "nullifier",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        },
+        {
+          "name": "credential_hash",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        },
+        {
+          "name": "expires_at",
+          "type": "i64"
+        }
+      ]
     },
     {
       "name": "bind_identity",
@@ -674,6 +861,63 @@
       "args": []
     },
     {
+      "name": "init_personhood_registry",
+      "discriminator": [
+        111,
+        217,
+        49,
+        83,
+        48,
+        231,
+        4,
+        178
+      ],
+      "accounts": [
+        {
+          "name": "registry",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  101,
+                  114,
+                  115,
+                  111,
+                  110,
+                  104,
+                  111,
+                  111,
+                  100,
+                  95,
+                  114,
+                  101,
+                  103,
+                  105,
+                  115,
+                  116,
+                  114,
+                  121
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "admin",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": []
+    },
+    {
       "name": "institutional_sign",
       "discriminator": [
         248,
@@ -861,6 +1105,115 @@
       ]
     },
     {
+      "name": "register_personhood_issuer",
+      "discriminator": [
+        250,
+        30,
+        253,
+        160,
+        72,
+        106,
+        32,
+        98
+      ],
+      "accounts": [
+        {
+          "name": "registry",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  101,
+                  114,
+                  115,
+                  111,
+                  110,
+                  104,
+                  111,
+                  111,
+                  100,
+                  95,
+                  114,
+                  101,
+                  103,
+                  105,
+                  115,
+                  116,
+                  114,
+                  121
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "issuer_account",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  101,
+                  114,
+                  115,
+                  111,
+                  110,
+                  104,
+                  111,
+                  111,
+                  100,
+                  95,
+                  105,
+                  115,
+                  115,
+                  117,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "arg",
+                "path": "issuer"
+              }
+            ]
+          }
+        },
+        {
+          "name": "admin",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "issuer",
+          "type": "pubkey"
+        },
+        {
+          "name": "name",
+          "type": "string"
+        },
+        {
+          "name": "jurisdiction",
+          "type": {
+            "array": [
+              "u8",
+              2
+            ]
+          }
+        }
+      ]
+    },
+    {
       "name": "remove_institutional_member",
       "discriminator": [
         238,
@@ -926,6 +1279,113 @@
         {
           "name": "member",
           "type": "pubkey"
+        }
+      ]
+    },
+    {
+      "name": "renew_personhood_attestation",
+      "discriminator": [
+        161,
+        76,
+        22,
+        8,
+        86,
+        215,
+        87,
+        233
+      ],
+      "accounts": [
+        {
+          "name": "issuer_account",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  101,
+                  114,
+                  115,
+                  111,
+                  110,
+                  104,
+                  111,
+                  111,
+                  100,
+                  95,
+                  105,
+                  115,
+                  115,
+                  117,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "issuer"
+              }
+            ]
+          }
+        },
+        {
+          "name": "issuer",
+          "signer": true
+        },
+        {
+          "name": "attestation",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  101,
+                  114,
+                  115,
+                  111,
+                  110,
+                  104,
+                  111,
+                  111,
+                  100,
+                  95,
+                  97,
+                  116,
+                  116,
+                  101,
+                  115,
+                  116,
+                  97,
+                  116,
+                  105,
+                  111,
+                  110
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "attestation.identity",
+                "account": "PersonhoodAttestation"
+              }
+            ]
+          }
+        }
+      ],
+      "args": [
+        {
+          "name": "credential_hash",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        },
+        {
+          "name": "expires_at",
+          "type": "i64"
         }
       ]
     },
@@ -1362,6 +1822,90 @@
       "args": []
     },
     {
+      "name": "revoke_personhood_attestation",
+      "discriminator": [
+        54,
+        246,
+        212,
+        210,
+        184,
+        41,
+        124,
+        165
+      ],
+      "accounts": [
+        {
+          "name": "identity",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  105,
+                  100,
+                  101,
+                  110,
+                  116,
+                  105,
+                  116,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "identity.identity_hash",
+                "account": "Identity"
+              }
+            ]
+          }
+        },
+        {
+          "name": "attestation",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  101,
+                  114,
+                  115,
+                  111,
+                  110,
+                  104,
+                  111,
+                  111,
+                  100,
+                  95,
+                  97,
+                  116,
+                  116,
+                  101,
+                  115,
+                  116,
+                  97,
+                  116,
+                  105,
+                  111,
+                  110
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "identity"
+              }
+            ]
+          }
+        },
+        {
+          "name": "authority",
+          "signer": true
+        }
+      ],
+      "args": []
+    },
+    {
       "name": "set_institutional_threshold",
       "docs": [
         "Authority-only: change how many distinct member signatures an",
@@ -1435,6 +1979,102 @@
       ]
     },
     {
+      "name": "set_personhood_issuer_status",
+      "discriminator": [
+        214,
+        23,
+        253,
+        114,
+        67,
+        238,
+        254,
+        78
+      ],
+      "accounts": [
+        {
+          "name": "registry",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  101,
+                  114,
+                  115,
+                  111,
+                  110,
+                  104,
+                  111,
+                  111,
+                  100,
+                  95,
+                  114,
+                  101,
+                  103,
+                  105,
+                  115,
+                  116,
+                  114,
+                  121
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "issuer_account",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  101,
+                  114,
+                  115,
+                  111,
+                  110,
+                  104,
+                  111,
+                  111,
+                  100,
+                  95,
+                  105,
+                  115,
+                  115,
+                  117,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "arg",
+                "path": "issuer"
+              }
+            ]
+          }
+        },
+        {
+          "name": "admin",
+          "writable": true,
+          "signer": true
+        }
+      ],
+      "args": [
+        {
+          "name": "issuer",
+          "type": "pubkey"
+        },
+        {
+          "name": "status",
+          "type": "u8"
+        }
+      ]
+    },
+    {
       "name": "suspend_institutional_identity",
       "discriminator": [
         122,
@@ -1493,6 +2133,64 @@
         }
       ],
       "args": []
+    },
+    {
+      "name": "transfer_personhood_admin",
+      "discriminator": [
+        146,
+        189,
+        139,
+        90,
+        55,
+        120,
+        43,
+        17
+      ],
+      "accounts": [
+        {
+          "name": "registry",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  101,
+                  114,
+                  115,
+                  111,
+                  110,
+                  104,
+                  111,
+                  111,
+                  100,
+                  95,
+                  114,
+                  101,
+                  103,
+                  105,
+                  115,
+                  116,
+                  114,
+                  121
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "admin",
+          "writable": true,
+          "signer": true
+        }
+      ],
+      "args": [
+        {
+          "name": "new_admin",
+          "type": "pubkey"
+        }
+      ]
     },
     {
       "name": "verify_institutional_signature",
@@ -1601,6 +2299,156 @@
           }
         }
       ]
+    },
+    {
+      "name": "verify_personhood",
+      "discriminator": [
+        164,
+        119,
+        199,
+        126,
+        141,
+        110,
+        235,
+        179
+      ],
+      "accounts": [
+        {
+          "name": "issuer_account",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  101,
+                  114,
+                  115,
+                  111,
+                  110,
+                  104,
+                  111,
+                  111,
+                  100,
+                  95,
+                  105,
+                  115,
+                  115,
+                  117,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "issuer_account.issuer",
+                "account": "PersonhoodIssuer"
+              }
+            ]
+          }
+        },
+        {
+          "name": "identity",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  105,
+                  100,
+                  101,
+                  110,
+                  116,
+                  105,
+                  116,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "identity.identity_hash",
+                "account": "Identity"
+              }
+            ]
+          }
+        },
+        {
+          "name": "attestation",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  101,
+                  114,
+                  115,
+                  111,
+                  110,
+                  104,
+                  111,
+                  111,
+                  100,
+                  95,
+                  97,
+                  116,
+                  116,
+                  101,
+                  115,
+                  116,
+                  97,
+                  116,
+                  105,
+                  111,
+                  110
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "identity"
+              }
+            ]
+          }
+        },
+        {
+          "name": "nullifier_account",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  101,
+                  114,
+                  115,
+                  111,
+                  110,
+                  104,
+                  111,
+                  111,
+                  100,
+                  95,
+                  110,
+                  117,
+                  108,
+                  108,
+                  105,
+                  102,
+                  105,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "attestation.nullifier",
+                "account": "PersonhoodAttestation"
+              }
+            ]
+          }
+        }
+      ],
+      "args": []
     }
   ],
   "accounts": [
@@ -1641,6 +2489,58 @@
         159,
         147,
         109
+      ]
+    },
+    {
+      "name": "PersonhoodAttestation",
+      "discriminator": [
+        133,
+        103,
+        115,
+        254,
+        161,
+        136,
+        144,
+        234
+      ]
+    },
+    {
+      "name": "PersonhoodIssuer",
+      "discriminator": [
+        47,
+        92,
+        9,
+        25,
+        45,
+        93,
+        41,
+        39
+      ]
+    },
+    {
+      "name": "PersonhoodNullifier",
+      "discriminator": [
+        14,
+        225,
+        191,
+        128,
+        104,
+        214,
+        45,
+        89
+      ]
+    },
+    {
+      "name": "PersonhoodRegistry",
+      "discriminator": [
+        198,
+        131,
+        43,
+        16,
+        152,
+        196,
+        142,
+        16
       ]
     },
     {
@@ -1812,6 +2712,97 @@
         246,
         222,
         77
+      ]
+    },
+    {
+      "name": "PersonhoodAdminTransferred",
+      "discriminator": [
+        29,
+        185,
+        96,
+        245,
+        16,
+        12,
+        223,
+        76
+      ]
+    },
+    {
+      "name": "PersonhoodAttestationRenewed",
+      "discriminator": [
+        85,
+        219,
+        255,
+        254,
+        133,
+        245,
+        218,
+        18
+      ]
+    },
+    {
+      "name": "PersonhoodAttestationRevoked",
+      "discriminator": [
+        251,
+        113,
+        116,
+        174,
+        19,
+        231,
+        48,
+        65
+      ]
+    },
+    {
+      "name": "PersonhoodAttested",
+      "discriminator": [
+        58,
+        7,
+        64,
+        92,
+        141,
+        226,
+        44,
+        180
+      ]
+    },
+    {
+      "name": "PersonhoodIssuerRegistered",
+      "discriminator": [
+        99,
+        91,
+        14,
+        102,
+        72,
+        163,
+        161,
+        243
+      ]
+    },
+    {
+      "name": "PersonhoodIssuerStatusChanged",
+      "discriminator": [
+        82,
+        175,
+        207,
+        196,
+        5,
+        175,
+        127,
+        209
+      ]
+    },
+    {
+      "name": "PersonhoodRegistryInitialized",
+      "discriminator": [
+        82,
+        100,
+        14,
+        229,
+        59,
+        128,
+        92,
+        20
       ]
     },
     {
@@ -2111,6 +3102,66 @@
     {
       "code": 6042,
       "name": "InvalidInstitutionalSignature"
+    },
+    {
+      "code": 6043,
+      "name": "EmptyPersonhoodIssuerName",
+      "msg": "Personhood issuer name is required"
+    },
+    {
+      "code": 6044,
+      "name": "InvalidPersonhoodIssuerStatus",
+      "msg": "Invalid personhood issuer status code"
+    },
+    {
+      "code": 6045,
+      "name": "PersonhoodIssuerNotActive",
+      "msg": "Personhood issuer is suspended or otherwise not active"
+    },
+    {
+      "code": 6046,
+      "name": "PersonhoodIssuerRevoked",
+      "msg": "Personhood issuer is revoked and cannot be reactivated or used"
+    },
+    {
+      "code": 6047,
+      "name": "EmptyPersonhoodNullifier",
+      "msg": "Personhood nullifier must be non-zero"
+    },
+    {
+      "code": 6048,
+      "name": "EmptyPersonhoodCredentialHash",
+      "msg": "Personhood credential hash must be non-zero"
+    },
+    {
+      "code": 6049,
+      "name": "PersonhoodNullifierAlreadyUsed",
+      "msg": "This nullifier is already bound to another identity"
+    },
+    {
+      "code": 6050,
+      "name": "PersonhoodNullifierMismatch",
+      "msg": "Re-attestation must reuse the identity's existing nullifier"
+    },
+    {
+      "code": 6051,
+      "name": "PersonhoodAlreadyAttested",
+      "msg": "This identity already has an active personhood attestation"
+    },
+    {
+      "code": 6052,
+      "name": "PersonhoodAttestationRevoked",
+      "msg": "Personhood attestation is revoked"
+    },
+    {
+      "code": 6053,
+      "name": "InvalidPersonhoodExpiry",
+      "msg": "Personhood attestation expiry must be zero or in the future"
+    },
+    {
+      "code": 6054,
+      "name": "PersonhoodAttestationExpired",
+      "msg": "Personhood attestation has expired"
     }
   ],
   "types": [
@@ -2320,7 +3371,7 @@
     {
       "name": "InstitutionalIdentity",
       "docs": [
-        "Institutional identity — represents a government agency, company, or",
+        "Institutional identity \u2014 represents a government agency, company, or",
         "other organisation that interacts with the protocol through an",
         "authorized member set rather than a single individual wallet.",
         "",
@@ -2351,7 +3402,7 @@
           {
             "name": "authority_wallet",
             "docs": [
-              "Primary authority wallet — can add/remove members and rotate status."
+              "Primary authority wallet \u2014 can add/remove members and rotate status."
             ],
             "type": "pubkey"
           },
@@ -2607,6 +3658,346 @@
           },
           {
             "name": "updated_by",
+            "type": "pubkey"
+          }
+        ]
+      }
+    },
+    {
+      "name": "PersonhoodAdminTransferred",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "registry",
+            "type": "pubkey"
+          },
+          {
+            "name": "previous_admin",
+            "type": "pubkey"
+          },
+          {
+            "name": "new_admin",
+            "type": "pubkey"
+          }
+        ]
+      }
+    },
+    {
+      "name": "PersonhoodAttestation",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "identity",
+            "type": "pubkey"
+          },
+          {
+            "name": "issuer",
+            "type": "pubkey"
+          },
+          {
+            "name": "nullifier",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "credential_hash",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "issued_at",
+            "type": "i64"
+          },
+          {
+            "name": "expires_at",
+            "type": "i64"
+          },
+          {
+            "name": "revoked_at",
+            "type": "i64"
+          },
+          {
+            "name": "created_at",
+            "type": "i64"
+          },
+          {
+            "name": "updated_at",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "PersonhoodAttestationRenewed",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "attestation",
+            "type": "pubkey"
+          },
+          {
+            "name": "identity",
+            "type": "pubkey"
+          },
+          {
+            "name": "issuer",
+            "type": "pubkey"
+          },
+          {
+            "name": "credential_hash",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "expires_at",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "PersonhoodAttestationRevoked",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "attestation",
+            "type": "pubkey"
+          },
+          {
+            "name": "identity",
+            "type": "pubkey"
+          },
+          {
+            "name": "revoked_by",
+            "type": "pubkey"
+          },
+          {
+            "name": "revoked_at",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "PersonhoodAttested",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "attestation",
+            "type": "pubkey"
+          },
+          {
+            "name": "nullifier_account",
+            "type": "pubkey"
+          },
+          {
+            "name": "identity",
+            "type": "pubkey"
+          },
+          {
+            "name": "issuer",
+            "type": "pubkey"
+          },
+          {
+            "name": "nullifier",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "credential_hash",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "expires_at",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "PersonhoodIssuer",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "issuer",
+            "type": "pubkey"
+          },
+          {
+            "name": "name",
+            "type": "string"
+          },
+          {
+            "name": "jurisdiction",
+            "type": {
+              "array": [
+                "u8",
+                2
+              ]
+            }
+          },
+          {
+            "name": "status",
+            "type": "u8"
+          },
+          {
+            "name": "attestation_count",
+            "type": "u32"
+          },
+          {
+            "name": "created_at",
+            "type": "i64"
+          },
+          {
+            "name": "updated_at",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "PersonhoodIssuerRegistered",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "issuer_account",
+            "type": "pubkey"
+          },
+          {
+            "name": "issuer",
+            "type": "pubkey"
+          },
+          {
+            "name": "name",
+            "type": "string"
+          },
+          {
+            "name": "jurisdiction",
+            "type": {
+              "array": [
+                "u8",
+                2
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "PersonhoodIssuerStatusChanged",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "issuer_account",
+            "type": "pubkey"
+          },
+          {
+            "name": "issuer",
+            "type": "pubkey"
+          },
+          {
+            "name": "status",
+            "type": "u8"
+          },
+          {
+            "name": "changed_by",
+            "type": "pubkey"
+          }
+        ]
+      }
+    },
+    {
+      "name": "PersonhoodNullifier",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "nullifier",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "identity",
+            "type": "pubkey"
+          },
+          {
+            "name": "issuer",
+            "type": "pubkey"
+          },
+          {
+            "name": "created_at",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "PersonhoodRegistry",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "admin",
+            "type": "pubkey"
+          },
+          {
+            "name": "issuer_count",
+            "type": "u16"
+          },
+          {
+            "name": "created_at",
+            "type": "i64"
+          },
+          {
+            "name": "updated_at",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "PersonhoodRegistryInitialized",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "registry",
+            "type": "pubkey"
+          },
+          {
+            "name": "admin",
             "type": "pubkey"
           }
         ]

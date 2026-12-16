@@ -151,3 +151,60 @@ pub struct PqRotationCancelled {
     pub identity: Pubkey,
     pub cancelled_by: Pubkey,
 }
+
+#[event]
+pub struct PersonhoodRegistryInitialized {
+    pub registry: Pubkey,
+    pub admin: Pubkey,
+}
+
+#[event]
+pub struct PersonhoodAdminTransferred {
+    pub registry: Pubkey,
+    pub previous_admin: Pubkey,
+    pub new_admin: Pubkey,
+}
+
+#[event]
+pub struct PersonhoodIssuerRegistered {
+    pub issuer_account: Pubkey,
+    pub issuer: Pubkey,
+    pub name: String,
+    pub jurisdiction: [u8; 2],
+}
+
+#[event]
+pub struct PersonhoodIssuerStatusChanged {
+    pub issuer_account: Pubkey,
+    pub issuer: Pubkey,
+    pub status: u8,
+    pub changed_by: Pubkey,
+}
+
+#[event]
+pub struct PersonhoodAttested {
+    pub attestation: Pubkey,
+    pub nullifier_account: Pubkey,
+    pub identity: Pubkey,
+    pub issuer: Pubkey,
+    pub nullifier: [u8; 32],
+    pub credential_hash: [u8; 32],
+    pub expires_at: i64,
+}
+
+#[event]
+pub struct PersonhoodAttestationRenewed {
+    pub attestation: Pubkey,
+    pub identity: Pubkey,
+    pub issuer: Pubkey,
+    pub credential_hash: [u8; 32],
+    pub expires_at: i64,
+}
+
+#[event]
+pub struct PersonhoodAttestationRevoked {
+    pub attestation: Pubkey,
+    pub identity: Pubkey,
+    pub revoked_by: Pubkey,
+    pub revoked_at: i64,
+}

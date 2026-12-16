@@ -1,4 +1,4 @@
-.PHONY: build test test-ts test-localnet-e2e claims-e2e test-fast lint ci prune deploy deploy-devnet deploy-mainnet clean idl zk-dev-setup zk-info test-zk
+.PHONY: build test test-ts test-localnet-e2e claims-e2e personhood-e2e test-fast lint ci prune deploy deploy-devnet deploy-mainnet clean idl zk-dev-setup zk-info test-zk
 
 # Build all programs
 build:
@@ -23,6 +23,10 @@ test-localnet-e2e:
 # P0 claims end-to-end smoke (3 fresh keypairs; funded payer required).
 claims-e2e:
 	./scripts/claims-e2e.sh
+
+# Personhood/nullifier credential E2E (issuer allowlist + global nullifier; funded admin required).
+personhood-e2e:
+	./scripts/personhood-e2e.sh
 
 # Run lint checks
 lint:

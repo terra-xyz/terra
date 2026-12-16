@@ -22,6 +22,11 @@ import { connection, useWallet } from '../lib/wallet'
 import { useAppStore, type OnChainParcelItem } from '../store/appStore'
 import { useTxStore } from '../lib/txStore'
 import { useLocale } from '../lib/locale'
+import {
+  bindIdentityOnChain,
+  fetchPersonhoodStatus,
+  type PersonhoodStatus,
+} from '../lib/personhood'
 
 type IdentityState = 'disconnected' | 'loading' | 'linked' | 'unlinked' | 'error'
 type AssetFilter = 'owned' | 'map'
@@ -44,7 +49,7 @@ function isNoIdentity(error: unknown) {
 export default function PortfolioPage() {
   const { t } = useLocale()
   const navigate = useNavigate()
-  const { publicKey, walletName, signMessage } = useWallet()
+  const { publicKey, walletName, signMessage, send } = useWallet()
   const address = publicKey?.toBase58() ?? null
   const parcels = useAppStore((state) => state.parcels)
   const offChainParcels = useAppStore((state) => state.offChainParcels)
@@ -63,6 +68,8 @@ export default function PortfolioPage() {
   const [identityState, setIdentityState] = useState<IdentityState>('disconnected')
   const [identityWallet, setIdentityWallet] = useState<string | null>(null)
   const [identityError, setIdentityError] = useState<string | null>(null)
+  const [personhood, setPersonhood] = useState<PersonhoodStatus | null>(null)
+  const [personhoodLoading, setPersonhoodLoading] = useState(false)
   const [credential, setCredential] = useState('')
   const [recovery, setRecovery] = useState('')
   const [binding, setBinding] = useState(false)
@@ -166,6 +173,29 @@ export default function PortfolioPage() {
   }, [identityAttempt, publicKey, t])
 
   useEffect(() => {
+    let current = true
+    if (visibleIdentityState !== 'linked' || !identity || demoMode) {
+      queueMicrotask(() => {
+        if (!current) return
+        setPersonhood(null)
+        setPersonhoodLoading(false)
+      })
+      return () => { current = false }
+    }
+    queueMicrotask(() => {
+      if (current) setPersonhoodLoading(true)
+    })
+    void fetchPersonhoodStatus(connection, identity.identity_hash)
+      .then((status) => {
+        if (current) setPersonhood(status)
+      })
+      .finally(() => {
+        if (current) setPersonhoodLoading(false)
+      })
+    return () => { current = false }
+  }, [demoMode, identity, visibleIdentityState])
+
+  useEffect(() => {
     void refreshOffChain()
   }, [refreshOffChain])
 
@@ -201,6 +231,12 @@ export default function PortfolioPage() {
       const identityHash = Array.from(new Uint8Array(digest), (byte) =>
         byte.toString(16).padStart(2, '0'),
       ).join('')
+      await bindIdentityOnChain(
+        connection,
+        { publicKey, send },
+        identityHash,
+        recoveryKey,
+      )
       const result = await api.bindIdentity(
         {
           identity_hash: identityHash,
@@ -294,6 +330,32 @@ export default function PortfolioPage() {
                 <div><dt>{t('linkedParcelsLabel')}</dt><dd>{identity.parcel_count}</dd></div>
                 <div><dt>{t('labelCreated')}</dt><dd>{new Date(identity.created_at).toLocaleDateString()}</dd></div>
               </dl>
+              <div className="identity-linked-badge">
+                <BadgeCheck size={14} />{' '}
+                {personhoodLoading
+                  ? 'Checking personhood attestation…'
+                  : personhood?.state === 'verified'
+                    ? `Personhood verified${personhood.issuerName ? ` by ${personhood.issuerName}` : ''}`
+                    : personhood?.state === 'none'
+                      ? 'No personhood attestation yet'
+                      : personhood?.state === 'revoked'
+                        ? 'Personhood attestation revoked'
+                        : personhood?.state === 'expired'
+                          ? 'Personhood attestation expired'
+                          : personhood?.state === 'issuer_suspended'
+                            ? 'Personhood issuer suspended'
+                            : personhood?.state === 'issuer_revoked'
+                              ? 'Personhood issuer revoked'
+                              : personhood?.state === 'error'
+                                ? 'Personhood status unavailable'
+                                : 'Personhood status unknown'}
+              </div>
+              {personhood?.state === 'verified' && (
+                <p className="identity-privacy-note">
+                  <Shield size={13} /> Pseudonymous nullifier {personhood.nullifierHex?.slice(0, 12)}… · issuer{' '}
+                  {personhood.issuerAddress ? shortAddress(personhood.issuerAddress) : '—'} · no PII on-chain
+                </p>
+              )}
               <p className="identity-privacy-note"><Shield size={13} /> {t('identityPrivacyNote')}</p>
             </div>
           ) : visibleIdentityState === 'error' ? (

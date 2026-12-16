@@ -172,6 +172,60 @@ pub mod terra_identity_program {
     ) -> Result<()> {
         instructions::pq_rotation::migrate_identity_pq(ctx, identity_hash)
     }
+
+    pub fn init_personhood_registry(ctx: Context<InitPersonhoodRegistry>) -> Result<()> {
+        instructions::personhood::init_personhood_registry(ctx)
+    }
+
+    pub fn transfer_personhood_admin(
+        ctx: Context<TransferPersonhoodAdmin>,
+        new_admin: Pubkey,
+    ) -> Result<()> {
+        instructions::personhood::transfer_personhood_admin(ctx, new_admin)
+    }
+
+    pub fn register_personhood_issuer(
+        ctx: Context<RegisterPersonhoodIssuer>,
+        issuer: Pubkey,
+        name: String,
+        jurisdiction: [u8; 2],
+    ) -> Result<()> {
+        instructions::personhood::register_personhood_issuer(ctx, issuer, name, jurisdiction)
+    }
+
+    pub fn set_personhood_issuer_status(
+        ctx: Context<SetPersonhoodIssuerStatus>,
+        issuer: Pubkey,
+        status: u8,
+    ) -> Result<()> {
+        let _ = issuer;
+        instructions::personhood::set_personhood_issuer_status(ctx, status)
+    }
+
+    pub fn attest_personhood(
+        ctx: Context<AttestPersonhood>,
+        nullifier: [u8; 32],
+        credential_hash: [u8; 32],
+        expires_at: i64,
+    ) -> Result<()> {
+        instructions::personhood::attest_personhood(ctx, nullifier, credential_hash, expires_at)
+    }
+
+    pub fn renew_personhood_attestation(
+        ctx: Context<RenewPersonhoodAttestation>,
+        credential_hash: [u8; 32],
+        expires_at: i64,
+    ) -> Result<()> {
+        instructions::personhood::renew_personhood_attestation(ctx, credential_hash, expires_at)
+    }
+
+    pub fn revoke_personhood_attestation(ctx: Context<RevokePersonhoodAttestation>) -> Result<()> {
+        instructions::personhood::revoke_personhood_attestation(ctx)
+    }
+
+    pub fn verify_personhood(ctx: Context<VerifyPersonhood>) -> Result<()> {
+        instructions::personhood::verify_personhood(ctx)
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -543,6 +597,155 @@ pub struct MigrateIdentityPq<'info> {
 }
 
 // ---------------------------------------------------------------------------
+// Personhood / nullifier credentials (MVP)
+// ---------------------------------------------------------------------------
+
+#[derive(Accounts)]
+pub struct InitPersonhoodRegistry<'info> {
+    #[account(
+        init,
+        payer = admin,
+        space = 8 + state::PersonhoodRegistry::INIT_SPACE,
+        seeds = [b"personhood_registry"],
+        bump
+    )]
+    pub registry: Account<'info, state::PersonhoodRegistry>,
+    #[account(mut)]
+    pub admin: Signer<'info>,
+    pub system_program: Program<'info, System>,
+}
+
+#[derive(Accounts)]
+pub struct TransferPersonhoodAdmin<'info> {
+    #[account(mut, seeds = [b"personhood_registry"], bump)]
+    pub registry: Account<'info, state::PersonhoodRegistry>,
+    #[account(mut)]
+    pub admin: Signer<'info>,
+}
+
+#[derive(Accounts)]
+#[instruction(issuer: Pubkey, name: String, jurisdiction: [u8; 2])]
+pub struct RegisterPersonhoodIssuer<'info> {
+    #[account(mut, seeds = [b"personhood_registry"], bump)]
+    pub registry: Account<'info, state::PersonhoodRegistry>,
+    #[account(
+        init,
+        payer = admin,
+        space = 8 + state::PersonhoodIssuer::INIT_SPACE,
+        seeds = [b"personhood_issuer", issuer.as_ref()],
+        bump
+    )]
+    pub issuer_account: Account<'info, state::PersonhoodIssuer>,
+    #[account(mut)]
+    pub admin: Signer<'info>,
+    pub system_program: Program<'info, System>,
+}
+
+#[derive(Accounts)]
+#[instruction(issuer: Pubkey, status: u8)]
+pub struct SetPersonhoodIssuerStatus<'info> {
+    #[account(mut, seeds = [b"personhood_registry"], bump)]
+    pub registry: Account<'info, state::PersonhoodRegistry>,
+    #[account(mut, seeds = [b"personhood_issuer", issuer.as_ref()], bump)]
+    pub issuer_account: Account<'info, state::PersonhoodIssuer>,
+    #[account(mut)]
+    pub admin: Signer<'info>,
+}
+
+#[derive(Accounts)]
+#[instruction(nullifier: [u8; 32], credential_hash: [u8; 32], expires_at: i64)]
+pub struct AttestPersonhood<'info> {
+    #[account(
+        mut,
+        seeds = [b"personhood_issuer", issuer.key().as_ref()],
+        bump
+    )]
+    pub issuer_account: Account<'info, state::PersonhoodIssuer>,
+    pub issuer: Signer<'info>,
+    #[account(
+        seeds = [b"identity", identity.identity_hash.as_ref()],
+        bump
+    )]
+    pub identity: Account<'info, state::Identity>,
+    #[account(mut, constraint = owner.key() == identity.owner @ IdentityError::NotOwner)]
+    pub owner: Signer<'info>,
+    #[account(
+        init_if_needed,
+        payer = owner,
+        space = 8 + state::PersonhoodAttestation::INIT_SPACE,
+        seeds = [b"personhood_attestation", identity.key().as_ref()],
+        bump
+    )]
+    pub attestation: Account<'info, state::PersonhoodAttestation>,
+    #[account(
+        init_if_needed,
+        payer = owner,
+        space = 8 + state::PersonhoodNullifier::INIT_SPACE,
+        seeds = [b"personhood_nullifier", nullifier.as_ref()],
+        bump
+    )]
+    pub nullifier_account: Account<'info, state::PersonhoodNullifier>,
+    pub system_program: Program<'info, System>,
+}
+
+#[derive(Accounts)]
+#[instruction(credential_hash: [u8; 32], expires_at: i64)]
+pub struct RenewPersonhoodAttestation<'info> {
+    #[account(
+        seeds = [b"personhood_issuer", issuer.key().as_ref()],
+        bump
+    )]
+    pub issuer_account: Account<'info, state::PersonhoodIssuer>,
+    pub issuer: Signer<'info>,
+    #[account(
+        mut,
+        seeds = [b"personhood_attestation", attestation.identity.as_ref()],
+        bump
+    )]
+    pub attestation: Account<'info, state::PersonhoodAttestation>,
+}
+
+#[derive(Accounts)]
+pub struct RevokePersonhoodAttestation<'info> {
+    #[account(
+        seeds = [b"identity", identity.identity_hash.as_ref()],
+        bump
+    )]
+    pub identity: Account<'info, state::Identity>,
+    #[account(
+        mut,
+        seeds = [b"personhood_attestation", identity.key().as_ref()],
+        bump
+    )]
+    pub attestation: Account<'info, state::PersonhoodAttestation>,
+    pub authority: Signer<'info>,
+}
+
+#[derive(Accounts)]
+pub struct VerifyPersonhood<'info> {
+    #[account(
+        seeds = [b"personhood_issuer", issuer_account.issuer.as_ref()],
+        bump
+    )]
+    pub issuer_account: Account<'info, state::PersonhoodIssuer>,
+    #[account(
+        seeds = [b"identity", identity.identity_hash.as_ref()],
+        bump
+    )]
+    pub identity: Account<'info, state::Identity>,
+    #[account(
+        seeds = [b"personhood_attestation", identity.key().as_ref()],
+        bump
+    )]
+    pub attestation: Account<'info, state::PersonhoodAttestation>,
+    #[account(
+        seeds = [b"personhood_nullifier", attestation.nullifier.as_ref()],
+        bump
+    )]
+    pub nullifier_account: Account<'info, state::PersonhoodNullifier>,
+}
+
+// ---------------------------------------------------------------------------
 // SDK metadata (directive §3 / §12): declares the Terra Identity SDK
 // identity, capabilities, schema versions, dependencies, security
 // assumptions, and upgrade behavior so the SDK is an explicit, versioned
@@ -568,6 +771,7 @@ pub mod sdk_meta {
             "guardianship: request/execute/revoke court-appointed guardianship",
             "institutional-signing: create/add/remove/sign/verify institutional identities",
             "pq-keyset: request_pq_rotation/cancel_pq_rotation/apply_pq_rotation (timelocked, ADR-030) + migrate_identity_pq",
+            "personhood: issuer allowlist + privacy-preserving nullifier attestation/renewal/revocation/verification",
         ]
     }
 
@@ -579,6 +783,10 @@ pub mod sdk_meta {
             ("Succession PDA schema", "1"),
             ("InstitutionalIdentity PDA schema", "1"),
             ("InstitutionalSignature PDA schema", "1"),
+            ("PersonhoodRegistry PDA schema", "1"),
+            ("PersonhoodIssuer PDA schema", "1"),
+            ("PersonhoodAttestation PDA schema", "1"),
+            ("PersonhoodNullifier PDA schema", "1"),
         ]
     }
 
@@ -594,6 +802,7 @@ pub mod sdk_meta {
             "Succession requires quorum of validators before claim can execute.",
             "Guardianship revocation requires court order scope and pending revocation.",
             "InstitutionalIdentity requires authority_wallet for member management; actions require threshold signatures.",
+            "Personhood attestations require an admin-allowlisted issuer and the identity owner; nullifiers are globally unique PDAs, while raw PII/biometrics stay off-chain.",
         ]
     }
 

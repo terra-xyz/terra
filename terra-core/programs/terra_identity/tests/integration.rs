@@ -1,6 +1,7 @@
 use anchor_lang::AccountDeserialize;
 use solana_program_test::{ProgramTest, ProgramTestContext, tokio};
 use solana_sdk::{
+    clock::Clock,
     hash::hash,
     instruction::{AccountMeta, Instruction},
     pubkey::Pubkey,
@@ -11,7 +12,10 @@ use terra_identity::{
     ID as PROGRAM_ID,
     constants::*,
     helpers::*,
-    state::{Identity, InstitutionalIdentity, InstitutionalSignature, Succession},
+    state::{
+        Identity, InstitutionalIdentity, InstitutionalSignature, PersonhoodAttestation,
+        PersonhoodIssuer, PersonhoodNullifier, PersonhoodRegistry, Succession,
+    },
 };
 
 // ---------------------------------------------------------------------------
@@ -31,6 +35,22 @@ fn succession_pda(identity: &Pubkey, successor: &Pubkey) -> (Pubkey, u8) {
         ],
         &PROGRAM_ID,
     )
+}
+
+fn personhood_registry_pda() -> (Pubkey, u8) {
+    Pubkey::find_program_address(&[b"personhood_registry"], &PROGRAM_ID)
+}
+
+fn personhood_issuer_pda(issuer: &Pubkey) -> (Pubkey, u8) {
+    Pubkey::find_program_address(&[b"personhood_issuer", issuer.as_ref()], &PROGRAM_ID)
+}
+
+fn personhood_attestation_pda(identity: &Pubkey) -> (Pubkey, u8) {
+    Pubkey::find_program_address(&[b"personhood_attestation", identity.as_ref()], &PROGRAM_ID)
+}
+
+fn personhood_nullifier_pda(nullifier: &[u8; 32]) -> (Pubkey, u8) {
+    Pubkey::find_program_address(&[b"personhood_nullifier", nullifier.as_ref()], &PROGRAM_ID)
 }
 
 fn discriminator(namespace: &str, name: &str) -> [u8; 8] {
@@ -2336,4 +2356,526 @@ async fn institutional_sign_rejects_non_member() {
     )
     .await;
     assert_custom_error(res, 6031, "non-member signature rejected");
+}
+
+// ===========================================================================
+// Integration tests — personhood / nullifier credentials (MVP)
+// ===========================================================================
+
+fn init_personhood_registry_ix(admin: &Pubkey) -> Instruction {
+    let (registry, _) = personhood_registry_pda();
+    Instruction {
+        program_id: PROGRAM_ID,
+        accounts: vec![
+            AccountMeta::new(registry, false),
+            AccountMeta::new(*admin, true),
+            AccountMeta::new_readonly(system_program_id(), false),
+        ],
+        data: discriminator("global", "init_personhood_registry").to_vec(),
+    }
+}
+
+fn register_personhood_issuer_ix(
+    issuer: &Pubkey,
+    name: &str,
+    jurisdiction: [u8; 2],
+    admin: &Pubkey,
+) -> Instruction {
+    let (registry, _) = personhood_registry_pda();
+    let (issuer_account, _) = personhood_issuer_pda(issuer);
+    let mut data = discriminator("global", "register_personhood_issuer").to_vec();
+    data.extend_from_slice(&issuer.to_bytes());
+    data.extend_from_slice(&borsh_ser(&name.to_string()));
+    data.extend_from_slice(&jurisdiction);
+    Instruction {
+        program_id: PROGRAM_ID,
+        accounts: vec![
+            AccountMeta::new(registry, false),
+            AccountMeta::new(issuer_account, false),
+            AccountMeta::new(*admin, true),
+            AccountMeta::new_readonly(system_program_id(), false),
+        ],
+        data,
+    }
+}
+
+fn set_personhood_issuer_status_ix(issuer: &Pubkey, status: u8, admin: &Pubkey) -> Instruction {
+    let (registry, _) = personhood_registry_pda();
+    let (issuer_account, _) = personhood_issuer_pda(issuer);
+    let mut data = discriminator("global", "set_personhood_issuer_status").to_vec();
+    data.extend_from_slice(&issuer.to_bytes());
+    data.push(status);
+    Instruction {
+        program_id: PROGRAM_ID,
+        accounts: vec![
+            AccountMeta::new(registry, false),
+            AccountMeta::new(issuer_account, false),
+            AccountMeta::new(*admin, true),
+        ],
+        data,
+    }
+}
+
+fn attest_personhood_ix(
+    identity: &Pubkey,
+    issuer: &Pubkey,
+    owner: &Pubkey,
+    nullifier: [u8; 32],
+    credential_hash: [u8; 32],
+    expires_at: i64,
+) -> Instruction {
+    let (issuer_account, _) = personhood_issuer_pda(issuer);
+    let (attestation, _) = personhood_attestation_pda(identity);
+    let (nullifier_account, _) = personhood_nullifier_pda(&nullifier);
+    let mut data = discriminator("global", "attest_personhood").to_vec();
+    data.extend_from_slice(&nullifier);
+    data.extend_from_slice(&credential_hash);
+    data.extend_from_slice(&expires_at.to_le_bytes());
+    Instruction {
+        program_id: PROGRAM_ID,
+        accounts: vec![
+            AccountMeta::new(issuer_account, false),
+            AccountMeta::new_readonly(*issuer, true),
+            AccountMeta::new_readonly(*identity, false),
+            AccountMeta::new(*owner, true),
+            AccountMeta::new(attestation, false),
+            AccountMeta::new(nullifier_account, false),
+            AccountMeta::new_readonly(system_program_id(), false),
+        ],
+        data,
+    }
+}
+
+fn renew_personhood_attestation_ix(
+    identity: &Pubkey,
+    issuer: &Pubkey,
+    credential_hash: [u8; 32],
+    expires_at: i64,
+) -> Instruction {
+    let (issuer_account, _) = personhood_issuer_pda(issuer);
+    let (attestation, _) = personhood_attestation_pda(identity);
+    let mut data = discriminator("global", "renew_personhood_attestation").to_vec();
+    data.extend_from_slice(&credential_hash);
+    data.extend_from_slice(&expires_at.to_le_bytes());
+    Instruction {
+        program_id: PROGRAM_ID,
+        accounts: vec![
+            AccountMeta::new_readonly(issuer_account, false),
+            AccountMeta::new_readonly(*issuer, true),
+            AccountMeta::new(attestation, false),
+        ],
+        data,
+    }
+}
+
+fn revoke_personhood_attestation_ix(identity: &Pubkey, authority: &Pubkey) -> Instruction {
+    let (attestation, _) = personhood_attestation_pda(identity);
+    Instruction {
+        program_id: PROGRAM_ID,
+        accounts: vec![
+            AccountMeta::new_readonly(*identity, false),
+            AccountMeta::new(attestation, false),
+            AccountMeta::new_readonly(*authority, true),
+        ],
+        data: discriminator("global", "revoke_personhood_attestation").to_vec(),
+    }
+}
+
+fn verify_personhood_ix(identity: &Pubkey, issuer: &Pubkey, nullifier: &[u8; 32]) -> Instruction {
+    let (issuer_account, _) = personhood_issuer_pda(issuer);
+    let (attestation, _) = personhood_attestation_pda(identity);
+    let (nullifier_account, _) = personhood_nullifier_pda(nullifier);
+    Instruction {
+        program_id: PROGRAM_ID,
+        accounts: vec![
+            AccountMeta::new_readonly(issuer_account, false),
+            AccountMeta::new_readonly(*identity, false),
+            AccountMeta::new_readonly(attestation, false),
+            AccountMeta::new_readonly(nullifier_account, false),
+        ],
+        data: discriminator("global", "verify_personhood").to_vec(),
+    }
+}
+
+#[tokio::test]
+async fn personhood_attestation_binds_global_nullifier_and_revocation() {
+    let (mut ctx, payer) = setup().await;
+
+    // Bind two identities owned by two separate wallets.
+    let id_hash_a = [210u8; 32];
+    let (identity_a, _) = identity_pda(&id_hash_a);
+    let recovery_a = Keypair::new();
+    process(
+        &mut ctx,
+        &payer,
+        bind_identity_ix(&id_hash_a, &recovery_a.pubkey(), &payer.pubkey()),
+    )
+    .await
+    .expect("bind identity A");
+
+    let owner_b = Keypair::new();
+    let id_hash_b = [211u8; 32];
+    let (identity_b, _) = identity_pda(&id_hash_b);
+    let recovery_b = Keypair::new();
+    process(
+        &mut ctx,
+        &payer,
+        fund_ix(&payer.pubkey(), &owner_b.pubkey(), 20_000_000),
+    )
+    .await
+    .unwrap();
+    process(
+        &mut ctx,
+        &owner_b,
+        bind_identity_ix(&id_hash_b, &recovery_b.pubkey(), &owner_b.pubkey()),
+    )
+    .await
+    .expect("bind identity B");
+
+    // Registry + active issuer allowlisting.
+    process(
+        &mut ctx,
+        &payer,
+        init_personhood_registry_ix(&payer.pubkey()),
+    )
+    .await
+    .expect("init personhood registry");
+    let issuer = Keypair::new();
+    process(
+        &mut ctx,
+        &payer,
+        register_personhood_issuer_ix(
+            &issuer.pubkey(),
+            "Pilot University",
+            *b"CM",
+            &payer.pubkey(),
+        ),
+    )
+    .await
+    .expect("register issuer");
+    let (registry_pk, _) = personhood_registry_pda();
+    let registry: PersonhoodRegistry = read_account(&ctx, registry_pk).await;
+    assert_eq!(registry.admin, payer.pubkey());
+    assert_eq!(registry.issuer_count, 1);
+    let (issuer_account_pk, _) = personhood_issuer_pda(&issuer.pubkey());
+    let issuer_account: PersonhoodIssuer = read_account(&ctx, issuer_account_pk).await;
+    assert_eq!(issuer_account.issuer, issuer.pubkey());
+    assert_eq!(issuer_account.status, personhood_issuer_status::ACTIVE);
+    assert_eq!(issuer_account.name, "Pilot University");
+
+    // Attest identity A with nullifier N.
+    let nullifier = [7u8; 32];
+    let credential_hash = [8u8; 32];
+    process_with(
+        &mut ctx,
+        &payer,
+        &[&issuer],
+        attest_personhood_ix(
+            &identity_a,
+            &issuer.pubkey(),
+            &payer.pubkey(),
+            nullifier,
+            credential_hash,
+            0,
+        ),
+    )
+    .await
+    .expect("attest personhood A");
+
+    let (attestation_pk, _) = personhood_attestation_pda(&identity_a);
+    let attestation: PersonhoodAttestation = read_account(&ctx, attestation_pk).await;
+    assert_eq!(attestation.identity, identity_a);
+    assert_eq!(attestation.issuer, issuer.pubkey());
+    assert_eq!(attestation.nullifier, nullifier);
+    assert_eq!(attestation.credential_hash, credential_hash);
+    assert_eq!(attestation.revoked_at, 0);
+    let (nullifier_pk, _) = personhood_nullifier_pda(&nullifier);
+    let nullifier_account: PersonhoodNullifier = read_account(&ctx, nullifier_pk).await;
+    assert_eq!(nullifier_account.identity, identity_a);
+    assert_eq!(nullifier_account.issuer, issuer.pubkey());
+
+    // Read-only verification succeeds.
+    process(
+        &mut ctx,
+        &payer,
+        verify_personhood_ix(&identity_a, &issuer.pubkey(), &nullifier),
+    )
+    .await
+    .expect("verify personhood A");
+
+    // Global nullifier uniqueness: identity B cannot reuse the same nullifier.
+    let duplicate = process_with(
+        &mut ctx,
+        &owner_b,
+        &[&issuer],
+        attest_personhood_ix(
+            &identity_b,
+            &issuer.pubkey(),
+            &owner_b.pubkey(),
+            nullifier,
+            [9u8; 32],
+            0,
+        ),
+    )
+    .await;
+    assert!(duplicate.is_err(), "duplicate nullifier must be rejected");
+    let (attestation_b, _) = personhood_attestation_pda(&identity_b);
+    assert!(
+        ctx.banks_client
+            .get_account(attestation_b)
+            .await
+            .unwrap()
+            .is_none(),
+        "failed duplicate attestation must roll back account creation"
+    );
+
+    // Active attestation cannot be overwritten with another nullifier.
+    let already = process_with(
+        &mut ctx,
+        &payer,
+        &[&issuer],
+        attest_personhood_ix(
+            &identity_a,
+            &issuer.pubkey(),
+            &payer.pubkey(),
+            [10u8; 32],
+            [11u8; 32],
+            0,
+        ),
+    )
+    .await;
+    assert!(
+        already.is_err(),
+        "active attestation must not be overwritten"
+    );
+
+    // Owner can revoke; verification then fails closed; nullifier stays bound.
+    process(
+        &mut ctx,
+        &payer,
+        revoke_personhood_attestation_ix(&identity_a, &payer.pubkey()),
+    )
+    .await
+    .expect("owner revoke attestation");
+    let revoked: PersonhoodAttestation = read_account(&ctx, attestation_pk).await;
+    assert_ne!(revoked.revoked_at, 0);
+    let verify_revoked = process(
+        &mut ctx,
+        &payer,
+        verify_personhood_ix(&identity_a, &issuer.pubkey(), &nullifier),
+    )
+    .await;
+    assert!(
+        verify_revoked.is_err(),
+        "revoked attestation must fail verify"
+    );
+
+    // Re-attestation of the same identity with the same nullifier works.
+    process_with(
+        &mut ctx,
+        &payer,
+        &[&issuer],
+        attest_personhood_ix(
+            &identity_a,
+            &issuer.pubkey(),
+            &payer.pubkey(),
+            nullifier,
+            [12u8; 32],
+            0,
+        ),
+    )
+    .await
+    .expect("re-attest personhood A");
+    let renewed: PersonhoodAttestation = read_account(&ctx, attestation_pk).await;
+    assert_eq!(renewed.revoked_at, 0);
+    assert_eq!(renewed.credential_hash, [12u8; 32]);
+    process(
+        &mut ctx,
+        &payer,
+        verify_personhood_ix(&identity_a, &issuer.pubkey(), &nullifier),
+    )
+    .await
+    .expect("verify re-attested personhood");
+
+    // Suspended/revoked issuers cannot mint new attestations; revoked is terminal.
+    process(
+        &mut ctx,
+        &payer,
+        set_personhood_issuer_status_ix(&issuer.pubkey(), 1, &payer.pubkey()),
+    )
+    .await
+    .expect("suspend issuer");
+    let suspended = process_with(
+        &mut ctx,
+        &owner_b,
+        &[&issuer],
+        attest_personhood_ix(
+            &identity_b,
+            &issuer.pubkey(),
+            &owner_b.pubkey(),
+            [13u8; 32],
+            [14u8; 32],
+            0,
+        ),
+    )
+    .await;
+    assert!(suspended.is_err(), "suspended issuer must be rejected");
+    process(
+        &mut ctx,
+        &payer,
+        set_personhood_issuer_status_ix(&issuer.pubkey(), 2, &payer.pubkey()),
+    )
+    .await
+    .expect("revoke issuer");
+    let reactivate = process(
+        &mut ctx,
+        &payer,
+        set_personhood_issuer_status_ix(&issuer.pubkey(), 0, &payer.pubkey()),
+    )
+    .await;
+    assert!(reactivate.is_err(), "revoked issuer must not reactivate");
+}
+
+#[tokio::test]
+async fn personhood_renewal_admin_guards_and_expiry() {
+    let (mut ctx, payer) = setup().await;
+    let id_hash = [212u8; 32];
+    let (identity, _) = identity_pda(&id_hash);
+    let recovery = Keypair::new();
+    process(
+        &mut ctx,
+        &payer,
+        bind_identity_ix(&id_hash, &recovery.pubkey(), &payer.pubkey()),
+    )
+    .await
+    .expect("bind identity");
+
+    let outsider = Keypair::new();
+    process(
+        &mut ctx,
+        &payer,
+        fund_ix(&payer.pubkey(), &outsider.pubkey(), 10_000_000),
+    )
+    .await
+    .unwrap();
+    // Non-admin cannot register an issuer.
+    let denied = process_with(
+        &mut ctx,
+        &payer,
+        &[&outsider],
+        register_personhood_issuer_ix(&outsider.pubkey(), "Rogue", *b"XX", &outsider.pubkey()),
+    )
+    .await;
+    assert!(denied.is_err(), "non-admin issuer registration must fail");
+
+    process(
+        &mut ctx,
+        &payer,
+        init_personhood_registry_ix(&payer.pubkey()),
+    )
+    .await
+    .expect("init registry");
+    // Duplicate registry init fails.
+    let dup_registry = process(
+        &mut ctx,
+        &payer,
+        init_personhood_registry_ix(&payer.pubkey()),
+    )
+    .await;
+    assert!(dup_registry.is_err(), "registry init must be one-time");
+
+    let issuer = Keypair::new();
+    process(
+        &mut ctx,
+        &payer,
+        register_personhood_issuer_ix(&issuer.pubkey(), "Pilot Notary", *b"CM", &payer.pubkey()),
+    )
+    .await
+    .expect("register issuer");
+
+    let nullifier = [21u8; 32];
+    // Past expiry is rejected.
+    let bad_expiry = process_with(
+        &mut ctx,
+        &payer,
+        &[&issuer],
+        attest_personhood_ix(
+            &identity,
+            &issuer.pubkey(),
+            &payer.pubkey(),
+            nullifier,
+            [22u8; 32],
+            1,
+        ),
+    )
+    .await;
+    assert!(bad_expiry.is_err(), "past expiry must be rejected");
+
+    let now = ctx
+        .banks_client
+        .get_sysvar::<Clock>()
+        .await
+        .unwrap()
+        .unix_timestamp;
+    let expires_at = now + 3600;
+    process_with(
+        &mut ctx,
+        &payer,
+        &[&issuer],
+        attest_personhood_ix(
+            &identity,
+            &issuer.pubkey(),
+            &payer.pubkey(),
+            nullifier,
+            [22u8; 32],
+            expires_at,
+        ),
+    )
+    .await
+    .expect("attest with expiry");
+    process_with(
+        &mut ctx,
+        &payer,
+        &[&issuer],
+        renew_personhood_attestation_ix(&identity, &issuer.pubkey(), [23u8; 32], 0),
+    )
+    .await
+    .expect("renew attestation");
+    let (attestation_pk, _) = personhood_attestation_pda(&identity);
+    let attestation: PersonhoodAttestation = read_account(&ctx, attestation_pk).await;
+    assert_eq!(attestation.credential_hash, [23u8; 32]);
+    assert_eq!(attestation.expires_at, 0);
+
+    // A different issuer cannot renew another issuer's attestation.
+    let other_issuer = Keypair::new();
+    process(
+        &mut ctx,
+        &payer,
+        register_personhood_issuer_ix(
+            &other_issuer.pubkey(),
+            "Other Issuer",
+            *b"CM",
+            &payer.pubkey(),
+        ),
+    )
+    .await
+    .expect("register other issuer");
+    let wrong_renew = process_with(
+        &mut ctx,
+        &payer,
+        &[&other_issuer],
+        renew_personhood_attestation_ix(&identity, &other_issuer.pubkey(), [24u8; 32], 0),
+    )
+    .await;
+    assert!(wrong_renew.is_err(), "wrong issuer renewal must fail");
+
+    // Outsider cannot revoke the attestation.
+    let wrong_revoke = process_with(
+        &mut ctx,
+        &payer,
+        &[&outsider],
+        revoke_personhood_attestation_ix(&identity, &outsider.pubkey()),
+    )
+    .await;
+    assert!(wrong_revoke.is_err(), "unauthorized revocation must fail");
 }

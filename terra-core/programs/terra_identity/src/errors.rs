@@ -95,4 +95,28 @@ pub enum IdentityError {
     /// The institutional signature record does not match the requested
     /// identity or action hash.
     InvalidInstitutionalSignature,
+    /// Personhood issuer name is required.
+    EmptyPersonhoodIssuerName,
+    /// Invalid personhood issuer status code.
+    InvalidPersonhoodIssuerStatus,
+    /// Personhood issuer is suspended or otherwise not active.
+    PersonhoodIssuerNotActive,
+    /// Personhood issuer is revoked and cannot be reactivated or used.
+    PersonhoodIssuerRevoked,
+    /// Personhood nullifier must be non-zero.
+    EmptyPersonhoodNullifier,
+    /// Personhood credential hash must be non-zero.
+    EmptyPersonhoodCredentialHash,
+    /// This nullifier is already bound to another identity.
+    PersonhoodNullifierAlreadyUsed,
+    /// Re-attestation must reuse the identity's existing nullifier.
+    PersonhoodNullifierMismatch,
+    /// This identity already has an active personhood attestation.
+    PersonhoodAlreadyAttested,
+    /// Personhood attestation is revoked.
+    PersonhoodAttestationRevoked,
+    /// Personhood attestation expiry must be zero or in the future.
+    InvalidPersonhoodExpiry,
+    /// Personhood attestation has expired.
+    PersonhoodAttestationExpired,
 }

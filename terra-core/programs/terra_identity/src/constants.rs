@@ -41,3 +41,18 @@ pub const MAX_SCOPE_NOTES_LEN: usize = 128;
 /// Protects against a compromised classical owner key silently swapping the
 /// committed PQ keyset root: monitors have 72 h to cancel via recovery.
 pub const PQ_ROTATION_DELAY_SECS: i64 = 72 * 3600;
+
+// ---------------------------------------------------------------------------
+// Personhood / nullifier credentials (MVP)
+// ---------------------------------------------------------------------------
+
+/// Maximum issuer display name length (UTF-8 bytes).
+pub const MAX_PERSONHOOD_ISSUER_NAME_LEN: usize = 64;
+
+/// Issuer allowlist status values.
+pub mod personhood_issuer_status {
+    pub const ACTIVE: u8 = 0;
+    pub const SUSPENDED: u8 = 1;
+    pub const REVOKED: u8 = 2;
+    pub const MAX: u8 = REVOKED;
+}
