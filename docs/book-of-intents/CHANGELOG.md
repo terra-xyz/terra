@@ -2,6 +2,12 @@
 
 Format: date · version · what changed · evidence/why. Append-only.
 
+## 2026-12-16 — Sprint 086 CI and Pages verification
+
+- **CI green:** GitHub Actions run `49748669371` completed **success** for `62b7080` across all jobs: On-chain Program Tests incl. Clippy + full registry BPF **315/315** (including `claim_review_owner_guard_reason_reject_and_two_approval_quorum`) + identity BPF, API Build Check, API Tests **345/345** with Postgres (including generated `accepts_claim_review` decoder test), Frontend Type Check + Tests (vitest **181/181**), Secret Scan, Localnet Lifecycle E2E.
+- **Pages deployed:** GitHub Pages run `49748669399` completed **success** for `62b7080`; live `https://terra-xyz.github.io/terra/` verified serving entry `/terra/assets/index-C0FK5U0M.js` and `ClaimsBoardPage-DUA0ls9_.js` containing `ClaimReview`/claims strings with no `api-key=` in the bundle.
+- The local-only pending notes in the Sprint 086 entry below are superseded by these CI/Pages results.
+
 ## 2026-12-16 — Sprint 086: on-chain ClaimReview, devnet owner-guard upgrade and one-command P0 claims E2E
 
 - **Program schema:** new `ClaimReview` account (`["claim_review", claim, reviewer]`) and `submit_claim_review(decision, reason)` instruction. Owner self-review rejects on-chain (`NotAuthorized`); one review per wallet via PDA uniqueness; decision 0 approve / 1 reject with 128-byte reason; approvals increment `claim.attestation_count` and atomically set `VERIFIED` + increment `version` at `required_attestations`; rejections are stored with their reason and never count toward quorum. New errors `InvalidReviewDecision`, `EmptyReviewReason` (6279), `ReviewReasonTooLong` (6280) and event `ClaimReviewSubmitted`. Owner guards added in `submit_observation`/`submit_attestation` earlier in the same working cycle are now live on devnet.

@@ -10,12 +10,13 @@ instructions.
 pushed to `terra-xyz`), re-verified 2026-12-16 (frontend vitest 181/181 (19
 files), tsc/eslint clean, build + bundle PASS entry 336.2 KB gz / initial 343.6
 KB gz / lazy Cesium 1003.6 KB gz / total 1961.5 KB gz (total ceiling 2000);
-IDL 182 instructions / 85 accounts / 170 events / 281 errors; targeted BPF
-ClaimReview test passed locally; devnet E2E passed; 315 full BPF and 345 API
-tests + CI/Pages pending push; prior CI run `49720606013` green and Pages
-`49720606062` for `bfc7b17`; API 344/344 last Postgres run 2026-12-15; prior
-BPF source count 314 `#[tokio::test]` + 1 Sprint 086 test; ZK E2E prover→verifier
-added). Sprint 086 adds on-chain ClaimReview + owner guards deployed to devnet
+IDL 182 instructions / 85 accounts / 170 events / 281 errors; devnet E2E
+passed; CI run `49748669371` green across all jobs (registry BPF **315/315**
+incl. Sprint 086 ClaimReview test, API **345/345** with Postgres) and Pages run
+`49748669399` deployed for `62b7080` (verified serving `index-C0FK5U0M.js` +
+`ClaimsBoardPage-DUA0ls9_.js`, no `api-key=` in bundle); prior CI run
+`49720606013` green and Pages `49720606062` for `bfc7b17`; prior BPF source
+count 314 `#[tokio::test]` + 1 Sprint 086 test; ZK E2E prover→verifier added). Sprint 086 adds on-chain ClaimReview + owner guards deployed to devnet
 and the one-command P0 claims E2E (see CHANGELOG).
 
 ## Canonical trust principle

@@ -199,7 +199,8 @@ the root README and `terra-core/Anchor.toml`.
 
 - Build, lint, tsc, **181/181** vitest tests and bundle budget are green (local
   2026-12-16 for Sprint 086 code commit `2e28e2a`; entry 336.2 KB gz, initial
-  343.6 KB gz, lazy Cesium 1003.6 KB gz, total 1961.5 KB gz; total budget 2000).
+  343.6 KB gz, lazy Cesium 1003.6 KB gz, total 1961.5 KB gz; total budget 2000;
+  CI run `49748669371` green and Pages run `49748669399` deployed for `62b7080`).
 - Shared Atlas map element, rail-opened 3D-only navigation HUD, deterministic
   1 cm max zoom, full Demo/Live isolation, `/claims` claims board and public
   `/parcel/:address` readback shipped in Sprint 085.
