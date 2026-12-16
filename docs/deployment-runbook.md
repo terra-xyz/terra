@@ -75,7 +75,9 @@ cd terra-core
 ```
 
 `build.sh` builds both artifacts for SBPFv3 (`readelf -h target/deploy/*.so`
-must show `Flags: 0x3`). If an upgrade grows a program past the current
+must show `Flags: 0x3`). Use Agave CLI **4.5.0** for deploy (`agave-install
+init 4.5.0`): 3.1.x CLIs reject the devnet SBPFv3 deploy feature check even
+when the binary is valid. If an upgrade grows a program past the current
 ProgramData allocation, extend it first (the loader requires at least 10,240
 additional bytes):
 

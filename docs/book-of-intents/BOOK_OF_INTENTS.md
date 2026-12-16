@@ -6,16 +6,17 @@ maintained continuously and must stay sufficient context for a competent AI
 agent or human to continue the project without the founder repeating
 instructions.
 
-**Audit basis:** repository state at Sprint 085 code commit `5e6d3ab` + docs `bfc7b17` (dev/main,
-pushed to `terra-xyz`), re-verified 2026-12-16 (API 344/344 with Postgres,
-geo-engine 45 passed +1 ignored, frontend vitest 181/181 (19 files), tsc/eslint
-clean, build + bundle PASS entry 336.2 KB gz / initial 343.6 KB gz / lazy Cesium
-1003.6 KB gz / total 1961.7 KB gz (total ceiling 2000), `cargo check -p
-terra-registry` + fmt clean; prior CI run `49707426658` green and Pages
-`49707426722` for `7e2b120`; BPF count re-confirmed in source: 314 `#[tokio::test]`
-in `tests/integration.rs`; ZK E2E prover→verifier added). Sprint 085 adds
-unredeployed program source guards and P0 claims/public frontend UI/UX (see
-CHANGELOG).
+**Audit basis:** repository state at Sprint 086 code commit `2e28e2a` (dev,
+pushed to `terra-xyz`), re-verified 2026-12-16 (frontend vitest 181/181 (19
+files), tsc/eslint clean, build + bundle PASS entry 336.2 KB gz / initial 343.6
+KB gz / lazy Cesium 1003.6 KB gz / total 1961.5 KB gz (total ceiling 2000);
+IDL 182 instructions / 85 accounts / 170 events / 281 errors; targeted BPF
+ClaimReview test passed locally; devnet E2E passed; 315 full BPF and 345 API
+tests + CI/Pages pending push; prior CI run `49720606013` green and Pages
+`49720606062` for `bfc7b17`; API 344/344 last Postgres run 2026-12-15; prior
+BPF source count 314 `#[tokio::test]` + 1 Sprint 086 test; ZK E2E prover→verifier
+added). Sprint 086 adds on-chain ClaimReview + owner guards deployed to devnet
+and the one-command P0 claims E2E (see CHANGELOG).
 
 ## Canonical trust principle
 
@@ -175,7 +176,7 @@ chapters (02, 06, 08, 15) are founder-review-gated research specifications.
 - **Backend API:** 38 route modules including mirror/account indexers, evidence intake/quarantine/verification, worker auth, stories replay/GeoJSON/schema, spatial/geo, ZK, settlement, PQ manifests, and derived compute. API baseline **344/344** with Postgres; privileged endpoints verify Ed25519/PQ signatures and fail closed.
 - **Crypto/privacy:** real ML-DSA/ML-KEM/SLH-DSA adapters + hybrid `X25519MLKEM768 → HKDF-SHA256 → AES-256-GCM-SIV` envelope (**37 lib + 6 ACVP**, +1 ignored); PQ manifests/institutional signatures/dual root checkpoints wired off-chain; `PrivacyState` mirrored and enforced on component reads with expiring audited local measures; route-by-route, not yet global middleware. Independent crypto audit and Q-037 custody remain open.
 - **Geo-engine:** sealed-road reachability (Dijkstra), canonical geometry digest `terra-geom-v2`, OSM road graph/parquet ingestion, server-side `/geo/route` code; **hosted `/health` currently reports `osm_loaded:false`** so OSM-backed routes are unavailable until Q-032 provisioning.
-- **Frontend:** React 19 + Vite with Cesium globe (Leaflet/Three fallbacks), explicit **Live data / Demo data** switch, progressive LOD/tier caps, Cesium request-on-demand render fix, story engine, `/lab`, `/demo`, `/mvp`, `/verify`, `/transactions`, `/portfolio`, `/worker`, `/pq`, `/parcels-map`, `/disputes`, `/escrow-flow`, `/zk-identity`, `/claims`, `/parcel/:address`, shared `AtlasMap` element, rail-gated 3D navigation, deterministic 1 cm zoom, full Demo/Live isolation, i18n (en/fr/ru/zh), hand-rolled CSS, bundle discipline gate; vitest **181/181**, bundle PASS (entry 336.2 KB gz, initial 343.6 KB gz, lazy Cesium 1003.6 KB gz, total 1961.7 KB gz, ceiling 2000).
+- **Frontend:** React 19 + Vite with Cesium globe (Leaflet/Three fallbacks), explicit **Live data / Demo data** switch, progressive LOD/tier caps, Cesium request-on-demand render fix, story engine, `/lab`, `/demo`, `/mvp`, `/verify`, `/transactions`, `/portfolio`, `/worker`, `/pq`, `/parcels-map`, `/disputes`, `/escrow-flow`, `/zk-identity`, `/claims`, `/parcel/:address`, shared `AtlasMap` element, rail-gated 3D navigation, deterministic 1 cm zoom, full Demo/Live isolation, on-chain ClaimReview approve/reject reasons, i18n (en/fr/ru/zh), hand-rolled CSS, bundle discipline gate; vitest **181/181**, bundle PASS (entry 336.2 KB gz, initial 343.6 KB gz, lazy Cesium 1003.6 KB gz, total 1961.5 KB gz, ceiling 2000).
 
 **What is still missing / founder-gated:**
 - **Q-032 hosted provisioning:** OSM PBF loaded (`osm_loaded:true`), durable evidence object store with ≥2 independent replicas, `VRF_ORACLE_PUBKEY` (fail-closed without it), always-on maintenance/indexer/monitor, epoch-close scheduler, ≥2 funded authority keys with handoff.

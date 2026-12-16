@@ -152,7 +152,7 @@ The header carries a persisted two-state switch (`terra.demo` store key
   and uses the same exact clamp for touch pinch, buttons and LOD jumps. Repeated
   max-zoom attempts always read `1.00 cm` (`0.01 m`).
 - **Bundle budgets:** entry 336.2 KB gz (initial 343.6 KB gz, lazy Cesium
-  1003.6 KB gz, total 1961.7 KB gz; total ceiling raised 1950 → 2000 KB for the
+  1003.6 KB gz, total 1961.5 KB gz; total ceiling raised 1950 → 2000 KB for the
   lazy claims board/public readback routes) within `scripts/check-bundle.mjs`;
   Cesium is never in the initial graph.
 
@@ -161,8 +161,8 @@ The header carries a persisted two-state switch (`terra.demo` store key
 `src/idl/terra_registry.json` and `src/idl/terra_identity.json` are synced from
 `terra-core/idl/`; TS type helpers are generated alongside them.
 
-**Synced (2026-12-15):** registry **181 instructions / 84 accounts / 169 events /
-278 errors**; identity **20 instructions / 5 accounts / 18 events / 43 errors**.
+**Synced (2026-12-16):** registry **182 instructions / 85 accounts / 170 events /
+281 errors**; identity **20 instructions / 5 accounts / 18 events / 43 errors**.
 After changing programs, regenerate from `terra-core` (`make idl` / `./build.sh`)
 and copy both JSON IDLs into `terra-web/src/idl/`.
 
@@ -198,19 +198,22 @@ the root README and `terra-core/Anchor.toml`.
 ## Current status
 
 - Build, lint, tsc, **181/181** vitest tests and bundle budget are green (local
-  2026-12-16 for Sprint 085 code commit `5e6d3ab`; entry 336.2 KB gz, initial
-  343.6 KB gz, lazy Cesium 1003.6 KB gz, total 1961.7 KB gz; total budget 2000).
+  2026-12-16 for Sprint 086 code commit `2e28e2a`; entry 336.2 KB gz, initial
+  343.6 KB gz, lazy Cesium 1003.6 KB gz, total 1961.5 KB gz; total budget 2000).
 - Shared Atlas map element, rail-opened 3D-only navigation HUD, deterministic
   1 cm max zoom, full Demo/Live isolation, `/claims` claims board and public
   `/parcel/:address` readback shipped in Sprint 085.
-- Claims-board program gaps still open: devnet binary not yet redeployed with
-  the owner-independence guard; fresh validators require an admin-initialized
-  `validator_reputation` PDA; the deployed program schema has no reject
-  instruction, attestation decision/reason fields, or claim-bound
-  `EvidenceManifest`/`EvidenceArtifact` (claim evidence uses the `Evidence` PDA);
+- Sprint 086 shipped the devnet `terra_registry` upgrade (slot `533617474`,
+  ProgramData sha256 `c12e01bc86668eb1…` matches local `.so`) and ClaimReview
+  flow: `/claims` and `/parcel/:address` read/write on-chain approve/reject
+  decisions + 128-byte reasons, non-owner enforced in the program, with
+  2-approval quorum auto-verification. `./scripts/claims-e2e.sh` is the
+  one-command 3-keypair E2E flow.
+- Claims-board gaps still open: claim evidence still uses the claim-bound
+  `Evidence` PDA rather than task-bound `EvidenceManifest`/`EvidenceArtifact`;
   public IPFS/Arweave endpoints are not configured in Pages so uploads show an
-  explicit local-preview notice; one-command 3-keypair E2E script and
-  stranger-verified README test remain to be run.
+  explicit local-preview notice unless env-configured; stranger-verified README
+  test and live-site Phantom extension flow remain to be run manually.
 - Existing limitations: browser-wallet E2E is still manual; hosted provisioning
   (`osm_loaded:false`, VRF oracle key, durable evidence storage, always-on
   maintenance) is Q-032; `ThreeAtlasFallback` lacks the full Cesium nav

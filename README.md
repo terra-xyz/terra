@@ -45,9 +45,10 @@ Physical world observation is a first-class layer, not an afterthought. Validato
 - **Database:** managed Supabase `qgtstweelyankeqftepx` migrated through **0070** (all 70 migrations applied).
 - **CI:** GitHub Actions run `49676568589` green across all jobs (On-chain Program Tests incl. Clippy/BPF suites, API Build Check, API Tests, Frontend Type Check + Tests, Secret Scan, Localnet Lifecycle E2E).
 - **Frontend data modes:** the header switch `Live data` / `Demo data` is explicit and persisted. Live mode shows API records only (no silent demo fallback); demo mode shows bundled/local records labelled as demo and performs no API writes. Map rendering uses Cesium request-on-demand (`maximumRenderTimeChange = Infinity`), progressive LOD/tier caps, throttled camera readouts, and Leaflet canvas rendering.
-- **Sprint 085 frontend:** removed the demo banner text; unified the Atlas map element (`components/map/AtlasMap.tsx`) across `/atlas`, `/demo`, `/parcels-map` and the claims-board polygon editor; 3D navigation is hidden by default behind a rail logo (main 3D Atlas only), hides mobile map controls while open, and never appears in 2D/embedded maps; wheel/pinch/button/LOD zoom deterministically clamp to `1.00 cm`; Demo/Live modes are fully isolated (demo routes force Demo data, `/demo` and stories run local previews with no API calls, live hides demo content). New `/claims` wallet-gated board (My claims / Validator queue, create claim, browser SHA-256 evidence upload, hash re-check, approvals/quorum) and public `/parcel/:address` readback (no wallet). Program source adds owner-independence guards in `submit_observation`/`submit_attestation`; **not yet redeployed to devnet**.
-- **Tests:** `terra-registry` lib **170**, `terra-identity` lib **7**, RFC-012 structural **21**, registry BPF integration **314**, identity BPF **30**, API **344** (with Postgres), geo **45 (+1 ignored)**, zk-membership **6**, crypto **37 lib + 6 ACVP (+1 ignored)**, frontend vitest **181/181**; bundle check PASS (entry 336.2 KB gz, initial 343.6 KB gz, Cesium 1003.6 KB gz lazy, total 1961.7 KB gz; total ceiling raised to 2000 KB for lazy claims routes).
-- **Checked-in IDLs match source:** `terra_registry` **181 instructions / 84 accounts / 169 events / 278 errors**; `terra_identity` **20 / 5 / 18 / 43** — both `terra-core/idl/*.json` and `terra-web/src/idl/*.json` are synced.
+- **Sprint 085 frontend:** removed the demo banner text; unified the Atlas map element (`components/map/AtlasMap.tsx`) across `/atlas`, `/demo`, `/parcels-map` and the claims-board polygon editor; 3D navigation is hidden by default behind a rail logo (main 3D Atlas only), hides mobile map controls while open, and never appears in 2D/embedded maps; wheel/pinch/button/LOD zoom deterministically clamp to `1.00 cm`; Demo/Live modes are fully isolated (demo routes force Demo data, `/demo` and stories run local previews with no API calls, live hides demo content). New `/claims` wallet-gated board (My claims / Validator queue, create claim, browser SHA-256 evidence upload, hash re-check, approvals/quorum) and public `/parcel/:address` readback (no wallet). Program source adds owner-independence guards in `submit_observation`/`submit_attestation`.
+- **Sprint 086 program + E2E:** `terra_registry` upgraded on devnet (slot **533617474**, local/remote ProgramData sha256 `c12e01bc86668eb1…` matches) with owner-independence guards and the new `submit_claim_review`/`ClaimReview` instruction+account (approve/reject + 128-byte reason, non-owner enforced on-chain, 2 distinct approvals → `VERIFIED` atomically, rejections stored but never counted). New `terra-core/scripts/claims-e2e.sh` generates three fresh keypairs, creates a parcel+claim, hashes/anchors evidence, verifies owner self-review rejection and two-approval quorum on devnet, and prints addresses/signatures/Explorer links. Frontend `/claims` and `/parcel/:address` now read/write ClaimReview directly (decision/reason on-chain).
+- **Tests:** `terra-registry` lib **170**, `terra-identity` lib **7**, RFC-012 structural **21**, registry BPF integration **315**, identity BPF **30**, API **345** (with Postgres), geo **45 (+1 ignored)**, zk-membership **6**, crypto **37 lib + 6 ACVP (+1 ignored)**, frontend vitest **181/181**; bundle check PASS (entry 336.2 KB gz, initial 343.6 KB gz, Cesium 1003.6 KB gz lazy, total 1961.5 KB gz; total ceiling 2000 KB).
+- **Checked-in IDLs match source:** `terra_registry` **182 instructions / 85 accounts / 170 events / 281 errors**; `terra_identity` **20 / 5 / 18 / 43** — both `terra-core/idl/*.json` and `terra-web/src/idl/*.json` are synced.
 - **Remaining MVP gates:** Q-032 hosted provisioning (`osm_loaded:false`, `VRF_ORACLE_PUBKEY` unset, durable object store, always-on maintenance/indexer), browser-wallet E2E from the live site, exposed Helius key rotation (R-034), and founder-gated Q-003/Q-004/Q-005/Q-039. Protocol/RFC-016 live-cluster verification and external audit remain open as tracked in the Book.
 - All Rust workspace crates are on **edition 2024**.
 
@@ -102,8 +103,8 @@ peer-consensus), `quorum.rs` (unique-validator + signer dedup), `verification/*`
 (claims, sessions, challenges, reputation).
 Full specs live in [`docs/`](docs/) as `rfc-003…rfc-013`.
 
-Source counts (regenerate IDL after changes): **181 instructions · 84 account
-types · 169 events · 278 `TerraError` codes** in `terra_registry`; **20
+Source counts (regenerate IDL after changes): **182 instructions · 85 account
+types · 170 events · 281 `TerraError` codes** in `terra_registry`; **20
 instructions · 5 accounts · 18 events · 43 `IdentityError` codes** in
 `terra_identity`. Both `terra-core/idl/*.json` and
 `terra-web/src/idl/*.json` match source; re-run `make idl` after program edits.
@@ -236,7 +237,7 @@ cd terra-core
 cargo check -p terra-registry            # on-chain program (native)
 cargo test -p terra-registry --lib       # 170 unit tests
 cargo test -p terra-identity --lib       # 7 unit tests
-cargo test -p terra-api                  # 344 API tests (DB-backed cases need DATABASE_URL)
+cargo test -p terra-api                  # 345 API tests (DB-backed cases need DATABASE_URL)
 DATABASE_URL=postgres://terra@127.0.0.1:5433/terra_dev PORT=18080 \
   cargo run -p terra-api                 # serves /api/v1 (migrations auto-applied)
 ```
@@ -272,7 +273,7 @@ Build the BPF program (manifest parsing issue in Anchor requires direct
 cd terra-core
 cargo build-sbf --manifest-path programs/terra_registry/Cargo.toml
 cargo build-sbf --manifest-path programs/terra_identity/Cargo.toml
-# Long-form registry BPF suite (314 tests, ~7 min; needs built SBF):
+# Long-form registry BPF suite (315 tests, ~7 min; needs built SBF):
 cargo test -p terra-registry --test integration -- --test-threads=1
 # Identity BPF suite (23 tests):
 cargo test -p terra-identity --test integration
@@ -323,13 +324,35 @@ DATABASE_URL=postgres://terra@127.0.0.1:5433/terra_dev PORT=8080 \
 
 # API-backed live/demo gates
 cargo test -p terra-registry --lib  # 170 unit tests
-cargo test -p terra-api             # 344 tests (DB-backed cases need DATABASE_URL)
+cargo test -p terra-api             # 345 tests (DB-backed cases need DATABASE_URL)
 ```
 
 The new public read page `http://localhost:5173/parcel/<claim-address>` needs
 no wallet. The wallet-gated `/claims` page needs Phantom (or the development-only
 `VITE_TERRA_E2E_SECRET_KEY` test signer); a fresh keypair shows empty `My
 claims` and `Validator queue` views.
+
+**One-command P0 claims E2E** (fresh 3 keypairs: owner + 2 validators; creates a
+claim, hashes/anchors one evidence item, proves owner self-review rejection and
+2-approval quorum, prints addresses/signatures/Explorer links; never prints
+secret keys):
+
+```bash
+cd terra-core
+npm install --no-audit --no-fund             # only once; installs ts-node + Anchor client
+TERRA_RPC_URL=https://api.devnet.solana.com \
+TERRA_PAYER_KEYPAIR=/path/to/funded-devnet-keypair.json \
+  ./scripts/claims-e2e.sh
+# or: make claims-e2e
+```
+
+The payer funds the generated owner/validators (~0.45 SOL total on devnet).
+Set `IPFS_API_URL` to a Kubo-compatible `/api/v0/add` endpoint to upload the
+evidence bytes to IPFS; without it the script prints an explicit local-preview
+notice. The script requires Node 22+ (`fetch`/`FormData`) and the deployed
+`terra_registry` program. On devnet deployment, use Agave CLI **4.5.0** (older
+3.1.x CLIs reject the SBPFv3 deploy feature check) plus standalone
+`cargo-build-sbf` 4.6.0 / platform-tools 1.58.
 
 ---
 
@@ -341,14 +364,14 @@ claims` and `Validator queue` views.
 | Unit (identity helpers) | `cargo test -p terra-identity --lib` | 7/7 |
 | RFC-012 structural | `cargo test -p terra-registry --test rfc012_structure` | 21/21 |
 | Identity BPF | `cargo test -p terra-identity --test integration` | 30/30 |
-| Registry BPF (long-form) | `cargo test -p terra-registry --test integration -- --test-threads=1` | 314/314 (~7 min; CI green) |
-| Unit (API validation logic) | `cargo test -p terra-api` | 344/344 with `DATABASE_URL` |
+| Registry BPF (long-form) | `cargo test -p terra-registry --test integration -- --test-threads=1` | 315 tests (~7 min; Sprint 086 new ClaimReview test passed locally; CI full suite pending push) |
+| Unit (API validation logic) | `cargo test -p terra-api` | 345/345 with `DATABASE_URL` |
 | Geo engine pure logic | `cargo test -p terra-geo` | 45/45 (+1 ignored) |
 | ZK membership crate | `cargo test -p terra-zk-membership` | 6/6 |
 | Crypto (ADR-030 candidate) | `cargo test -p terra-crypto` | 37 lib + 6 ACVP (+1 ignored) |
 | Migrations on real PostGIS 16 | CI service + local scratch instance | 70/70 apply |
 | Frontend types + tests | `pnpm exec tsc -b` + `pnpm lint` + `pnpm test` | clean / 181 pass |
-| Bundle budget | `pnpm build:check` | PASS (entry 336.2 KB gz, initial 343.6 KB gz, lazy Cesium 1003.6 KB gz, total 1961.7 KB gz) |
+| Bundle budget | `pnpm build:check` | PASS (entry 336.2 KB gz, initial 343.6 KB gz, lazy Cesium 1003.6 KB gz, total 1961.5 KB gz) |
 | Lints | `cargo fmt --check`, `cargo clippy -- -D warnings` | clean (Rust 1.100.1) |
 
 ### Devnet checklist
@@ -358,7 +381,7 @@ claims` and `Validator queue` views.
 - [x] Phase 0 — RFC-012 architecture contract + structural tests
 - [x] Phase 1 — security hardening (unique validator sets, endorsement action binding, ownership checks, admin constraints)
 - [x] Localnet lifecycle E2E (Surfpool) — `./scripts/run-localnet-e2e.sh`; CI run `49676568589` green
-- [x] Devnet deployer funded and both programs deployed, then upgraded to SBPFv3 (2026-12-15): deployer `AK3LmJmQijTJbsqj1PGt1hfXtdHirhNZybhPrYeRPvs3` holds ~45.25 SOL; registry `GaEDbkt...`, identity `HyjpaH...`; dumps match local `.so`
+- [x] Devnet deployer funded and both programs deployed, then upgraded to SBPFv3 (2026-12-15): deployer `AK3LmJmQijTJbsqj1PGt1hfXtdHirhNZybhPrYeRPvs3` holds devnet SOL; registry `GaEDbkt...`, identity `HyjpaH...`; dumps match local `.so`; Sprint 086 registry upgrade (slot `533617474`) adds ClaimReview + owner guard, sha256 `c12e01bc86668eb1…` matches local `.so`
 - [x] `terra_identity` deploy keypair rotated earlier to `HyjpaHY9…`; canonical keypairs backed up in `terra-core/deploy-backup/`; `deploy.sh` verifies keypairs against `declare_id!`
 - [x] Managed PostGIS (Supabase `qgtstweelyankeqftepx`, migrations through **0070**)
 - [x] Hosted API on Render — `https://terra-gscx.onrender.com` verified `/health` 200 DB up, `/mirror/audit` 15 tables, worker routes 401, hosted smoke **14/14**

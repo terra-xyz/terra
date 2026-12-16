@@ -50,7 +50,7 @@ See [docs/architecture.md](docs/architecture.md) for detailed module description
 - [Rust](https://rustup.rs/) (stable)
 - [Solana CLI](https://docs.solanalabs.com/cli/install) v3.0.0+
 - [Anchor CLI](https://www.anchor-lang.com/docs/installation) v0.31.0+ (CI uses Anchor 1.1.2 / Solana 3.1.14 for local `solana-program-test`)
-- Standalone `cargo-build-sbf` >= 4.2 + platform-tools >= v1.56 for devnet SBPFv3 builds (Agave 4.5 no longer bundles it)
+- Standalone `cargo-build-sbf` >= 4.2 + platform-tools >= v1.56 for devnet SBPFv3 builds (Agave 4.5 no longer bundles it); devnet program upgrades use Agave CLI **4.5.0** (3.1.x CLIs reject the SBPFv3 deploy feature check).
 
 ## Quick Start
 
@@ -103,7 +103,7 @@ cargo test -p terra-registry --test rfc012_structure
 # Identity BPF integration tests (30 tests; requires SBF build)
 cargo test -p terra-identity --test integration
 
-# Registry BPF integration tests (314 tests, ~7 min; requires a fresh
+# Registry BPF integration tests (315 tests, ~7 min; requires a fresh
 # `anchor build --skip-lint` — setup() refuses stale target/deploy/*.so)
 cargo test -p terra-registry --test integration -- --test-threads=1
 
@@ -115,6 +115,11 @@ cargo test -p terra-geo
 
 # Via Make (integration only)
 make test
+
+# P0 claims E2E (3 fresh keypairs; funded payer required; works on devnet/localnet)
+TERRA_RPC_URL=https://api.devnet.solana.com \
+TERRA_PAYER_KEYPAIR=/path/to/funded-keypair.json \
+  ./scripts/claims-e2e.sh
 
 # Full CI mirror — run before pushing to dev/main
 make ci
@@ -169,7 +174,7 @@ terra-core/
 ├── programs/
 │   ├── terra_registry/         # Core registry program
 │   │   ├── src/
-│   │   │   ├── lib.rs          # Entry point, contexts, 278 error codes
+│   │   │   ├── lib.rs          # Entry point, contexts, 281 error codes
 │   │   │   ├── cross_border.rs # Cross-border identity bridge + jurisdiction bindings (Phase 10)
 │   │   │   ├── device_identity.rs # Device identity registry (Phase 9)
 │   │   │   ├── dispute.rs      # Parcel dispute system
@@ -180,9 +185,9 @@ terra-core/
 │   │   │   ├── quorum.rs       # Quorum + unique-validator utilities
 │   │   │   ├── validator_registry.rs # Peer-consensus endorsements
 │   │   │   ├── world_registry.rs # Country allocation & genesis
-│   │   │   └── verification/   # Claims, sessions, challenges, …
+│   │   │   └── verification/   # Claims, ClaimReview, sessions, challenges, …
 │   │   └── tests/
-│   │       ├── integration.rs  # 314 BPF integration tests
+│   │       ├── integration.rs  # 315 BPF integration tests
 │   │       └── rfc012_structure.rs # 21 structural tests
 │   └── terra_identity/         # Identity program
 │       ├── src/
@@ -256,7 +261,7 @@ Immutable audit entries for tracking system events.
 
 Verified locally and in CI run `49676568589` (commit `773c977`; all jobs green including Localnet Lifecycle E2E). `cargo fmt --check` + `cargo clippy -D
 warnings` clean on Rust 1.100.1. Checked-in IDLs match source:
-`terra_registry` **181 instructions / 84 accounts / 169 events / 278 errors**,
+`terra_registry` **182 instructions / 85 accounts / 170 events / 281 errors**,
 `terra_identity` **20 / 5 / 18 / 43** (`terra-core/idl/*.json` and
 `terra-web/src/idl/*.json` synced). CI pins Solana 3.1.14 / SBPFv0 for the
 `solana-program-test` runtime; devnet deployment requires SBPFv3
