@@ -2223,6 +2223,18 @@ pub mod terra_registry {
         verification::claim::verify_claim(ctx)
     }
 
+    /// Submit an approve/reject review with a short reason for the P0 Claims
+    /// Board. Non-owner only; approvals count toward quorum and auto-verify the
+    /// claim when the threshold is reached. Rejections are recorded on-chain
+    /// with their reason and never count toward quorum.
+    pub fn submit_claim_review(
+        ctx: Context<SubmitClaimReview>,
+        decision: u8,
+        reason: String,
+    ) -> Result<()> {
+        verification::claim_review::submit_claim_review(ctx, decision, reason)
+    }
+
     // -----------------------------------------------------------------------
     // Verification session
     // -----------------------------------------------------------------------
@@ -4991,6 +5003,31 @@ pub struct VerifyClaim<'info> {
     pub claim: Account<'info, verification::Claim>,
 }
 
+#[derive(Accounts)]
+pub struct SubmitClaimReview<'info> {
+    #[account(
+        init,
+        payer = reviewer,
+        space = 8 + verification::ClaimReview::INIT_SPACE,
+        seeds = [
+            b"claim_review",
+            claim.key().as_ref(),
+            reviewer.key().as_ref(),
+        ],
+        bump,
+    )]
+    pub review: Account<'info, verification::ClaimReview>,
+    #[account(
+        mut,
+        seeds = [b"claim", claim.parcel.as_ref(), claim.claim_id.as_ref()],
+        bump,
+    )]
+    pub claim: Account<'info, verification::Claim>,
+    #[account(mut)]
+    pub reviewer: Signer<'info>,
+    pub system_program: Program<'info, System>,
+}
+
 // ---------------------------------------------------------------------------
 // Verification session contexts
 // ---------------------------------------------------------------------------
@@ -7008,6 +7045,18 @@ pub struct ClaimVerified {
 }
 
 #[event]
+pub struct ClaimReviewSubmitted {
+    pub claim: Pubkey,
+    pub review: Pubkey,
+    pub reviewer: Pubkey,
+    pub decision: u8,
+    pub reason: String,
+    pub attestation_count: u8,
+    pub required: u8,
+    pub status: u8,
+}
+
+#[event]
 pub struct ClaimRejected {
     pub claim: Pubkey,
     pub reason: u8,
@@ -8329,6 +8378,12 @@ pub enum TerraError {
     PqRootRequired,
     #[msg("PQ root anchor epoch must strictly increase")]
     PqRootEpochNotIncreasing,
+    #[msg("Review decision must be 0 (approve) or 1 (reject)")]
+    InvalidReviewDecision,
+    #[msg("Review reason cannot be empty")]
+    EmptyReviewReason,
+    #[msg("Review reason exceeds the maximum length of 128")]
+    ReviewReasonTooLong,
 }
 
 #[cfg(test)]

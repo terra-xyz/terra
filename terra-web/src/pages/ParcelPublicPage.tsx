@@ -17,7 +17,7 @@ import {
   explorerAddressUrl,
   explorerTxUrl,
   fetchClaimBundle,
-  loadAttestationNotes,
+  rpcLabel,
   shortAddress,
   type ClaimBundle,
 } from '../lib/claims'
@@ -136,9 +136,8 @@ export default function ParcelPublicPage() {
     )
   }
 
-  const { claim, parcel, evidence, attestations } = bundle
+  const { claim, parcel, evidence, attestations, reviews } = bundle
   const txLinks = claimTxExplorerLinks(bundle)
-  const notes = loadAttestationNotes()
   const quorumProgress = Math.min(100, Math.round((claim.attestationCount / Math.max(1, claim.requiredAttestations)) * 100))
 
   return (
@@ -170,7 +169,7 @@ export default function ParcelPublicPage() {
           <div>
             <h2><FileCheck2 size={16} /> Claim record</h2>
             <p>
-              Read directly from the Solana RPC at <code>{connection.rpcEndpoint.replace(/^https?:\/\//, '')}</code>
+              Read directly from the Solana RPC at <code>{rpcLabel()}</code>
               {verifiedAt ? ` · refreshed ${new Date(verifiedAt).toLocaleTimeString()}` : ''}.
             </p>
           </div>
@@ -210,40 +209,65 @@ export default function ParcelPublicPage() {
 
       <section className="lab-card parcel-public-section">
         <div className="claims-section-head">
-          <h2>Validators ({attestations.length})</h2>
-          <span className="claims-hint">Distinct validator addresses with their on-chain attestation and transaction signature.</span>
+          <h2>Validators ({reviews.length + attestations.length})</h2>
+          <span className="claims-hint">Distinct validator addresses with on-chain decision/reason and transaction signature.</span>
         </div>
-        {attestations.length === 0 ? (
-          <p className="claims-empty">No validators have attested yet.</p>
+        {reviews.length === 0 && attestations.length === 0 ? (
+          <p className="claims-empty">No validators have reviewed this claim yet.</p>
         ) : (
           <div className="claims-validators">
-            {attestations.map((att) => {
-              const note = notes[`${claim.address}:${att.validator}`]
-              return (
-                <article key={att.address} className="claims-validator-row">
-                  <div>
-                    <strong>Validator</strong>
-                    <code>{att.validator}</code>
-                    <a className="claim-link" href={explorerAddressUrl(att.validator)} target="_blank" rel="noreferrer">
-                      Explorer <ExternalLink size={11} />
+            {reviews.map((review) => (
+              <article key={review.address} className="claims-validator-row">
+                <div>
+                  <strong>Validator</strong>
+                  <code>{review.reviewer}</code>
+                  <a className="claim-link" href={explorerAddressUrl(review.reviewer)} target="_blank" rel="noreferrer">
+                    Explorer <ExternalLink size={11} />
+                  </a>
+                  <span className={`claim-badge ${review.decision === 0 ? 'status-verified' : 'status-rejected'}`}>
+                    {review.decision === 0 ? 'Approve' : 'Reject'}
+                  </span>
+                </div>
+                <div>
+                  <span>Review PDA</span>
+                  <code>{review.address}</code>
+                  <span>Reason</span>
+                  <span>{review.reason}</span>
+                </div>
+                <div className="claims-validator-txs">
+                  {review.signatures.length === 0 && <span className="claims-hint">No transaction signature returned by RPC.</span>}
+                  {review.signatures.map((signature) => (
+                    <a key={signature} className="claim-link claim-tx-link" href={explorerTxUrl(signature)} target="_blank" rel="noreferrer">
+                      tx {shortAddress(signature, 10, 8)} <ExternalLink size={10} />
                     </a>
-                  </div>
-                  <div>
-                    <span>Attestation PDA</span>
-                    <code>{att.address}</code>
-                    {note && <span className="claim-badge claim-badge-muted">Local browser note: {note.decision} — {note.reason}</span>}
-                  </div>
-                  <div className="claims-validator-txs">
-                    {att.signatures.length === 0 && <span className="claims-hint">No transaction signature returned by RPC.</span>}
-                    {att.signatures.map((signature) => (
-                      <a key={signature} className="claim-link claim-tx-link" href={explorerTxUrl(signature)} target="_blank" rel="noreferrer">
-                        tx {shortAddress(signature, 10, 8)} <ExternalLink size={10} />
-                      </a>
-                    ))}
-                  </div>
-                </article>
-              )
-            })}
+                  ))}
+                </div>
+              </article>
+            ))}
+            {attestations.map((att) => (
+              <article key={att.address} className="claims-validator-row">
+                <div>
+                  <strong>Legacy VC validator</strong>
+                  <code>{att.validator}</code>
+                  <a className="claim-link" href={explorerAddressUrl(att.validator)} target="_blank" rel="noreferrer">
+                    Explorer <ExternalLink size={11} />
+                  </a>
+                </div>
+                <div>
+                  <span>Attestation PDA</span>
+                  <code>{att.address}</code>
+                  <span>{att.vcType}</span>
+                </div>
+                <div className="claims-validator-txs">
+                  {att.signatures.length === 0 && <span className="claims-hint">No transaction signature returned by RPC.</span>}
+                  {att.signatures.map((signature) => (
+                    <a key={signature} className="claim-link claim-tx-link" href={explorerTxUrl(signature)} target="_blank" rel="noreferrer">
+                      tx {shortAddress(signature, 10, 8)} <ExternalLink size={10} />
+                    </a>
+                  ))}
+                </div>
+              </article>
+            ))}
           </div>
         )}
       </section>
@@ -251,7 +275,7 @@ export default function ParcelPublicPage() {
       <section className="lab-card parcel-public-section">
         <div className="claims-section-head">
           <h2>Transaction history ({txLinks.length})</h2>
-          <span className="claims-hint">Every claim, evidence and attestation transaction indexed for this record.</span>
+          <span className="claims-hint">Every claim, evidence and review transaction indexed for this record.</span>
         </div>
         {txLinks.length === 0 ? (
           <p className="claims-empty">RPC returned no transaction history for these accounts yet.</p>
@@ -268,7 +292,7 @@ export default function ParcelPublicPage() {
 
       <p className="claims-footnote">
         <ShieldCheck size={12} /> Public verification page — no wallet, no API session. Data is decoded
-        from program accounts on {connection.rpcEndpoint} and independently re-checkable.
+        from program accounts on {rpcLabel()} and independently re-checkable.
       </p>
     </main>
   )

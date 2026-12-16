@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   claimPda,
+  claimReviewPda,
   claimStatusLabel,
   evidencePda,
   evidenceTypeForFile,
@@ -93,6 +94,9 @@ describe('claims board helpers', () => {
     expect(evidenceTypeForFile({ type: 'image/jpeg', name: 'photo.jpg' })).toBe(1)
     expect(evidenceTypeForFile({ type: 'application/pdf', name: 'deed.pdf' })).toBe(3)
     const claim = new PublicKey(new Uint8Array(32).fill(7))
+    expect(claimReviewPda(claim, claim).toBase58()).toBe(claimReviewPda(claim, claim).toBase58())
+    const other = new PublicKey(new Uint8Array(32).fill(8))
+    expect(claimReviewPda(claim, other).toBase58()).not.toBe(claimReviewPda(claim, claim).toBase58())
     expect(evidencePda(claim, 0).toBase58()).toBe(evidencePda(claim, 0).toBase58())
     expect(evidencePda(claim, 1).toBase58()).not.toBe(evidencePda(claim, 0).toBase58())
     expect(explorerAddressUrl('11111111111111111111111111111111')).toContain('explorer.solana.com/address/')

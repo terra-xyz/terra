@@ -7618,6 +7618,168 @@ async fn verification_full_e2e() {
     assert_eq!(claim_final.version, 2);
 }
 
+#[tokio::test]
+async fn claim_review_owner_guard_reason_reject_and_two_approval_quorum() {
+    let (mut ctx, payer) = setup().await;
+    create_registry_ok(&mut ctx, &payer).await;
+
+    let _id: [u8; 32] = [244u8; 32];
+    let parcel_pk = register_parcel_ok(&mut ctx, &payer, Pubkey::new_unique()).await;
+    let claim_id: [u8; 32] = [44u8; 32];
+    let (claim_pk, _) = claim_pda(&parcel_pk, &claim_id);
+    let stmt_hash: [u8; 32] = [45u8; 32];
+
+    process(
+        &mut ctx,
+        &payer,
+        Instruction {
+            program_id: PROGRAM_ID,
+            accounts: vec![
+                AccountMeta::new(claim_pk, false),
+                AccountMeta::new_readonly(parcel_pk, false),
+                AccountMeta::new(payer.pubkey(), true),
+                AccountMeta::new_readonly(system_program_id(), false),
+            ],
+            data: {
+                let mut d = discriminator("global", "create_claim").to_vec();
+                d.extend_from_slice(&claim_id);
+                d.push(claim_type::PARCEL_EXISTS);
+                d.extend_from_slice(&stmt_hash);
+                d.push(0u8);
+                d.extend_from_slice(&[0u8; 2]);
+                d
+            },
+        },
+    )
+    .await
+    .expect("create_claim failed");
+
+    let review_pda = |claim: &Pubkey, reviewer: &Pubkey| -> Pubkey {
+        Pubkey::find_program_address(
+            &[b"claim_review", claim.as_ref(), reviewer.as_ref()],
+            &PROGRAM_ID,
+        )
+        .0
+    };
+    let review_ix = |claim: &Pubkey, reviewer: &Pubkey, decision: u8, reason: &str| Instruction {
+        program_id: PROGRAM_ID,
+        accounts: vec![
+            AccountMeta::new(review_pda(claim, reviewer), false),
+            AccountMeta::new(*claim, false),
+            AccountMeta::new(*reviewer, true),
+            AccountMeta::new_readonly(system_program_id(), false),
+        ],
+        data: {
+            let mut d = discriminator("global", "submit_claim_review").to_vec();
+            d.push(decision);
+            d.extend_from_slice(&borsh_ser(&reason.to_string()));
+            d
+        },
+    };
+
+    // Owner cannot review their own claim (program-enforced, not UI-only).
+    let owner_attempt = process(
+        &mut ctx,
+        &payer,
+        review_ix(&claim_pk, &payer.pubkey(), 0, "self approval"),
+    )
+    .await;
+    assert_terra_error(
+        owner_attempt,
+        TerraError::NotAuthorized,
+        "owner self-review must fail",
+    );
+
+    // One non-owner approval leaves the claim PENDING (UNDER_VERIFICATION).
+    let reviewer_a = Keypair::new();
+    let reviewer_b = Keypair::new();
+    let reviewer_c = Keypair::new();
+    for v in [&reviewer_a, &reviewer_b, &reviewer_c] {
+        process(
+            &mut ctx,
+            &payer,
+            fund_ix(&payer.pubkey(), &v.pubkey(), 10_000_000),
+        )
+        .await
+        .unwrap();
+    }
+    process(
+        &mut ctx,
+        &reviewer_a,
+        review_ix(
+            &claim_pk,
+            &reviewer_a.pubkey(),
+            0,
+            "evidence matches polygon",
+        ),
+    )
+    .await
+    .expect("reviewer_a approval failed");
+    let claim_one: Claim = read_account(&ctx, claim_pk).await;
+    assert_eq!(claim_one.attestation_count, 1);
+    assert_eq!(claim_one.status, claim_status::UNDER_VERIFICATION);
+    let review_a: verification::ClaimReview =
+        read_account(&ctx, review_pda(&claim_pk, &reviewer_a.pubkey())).await;
+    assert_eq!(review_a.reviewer, reviewer_a.pubkey());
+    assert_eq!(review_a.decision, 0);
+    assert_eq!(review_a.reason, "evidence matches polygon");
+
+    // A rejection is stored with its reason but never counts toward quorum.
+    process(
+        &mut ctx,
+        &reviewer_b,
+        review_ix(&claim_pk, &reviewer_b.pubkey(), 1, "boundary mismatch"),
+    )
+    .await
+    .expect("reviewer_b rejection failed");
+    let claim_rejected: Claim = read_account(&ctx, claim_pk).await;
+    assert_eq!(claim_rejected.attestation_count, 1);
+    assert_eq!(claim_rejected.status, claim_status::UNDER_VERIFICATION);
+    let review_b: verification::ClaimReview =
+        read_account(&ctx, review_pda(&claim_pk, &reviewer_b.pubkey())).await;
+    assert_eq!(review_b.decision, 1);
+    assert_eq!(review_b.reason, "boundary mismatch");
+
+    // Second distinct non-owner approval reaches 2 and flips to VERIFIED atomically.
+    process(
+        &mut ctx,
+        &reviewer_c,
+        review_ix(
+            &claim_pk,
+            &reviewer_c.pubkey(),
+            0,
+            "independent confirmation",
+        ),
+    )
+    .await
+    .expect("reviewer_c approval failed");
+    let claim_verified: Claim = read_account(&ctx, claim_pk).await;
+    assert_eq!(claim_verified.attestation_count, 2);
+    assert_eq!(claim_verified.status, claim_status::VERIFIED);
+    assert_eq!(claim_verified.version, 2);
+
+    // Empty reason / invalid decision are rejected.
+    let reviewer_d = Keypair::new();
+    process(
+        &mut ctx,
+        &payer,
+        fund_ix(&payer.pubkey(), &reviewer_d.pubkey(), 10_000_000),
+    )
+    .await
+    .unwrap();
+    let empty_reason = process(
+        &mut ctx,
+        &reviewer_d,
+        review_ix(&claim_pk, &reviewer_d.pubkey(), 0, "   "),
+    )
+    .await;
+    assert_terra_error(
+        empty_reason,
+        TerraError::EmptyReviewReason,
+        "empty review reason must fail",
+    );
+}
+
 async fn create_quorum_config(
     ctx: &mut ProgramTestContext,
     payer: &Keypair,

@@ -1,4 +1,4 @@
-.PHONY: build test test-ts test-localnet-e2e test-fast lint ci prune deploy deploy-devnet deploy-mainnet clean idl zk-dev-setup zk-info test-zk
+.PHONY: build test test-ts test-localnet-e2e claims-e2e test-fast lint ci prune deploy deploy-devnet deploy-mainnet clean idl zk-dev-setup zk-info test-zk
 
 # Build all programs
 build:
@@ -19,6 +19,10 @@ test-ts:
 # committed idl/*.json. Starts and stops Surfpool itself.
 test-localnet-e2e:
 	./scripts/run-localnet-e2e.sh
+
+# P0 claims end-to-end smoke (3 fresh keypairs; funded payer required).
+claims-e2e:
+	./scripts/claims-e2e.sh
 
 # Run lint checks
 lint:

@@ -14606,6 +14606,107 @@ export const terraRegistry = {
       ]
     },
     {
+      "name": "submitClaimReview",
+      "docs": [
+        "Submit an approve/reject review with a short reason for the P0 Claims",
+        "Board. Non-owner only; approvals count toward quorum and auto-verify the",
+        "claim when the threshold is reached. Rejections are recorded on-chain",
+        "with their reason and never count toward quorum."
+      ],
+      "discriminator": [
+        135,
+        112,
+        56,
+        117,
+        221,
+        42,
+        94,
+        86
+      ],
+      "accounts": [
+        {
+          "name": "review",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  108,
+                  97,
+                  105,
+                  109,
+                  95,
+                  114,
+                  101,
+                  118,
+                  105,
+                  101,
+                  119
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "claim"
+              },
+              {
+                "kind": "account",
+                "path": "reviewer"
+              }
+            ]
+          }
+        },
+        {
+          "name": "claim",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  108,
+                  97,
+                  105,
+                  109
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "claim.parcel",
+                "account": "Claim"
+              },
+              {
+                "kind": "account",
+                "path": "claim.claim_id",
+                "account": "Claim"
+              }
+            ]
+          }
+        },
+        {
+          "name": "reviewer",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "decision",
+          "type": "u8"
+        },
+        {
+          "name": "reason",
+          "type": "string"
+        }
+      ]
+    },
+    {
       "name": "submitEvidenceManifest",
       "discriminator": [
         232,
@@ -17816,6 +17917,19 @@ export const terraRegistry = {
       ]
     },
     {
+      "name": "ClaimReview",
+      "discriminator": [
+        37,
+        153,
+        189,
+        154,
+        207,
+        41,
+        139,
+        232
+      ]
+    },
+    {
       "name": "ClaimSessionTracker",
       "discriminator": [
         210,
@@ -18998,6 +19112,19 @@ export const terraRegistry = {
         127,
         6,
         77
+      ]
+    },
+    {
+      "name": "ClaimReviewSubmitted",
+      "discriminator": [
+        26,
+        219,
+        59,
+        222,
+        23,
+        78,
+        78,
+        118
       ]
     },
     {
@@ -22419,6 +22546,21 @@ export const terraRegistry = {
       "code": 6277,
       "name": "PqRootEpochNotIncreasing",
       "msg": "PQ root anchor epoch must strictly increase"
+    },
+    {
+      "code": 6278,
+      "name": "InvalidReviewDecision",
+      "msg": "Review decision must be 0 (approve) or 1 (reject)"
+    },
+    {
+      "code": 6279,
+      "name": "EmptyReviewReason",
+      "msg": "Review reason cannot be empty"
+    },
+    {
+      "code": 6280,
+      "name": "ReviewReasonTooLong",
+      "msg": "Review reason exceeds the maximum length of 128"
     }
   ],
   "types": [
@@ -23207,6 +23349,86 @@ export const terraRegistry = {
           },
           {
             "name": "reason",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "ClaimReview",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "claim",
+            "docs": [
+              "The claim being reviewed."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "reviewer",
+            "docs": [
+              "Independent reviewer wallet (signer)."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "decision",
+            "docs": [
+              "0 = approve, 1 = reject."
+            ],
+            "type": "u8"
+          },
+          {
+            "name": "reason",
+            "docs": [
+              "Short human-readable reason for the decision."
+            ],
+            "type": "string"
+          },
+          {
+            "name": "created_at",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "ClaimReviewSubmitted",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "claim",
+            "type": "pubkey"
+          },
+          {
+            "name": "review",
+            "type": "pubkey"
+          },
+          {
+            "name": "reviewer",
+            "type": "pubkey"
+          },
+          {
+            "name": "decision",
+            "type": "u8"
+          },
+          {
+            "name": "reason",
+            "type": "string"
+          },
+          {
+            "name": "attestation_count",
+            "type": "u8"
+          },
+          {
+            "name": "required",
+            "type": "u8"
+          },
+          {
+            "name": "status",
             "type": "u8"
           }
         ]

@@ -1,0 +1,400 @@
+/**
+ * P0 Claims Board end-to-end smoke (one command).
+ *
+ * Generates three fresh keypairs (owner + two independent validators), funds
+ * them from the configured payer, then on the target cluster:
+ *   1. registers a parcel + creates a claim;
+ *   2. hashes one evidence artifact in Node and anchors its Evidence PDA;
+ *   3. proves the owner cannot review their own claim (program rejection);
+ *   4. records one approval (claim stays PENDING) and a second approval from
+ *      a distinct validator (claim becomes VERIFIED).
+ *
+ * Usage:
+ *   TERRA_RPC_URL=https://api.devnet.solana.com \
+ *   TERRA_PAYER_KEYPAIR=/path/to/funded-keypair.json \
+ *   ./scripts/claims-e2e.sh
+ *
+ * Optional:
+ *   TERRA_PROGRAM_ID     defaults to the devnet program id
+ *   IPFS_API_URL         Kubo-compatible /api/v0/add endpoint; when set the
+ *                        evidence bytes are uploaded and the IPFS URL anchored.
+ *                        Otherwise the script explicitly anchors a local-preview
+ *                        reference and prints a notice.
+ *
+ * Secret key material is never printed.
+ */
+import {
+  BorshCoder,
+  BN,
+} from "@coral-xyz/anchor";
+import {
+  Connection,
+  Keypair,
+  LAMPORTS_PER_SOL,
+  PublicKey,
+  SystemProgram,
+  Transaction,
+  TransactionInstruction,
+  sendAndConfirmTransaction,
+} from "@solana/web3.js";
+import { createHash, randomBytes } from "crypto";
+import * as fs from "fs";
+import * as os from "os";
+import * as path from "path";
+
+const PROGRAM_ID = new PublicKey(
+  process.env.TERRA_PROGRAM_ID ??
+    "GaEDbktvpZ3qiqp4PmFgHwDSa6JsFfVjXFqNb2nTbage"
+);
+const RPC_URL =
+  process.env.TERRA_RPC_URL ??
+  process.env.ANCHOR_PROVIDER_URL ??
+  "https://api.devnet.solana.com";
+const IDL_PATH = path.join(__dirname, "..", "idl", "terra_registry.json");
+const CONNECTION = new Connection(RPC_URL, "confirmed");
+const coder = new BorshCoder(JSON.parse(fs.readFileSync(IDL_PATH, "utf-8")) as never);
+
+const enc = new TextEncoder();
+const sha256 = (input: Buffer | Uint8Array | string) =>
+  createHash("sha256")
+    .update(typeof input === "string" ? Buffer.from(input) : Buffer.from(input))
+    .digest();
+
+function pda(seeds: (Buffer | Uint8Array | string)[]): PublicKey {
+  return PublicKey.findProgramAddressSync(
+    seeds.map((s) => (typeof s === "string" ? Buffer.from(s) : Buffer.from(s))),
+    PROGRAM_ID
+  )[0];
+}
+
+function ix(
+  name: string,
+  keys: { pubkey: PublicKey; isSigner: boolean; isWritable: boolean }[],
+  args: Record<string, unknown>
+): TransactionInstruction {
+  return {
+    programId: PROGRAM_ID,
+    keys,
+    data: coder.instruction.encode(name, args as never) as never,
+  };
+}
+
+function explorerAddress(address: string): string {
+  const cluster = RPC_URL.includes("devnet")
+    ? "?cluster=devnet"
+    : RPC_URL.includes("localhost") || RPC_URL.includes("127.0.0.1")
+      ? "?cluster=custom&customUrl=" + encodeURIComponent(RPC_URL)
+      : "";
+  return `https://explorer.solana.com/address/${address}${cluster}`;
+}
+
+function explorerTx(sig: string): string {
+  const cluster = RPC_URL.includes("devnet")
+    ? "?cluster=devnet"
+    : RPC_URL.includes("localhost") || RPC_URL.includes("127.0.0.1")
+      ? "?cluster=custom&customUrl=" + encodeURIComponent(RPC_URL)
+      : "";
+  return `https://explorer.solana.com/tx/${sig}${cluster}`;
+}
+
+function loadPayer(): Keypair {
+  const configured =
+    process.env.TERRA_PAYER_KEYPAIR ??
+    process.env.TERRA_DEPLOY_KEYPAIR ??
+    path.join(os.homedir(), ".config", "solana", "id.json");
+  if (fs.existsSync(configured)) {
+    const bytes = JSON.parse(fs.readFileSync(configured, "utf-8")) as number[];
+    return Keypair.fromSecretKey(Uint8Array.from(bytes));
+  }
+  if (process.env.TERRA_E2E_ALLOW_EPHEMERAL_PAYER === "1") {
+    return Keypair.generate();
+  }
+  throw new Error(
+    `No funded payer keypair found at ${configured}. Set TERRA_PAYER_KEYPAIR (or TERRA_DEPLOY_KEYPAIR) to a funded cluster keypair.`
+  );
+}
+
+async function ensureFunded(connection: Connection, payer: Keypair, target: Keypair, sol: number) {
+  const needed = Math.floor(sol * LAMPORTS_PER_SOL);
+  const balance = await connection.getBalance(target.publicKey);
+  if (balance >= needed) return;
+  if (target.publicKey.equals(payer.publicKey)) return;
+  const signers = target.publicKey.equals(payer.publicKey) ? [payer] : [payer];
+  const tx = new Transaction().add(
+    SystemProgram.transfer({
+      fromPubkey: payer.publicKey,
+      toPubkey: target.publicKey,
+      lamports: needed - balance,
+    })
+  );
+  await sendAndConfirmTransaction(connection, tx, signers, { commitment: "confirmed" });
+}
+
+async function decodeAccount(connection: Connection, address: PublicKey) {
+  const info = await connection.getAccountInfo(address);
+  if (!info) return null;
+  return (coder.accounts as unknown as {
+    decode: (name: string, data: unknown) => Record<string, unknown>;
+  }).decode("Claim", info.data);
+}
+
+async function uploadEvidenceIfConfigured(
+  bytes: Uint8Array,
+  filename: string
+): Promise<{ storageReference: string; url: string; notice: string | null }> {
+  const hash = createHash("sha256").update(bytes).digest("hex");
+  const ipfsApi = (process.env.IPFS_API_URL ?? process.env.VITE_IPFS_API_URL ?? "").trim();
+  if (ipfsApi) {
+    const endpoint = /\/api\/v0\/add$/.test(ipfsApi)
+      ? `${ipfsApi}?pin=true`
+      : `${ipfsApi.replace(/\/+$/, "")}/api/v0/add?pin=true`;
+    const form = new FormData();
+    const ab = new ArrayBuffer(bytes.byteLength);
+    new Uint8Array(ab).set(bytes);
+    form.append("file", new Blob([ab], { type: "image/png" }), filename);
+    const res = await fetch(endpoint, { method: "POST", body: form });
+    if (!res.ok) throw new Error(`IPFS upload failed: ${res.status} ${await res.text()}`);
+    const body = (await res.json()) as { Hash?: string; hash?: string; cid?: string };
+    const cid = body.Hash ?? body.hash ?? body.cid;
+    if (!cid) throw new Error("IPFS endpoint returned no CID");
+    const gateway = (process.env.IPFS_GATEWAY_URL ?? "https://ipfs.io").replace(/\/+$/, "");
+    return {
+      storageReference: `ipfs://${cid}`,
+      url: `${gateway}/ipfs/${cid}`,
+      notice: null,
+    };
+  }
+  const ref = `local://sha256:${hash}`;
+  return {
+    storageReference: ref,
+    url: ref,
+    notice:
+      "IPFS_API_URL not configured: anchoring an explicit local-preview reference (not publicly resolvable).",
+  };
+}
+
+async function main() {
+  const payer = loadPayer();
+  const owner = Keypair.generate();
+  const validatorA = Keypair.generate();
+  const validatorB = Keypair.generate();
+
+  console.log(`RPC: ${RPC_URL}`);
+  console.log(`Program: ${PROGRAM_ID.toBase58()}`);
+  console.log(`Payer: ${payer.publicKey.toBase58()}`);
+  const programInfo = await CONNECTION.getAccountInfo(PROGRAM_ID);
+  if (!programInfo) {
+    throw new Error(`Program ${PROGRAM_ID.toBase58()} is not deployed on ${RPC_URL}.`);
+  }
+  await ensureFunded(CONNECTION, payer, payer, 0);
+  for (const actor of [owner, validatorA, validatorB]) {
+    await ensureFunded(CONNECTION, payer, actor, 0.15);
+  }
+
+  // 1. Parcel + Claim
+  const ring: [number, number][] = [
+    [11.5144, 3.8667],
+    [11.5151, 3.86665],
+    [11.51474, 3.86608],
+    [11.5144, 3.8667],
+  ];
+  const geometryJson = JSON.stringify({ type: "Polygon", coordinates: [ring] });
+  const geometryHash = sha256(geometryJson);
+  const parcelId = geometryHash;
+  const parcelPk = pda(["parcel", parcelId]);
+  const ownershipPk = pda(["ownership", parcelPk.toBuffer()]);
+  const parcelName = `Claims E2E ${Date.now().toString(36)} · CM`;
+  const claimId = sha256(`claims-e2e:${Date.now()}:${randomBytes(8).toString("hex")}`);
+  const statementHash = sha256(
+    JSON.stringify({
+      schema: "terra.claim.v1",
+      label: parcelName,
+      region: "CM",
+      geometry_hash: geometryHash.toString("hex"),
+    })
+  );
+  const claimPk = pda(["claim", parcelPk.toBuffer(), claimId]);
+  const evidencePk = pda(["evidence", claimPk.toBuffer(), Uint8Array.of(0)]);
+  const reviewPk = (reviewer: PublicKey) =>
+    pda(["claim_review", claimPk.toBuffer(), reviewer.toBuffer()]);
+
+  const existingParcel = await CONNECTION.getAccountInfo(parcelPk);
+  const claimInstructions: TransactionInstruction[] = [];
+  if (!existingParcel) {
+    claimInstructions.push(
+      ix(
+        "register_parcel",
+        [
+          { pubkey: parcelPk, isSigner: false, isWritable: true },
+          { pubkey: owner.publicKey, isSigner: true, isWritable: true },
+          { pubkey: ownershipPk, isSigner: false, isWritable: true },
+          { pubkey: SystemProgram.programId, isSigner: false, isWritable: false },
+        ],
+        {
+          id: Array.from(parcelId),
+          name: parcelName,
+          geometry_hash: Array.from(geometryHash),
+        }
+      )
+    );
+  }
+  claimInstructions.push(
+    ix(
+      "create_claim",
+      [
+        { pubkey: claimPk, isSigner: false, isWritable: true },
+        { pubkey: parcelPk, isSigner: false, isWritable: false },
+        { pubkey: owner.publicKey, isSigner: true, isWritable: true },
+        { pubkey: SystemProgram.programId, isSigner: false, isWritable: false },
+      ],
+      {
+        claim_id: Array.from(claimId),
+        claim_type: 1,
+        statement_hash: Array.from(statementHash),
+        parcel_type: 0,
+        region: [67, 77],
+      }
+    )
+  );
+  const claimTx = await sendAndConfirmTransaction(
+    CONNECTION,
+    new Transaction().add(...claimInstructions),
+    [owner],
+    { commitment: "confirmed" }
+  );
+
+  // 2. Evidence (hash in Node; optional IPFS upload; anchor Evidence PDA)
+  const evidenceBytes = new Uint8Array(
+    Buffer.from(`terra claims e2e evidence ${Date.now()} ${randomBytes(12).toString("hex")}`)
+  );
+  const evidenceHashHex = createHash("sha256").update(evidenceBytes).digest("hex");
+  const uploaded = await uploadEvidenceIfConfigured(evidenceBytes, "evidence.png");
+  if (uploaded.notice) console.log(`Evidence notice: ${uploaded.notice}`);
+  if (uploaded.storageReference.length > 128) {
+    throw new Error("Evidence storage reference exceeds the program's 128-byte limit.");
+  }
+  const evidenceTx = await sendAndConfirmTransaction(
+    CONNECTION,
+    new Transaction().add(
+      ix(
+        "add_evidence",
+        [
+          { pubkey: evidencePk, isSigner: false, isWritable: true },
+          { pubkey: claimPk, isSigner: false, isWritable: true },
+          { pubkey: owner.publicKey, isSigner: true, isWritable: true },
+          { pubkey: SystemProgram.programId, isSigner: false, isWritable: false },
+        ],
+        {
+          evidence_type: 1,
+          content_hash: Array.from(Buffer.from(evidenceHashHex, "hex")),
+          storage_reference: uploaded.storageReference,
+          observed_at: new BN(Math.floor(Date.now() / 1000)),
+        }
+      )
+    ),
+    [owner],
+    { commitment: "confirmed" }
+  );
+
+  // 3. Owner self-review must fail on-chain.
+  const ownerReviewIx = ix(
+    "submit_claim_review",
+    [
+      { pubkey: reviewPk(owner.publicKey), isSigner: false, isWritable: true },
+      { pubkey: claimPk, isSigner: false, isWritable: true },
+      { pubkey: owner.publicKey, isSigner: true, isWritable: true },
+      { pubkey: SystemProgram.programId, isSigner: false, isWritable: false },
+    ],
+    { decision: 0, reason: "owner self review" }
+  );
+  let ownerRejected = false;
+  try {
+    await sendAndConfirmTransaction(
+      CONNECTION,
+      new Transaction().add(ownerReviewIx),
+      [owner],
+      { commitment: "confirmed" }
+    );
+  } catch {
+    ownerRejected = true;
+  }
+  if (!ownerRejected) {
+    throw new Error("Owner self-review unexpectedly succeeded; program guard missing.");
+  }
+
+  // 4. Validator A approves (1 approval -> PENDING); Validator B approves
+  // from a distinct non-owner address (2 approvals -> VERIFIED atomically).
+  // Reject-with-reason is covered by the BPF integration test
+  // claim_review_owner_guard_reason_reject_and_two_approval_quorum.
+  const reviewTxA = await sendAndConfirmTransaction(
+    CONNECTION,
+    new Transaction().add(
+      ix(
+        "submit_claim_review",
+        [
+          { pubkey: reviewPk(validatorA.publicKey), isSigner: false, isWritable: true },
+          { pubkey: claimPk, isSigner: false, isWritable: true },
+          { pubkey: validatorA.publicKey, isSigner: true, isWritable: true },
+          { pubkey: SystemProgram.programId, isSigner: false, isWritable: false },
+        ],
+        { decision: 0, reason: "evidence matches parcel polygon" }
+      )
+    ),
+    [validatorA],
+    { commitment: "confirmed" }
+  );
+  let claimAfterA = await decodeAccount(CONNECTION, claimPk);
+  if (Number(claimAfterA?.status) !== 1 || Number(claimAfterA?.attestation_count) !== 1) {
+    throw new Error(
+      `Expected one approval to leave claim PENDING (status=1, count=1); claim=${claimPk.toBase58()} got status=${claimAfterA?.status} count=${claimAfterA?.attestation_count}`
+    );
+  }
+  const reviewTxB = await sendAndConfirmTransaction(
+    CONNECTION,
+    new Transaction().add(
+      ix(
+        "submit_claim_review",
+        [
+          { pubkey: reviewPk(validatorB.publicKey), isSigner: false, isWritable: true },
+          { pubkey: claimPk, isSigner: false, isWritable: true },
+          { pubkey: validatorB.publicKey, isSigner: true, isWritable: true },
+          { pubkey: SystemProgram.programId, isSigner: false, isWritable: false },
+        ],
+        { decision: 0, reason: "independent confirmation" }
+      )
+    ),
+    [validatorB],
+    { commitment: "confirmed" }
+  );
+  const claimFinal = await decodeAccount(CONNECTION, claimPk);
+  if (Number(claimFinal?.attestation_count) !== 2 || Number(claimFinal?.status) !== 2) {
+    throw new Error(
+      `Expected 2 approvals to VERIFY claim; got count=${claimFinal?.attestation_count} status=${claimFinal?.status}`
+    );
+  }
+
+  console.log("PASS claims e2e");
+  console.log("Owner:", owner.publicKey.toBase58());
+  console.log("Validator A (approve):", validatorA.publicKey.toBase58());
+  console.log("Validator B (approve):", validatorB.publicKey.toBase58());
+  console.log("Parcel PDA:", parcelPk.toBase58(), explorerAddress(parcelPk.toBase58()));
+  console.log("Claim PDA:", claimPk.toBase58(), explorerAddress(claimPk.toBase58()));
+  console.log("Evidence PDA:", evidencePk.toBase58(), explorerAddress(evidencePk.toBase58()));
+  console.log("Evidence SHA-256:", evidenceHashHex);
+  console.log("Evidence URL:", uploaded.url);
+  console.log("Review A PDA:", reviewPk(validatorA.publicKey).toBase58());
+  console.log("Review B PDA:", reviewPk(validatorB.publicKey).toBase58());
+  console.log("Signature claim tx:", claimTx, explorerTx(claimTx));
+  console.log("Signature evidence tx:", evidenceTx, explorerTx(evidenceTx));
+  console.log("Signature review A tx:", reviewTxA, explorerTx(reviewTxA));
+  console.log("Signature review B tx:", reviewTxB, explorerTx(reviewTxB));
+  console.log("Owner self-review rejected by program:", ownerRejected);
+  console.log("Final claim status:", Number(claimFinal?.status), "(2 = VERIFIED)");
+  console.log("Final approval count:", Number(claimFinal?.attestation_count));
+  console.log(`Public read page: /parcel/${claimPk.toBase58()}`);
+}
+
+main().catch((err) => {
+  console.error("FAIL claims e2e:", err instanceof Error ? err.message : err);
+  process.exit(1);
+});

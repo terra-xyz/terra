@@ -454,6 +454,40 @@ pub fn parse_claim(data: &[u8]) -> Option<ParsedClaim> {
     read_claim(&mut r)
 }
 
+/// Anchor discriminator from the IDL for `ClaimReview`.
+pub const CLAIM_REVIEW_DISCRIMINATOR: [u8; 8] = [37, 153, 189, 154, 207, 41, 139, 232];
+
+/// IDL account `ClaimReview` decoded from Borsh bytes.
+#[derive(Debug, Default, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct ParsedClaimReview {
+    pub claim: [u8; 32],
+    pub reviewer: [u8; 32],
+    pub decision: u8,
+    pub reason: String,
+    pub created_at: i64,
+}
+
+/// Read `ClaimReview` fields (no discriminator) from a Borsh reader.
+fn read_claim_review(mut r: &mut Reader) -> Option<ParsedClaimReview> {
+    Some(ParsedClaimReview {
+        claim: r.bytes32()?,
+        reviewer: r.bytes32()?,
+        decision: r.u8()?,
+        reason: r.string()?,
+        created_at: r.i64()?,
+    })
+}
+
+/// Decode an Anchor `ClaimReview` account buffer.
+pub fn parse_claim_review(data: &[u8]) -> Option<ParsedClaimReview> {
+    if !discriminator(data, &CLAIM_REVIEW_DISCRIMINATOR) {
+        return None;
+    }
+    let mut r = Reader::new(data);
+    r.take(8)?;
+    read_claim_review(&mut r)
+}
+
 /// Anchor discriminator from the IDL for `ClaimSessionTracker`.
 pub const CLAIM_SESSION_TRACKER_DISCRIMINATOR: [u8; 8] = [210, 191, 84, 140, 190, 184, 31, 247];
 
@@ -4331,6 +4365,7 @@ pub const ALL_ACCOUNT_NAMES: &[&str] = &[
     "CapabilityRestriction",
     "Challenge",
     "Claim",
+    "ClaimReview",
     "ClaimSessionTracker",
     "CoverageIncentive",
     "CredentialNullifier",
@@ -4433,6 +4468,7 @@ pub const INDEXER_DISCRIMINATORS: &[[u8; 8]] = &[
     CAPABILITY_RESTRICTION_DISCRIMINATOR,
     CHALLENGE_DISCRIMINATOR,
     CLAIM_DISCRIMINATOR,
+    CLAIM_REVIEW_DISCRIMINATOR,
     CLAIM_SESSION_TRACKER_DISCRIMINATOR,
     COVERAGE_INCENTIVE_DISCRIMINATOR,
     CREDENTIAL_NULLIFIER_DISCRIMINATOR,
@@ -4532,6 +4568,9 @@ pub fn mirrored_account_name(data: &[u8]) -> Option<&'static str> {
     }
     if discriminator(data, &CLAIM_DISCRIMINATOR) {
         return Some("Claim");
+    }
+    if discriminator(data, &CLAIM_REVIEW_DISCRIMINATOR) {
+        return Some("ClaimReview");
     }
     if discriminator(data, &CLAIM_SESSION_TRACKER_DISCRIMINATOR) {
         return Some("ClaimSessionTracker");
@@ -4802,6 +4841,11 @@ pub fn decode_any(data: &[u8]) -> Option<(&'static str, serde_json::Value)> {
         return parse_claim(data)
             .and_then(|value| serde_json::to_value(value).ok())
             .map(|json| ("Claim", json));
+    }
+    if discriminator(data, &CLAIM_REVIEW_DISCRIMINATOR) {
+        return parse_claim_review(data)
+            .and_then(|value| serde_json::to_value(value).ok())
+            .map(|json| ("ClaimReview", json));
     }
     if discriminator(data, &CLAIM_SESSION_TRACKER_DISCRIMINATOR) {
         return parse_claim_session_tracker(data)
@@ -5212,7 +5256,7 @@ mod idl_acceptance_tests {
     }
     #[test]
     fn every_idl_account_has_a_unique_discriminator() {
-        assert_eq!(ALL_ACCOUNT_NAMES.len(), 84);
+        assert_eq!(ALL_ACCOUNT_NAMES.len(), 85);
         let mut seen = std::collections::HashSet::new();
         for name in ALL_ACCOUNT_NAMES {
             assert!(seen.insert(*name), "duplicate account name {name}");
@@ -5416,6 +5460,25 @@ mod idl_acceptance_tests {
             "created_at",
             "updated_at",
         ] {
+            assert!(object.contains_key(field), "missing field {field}");
+        }
+    }
+
+    #[test]
+    fn accepts_claim_review() {
+        let mut data = vec![37, 153, 189, 154, 207, 41, 139, 232];
+        data.extend_from_slice(&[
+            7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7,
+            7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7,
+            7, 7, 7, 7, 7, 7, 7, 1, 0, 0, 0, 120, 7, 0, 0, 0, 0, 0, 0, 0,
+        ]);
+        let parsed = parse_claim_review(&data).expect("ClaimReview IDL fixture must decode");
+        let _ = parsed;
+        let (decoded_name, json) = decode_any(&data).expect("decode_any must classify ClaimReview");
+        assert_eq!(decoded_name, "ClaimReview");
+        let object = json.as_object().expect("JSON object");
+        assert_eq!(object.len(), 5);
+        for field in ["claim", "reviewer", "decision", "reason", "created_at"] {
             assert!(object.contains_key(field), "missing field {field}");
         }
     }

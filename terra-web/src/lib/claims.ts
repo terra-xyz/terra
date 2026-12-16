@@ -20,14 +20,13 @@ import {
   TERRA_RPC_URL,
 } from './constants'
 import { bytesToHex } from './codec'
-import { sdJwtDigest } from './lifecyclePlan'
 import { polygonAreaM2, validateRing, type LonLat } from './geo'
 
 export const PROGRAM_ID = new PublicKey(TERRA_PROGRAM_ID)
 export const coder = new BorshCoder(idl as never)
 
 export const MIN_CLAIM_RING_POINTS = 3
-export const MAX_ATTESTATION_REASON = 140
+export const MAX_REVIEW_REASON = 128
 export const CLAIM_TYPE_BOUNDARY = 1
 export const CLAIM_STATUS = ['SUBMITTED', 'UNDER_VERIFICATION', 'VERIFIED', 'REJECTED', 'CHALLENGED'] as const
 export type ClaimStatusName = (typeof CLAIM_STATUS)[number]
@@ -89,6 +88,15 @@ export interface AttestationAccount {
   protocolVersion: number
 }
 
+export interface ClaimReviewAccount {
+  address: string
+  claim: string
+  reviewer: string
+  decision: number
+  reason: string
+  createdAt: number
+}
+
 export interface ParcelAccountView {
   address: string
   name: string
@@ -117,6 +125,7 @@ export interface ClaimBundle {
   evidence: EvidenceRecord[]
   observations: ObservationAccount[]
   attestations: AttestationRecord[]
+  reviews: ClaimReviewRecord[]
   signatures: ClaimTxLinks[]
 }
 
@@ -136,6 +145,15 @@ export interface AttestationRecord {
   validator: string
   observation: string
   vcType: string
+  createdAt: number
+  signatures: string[]
+}
+
+export interface ClaimReviewRecord {
+  address: string
+  reviewer: string
+  decision: number
+  reason: string
   createdAt: number
   signatures: string[]
 }
@@ -168,7 +186,8 @@ export function explorerParcelUrl(address: string, cluster = TERRA_CLUSTER): str
 }
 
 export function rpcLabel(): string {
-  return TERRA_RPC_URL.replace(/^(https?:\/\/)/, '').slice(0, 64)
+  // Never render query parameters (provider API keys) in public UI.
+  return TERRA_RPC_URL.replace(/^https?:\/\//, '').split(/[/?#]/)[0]
 }
 
 export function regionToBytes(region: string): [number, number] {
@@ -264,6 +283,10 @@ export function observationPda(claim: PublicKey, validator: PublicKey): PublicKe
 
 export function attestationPda(claim: PublicKey, validator: PublicKey): PublicKey {
   return pda(['verification_attestation', claim.toBuffer(), validator.toBuffer()])
+}
+
+export function claimReviewPda(claim: PublicKey, reviewer: PublicKey): PublicKey {
+  return pda(['claim_review', claim.toBuffer(), reviewer.toBuffer()])
 }
 
 export function validatorReputationPda(validator: PublicKey): PublicKey {
@@ -398,19 +421,19 @@ function decodeClaim(raw: RawAccount): ClaimAccount {
   const a = coder.accounts.decode('Claim', raw.account.data as never) as Record<string, unknown>
   return {
     address: raw.publicKey.toBase58(),
-    claimId: asBytes(a.claimId),
+    claimId: asBytes(a.claim_id),
     parcel: String((a.parcel as PublicKey).toBase58?.() ?? a.parcel),
-    claimType: Number(a.claimType),
-    submittedBy: String((a.submittedBy as PublicKey).toBase58?.() ?? a.submittedBy),
+    claimType: Number(a.claim_type),
+    submittedBy: String((a.submitted_by as PublicKey).toBase58?.() ?? a.submitted_by),
     status: Number(a.status),
-    statementHash: asBytes(a.statementHash),
+    statementHash: asBytes(a.statement_hash),
     version: Number(a.version),
-    evidenceCount: Number(a.evidenceCount),
-    observationCount: Number(a.observationCount),
-    attestationCount: Number(a.attestationCount),
-    requiredAttestations: Number(a.requiredAttestations),
-    createdAt: asBigInt(a.createdAt),
-    updatedAt: asBigInt(a.updatedAt),
+    evidenceCount: Number(a.evidence_count),
+    observationCount: Number(a.observation_count),
+    attestationCount: Number(a.attestation_count),
+    requiredAttestations: Number(a.required_attestations),
+    createdAt: asBigInt(a.created_at),
+    updatedAt: asBigInt(a.updated_at),
   }
 }
 
@@ -420,12 +443,12 @@ function decodeEvidence(raw: RawAccount): EvidenceAccount {
     address: raw.publicKey.toBase58(),
     claim: String((a.claim as PublicKey).toBase58?.() ?? a.claim),
     nonce: Number(a.nonce),
-    submittedBy: String((a.submittedBy as PublicKey).toBase58?.() ?? a.submittedBy),
-    evidenceType: Number(a.evidenceType),
-    contentHash: asBytes(a.contentHash),
-    storageReference: String(a.storageReference ?? ''),
-    createdAt: asBigInt(a.createdAt),
-    observedAt: asBigInt(a.observedAt),
+    submittedBy: String((a.submitted_by as PublicKey).toBase58?.() ?? a.submitted_by),
+    evidenceType: Number(a.evidence_type),
+    contentHash: asBytes(a.content_hash),
+    storageReference: String(a.storage_reference ?? ''),
+    createdAt: asBigInt(a.created_at),
+    observedAt: asBigInt(a.observed_at),
   }
 }
 
@@ -436,13 +459,13 @@ function decodeObservation(raw: RawAccount): ObservationAccount {
     address: raw.publicKey.toBase58(),
     claim: String((a.claim as PublicKey).toBase58?.() ?? a.claim),
     validator: String((a.validator as PublicKey).toBase58?.() ?? a.validator),
-    observedAt: asBigInt(a.observedAt),
+    observedAt: asBigInt(a.observed_at),
     location: Array.from(locationRaw),
     method: Number(a.method),
-    findingsHash: asBytes(a.findingsHash),
+    findingsHash: asBytes(a.findings_hash),
     confidence: Number(a.confidence),
-    signatureHash: asBytes(a.signatureHash),
-    createdAt: asBigInt(a.createdAt),
+    signatureHash: asBytes(a.signature_hash),
+    createdAt: asBigInt(a.created_at),
   }
 }
 
@@ -453,14 +476,26 @@ function decodeAttestation(raw: RawAccount): AttestationAccount {
     claim: String((a.claim as PublicKey).toBase58?.() ?? a.claim),
     validator: String((a.validator as PublicKey).toBase58?.() ?? a.validator),
     observation: String((a.observation as PublicKey).toBase58?.() ?? a.observation),
-    credentialSubject: String((a.credentialSubject as PublicKey).toBase58?.() ?? a.credentialSubject),
-    vcType: String(a.vcType ?? ''),
-    issuanceDate: asBigInt(a.issuanceDate),
-    expirationDate: asBigInt(a.expirationDate),
-    sdJwtDigest: asBytes(a.sdJwtDigest),
-    selectiveDisclosure: Boolean(a.selectiveDisclosure),
-    createdAt: asBigInt(a.createdAt),
-    protocolVersion: Number(a.protocolVersion),
+    credentialSubject: String((a.credential_subject as PublicKey).toBase58?.() ?? a.credential_subject),
+    vcType: String(a.vc_type ?? ''),
+    issuanceDate: asBigInt(a.issuance_date),
+    expirationDate: asBigInt(a.expiration_date),
+    sdJwtDigest: asBytes(a.sd_jwt_digest),
+    selectiveDisclosure: Boolean(a.selective_disclosure),
+    createdAt: asBigInt(a.created_at),
+    protocolVersion: Number(a.protocol_version),
+  }
+}
+
+function decodeClaimReview(raw: RawAccount): ClaimReviewAccount {
+  const a = coder.accounts.decode('ClaimReview', raw.account.data as never) as Record<string, unknown>
+  return {
+    address: raw.publicKey.toBase58(),
+    claim: String((a.claim as PublicKey).toBase58?.() ?? a.claim),
+    reviewer: String((a.reviewer as PublicKey).toBase58?.() ?? a.reviewer),
+    decision: Number(a.decision),
+    reason: String(a.reason ?? ''),
+    createdAt: asBigInt(a.created_at),
   }
 }
 
@@ -469,7 +504,7 @@ function decodeParcel(raw: RawAccount, address: string): ParcelAccountView {
   return {
     address,
     name: String(a.name ?? ''),
-    geometryHash: asBytes(a.geometryHash),
+    geometryHash: asBytes(a.geometry_hash),
     status: Number(a.status),
   }
 }
@@ -499,10 +534,10 @@ export async function fetchReputation(
   return {
     validator: String((a.validator as PublicKey).toBase58?.() ?? a.validator),
     status: Number(a.status),
-    totalAttestations: asBigInt(a.totalAttestations),
-    confirmedAttestations: asBigInt(a.confirmedAttestations),
-    disputedAttestations: asBigInt(a.disputedAttestations),
-    reputationScore: Number(a.reputationScore),
+    totalAttestations: asBigInt(a.total_attestations),
+    confirmedAttestations: asBigInt(a.confirmed_attestations),
+    disputedAttestations: asBigInt(a.disputed_attestations),
+    reputationScore: Number(a.reputation_score),
   }
 }
 
@@ -570,6 +605,15 @@ export async function fetchAttestationsForClaim(
   return decoded.filter((a) => a.claim === claim.toBase58())
 }
 
+export async function fetchClaimReviewsForClaim(
+  conn: Connection,
+  claim: PublicKey,
+): Promise<ClaimReviewAccount[]> {
+  const raws = await fetchAccountsByClaim(conn, claim)
+  const decoded = await decodeMany(raws, decodeClaimReview)
+  return decoded.filter((r) => r.claim === claim.toBase58()).sort((a, b) => a.createdAt - b.createdAt)
+}
+
 export async function fetchClaims(conn: Connection): Promise<ClaimAccount[]> {
   const rows = await conn.getProgramAccounts(PROGRAM_ID, {
     filters: [{ dataSize: 159 }],
@@ -621,15 +665,21 @@ export async function fetchClaimTransactions(
 export async function fetchEnrichedClaim(
   conn: Connection,
   address: string,
-): Promise<{ claim: ClaimAccount; evidence: EvidenceRecord[]; attestations: AttestationRecord[] } | null> {
+): Promise<{
+  claim: ClaimAccount
+  evidence: EvidenceRecord[]
+  attestations: AttestationRecord[]
+  reviews: ClaimReviewRecord[]
+} | null> {
   const claim = await fetchClaimAccount(conn, address)
   if (!claim) return null
   const claimKey = new PublicKey(address)
-  const [evidenceAccounts, attestationAccounts] = await Promise.all([
+  const [evidenceAccounts, attestationAccounts, reviewAccounts] = await Promise.all([
     fetchEvidenceForClaim(conn, claimKey),
     fetchAttestationsForClaim(conn, claimKey),
+    fetchClaimReviewsForClaim(conn, claimKey),
   ])
-  const [evidence, attestations] = await Promise.all([
+  const [evidence, attestations, reviews] = await Promise.all([
     Promise.all(
       evidenceAccounts.map(async (e) => ({
         address: e.address,
@@ -652,21 +702,37 @@ export async function fetchEnrichedClaim(
         signatures: await fetchClaimTransactions(conn, a.address, 4),
       })),
     ),
+    Promise.all(
+      reviewAccounts.map(async (r) => ({
+        address: r.address,
+        reviewer: r.reviewer,
+        decision: r.decision,
+        reason: r.reason,
+        createdAt: r.createdAt,
+        signatures: await fetchClaimTransactions(conn, r.address, 4),
+      })),
+    ),
   ])
-  return { claim, evidence, attestations }
+  return { claim, evidence, attestations, reviews }
 }
 
 export async function fetchClaimBundle(conn: Connection, address: string): Promise<ClaimBundle | null> {
   const claim = await fetchClaimAccount(conn, address)
   if (!claim) return null
   const claimKey = new PublicKey(address)
-  const [parcel, evidence, observations, attestations] = await Promise.all([
+  const [parcel, evidence, observations, attestations, reviews] = await Promise.all([
     fetchParcelView(conn, claim.parcel),
     fetchEvidenceForClaim(conn, claimKey),
     fetchObservationsForClaim(conn, claimKey),
     fetchAttestationsForClaim(conn, claimKey),
+    fetchClaimReviewsForClaim(conn, claimKey),
   ])
-  const signatureTargets = [address, ...evidence.map((e) => e.address), ...attestations.map((a) => a.address)]
+  const signatureTargets = [
+    address,
+    ...evidence.map((e) => e.address),
+    ...attestations.map((a) => a.address),
+    ...reviews.map((r) => r.address),
+  ]
   const signatures = await Promise.all(
     signatureTargets.map(async (target) => ({
       address: target,
@@ -692,6 +758,14 @@ export async function fetchClaimBundle(conn: Connection, address: string): Promi
     createdAt: a.createdAt,
     signatures: sigByAddress.get(a.address) ?? [],
   }))
+  const reviewRecords: ClaimReviewRecord[] = reviews.map((r) => ({
+    address: r.address,
+    reviewer: r.reviewer,
+    decision: r.decision,
+    reason: r.reason,
+    createdAt: r.createdAt,
+    signatures: sigByAddress.get(r.address) ?? [],
+  }))
   return {
     address,
     claim,
@@ -699,6 +773,7 @@ export async function fetchClaimBundle(conn: Connection, address: string): Promi
     evidence: evidenceRecords,
     observations,
     attestations: attestationRecords,
+    reviews: reviewRecords,
     signatures,
   }
 }
@@ -834,129 +909,59 @@ export async function addEvidenceOnChain(
   return { evidenceAddress: evidencePk.toBase58(), txSignature }
 }
 
-export interface SubmitAttestationInput {
+export interface SubmitClaimReviewInput {
   claimAddress: string
   decision: AttestationDecision
   reason: string
 }
 
-export interface SubmitAttestationResult {
-  attestationAddress: string
-  observationAddress: string
+export interface SubmitClaimReviewResult {
+  reviewAddress: string
   txSignature: string
   verified: boolean
 }
 
-export async function submitAttestationOnChain(
+/** Submit an on-chain approve/reject ClaimReview with a short reason. */
+export async function submitClaimReviewOnChain(
   conn: Connection,
   wallet: WalletSender,
-  input: SubmitAttestationInput,
-): Promise<SubmitAttestationResult> {
+  input: SubmitClaimReviewInput,
+): Promise<SubmitClaimReviewResult> {
   const reason = input.reason.trim()
   if (!reason) throw new Error('Add a short reason for your review.')
-  if (reason.length > MAX_ATTESTATION_REASON) throw new Error(`Reason must be ${MAX_ATTESTATION_REASON} characters or fewer.`)
-  if (input.decision === 'reject') {
-    throw new Error('On-chain rejection is not supported by the deployed program yet; no reject instruction exists in terra_registry. This UI does not count a reject toward approval quorum.')
+  if (reason.length > MAX_REVIEW_REASON) {
+    throw new Error(`Reason must be ${MAX_REVIEW_REASON} characters or fewer.`)
   }
   const claimPk = new PublicKey(input.claimAddress)
   const claim = await fetchClaimAccount(conn, input.claimAddress)
   if (!claim) throw new Error('Claim account not found on devnet.')
   if (claim.submittedBy === wallet.publicKey.toBase58()) {
-    throw new Error('Owners cannot review or attest their own claim.')
+    throw new Error('Owners cannot review their own claim.')
   }
   if (!isClaimOpen(claim.status)) throw new Error('This claim is already finalized.')
-  const observationPk = observationPda(claimPk, wallet.publicKey)
-  const attestationPk = attestationPda(claimPk, wallet.publicKey)
-  const [obsInfo, attInfo] = await Promise.all([
-    conn.getAccountInfo(observationPk),
-    conn.getAccountInfo(attestationPk),
-  ])
-  if (attInfo) throw new Error('This wallet has already attested to this claim.')
-  const reputationPk = validatorReputationPda(wallet.publicKey)
-  const rep = await fetchReputation(conn, wallet.publicKey)
-  if (!rep) {
-    throw new Error(
-      'Validator reputation PDA is not initialized for this wallet. The deployed program requires an admin-created validator_reputation account before attestations can be submitted.',
-    )
+  const reviewPk = claimReviewPda(claimPk, wallet.publicKey)
+  if (await conn.getAccountInfo(reviewPk)) {
+    throw new Error('This wallet has already reviewed this claim.')
   }
-  if (rep.status !== 0) throw new Error('This validator reputation account is not active.')
-
-  const instructions: TransactionInstruction[] = []
-  if (!obsInfo) {
-    const findings = await sha256Bytes(`${input.decision}:${reason}`)
-    const signatureHash = await sha256Bytes(
-      `${wallet.publicKey.toBase58()}:${input.claimAddress}:${input.decision}:${reason}`,
-    )
-    instructions.push(
-      ix(
-        'submit_observation',
-        [
-          { pubkey: observationPk, isSigner: false, isWritable: true },
-          { pubkey: claimPk, isSigner: false, isWritable: true },
-          { pubkey: wallet.publicKey, isSigner: true, isWritable: true },
-          { pubkey: SystemProgram.programId, isSigner: false, isWritable: false },
-        ],
-        {
-          location: [new BN(0), new BN(0)],
-          method: 0,
-          findings_hash: Array.from(findings),
-          confidence: input.decision === 'approve' ? 90 : 20,
-          signature_hash: Array.from(signatureHash),
-        },
-      ),
-    )
-  }
-  const now = Math.floor(Date.now() / 1000)
-  const expiration = now + 365 * 24 * 3600
-  const vcType = 'VerificationAttestation'
-  const credentialSubject = claimPk
-  const vcDigest = await sdJwtDigest(
-    claimPk,
-    wallet.publicKey,
-    observationPk,
-    credentialSubject,
-    vcType,
-    now,
-    expiration,
+  const decisionCode = input.decision === 'approve' ? 0 : 1
+  const instruction = ix(
+    'submit_claim_review',
+    [
+      { pubkey: reviewPk, isSigner: false, isWritable: true },
+      { pubkey: claimPk, isSigner: false, isWritable: true },
+      { pubkey: wallet.publicKey, isSigner: true, isWritable: true },
+      { pubkey: SystemProgram.programId, isSigner: false, isWritable: false },
+    ],
+    {
+      decision: decisionCode,
+      reason,
+    },
   )
-  instructions.push(
-    ix(
-      'submit_verification_attestation',
-      [
-        { pubkey: attestationPk, isSigner: false, isWritable: true },
-        { pubkey: claimPk, isSigner: false, isWritable: true },
-        { pubkey: observationPk, isSigner: false, isWritable: false },
-        { pubkey: wallet.publicKey, isSigner: true, isWritable: true },
-        { pubkey: SystemProgram.programId, isSigner: false, isWritable: false },
-        { pubkey: reputationPk, isSigner: false, isWritable: false },
-      ],
-      {
-        vc_type: vcType,
-        credential_subject: credentialSubject,
-        issuance_date: new BN(now),
-        expiration_date: new BN(expiration),
-        sd_jwt_digest: Array.from(vcDigest),
-        selective_disclosure: false,
-      },
-    ),
-  )
-  const willReachQuorum = claim.attestationCount + 1 >= claim.requiredAttestations
-  if (willReachQuorum) {
-    instructions.push(
-      ix(
-        'verify_claim',
-        [{ pubkey: claimPk, isSigner: false, isWritable: true }],
-        {},
-      ),
-    )
-  }
-  const txSignature = await wallet.send(new Transaction().add(...instructions))
-  return {
-    attestationAddress: attestationPk.toBase58(),
-    observationAddress: observationPk.toBase58(),
-    txSignature,
-    verified: willReachQuorum,
-  }
+  const txSignature = await wallet.send(new Transaction().add(instruction))
+  const verified =
+    input.decision === 'approve' &&
+    claim.attestationCount + 1 >= claim.requiredAttestations
+  return { reviewAddress: reviewPk.toBase58(), txSignature, verified }
 }
 
 export async function finalizeClaimOnChain(

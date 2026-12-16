@@ -30,14 +30,13 @@ import {
   fetchMyClaims,
   finalizeClaimOnChain,
   isClaimOpen,
-  loadAttestationNotes,
   prepareClaimDraft,
-  saveAttestationNote,
   shortAddress,
-  submitAttestationOnChain,
+  submitClaimReviewOnChain,
   validateClaimRing,
   type AttestationDecision,
   type AttestationRecord,
+  type ClaimReviewRecord,
   type ClaimAccount,
   type EvidenceRecord,
 } from '../lib/claims'
@@ -68,6 +67,7 @@ interface ClaimDetail {
   claim: ClaimAccount
   evidence: EvidenceRecord[]
   attestations: AttestationRecord[]
+  reviews: ClaimReviewRecord[]
   claimSignatures: string[]
 }
 
@@ -86,19 +86,14 @@ interface UploadResult extends UploadedEvidence {
 
 interface ReviewResult {
   txSignature: string
-  attestationAddress: string
+  reviewAddress: string
   verified: boolean
   decision: AttestationDecision
   reason: string
 }
 
 function errorText(error: unknown): string {
-  if (error instanceof Error) return error.message
-  const value = String(error)
-  if (value.includes('MissingReputation')) {
-    return 'The deployed program requires an admin-initialized validator reputation account before attestations can be submitted.'
-  }
-  return value
+  return error instanceof Error ? error.message : String(error)
 }
 
 export default function ClaimsBoardPage() {
@@ -138,12 +133,6 @@ export default function ClaimsBoardPage() {
   const [reviewError, setReviewError] = useState<string | null>(null)
   const [reviewResult, setReviewResult] = useState<ReviewResult | null>(null)
   const [finalizing, setFinalizing] = useState(false)
-  const [notesVersion, setNotesVersion] = useState(0)
-
-  const localNotes = useMemo(() => {
-    void notesVersion
-    return loadAttestationNotes()
-  }, [notesVersion])
 
   const load = useCallback(async () => {
     if (!publicKey || demoMode) return
@@ -180,6 +169,7 @@ export default function ClaimsBoardPage() {
         claim: enriched.claim,
         evidence: enriched.evidence,
         attestations: enriched.attestations,
+        reviews: enriched.reviews,
         claimSignatures: signatures,
       })
     } catch (error) {
@@ -298,21 +288,8 @@ export default function ClaimsBoardPage() {
     setReviewResult(null)
     setReviewing(true)
     const trimmedReason = reason.trim()
-    const validator = publicKey.toBase58()
     try {
-      if (decision === 'reject') {
-        saveAttestationNote(detail.claim.address, validator, {
-          decision,
-          reason: trimmedReason,
-          at: Date.now(),
-        })
-        setNotesVersion((n) => n + 1)
-        setReviewError(
-          'Rejection note saved locally in this browser. The deployed program has no reject instruction yet, so this rejection is NOT counted toward quorum or written on-chain.',
-        )
-        return
-      }
-      const result = await submitAttestationOnChain(
+      const result = await submitClaimReviewOnChain(
         connection,
         { publicKey, send },
         {
@@ -321,15 +298,9 @@ export default function ClaimsBoardPage() {
           reason: trimmedReason,
         },
       )
-      saveAttestationNote(detail.claim.address, validator, {
-        decision,
-        reason: trimmedReason,
-        at: Date.now(),
-      })
-      setNotesVersion((n) => n + 1)
       setReviewResult({
         txSignature: result.txSignature,
-        attestationAddress: result.attestationAddress,
+        reviewAddress: result.reviewAddress,
         verified: result.verified,
         decision,
         reason: trimmedReason,
@@ -356,7 +327,7 @@ export default function ClaimsBoardPage() {
       )
       setReviewResult({
         txSignature,
-        attestationAddress: '',
+        reviewAddress: '',
         verified: true,
         decision: 'approve',
         reason: 'Quorum finalized',
@@ -420,8 +391,8 @@ export default function ClaimsBoardPage() {
 
   const isOwner = detail ? detail.claim.submittedBy === wallet : false
   const detailOpen = detail ? isClaimOpen(detail.claim.status) : false
-  const existingAttestation = detail && wallet
-    ? detail.attestations.find((a) => a.validator === wallet)
+  const existingReview = detail && wallet
+    ? detail.reviews.find((r) => r.reviewer === wallet)
     : undefined
   const quorumReached = detail
     ? detail.claim.attestationCount >= detail.claim.requiredAttestations
@@ -798,48 +769,69 @@ export default function ClaimsBoardPage() {
               <div className="claims-subsection">
                 <div className="claims-subhead">
                   <h3>Validators</h3>
-                  <span>{detail.attestations.length} attestation{detail.attestations.length === 1 ? '' : 's'}</span>
+                  <span>{detail.reviews.length} review{detail.reviews.length === 1 ? '' : 's'}</span>
                 </div>
-                {detail.attestations.length === 0 ? (
-                  <p className="claims-empty">No validator attestations yet.</p>
+                {detail.reviews.length === 0 && detail.attestations.length === 0 ? (
+                  <p className="claims-empty">No validator reviews yet.</p>
                 ) : (
                   <div className="claims-validators">
-                    {detail.attestations.map((att) => {
-                      const note = localNotes[`${detail.claim.address}:${att.validator}`]
-                      return (
-                        <article key={att.address} className="claims-validator-row">
-                          <div>
-                            <strong>Validator</strong>
-                            <code>{att.validator}</code>
-                            <a className="claim-link" href={explorerAddressUrl(att.validator)} target="_blank" rel="noreferrer">
-                              Explorer <ExternalLink size={11} />
+                    {detail.reviews.map((review) => (
+                      <article key={review.address} className="claims-validator-row">
+                        <div>
+                          <strong>Validator</strong>
+                          <code>{review.reviewer}</code>
+                          <a className="claim-link" href={explorerAddressUrl(review.reviewer)} target="_blank" rel="noreferrer">
+                            Explorer <ExternalLink size={11} />
+                          </a>
+                          <span className={`claim-badge ${review.decision === 0 ? 'status-verified' : 'status-rejected'}`}>
+                            {review.decision === 0 ? 'Approve' : 'Reject'}
+                          </span>
+                        </div>
+                        <div>
+                          <span>Review PDA</span>
+                          <code>{shortAddress(review.address, 8, 6)}</code>
+                          <span>Reason</span>
+                          <span>{review.reason}</span>
+                        </div>
+                        <div className="claims-validator-txs">
+                          {review.signatures.length === 0 && <span className="claims-hint">No transaction signature indexed.</span>}
+                          {review.signatures.map((sig) => (
+                            <a key={sig} className="claim-link claim-tx-link" href={explorerTxUrl(sig)} target="_blank" rel="noreferrer">
+                              tx {shortAddress(sig, 8, 6)} <ExternalLink size={10} />
                             </a>
-                          </div>
-                          <div>
-                            <span>Attestation PDA</span>
-                            <code>{shortAddress(att.address, 8, 6)}</code>
-                            {note && (
-                              <span className={`claim-badge ${note.decision === 'approve' ? 'status-verified' : 'status-rejected'}`}>
-                                {note.decision === 'approve' ? 'Approve' : 'Reject'} (local note): {note.reason}
-                              </span>
-                            )}
-                          </div>
-                          <div className="claims-validator-txs">
-                            {att.signatures.length === 0 && <span className="claims-hint">No transaction signature indexed.</span>}
-                            {att.signatures.map((sig) => (
-                              <a key={sig} className="claim-link claim-tx-link" href={explorerTxUrl(sig)} target="_blank" rel="noreferrer">
-                                tx {shortAddress(sig, 8, 6)} <ExternalLink size={10} />
-                              </a>
-                            ))}
-                          </div>
-                        </article>
-                      )
-                    })}
+                          ))}
+                        </div>
+                      </article>
+                    ))}
+                    {detail.attestations.map((att) => (
+                      <article key={att.address} className="claims-validator-row">
+                        <div>
+                          <strong>Legacy VC validator</strong>
+                          <code>{att.validator}</code>
+                          <a className="claim-link" href={explorerAddressUrl(att.validator)} target="_blank" rel="noreferrer">
+                            Explorer <ExternalLink size={11} />
+                          </a>
+                        </div>
+                        <div>
+                          <span>Attestation PDA</span>
+                          <code>{shortAddress(att.address, 8, 6)}</code>
+                          <span>{att.vcType}</span>
+                        </div>
+                        <div className="claims-validator-txs">
+                          {att.signatures.length === 0 && <span className="claims-hint">No transaction signature indexed.</span>}
+                          {att.signatures.map((sig) => (
+                            <a key={sig} className="claim-link claim-tx-link" href={explorerTxUrl(sig)} target="_blank" rel="noreferrer">
+                              tx {shortAddress(sig, 8, 6)} <ExternalLink size={10} />
+                            </a>
+                          ))}
+                        </div>
+                      </article>
+                    ))}
                   </div>
                 )}
               </div>
 
-              {detailOpen && !isOwner && !existingAttestation && (
+              {detailOpen && !isOwner && !existingReview && (
                 <div className="claims-subsection claims-review-box">
                   <div className="claims-subhead">
                     <h3><ShieldCheck size={15} /> Review this claim</h3>
@@ -870,33 +862,32 @@ export default function ClaimsBoardPage() {
                         className="text-input claims-reason"
                         value={reason}
                         onChange={(e) => setReason(e.target.value)}
-                        maxLength={140}
+                        maxLength={128}
                         placeholder={decision === 'approve' ? 'Evidence matches the parcel polygon and label.' : 'Describe what does not match.'}
                         required
                       />
                     </label>
                     <p className="claims-hint">
-                      The deployed program records the attestation and observation PDAs
-                      and counts approvals toward quorum. The current schema has no
-                      decision/reason fields, so your reason is also saved as an explicit
-                      local note in this browser. Reject is not yet supported on-chain and
-                      is never counted toward quorum.
+                      The program records a ClaimReview PDA with your decision and short
+                      reason. Approvals count toward quorum (2 distinct non-owner approvals
+                      → VERIFIED); rejections are stored on-chain with their reason and
+                      never count toward quorum. Owners cannot review their own claim.
                     </p>
                     <button type="submit" className="btn btn-primary px-3 py-2 gap-1" disabled={reviewing || !reason.trim()}>
                       {reviewing ? <Loader2 size={14} className="spin" /> : <ShieldCheck size={14} />}
-                      {reviewing ? 'Writing attestation…' : decision === 'approve' ? 'Submit approval on devnet' : 'Save rejection note (not on-chain)'}
+                      {reviewing ? 'Writing review…' : decision === 'approve' ? 'Submit approval on devnet' : 'Submit rejection on devnet'}
                     </button>
                   </form>
                   {reviewError && <div className="claims-error" role="alert"><XCircle size={13} /> {reviewError}</div>}
                   {reviewResult && (
                     <div className="claims-upload-result">
-                      <strong>Attestation submitted</strong>
+                      <strong>Review submitted on-chain</strong>
                       <div>
                         Validator <code>{wallet}</code>
                       </div>
-                      {reviewResult.attestationAddress && (
+                      {reviewResult.reviewAddress && (
                         <div>
-                          Attestation PDA <code>{reviewResult.attestationAddress}</code>
+                          Review PDA <code>{reviewResult.reviewAddress}</code>
                         </div>
                       )}
                       <div>
@@ -917,19 +908,21 @@ export default function ClaimsBoardPage() {
                 <div className="claims-subsection claims-owner-lock">
                   <ShieldCheck size={15} />
                   <span>
-                    <strong>Owner cannot review their own claim.</strong> The UI disables
-                    submission for the owner wallet; the program-side guard is required
-                    for enforcement beyond the UI.
+                    <strong>Owner cannot review their own claim.</strong> The program
+                    rejects self-review on-chain (and the UI disables the form for the
+                    owner wallet).
                   </span>
                 </div>
               )}
 
-              {detailOpen && existingAttestation && (
+              {detailOpen && existingReview && (
                 <div className="claims-subsection claims-owner-lock">
                   <CheckCircle2 size={15} />
                   <span>
-                    <strong>This wallet has already attested to this claim.</strong>{' '}
-                    Attestation {shortAddress(existingAttestation.address, 8, 6)}.
+                    <strong>This wallet has already reviewed this claim.</strong>{' '}
+                    Review {shortAddress(existingReview.address, 8, 6)} —{' '}
+                    {existingReview.decision === 0 ? 'approve' : 'reject'}:{' '}
+                    {existingReview.reason}
                   </span>
                 </div>
               )}
