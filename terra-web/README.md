@@ -71,7 +71,7 @@ terra-web/src/
 |-------|------|---------|
 | `/` | → `/welcome` | Redirect |
 | `/welcome` | `WelcomePage` | Landing page with atlas preview and live/demo data status |
-| `/atlas` | `GlobePage` → `TerraGlobe` | Immersive atlas: full-viewport map, floating chrome, search pill, tool rail, coordinates status bar, keyless OSM / Esri World Imagery / OpenTopoMap basemaps, 2D↔3D camera preservation, LOD layer loading, parcel/building selection, floating land panel, collapsible WASDQE/X-Y-Z navigation pad. Deep links: `?parcel=…`, `?c=lon,lat,height`. Falls back to Leaflet (2D) or Three.js when WebGL/Cesium fails |
+| `/atlas` | `GlobePage` → lazy `TerraGlobe` | Immersive atlas: full-viewport map, floating chrome, single sidebar portfolio search, tool rail, cm-precision coordinates/height status bar (3D + 2D), keyless OSM / Esri World Imagery / OpenTopoMap basemaps, 2D↔3D camera preservation, LOD layer loading (planet → 1 cm), parcel/building selection with full off-chain/on-chain details, Terra Geometry Editor v1 (filled preview, rubber band, vertex drag, midpoint insert, validation), IP-based initial focus with whole-globe fallback, fast Leaflet boot preview while Cesium downloads, collapsible WASDQE/X-Y-Z navigation pad. Deep links: `?parcel=…`, `?c=lon,lat,height`. Falls back to Leaflet (2D) or Three.js when WebGL/Cesium fails |
 | `/lab` | `LabPage` | Interactive experiments (`components/lab/`); deep links `?tab=vault\|pipeline\|crossborder\|playground` |
 | `/lab/land` | `LandDetailPage` | Parcel record detail / viewer |
 | `/demo` | `DemoPage` | Seeded scenario player (parcel registration, verification, cross-border, dispute, validator routing, spatial update, fraud review, recovery); deterministic browser preview when the scenario API is offline. Clearly labelled demo |
@@ -133,8 +133,8 @@ remain explicitly labelled demo/simulation surfaces regardless of map data mode.
   single-flight. The 2D Leaflet fallback uses canvas rendering (`preferCanvas`).
 - Demo mode derives its rows from `lib/demoData.ts`; live mode never substitutes
   demo buildings/roads/houses.
-- **Bundle budgets:** entry 332.3 KB gz (lazy Cesium 1072.0 KB gz, total
-  1930.7 KB gz) within `scripts/check-bundle.mjs` ceilings; Cesium is never in
+- **Bundle budgets:** entry 333.4 KB gz (lazy Cesium 1002.4 KB gz, total
+  1934.0 KB gz) within `scripts/check-bundle.mjs` ceilings; Cesium is never in
   the initial graph.
 
 ## IDL
