@@ -1,7 +1,7 @@
 # Sprint 083 — Centimetre map zoom, Terra Geometry Editor v1, IP/globe initial focus, single search, full parcel details, faster map boot
 
-Date: 2026-12-16. Code commit `ef799e7` on `dev` (frontend-only; no on-chain
-program, API route, or database migration changed).
+Date: 2026-12-16. Code commit `ef799e7`, docs sync `def6d3c` on `dev`/`main`
+(frontend-only; no on-chain program, API route, or database migration changed).
 
 ## Request
 
@@ -147,6 +147,22 @@ geometry editor (Blender/Polygonal-Lasso-inspired); and eliminate the Cesium
     confirmation; no `POST /api/v1/parcels` observed; live register button was
     disabled without a wallet.
 - No backend/on-chain changes; prior hosted smoke 14/14 applies unchanged.
+
+## Publication and CI/Pages verification
+
+- Pushed `dev` and fast-forwarded `main` to `def6d3c` on `terra-xyz`.
+- GitHub Actions **CI run `49688333182` completed success** for `def6d3c`
+  (all jobs, including Frontend Type Check + Tests, API Build/Tests, On-chain
+  Program Tests incl. BPF + Localnet Lifecycle E2E, and Secret Scan).
+- GitHub Actions **Deploy frontend to GitHub Pages run `49688333147` completed
+  success** for `def6d3c`. The live bundle at
+  <https://terra-xyz.github.io/terra/assets/index-D8WQayt0.js> contains the
+  Sprint 083 strings (`Geometry editor`, `Continue drawing`,
+  `Centimetre (1 cm)`, `Reset to global view`); live `/atlas` browser smoke
+  rendered the Cesium canvas at the IP-focused Yaoundé view (`3.8661°,
+  11.5154°`, 25 km, Zoom detail 4) with no `?c=` query, one sidebar search
+  input, zero `.atlas-search-pill` elements, and only the pre-existing live
+  API 401/400 responses (`/manifests`, `/geo/buildings`) in the console.
 
 ## Limits / follow-up
 

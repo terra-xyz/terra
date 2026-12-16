@@ -6,10 +6,11 @@ maintained continuously and must stay sufficient context for a competent AI
 agent or human to continue the project without the founder repeating
 instructions.
 
-**Audit basis:** repository state at Sprint 083 code commit `ef799e7` (dev),
-re-verified 2026-12-16 (API 344/344 with Postgres, geo-engine 45 passed +1 ignored,
-vitest 161/161, tsc/eslint clean, build + bundle PASS; prior CI run `49676568589`
-green for `773c977`; BPF count re-confirmed in source: 314 `#[tokio::test]` in
+**Audit basis:** repository state at Sprint 083 code commit `ef799e7` + docs
+commit `def6d3c` (dev/main), re-verified 2026-12-16 (API 344/344 with Postgres,
+geo-engine 45 passed +1 ignored, vitest 161/161, tsc/eslint clean, build +
+bundle PASS; CI run `49688333182` green and Pages run `49688333147` deployed for
+`def6d3c`; BPF count re-confirmed in source: 314 `#[tokio::test]` in
 `tests/integration.rs`; ZK E2E prover→verifier added).
 
 ## Canonical trust principle
