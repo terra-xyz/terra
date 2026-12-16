@@ -36,7 +36,7 @@ pnpm dev         # Vite dev server (serves at /)
 pnpm build       # tsc -b && vite build && postbuild (404.html + .nojekyll)
 pnpm build:check # build + bundle-budget gate (R-012)
 pnpm lint        # ESLint (CI gate)
-pnpm test        # vitest run (154 tests)
+pnpm test        # vitest run (181 tests)
 pnpm preview     # Preview production build
 ```
 
@@ -47,19 +47,20 @@ directly: `./node_modules/.bin/vite build` (type check via `./node_modules/.bin/
 
 ```
 terra-web/src/
-├── App.tsx                 # Router shell (21 routes including aliases)
+├── App.tsx                 # Router shell (23 routes including aliases)
 ├── main.tsx                # Entry
 ├── pages/                  # route pages (Globe/Atlas, Demo, MvpFlow, Verifier, Portfolio, Workers, PQ, …)
 ├── components/
 │   ├── layout/             # Navbar (data-mode switch), Sidenav
-│   ├── map/                # TerraGlobe (Cesium), LeafletMap (2D), ThreeAtlasFallback, LodLadder
+│   ├── claims/             # Claim evidence list with browser hash re-check
+│   ├── map/                # AtlasMap shared wrapper → TerraGlobe (Cesium), LeafletMap (2D), ThreeAtlasFallback
 │   ├── atlas/              # glass window system, inspector, layers, provenance, tour
 │   ├── panels/             # parcel list/detail, registration, media, road planning
 │   ├── console/            # ChainLifecyclePanel on-chain MVP lifecycle
 │   ├── lab/                # protocol playground modules
 │   ├── settlement/         # settlement center UI
 │   └── story/              # story player / export
-├── lib/                    # API clients, dataMode, layers/LOD/perfTier, locale, wallet, runtime
+├── lib/                    # API clients, claims/evidenceUpload, dataMode, layers/LOD/perfTier, locale, wallet, runtime
 ├── store/                  # Zustand stores (appStore persists localParcels + dataMode)
 ├── idl/                    # terra_registry.json + terraIdentity.ts (synced from terra-core)
 └── index.css               # hand-rolled utility classes + app styles
@@ -71,24 +72,26 @@ terra-web/src/
 |-------|------|---------|
 | `/` | → `/welcome` | Redirect |
 | `/welcome` | `WelcomePage` | Landing page with atlas preview and live/demo data status |
-| `/atlas` | `GlobePage` → lazy `TerraGlobe` | Immersive atlas: full-viewport map, floating chrome, single sidebar portfolio search, tool rail, cm-precision coordinates/height status bar (3D + 2D), keyless OSM / Esri World Imagery / OpenTopoMap basemaps, 2D↔3D camera preservation, LOD layer loading (planet → 1 cm), parcel/building selection with full off-chain/on-chain details, Terra Geometry Editor v1 (filled preview, rubber band, vertex drag, midpoint insert, validation), IP-based initial focus with whole-globe fallback, fast Leaflet boot preview while Cesium downloads, collapsible WASDQE/X-Y-Z navigation pad. Deep links: `?parcel=…`, `?c=lon,lat,height`. Falls back to Leaflet (2D) or Three.js when WebGL/Cesium fails |
+| `/atlas` | `GlobePage` → lazy `AtlasMap` → `TerraGlobe` | Immersive atlas: shared Atlas map element, floating chrome, single sidebar portfolio search, tool rail with default-hidden 3D/navigation logo (opens the 3D HUD only on the main 3D map; mobile hides map controls while open), deterministic cm-precision zoom/status bar (`1.00 cm` exact max), keyless OSM / Esri World Imagery / OpenTopoMap basemaps, 2D↔3D camera preservation, LOD layer loading (planet → 1 cm), parcel/building selection with full off-chain/on-chain details, Terra Geometry Editor v1, IP-based initial focus, fast Leaflet boot preview. Deep links: `?parcel=…`, `?c=lon,lat,height`. Falls back to Leaflet (2D) or Three.js when WebGL/Cesium fails |
 | `/lab` | `LabPage` | Interactive experiments (`components/lab/`); deep links `?tab=vault\|pipeline\|crossborder\|playground` |
 | `/lab/land` | `LandDetailPage` | Parcel record detail / viewer |
-| `/demo` | `DemoPage` | Seeded scenario player (parcel registration, verification, cross-border, dispute, validator routing, spatial update, fraud review, recovery); deterministic browser preview when the scenario API is offline. Clearly labelled demo |
+| `/demo` | `DemoPage` | Fully local Demo data mode scenario player (forces Demo mode): deterministic browser previews with zero API/chain writes, shared Atlas map element without 3D navigation HUD, bundled demo parcels |
 | `/mvp` | `MvpFlowPage` | Intent-5 flow: surveyor attestation, W3C VC, dual-signed residency, verifier |
 | `/verify` | `VerifierPage` | Public VC / residency verification surface |
-| `/network` | `NetworkPage` | Validator/worker network view (illustrative showcase labelled) |
+| `/network` | `NetworkPage` | Live API jurisdictions/registries in Live mode; demo validator/routing simulator only in Demo mode |
 | `/portfolio` | `PortfolioPage` | Wallet holdings, identity linking, spatial assets (demo notes in demo mode) |
 | `/status` | `StatusPage` | Protocol + API + devnet status |
 | `/transactions` | `TransactionsPage` | Demo chain explorer: simulated tx feed, failure injection, wallet-signed txs, land-version timeline |
 | `/console` | `ProtocolConsolePage` | Protocol operation / API workbench |
 | `/worker` | `WorkerConsolePage` | Wallet-signed worker registration, assignments and derived jobs |
 | `/pq` | `PqPage` | PQ root status, checkpoints, keyset-root calculation, privacy state |
-| `/stories` | `StoriesPage` | Spatial story catalogue (bundled offline demos + saved stories) |
+| `/stories` | `StoriesPage` | Spatial story catalogue: bundled offline demos only in Demo mode; saved API stories + creator only in Live mode |
 | `/story/:storyId` | `StoryPage` | Story playback, geometry history, replay/export |
 | `/disputes` | `DisputeGovernancePage` | Dispute quorum voting UI (restored from `main`) |
 | `/escrow-flow` | `EscrowFlowPage` | Escrow 4-step flow UI (restored from `main`) |
-| `/parcels-map` | `ParcelsMapPage` | Leaflet parcel cluster map honoring Live/Demo data mode (restored from `main`) |
+| `/parcels-map` | `ParcelsMapPage` | Parcel map using the shared Atlas map element (no separate Leaflet-only map); honors Live/Demo data mode |
+| `/claims` | `ClaimsBoardPage` | Wallet-gated devnet claims board: only **My claims** and **Validator queue** views; create claim on shared Atlas polygon map, browser SHA-256 evidence upload + on-chain Evidence anchor, hash re-check, approve/observation/attestation/quorum flow, owner review lock, honest program-schema notices |
+| `/parcel/:address` | `ParcelPublicPage` | Public no-wallet readback of a Claim PDA: status/quorum, parcel, evidence SHA-256 + URL + re-check, validator addresses, and Solana Explorer links for every indexed tx |
 | `/zk-identity` | `ZKIdentityPage` | ZK identity / proof UI (restored from `main`) |
 
 Unknown paths and `/terra/<route>` deep links resolve through `404.html`
@@ -97,20 +100,23 @@ Unknown paths and `/terra/<route>` deep links resolve through `404.html`
 ## Data modes: Live data vs Demo data
 
 The header carries a persisted two-state switch (`terra.demo` store key
-`dataMode`, implemented in `src/lib/dataMode.ts`):
+`dataMode`, implemented in `src/lib/dataMode.ts`). Modes are fully isolated:
 
-- **Live data** (default): shows only records returned by the off-chain API.
-  Empty responses stay empty; API failures surface errors and a "Switch to Demo
-  data" action. There is no silent fallback to bundled sample data.
-- **Demo data**: shows bundled illustrative parcels/roads/POIs/buildings/stats
-  plus locally-created demo parcels (localStorage). It performs **no API
-  writes** and no chain writes; demo labels/banners stay visible on the map,
-  parcel list, parcels map and portfolio.
-
-`RegisterParcelPanel` requires a wallet in Live mode (on-chain registration);
-in Demo mode the offline draw is stored locally only. `WelcomePage` activity
-shows demo events only in Demo mode. `/demo`, `/lab` playground and `/stories`
-remain explicitly labelled demo/simulation surfaces regardless of map data mode.
+- **Live data** (default): shows only records returned by the off-chain API /
+  chain, never bundled demo rows/buildings/activity/stories; empty responses
+  stay empty and failures surface errors. Demo-labelled banners were removed
+  from the UI and locales.
+- **Demo data**: routes linked to demo (`/demo`, `/story/demo-*`, `?demo=1`)
+  force Demo mode. `/demo` runs only the deterministic local scenario engine
+  (zero API calls, zero chain writes), uses bundled demo parcels, hides saved
+  API stories/network profiles, and shows demo activity only. Demo mode's map,
+  parcels map, parcel list, registration, portfolio, welcome, activity feed,
+  stories and network views show demo/local content only.
+- `RegisterParcelPanel` requires a wallet in Live mode (on-chain registration);
+  in Demo mode the offline draw is stored locally only. `/claims` and
+  `/parcel/:address` refuse to touch the chain in Demo mode and offer a direct
+  switch to Live data. In Live mode `/claims` is wallet-gated; `/parcel/:address`
+  needs no wallet and reads the public RPC directly.
 
 ## Atlas data, basemaps and performance
 
@@ -133,8 +139,21 @@ remain explicitly labelled demo/simulation surfaces regardless of map data mode.
   single-flight. The 2D Leaflet fallback uses canvas rendering (`preferCanvas`).
 - Demo mode derives its rows from `lib/demoData.ts`; live mode never substitutes
   demo buildings/roads/houses.
-- **Bundle budgets:** entry 335.8 KB gz (initial 343.1 KB gz, lazy Cesium
-  1002.4 KB gz, total 1943.3 KB gz) within `scripts/check-bundle.mjs` ceilings;
+- **One Atlas element:** `components/map/AtlasMap.tsx` wraps the single
+  `TerraGlobe` implementation and is used by `/atlas`, `/demo`, `/parcels-map`
+  and the `/claims` polygon editor. The 3D navigation HUD is opt-in
+  (`enableNavigation`) only on the main Atlas 3D map, defaults hidden behind the
+  left-rail 3D/navigation logo, and is never rendered in 2D or embedded maps.
+  On small screens opening it hides `.map-controls`; the rail stays reachable.
+- **Deterministic centimetre zoom:** `lib/lod.ts` exports `MIN_ZOOM_HEIGHT =
+  0.01`, `MAX_ZOOM_HEIGHT = 50_000_000`, `clampZoomHeight` and
+  `zoomHeightByFactor`; `TerraGlobe` captures wheel events before Cesium,
+  scales camera position along the ground-target ray with an exact height snap,
+  and uses the same exact clamp for touch pinch, buttons and LOD jumps. Repeated
+  max-zoom attempts always read `1.00 cm` (`0.01 m`).
+- **Bundle budgets:** entry 336.2 KB gz (initial 343.6 KB gz, lazy Cesium
+  1003.6 KB gz, total 1961.7 KB gz; total ceiling raised 1950 → 2000 KB for the
+  lazy claims board/public readback routes) within `scripts/check-bundle.mjs`;
   Cesium is never in the initial graph.
 
 ## IDL
@@ -169,17 +188,30 @@ a secret.
 ## Environment
 
 Configured via Vite env vars (see `.env.example`): `VITE_API_BASE`,
-`VITE_TERRA_RPC_URL`, optional `VITE_TERRA_E2E_SECRET_KEY` (local E2E only) and
-`VITE_TERRA_VRF_ORACLE_SECRET` (local lifecycle demo only; required on
-mainnet-beta). Program IDs are listed in the root README and
-`terra-core/Anchor.toml`.
+`VITE_TERRA_RPC_URL`, `VITE_TERRA_PROGRAM_ID` (defaults to the devnet program),
+optional evidence storage (`VITE_IPFS_API_URL`, `VITE_IPFS_GATEWAY`,
+`VITE_ARWEAVE_UPLOAD_URL`, `VITE_EVIDENCE_UPLOAD_URL`), optional
+`VITE_TERRA_E2E_SECRET_KEY` (local E2E only) and `VITE_TERRA_VRF_ORACLE_SECRET`
+(local lifecycle demo only; required on mainnet-beta). Program IDs are listed in
+the root README and `terra-core/Anchor.toml`.
 
 ## Current status
 
-- Build, lint, tsc, 154 vitest tests and bundle budget are green (local
-  2026-12-16; CI run `49663347603` for the previous code commit).
-- Live/Demo data mode and map render-on-demand shipped in Sprint 082.
-- Known limitations: browser-wallet E2E is still manual; hosted provisioning
+- Build, lint, tsc, **181/181** vitest tests and bundle budget are green (local
+  2026-12-16 for Sprint 085 code commit `5e6d3ab`; entry 336.2 KB gz, initial
+  343.6 KB gz, lazy Cesium 1003.6 KB gz, total 1961.7 KB gz; total budget 2000).
+- Shared Atlas map element, rail-opened 3D-only navigation HUD, deterministic
+  1 cm max zoom, full Demo/Live isolation, `/claims` claims board and public
+  `/parcel/:address` readback shipped in Sprint 085.
+- Claims-board program gaps still open: devnet binary not yet redeployed with
+  the owner-independence guard; fresh validators require an admin-initialized
+  `validator_reputation` PDA; the deployed program schema has no reject
+  instruction, attestation decision/reason fields, or claim-bound
+  `EvidenceManifest`/`EvidenceArtifact` (claim evidence uses the `Evidence` PDA);
+  public IPFS/Arweave endpoints are not configured in Pages so uploads show an
+  explicit local-preview notice; one-command 3-keypair E2E script and
+  stranger-verified README test remain to be run.
+- Existing limitations: browser-wallet E2E is still manual; hosted provisioning
   (`osm_loaded:false`, VRF oracle key, durable evidence storage, always-on
   maintenance) is Q-032; `ThreeAtlasFallback` lacks the full Cesium nav
   HUD/flight-pad parity.

@@ -45,7 +45,8 @@ Physical world observation is a first-class layer, not an afterthought. Validato
 - **Database:** managed Supabase `qgtstweelyankeqftepx` migrated through **0070** (all 70 migrations applied).
 - **CI:** GitHub Actions run `49676568589` green across all jobs (On-chain Program Tests incl. Clippy/BPF suites, API Build Check, API Tests, Frontend Type Check + Tests, Secret Scan, Localnet Lifecycle E2E).
 - **Frontend data modes:** the header switch `Live data` / `Demo data` is explicit and persisted. Live mode shows API records only (no silent demo fallback); demo mode shows bundled/local records labelled as demo and performs no API writes. Map rendering uses Cesium request-on-demand (`maximumRenderTimeChange = Infinity`), progressive LOD/tier caps, throttled camera readouts, and Leaflet canvas rendering.
-- **Tests:** `terra-registry` lib **170**, `terra-identity` lib **7**, RFC-012 structural **21**, registry BPF integration **314**, identity BPF **30**, API **344** (with Postgres), geo **45 (+1 ignored)**, zk-membership **6**, crypto **37 lib + 6 ACVP (+1 ignored)**, frontend vitest **173/173**; bundle check PASS (entry 335.8 KB gz, Cesium 1002.4 KB gz lazy, total 1943.3 KB gz).
+- **Sprint 085 frontend:** removed the demo banner text; unified the Atlas map element (`components/map/AtlasMap.tsx`) across `/atlas`, `/demo`, `/parcels-map` and the claims-board polygon editor; 3D navigation is hidden by default behind a rail logo (main 3D Atlas only), hides mobile map controls while open, and never appears in 2D/embedded maps; wheel/pinch/button/LOD zoom deterministically clamp to `1.00 cm`; Demo/Live modes are fully isolated (demo routes force Demo data, `/demo` and stories run local previews with no API calls, live hides demo content). New `/claims` wallet-gated board (My claims / Validator queue, create claim, browser SHA-256 evidence upload, hash re-check, approvals/quorum) and public `/parcel/:address` readback (no wallet). Program source adds owner-independence guards in `submit_observation`/`submit_attestation`; **not yet redeployed to devnet**.
+- **Tests:** `terra-registry` lib **170**, `terra-identity` lib **7**, RFC-012 structural **21**, registry BPF integration **314**, identity BPF **30**, API **344** (with Postgres), geo **45 (+1 ignored)**, zk-membership **6**, crypto **37 lib + 6 ACVP (+1 ignored)**, frontend vitest **181/181**; bundle check PASS (entry 336.2 KB gz, initial 343.6 KB gz, Cesium 1003.6 KB gz lazy, total 1961.7 KB gz; total ceiling raised to 2000 KB for lazy claims routes).
 - **Checked-in IDLs match source:** `terra_registry` **181 instructions / 84 accounts / 169 events / 278 errors**; `terra_identity` **20 / 5 / 18 / 43** — both `terra-core/idl/*.json` and `terra-web/src/idl/*.json` are synced.
 - **Remaining MVP gates:** Q-032 hosted provisioning (`osm_loaded:false`, `VRF_ORACLE_PUBKEY` unset, durable object store, always-on maintenance/indexer), browser-wallet E2E from the live site, exposed Helius key rotation (R-034), and founder-gated Q-003/Q-004/Q-005/Q-039. Protocol/RFC-016 live-cluster verification and external audit remain open as tracked in the Book.
 - All Rust workspace crates are on **edition 2024**.
@@ -282,14 +283,53 @@ setup needed.
 
 ### 4. Frontend
 
+**Prerequisites:** Node 22+ and pnpm 10; a browser with WebGL for the 3D atlas
+(Leaflet fallback works without it); Phantom or another Wallet Standard wallet
+for Live-mode claim writes; a Solana devnet RPC endpoint. Postgres 16 + PostGIS 3
+is only needed for the off-chain API, not for reading/writing claims on devnet.
+
+**The four values a new contributor must set:**
+
+| Value | Where | Example / default |
+|-------|-------|-------------------|
+| RPC URL | `terra-web/.env.local` → `VITE_TERRA_RPC_URL` | `https://api.devnet.solana.com` |
+| Database URL | shell/API env → `DATABASE_URL` | `postgres://terra@127.0.0.1:5433/terra_dev` |
+| API base | `terra-web/.env.local` → `VITE_API_BASE` | `http://localhost:8080/api/v1` |
+| Program id | `terra-web/.env.local` → `VITE_TERRA_PROGRAM_ID` (or built-in default) | `GaEDbktvpZ3qiqp4PmFgHwDSa6JsFfVjXFqNb2nTbage` |
+
+Optional claims-board public evidence storage: `VITE_IPFS_API_URL` (Kubo-compatible
+`/api/v0/add`), `VITE_IPFS_GATEWAY`, `VITE_ARWEAVE_UPLOAD_URL` or
+`VITE_EVIDENCE_UPLOAD_URL`. Without one, uploads are explicitly marked as local
+browser previews rather than IPFS/Arweave.
+
 ```bash
+cp terra-web/.env.example terra-web/.env.local   # edit the four values above
 cd terra-web
 pnpm install --frozen-lockfile
 pnpm exec tsc -b        # type check
-pnpm test               # unit tests (vitest, 154 pass)
+pnpm lint               # ESLint CI gate
+pnpm test               # unit tests (vitest, 181 pass)
 pnpm build:check        # bundle budget + SPA fallback (v0.1.0)
-pnpm dev
+pnpm dev                # open http://localhost:5173/claims or /parcel/<claim-address>
 ```
+
+For the complete local stack in two more shells:
+
+```bash
+# API (migrations auto-apply)
+cd terra-core
+DATABASE_URL=postgres://terra@127.0.0.1:5433/terra_dev PORT=8080 \
+  cargo run -p terra-api
+
+# API-backed live/demo gates
+cargo test -p terra-registry --lib  # 170 unit tests
+cargo test -p terra-api             # 344 tests (DB-backed cases need DATABASE_URL)
+```
+
+The new public read page `http://localhost:5173/parcel/<claim-address>` needs
+no wallet. The wallet-gated `/claims` page needs Phantom (or the development-only
+`VITE_TERRA_E2E_SECRET_KEY` test signer); a fresh keypair shows empty `My
+claims` and `Validator queue` views.
 
 ---
 
@@ -307,8 +347,8 @@ pnpm dev
 | ZK membership crate | `cargo test -p terra-zk-membership` | 6/6 |
 | Crypto (ADR-030 candidate) | `cargo test -p terra-crypto` | 37 lib + 6 ACVP (+1 ignored) |
 | Migrations on real PostGIS 16 | CI service + local scratch instance | 70/70 apply |
-| Frontend types + tests | `pnpm exec tsc -b` + `pnpm lint` + `pnpm test` | clean / 154 pass |
-| Bundle budget | `pnpm build:check` | PASS (entry 335.8 KB gz, lazy Cesium 1002.4 KB gz, total 1943.3 KB gz) |
+| Frontend types + tests | `pnpm exec tsc -b` + `pnpm lint` + `pnpm test` | clean / 181 pass |
+| Bundle budget | `pnpm build:check` | PASS (entry 336.2 KB gz, initial 343.6 KB gz, lazy Cesium 1003.6 KB gz, total 1961.7 KB gz) |
 | Lints | `cargo fmt --check`, `cargo clippy -- -D warnings` | clean (Rust 1.100.1) |
 
 ### Devnet checklist
