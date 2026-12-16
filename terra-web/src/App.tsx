@@ -5,9 +5,11 @@ import WelcomePage from './pages/WelcomePage'
 import Toasts from './components/Toasts'
 import { useWallet } from './lib/wallet'
 import { useAppStore } from './store/appStore'
+import { isDemoRoute } from './lib/dataMode'
 import { LocaleProvider, useLocale, type TranslationKey } from './lib/locale'
 
 const AtlasPage = lazy(() => import('./components/atlas/AtlasPage'))
+const ClaimsBoardPage = lazy(() => import('./pages/ClaimsBoardPage'))
 const DemoPage = lazy(() => import('./pages/DemoPage'))
 const DisputeGovernancePage = lazy(() => import('./pages/DisputeGovernancePage'))
 const EscrowFlowPage = lazy(() => import('./pages/EscrowFlowPage'))
@@ -16,6 +18,7 @@ const LandDetailPage = lazy(() => import('./pages/LandDetailPage'))
 const MvpFlowPage = lazy(() => import('./pages/MvpFlowPage'))
 const NetworkPage = lazy(() => import('./pages/NetworkPage'))
 const ParcelsMapPage = lazy(() => import('./pages/ParcelsMapPage'))
+const ParcelPublicPage = lazy(() => import('./pages/ParcelPublicPage'))
 const PortfolioPage = lazy(() => import('./pages/PortfolioPage'))
 const StatusPage = lazy(() => import('./pages/StatusPage'))
 const TransactionsPage = lazy(() => import('./pages/TransactionsPage'))
@@ -31,6 +34,7 @@ const TITLES: Record<string, TranslationKey> = {
   '/': 'titleHome',
   '/welcome': 'titleWelcome',
   '/atlas': 'titleAtlas',
+  '/claims': 'claimsNav',
   '/lab': 'titleLab',
   '/transactions': 'titleTransactions',
   '/portfolio': 'titlePortfolio',
@@ -52,6 +56,7 @@ function DocumentTitle() {
     document.title =
       (pathname in TITLES ? t(TITLES[pathname]) : null) ??
       (pathname.startsWith('/lab/land') ? t('titleLand') : null) ??
+      (pathname.startsWith('/parcel/') ? t('claimsNav') : null) ??
       (pathname.startsWith('/story/') ? t('titleStory') : t('titleDefault'))
   }, [pathname, t])
   return null
@@ -74,6 +79,18 @@ function RouteLoading() {
   )
 }
 
+function DataModeRouteSync() {
+  const { pathname, search } = useLocation()
+  const dataMode = useAppStore((s) => s.dataMode)
+  const setDataMode = useAppStore((s) => s.setDataMode)
+  useEffect(() => {
+    if (isDemoRoute(pathname, search) && dataMode !== 'demo') {
+      setDataMode('demo')
+    }
+  }, [pathname, search, dataMode, setDataMode])
+  return null
+}
+
 function App() {
   useSyncParcels()
   const [theme, setTheme] = useState<'light' | 'dark'>(() =>
@@ -90,6 +107,7 @@ function App() {
       <BrowserRouter basename={import.meta.env.BASE_URL.replace(/\/$/, '')}>
         <div className="flex flex-col h-screen bg-bg text-ink">
           <DocumentTitle />
+          <DataModeRouteSync />
           <Navbar
             theme={theme}
             onToggleTheme={() => setTheme((current) => current === 'dark' ? 'light' : 'dark')}
@@ -99,6 +117,8 @@ function App() {
               <Route path="/" element={<Navigate to="/welcome" replace />} />
               <Route path="/welcome" element={<WelcomePage />} />
               <Route path="/atlas" element={<AtlasPage />} />
+              <Route path="/claims" element={<ClaimsBoardPage />} />
+              <Route path="/parcel/:address" element={<ParcelPublicPage />} />
               <Route path="/lab/land" element={<LandDetailPage />} />
               <Route path="/lab" element={<LabPage />} />
               <Route path="/demo" element={<DemoPage />} />

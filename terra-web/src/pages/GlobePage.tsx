@@ -73,6 +73,7 @@ import {
   Minimize2,
   Minus,
   Mountain,
+  Move3d,
   PanelRight,
   PanelRightClose,
   PanelRightOpen,
@@ -109,7 +110,7 @@ function parcelFocus(parcel: OffChainParcel | null): FocusTarget | null {
 // The Cesium bundle is by far the heaviest chunk; load the globe lazily so
 // the atlas shell paints immediately and a lightweight Leaflet preview can
 // stand in while Cesium downloads/parses.
-const TerraGlobe = lazy(() => import('../components/map/TerraGlobe'))
+const AtlasMap = lazy(() => import('../components/map/AtlasMap'))
 const LeafletMapPreview = lazy(() => import('../components/map/LeafletMap'))
 
 const TIER_LABEL: Record<GraphicsTier, TranslationKey> = {
@@ -232,6 +233,7 @@ export default function GlobePage() {
   const [viewMode, setViewMode] = useState<'3d' | '2d'>(() =>
     localStorage.getItem('terra-map-view') === '2d' ? '2d' : '3d',
   )
+  const [navOpen, setNavOpen] = useState(false)
   const [focus, setFocus] = useState<FocusTarget>(initialFocus)
   const [lod, setLod] = useState(() => lodFromHeight(initialFocus().height))
   /** Quadtree cover cells for the current camera frustum (Chapter 13 §13.3),
@@ -400,23 +402,23 @@ export default function GlobePage() {
   const switchViewMode = useCallback((mode: '2d' | '3d') => {
     // TerraGlobe restores the camera across Cesium's 2D/3D morph, so toggling
     // keeps the parcel in view instead of jumping back to the whole planet.
+    if (mode === '2d') setNavOpen(false)
     setViewMode(mode)
   }, [])
 
   const jumpToLod = useCallback((target: number) => {
     hasUserCameraInteractedRef.current = true
     const clamped = Math.max(0, Math.min(target, LOD_TARGET_HEIGHT.length - 1))
-    setFocus({ ...lastCamRef.current, height: LOD_TARGET_HEIGHT[clamped], duration: 0.9 })
+    setViewCommand({
+      kind: 'zoom',
+      height: LOD_TARGET_HEIGHT[clamped],
+      nonce: Date.now(),
+    })
   }, [])
 
   const zoomStep = useCallback((factor: number) => {
     hasUserCameraInteractedRef.current = true
-    const height = lastCamRef.current.height * factor
-    setFocus({
-      ...lastCamRef.current,
-      height: Math.min(50_000_000, Math.max(0.01, height)),
-      duration: 0.45,
-    })
+    setViewCommand({ kind: 'zoom', factor, nonce: Date.now() })
   }, [])
 
   // Approximate visitor location from IP (no permission prompt). If blocked or
@@ -1041,9 +1043,10 @@ export default function GlobePage() {
   }, [])
 
   const runViewCommand = useCallback((kind: ViewPreset | 'reset' | 'tilt') => {
+    if (viewMode === '2d' && (kind === 'tilt' || kind === 'front')) return
     hasUserCameraInteractedRef.current = true
     setViewCommand({ kind, nonce: Date.now() })
-  }, [])
+  }, [viewMode])
 
   const toggleLayer = useCallback((key: AtlasLayerKey) => {
     setLayers((l) => ({ ...l, [key]: !l[key] }))
@@ -1434,14 +1437,16 @@ export default function GlobePage() {
             </div>
           }
         >
-          <TerraGlobe
+          <AtlasMap
             offChainParcels={shownParcels}
             roads={visibleRoads}
             pois={visiblePois}
             buildings={visibleBuildings}
             plannedRoads={plannedRoads}
             viewMode={viewMode}
-            collapsibleHud
+            enableNavigation
+            navOpen={navOpen}
+            onNavClose={() => setNavOpen(false)}
             focus={focus}
             drawing={drawing}
             drawKind={drawKind}
@@ -1466,6 +1471,7 @@ export default function GlobePage() {
             resizeKey={mapResizeKey}
             onWebGLStatus={(status) => {
               setWebglStatus(status)
+              if (status) setNavOpen(false)
             }}
             graphicsTier={resolvedTier}
             autoTier={tierPref === 'auto'}
@@ -1494,6 +1500,19 @@ export default function GlobePage() {
             <Layers size={18} />
             <span>{t('mapControlsTitle')}</span>
           </button>
+          {viewMode === '3d' && !webglStatus && (
+            <button
+              type="button"
+              className={navOpen ? 'active' : ''}
+              aria-pressed={navOpen}
+              aria-label={t('navAriaLabel')}
+              onClick={() => setNavOpen((open) => !open)}
+              title={navOpen ? t('navHudHide') : t('navHudShow')}
+            >
+              <Move3d size={17} />
+              <span>{navOpen ? t('navHudHide') : t('navHudShow')}</span>
+            </button>
+          )}
           <NavLink to="/stories" className="atlas-rail-link" title={t('stories')}>
             <BookOpen size={17} />
             <span>{t('stories')}</span>
@@ -1559,7 +1578,6 @@ export default function GlobePage() {
           </span>
           <span>{formatHeight(cameraReadout.height)}</span>
           <span>{t('zoomDetail')} {lod}</span>
-          {demoMode && <span className="data-mode-banner">{t('dataModeDemoBanner')}</span>}
         </div>
 
         <div className="explore-heading">
@@ -1594,7 +1612,7 @@ export default function GlobePage() {
           </div>
         )}
 
-        <div className={`map-controls${sidenavOpen ? ' is-shifted' : ''}`}>
+        <div className={`map-controls${sidenavOpen ? ' is-shifted' : ''}${navOpen ? ' is-nav-open' : ''}`}>
           <button
             className="map-icon-button"
             onClick={() => runViewCommand('north')}
@@ -1729,6 +1747,7 @@ export default function GlobePage() {
           fps={fps}
           lod={lod}
           onJumpLod={jumpToLod}
+          viewMode={viewMode}
         />
         <div className="flex border-b panel-tabs">
           {(['register', 'browse', 'plan', 'media', 'scene'] as const).map((tabId) => (

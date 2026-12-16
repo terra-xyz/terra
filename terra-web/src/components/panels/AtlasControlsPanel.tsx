@@ -44,6 +44,7 @@ interface Props {
   fps: number | null
   lod: number
   onJumpLod: (lod: number) => void
+  viewMode?: '2d' | '3d'
   /** Rendered beneath the controls (shared with the map stage). */
   children?: React.ReactNode
 }
@@ -91,6 +92,7 @@ export default function AtlasControlsPanel({
   fps,
   lod,
   onJumpLod,
+  viewMode = '3d',
   children,
 }: Props) {
   const { t } = useLocale()
@@ -250,7 +252,13 @@ export default function AtlasControlsPanel({
               <button type="button" className="btn btn-ghost" onClick={() => onCommand('north')} title={t('northUpTitle')}>
                 <Compass size={13} /> {t('northUpTitle')}
               </button>
-              <button type="button" className="btn btn-ghost" onClick={() => onCommand('tilt')} title={t('tiltTitle')}>
+              <button
+                type="button"
+                className="btn btn-ghost"
+                onClick={() => onCommand('tilt')}
+                title={t('tiltTitle')}
+                disabled={viewMode !== '3d'}
+              >
                 <Move3d size={13} /> {t('tiltTitle')}
               </button>
               <button

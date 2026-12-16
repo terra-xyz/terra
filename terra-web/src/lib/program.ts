@@ -55,8 +55,9 @@ function activeWalletKey(): string {
 export function getProgram(): Program<TerraRegistry> {
   const wallet = activeWalletKey()
   if (!programSingleton || programSingleton.wallet !== wallet) {
+    const registryIdl = { ...idl, address: TERRA_PROGRAM_ID } as unknown as TerraRegistry
     programSingleton = {
-      program: new Program<TerraRegistry>(idl as unknown as TerraRegistry, getProvider()),
+      program: new Program<TerraRegistry>(registryIdl, getProvider()),
       wallet,
     }
   }

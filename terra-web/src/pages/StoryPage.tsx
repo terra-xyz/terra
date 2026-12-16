@@ -14,6 +14,7 @@ import { DEMO_STORIES, isDemoStoryId } from '../story/demo'
 import { parseStoryLink } from '../story/url'
 import type { StoryDefinition, StoryWithDefinition } from '../story/types'
 import { useLocale } from '../lib/locale'
+import { useAppStore } from '../store/appStore'
 import type { TranslationKey } from '../lib/locale'
 import {
   ELEVATION_SOURCE_KEYS,
@@ -39,6 +40,8 @@ export default function StoryPage() {
   const { storyId = '' } = useParams()
   const [search] = useSearchParams()
   const { t } = useLocale()
+  const dataMode = useAppStore((s) => s.dataMode)
+  const demoMode = dataMode === 'demo'
   const playerRef = useRef<StoryPlayerHandle | null>(null)
   const abortRef = useRef<AbortController | null>(null)
   const [story, setStory] = useState<StoryDefinition | null>(null)
@@ -71,6 +74,17 @@ export default function StoryPage() {
         cancelled = true
       }
     }
+    if (demoMode) {
+      queueMicrotask(() => {
+        if (cancelled) return
+        setStory(null)
+        setError('Saved stories are unavailable in Demo data mode. Switch to Live data to open API stories.')
+        setLoading(false)
+      })
+      return () => {
+        cancelled = true
+      }
+    }
     getStory(storyId)
       .then((row) => {
         if (cancelled) return
@@ -86,7 +100,7 @@ export default function StoryPage() {
     return () => {
       cancelled = true
     }
-  }, [storyId])
+  }, [storyId, demoMode])
 
   // Stop any in-flight export when the page unmounts or the story changes, so
   // the recorder never keeps running against a torn-down viewer.

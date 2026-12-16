@@ -26,6 +26,7 @@ import {
 } from '../lib/validatorDemo'
 import { Activity, Building2, Globe2, MapPin, RotateCw } from 'lucide-react'
 import { useLocale, type TranslationKey } from '../lib/locale'
+import { useAppStore } from '../store/appStore'
 
 const TASK_LABEL_KEYS: Record<string, TranslationKey> = {
   'task-survey-lagos': 'taskLandSurvey',
@@ -98,12 +99,15 @@ interface Row {
 
 export default function NetworkPage() {
   const { t } = useLocale()
+  const dataMode = useAppStore((s) => s.dataMode)
+  const setDataMode = useAppStore((s) => s.setDataMode)
+  const demoMode = dataMode === 'demo'
   const [taskId, setTaskId] = useState(DEMO_TASKS[0].id)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [slot, setSlot] = useState(DEMO_INITIAL_SLOT)
   const [jurisdictions, setJurisdictions] = useState<Jurisdiction[]>([])
   const [registries, setRegistries] = useState<AuthorityRegistry[]>([])
-  const [profilesLoading, setProfilesLoading] = useState(true)
+  const [profilesLoading, setProfilesLoading] = useState(() => !demoMode)
   const [profilesError, setProfilesError] = useState<string | null>(null)
 
   const applyProfiles = useCallback(([jurisdictionResult, registryResult]: ProfileResults) => {
@@ -123,6 +127,7 @@ export default function NetworkPage() {
   }, [applyProfiles])
 
   useEffect(() => {
+    if (demoMode) return
     let live = true
     fetchNetworkProfiles().then((results) => {
       if (live) applyProfiles(results)
@@ -130,7 +135,7 @@ export default function NetworkPage() {
     return () => {
       live = false
     }
-  }, [applyProfiles])
+  }, [applyProfiles, demoMode])
 
   const demoOrganizations = useMemo(() => {
     const countries = new Map<string, { countryName: string; organizations: string[] }>()
@@ -228,14 +233,20 @@ export default function NetworkPage() {
             <Activity size={18} /> Terra — {t('networkTitle')}
           </h1>
           <p className="text-[11px] text-muted max-w-3xl">
-            {t('netIntroA')}<span className="font-mono">/validators</span>{t('netIntroB')}
-            <Link to="/status">/status</Link>{t('netIntroC')}
-            <strong>{t('netMirror')}</strong>{t('netIntroD')}
+            {demoMode ? (
+              <>
+                {t('netIntroA')}<span className="font-mono">/validators</span>{t('netIntroB')}
+                <Link to="/status">/status</Link>{t('netIntroC')}
+                <strong>{t('netMirror')}</strong>{t('netIntroD')}
+              </>
+            ) : (
+              <>Live network profiles from the API jurisdictions and authority registries. The deterministic validator routing simulator is available in Demo data mode only.</>
+            )}
           </p>
         </div>
         <div className="land-badges">
-          <span className="lab-badge lab-badge-info">routing.rs mirror</span>
-          <span className="lab-badge lab-badge-warn">{t('netDemoDataset')}</span>
+          {demoMode && <span className="lab-badge lab-badge-info">routing.rs mirror</span>}
+          <span className={`lab-badge ${demoMode ? 'lab-badge-warn' : 'lab-badge-info'}`}>{demoMode ? t('netDemoDataset') : t('dataModeLive')}</span>
           <Link className="btn btn-secondary px-2 py-1" to="/lab?tab=pipeline">
             {t('verificationLab')}
           </Link>
@@ -247,7 +258,7 @@ export default function NetworkPage() {
           <div>
             <span className="welcome-section-kicker">{t('networkDirectory')}</span>
             <h2 id="net-directory-title">{t('networkDirectory')}</h2>
-            <p>{t('demoNetworkIntro')}</p>
+            <p>{demoMode ? t('demoNetworkIntro') : 'Registered jurisdictions and authority validator sets returned by the live API.'}</p>
           </div>
           <button className="btn btn-secondary px-2 py-1" onClick={() => void loadProfiles()} disabled={profilesLoading}>
             <RotateCw size={13} className={profilesLoading ? 'spin' : ''} /> {profilesLoading ? t('connecting') : t('refreshProfiles')}
@@ -258,6 +269,7 @@ export default function NetworkPage() {
           <div className="net-directory-error">{t('profilesUnavailable')} {profilesError}</div>
         )}
 
+        {!demoMode && (
         <div className="net-directory-grid">
           <article className="net-directory-panel">
             <div className="net-directory-panel-head">
@@ -291,7 +303,9 @@ export default function NetworkPage() {
             )}
           </article>
         </div>
+        )}
 
+        {demoMode && (
         <div className="net-demo-directory">
           <div className="net-directory-panel-head">
             <span><Activity size={14} /> {t('illustrativeOrgs')}</span>
@@ -306,8 +320,11 @@ export default function NetworkPage() {
             ))}
           </div>
         </div>
+        )}
       </section>
 
+      {demoMode && (
+      <>
       {/* task selector */}
       <div className="net-tasks">
         {DEMO_TASKS.map((task) => (
@@ -617,14 +634,35 @@ export default function NetworkPage() {
         ))}
       </div>
 
+      </>
+      )}
+
+      {!demoMode && (
+        <div className="lab-card">
+          <h3 className="text-[13px] font-semibold mb-2">{t('dataModeDemo')}</h3>
+          <p className="text-[12px] text-muted mb-2">
+            {t('netIntroA')} /validators — the routing simulator uses the bundled demo validators.
+          </p>
+          <button className="btn btn-secondary px-2 py-1" onClick={() => setDataMode('demo')}>
+            {t('switchToDemo')}
+          </button>
+        </div>
+      )}
+
       <footer className="st-foot">
         <p className="text-[10px] text-muted">
-          {t('netFooterA')}
-          <span className="font-mono">routing.rs</span>
-          {t('netFooterB')}
-          <span className="font-mono">NotRouteWinner</span>
-          {t('netFooterC')}
-          <Link to="/status">{t('netValidatorsPlanned')}</Link>{'.'}
+          {demoMode ? (
+            <>
+              {t('netFooterA')}
+              <span className="font-mono">routing.rs</span>
+              {t('netFooterB')}
+              <span className="font-mono">NotRouteWinner</span>
+              {t('netFooterC')}
+              <Link to="/status">{t('netValidatorsPlanned')}</Link>{'.'}
+            </>
+          ) : (
+            <>Live directory data is read-only; routing simulation and demo validator profiles are hidden while Live data is selected.</>
+          )}
         </p>
       </footer>
     </div>

@@ -4,6 +4,7 @@ import { Radio } from 'lucide-react'
 import { api, type ActivityResponse } from '../lib/api'
 import { useActivityStore, type ActivityItem } from '../lib/activityStore'
 import { useLocale, type TranslationKey } from '../lib/locale'
+import { useAppStore } from '../store/appStore'
 
 // B4 live activity feed — merges:
 //   * demo-engine events pushed while /demo scenarios play (source: 'demo')
@@ -25,11 +26,14 @@ function ago(at: number, t: Translate) {
 
 export default function ActivityFeed({ pollMs = 5000 }: { pollMs?: number }) {
   const { t } = useLocale()
+  const dataMode = useAppStore((s) => s.dataMode)
+  const demoMode = dataMode === 'demo'
   const demoItems = useActivityStore((s) => s.items)
   const [apiItems, setApiItems] = useState<ActivityItem[]>([])
   const [apiOffline, setApiOffline] = useState(false)
 
   useEffect(() => {
+    if (demoMode) return
     let live = true
     const tick = async () => {
       if (document.hidden) return
@@ -56,9 +60,10 @@ export default function ActivityFeed({ pollMs = 5000 }: { pollMs?: number }) {
       live = false
       clearInterval(timer)
     }
-  }, [pollMs])
+  }, [pollMs, demoMode])
 
-  const merged = [...demoItems, ...apiItems]
+  const merged = (demoMode ? demoItems : apiItems)
+    .slice()
     .sort((a, b) => b.at - a.at)
     .slice(0, 60)
 
@@ -69,8 +74,10 @@ export default function ActivityFeed({ pollMs = 5000 }: { pollMs?: number }) {
           <Radio size={13} /> {t('liveActivity')}
         </span>
         <span className="af-src">
-          {apiOffline ? (
-            <span className="af-offline">{t('apiOfflineDemoOnly')}</span>
+          {demoMode ? (
+            t('dataModeDemo')
+          ) : apiOffline ? (
+            <span className="af-offline">{t('apiOffline')}</span>
           ) : (
             t('apiPolledEvery', { seconds: pollMs / 1000 })
           )}
@@ -80,7 +87,7 @@ export default function ActivityFeed({ pollMs = 5000 }: { pollMs?: number }) {
         {merged.length === 0 && (
           <div className="af-empty">
             {t('activityEmptyA')}
-            <Link to="/demo">{t('activityEmptyB')}</Link>
+            {!demoMode && <Link to="/demo">{t('activityEmptyB')}</Link>}
             {t('activityEmptyC')}
           </div>
         )}

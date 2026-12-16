@@ -33,3 +33,10 @@ export function parcelsForMode(
 ): OffChainParcel[] {
   return mode === 'demo' ? mergeParcels(locals, demo) : live
 }
+
+/** Routes explicitly linked to demo content force full Demo data mode. */
+export function isDemoRoute(pathname: string, search = ''): boolean {
+  if (pathname === '/demo') return true
+  if (pathname.startsWith('/story/demo-')) return true
+  return new URLSearchParams(search).get('demo') === '1'
+}

@@ -3,7 +3,10 @@
 // Anchor program id (must match terra-core/programs/terra_registry declare_id).
 import type { TranslationKey } from './locale'
 
-export const TERRA_PROGRAM_ID = 'GaEDbktvpZ3qiqp4PmFgHwDSa6JsFfVjXFqNb2nTbage'
+const DEFAULT_TERRA_PROGRAM_ID = 'GaEDbktvpZ3qiqp4PmFgHwDSa6JsFfVjXFqNb2nTbage'
+// Program id can be overridden per deployment with VITE_TERRA_PROGRAM_ID.
+export const TERRA_PROGRAM_ID =
+  import.meta.env.VITE_TERRA_PROGRAM_ID?.trim() || DEFAULT_TERRA_PROGRAM_ID
 
 // Separate on-chain program for identity / succession / guardianship.
 export const TERRA_IDENTITY_PROGRAM_ID =

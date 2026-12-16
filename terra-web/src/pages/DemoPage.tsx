@@ -14,11 +14,9 @@ import {
   ShieldCheck,
 } from 'lucide-react'
 import {
-  api,
   type DemoScenarioInfo,
   type DemoScenarioResult,
   type OffChainParcel,
-  type OsmBuildingFootprint,
   parseGeoJSON,
 } from '../lib/api'
 import { useActivityStore } from '../lib/activityStore'
@@ -26,9 +24,9 @@ import ActivityFeed from '../components/ActivityFeed'
 import { buildLocalDemoScenario } from '../lib/localDemo'
 import ProtocolViz, { NarrationBar } from '../components/demo/ProtocolViz'
 import { STAGE_DEFS, buildStageTrack, spatialStateFor, validatorInfo } from '../lib/protocolStages'
-import TerraGlobe from '../components/map/TerraGlobe'
+import AtlasMap from '../components/map/AtlasMap'
 import { DEMO_PARCELS } from '../lib/demoData'
-import { polygonAreaM2, polygonCentroid, type LonLat } from '../lib/geo'
+import { polygonCentroid, type LonLat } from '../lib/geo'
 import { DEFAULT_FOCUS } from '../lib/constants'
 import { useLocale } from '../lib/locale'
 
@@ -61,7 +59,7 @@ const ENVELOPE_KEYS = new Set([
 ])
 
 type DetState = 'idle' | 'checking' | 'same' | 'diff' | 'error'
-type ScenarioSource = 'api' | 'local'
+type ScenarioSource = 'local'
 type PolygonGeometry = { type: string; coordinates: number[][][] }
 
 function parcelRing(parcel: OffChainParcel | null): LonLat[] {
@@ -78,45 +76,9 @@ function parcelFocus(parcel: OffChainParcel | null) {
   return { longitude, latitude, height: Math.max(55, Math.min(180, footprintHeight)) }
 }
 
-function footprintsAsParcels(footprints: OsmBuildingFootprint[]): OffChainParcel[] {
-  return footprints.map((footprint) => ({
-    id: `osm-building-${footprint.osm_id}`,
-    name: footprint.name ?? `OSM ${footprint.building} · ${footprint.osm_id}`,
-    holder: 'openstreetmap-contributor-data',
-    status: 'mapped building footprint',
-    geometry: JSON.stringify(footprint.geometry),
-    area_m2: polygonAreaM2(footprint.geometry.coordinates[0].map(([lon, lat]) => [lon, lat] as LonLat)),
-    created_at: '',
-    updated_at: '',
-  }))
-}
-
-function shuffle<T>(items: T[]): T[] {
-  const result = [...items]
-  for (let i = result.length - 1; i > 0; i -= 1) {
-    const j = Math.floor(Math.random() * (i + 1))
-    ;[result[i], result[j]] = [result[j], result[i]]
-  }
-  return result
-}
-
-async function executeScenario(name: string, seed: string) {
-  try {
-    return { data: await api.runDemoScenario(name, seed), source: 'api' as const, reason: null }
-  } catch (error) {
-    const data = buildLocalDemoScenario(name, seed)
-    return {
-      data,
-      source: 'local' as const,
-      reason: error instanceof Error ? error.message : String(error),
-    }
-  }
-}
-
 export default function DemoPage() {
   const { t } = useLocale()
-  const [catalogue, setCatalogue] = useState<DemoScenarioInfo[]>(FALLBACK)
-  const [catalogueSource, setCatalogueSource] = useState<'checking' | 'api' | 'local'>('checking')
+  const [catalogue] = useState<DemoScenarioInfo[]>(FALLBACK)
   const [sel, setSel] = useState(
     () => new URLSearchParams(window.location.search).get('scenario') ?? 'verification',
   )
@@ -130,87 +92,21 @@ export default function DemoPage() {
   const [err, setErr] = useState<string | null>(null)
   const [det, setDet] = useState<DetState>('idle')
   const [scenarioSource, setScenarioSource] = useState<ScenarioSource | null>(null)
-  const [offlineReason, setOfflineReason] = useState<string | null>(null)
   const [speed, setSpeed] = useState(2)
   const [runId, setRunId] = useState(0)
-  const [sceneParcels, setSceneParcels] = useState<OffChainParcel[]>(DEMO_PARCELS)
   const [selectedSceneParcelId, setSelectedSceneParcelId] = useState(DEMO_PARCELS[0].id)
-  const [sceneSource, setSceneSource] = useState<'loading' | 'osm' | 'api' | 'sample'>('loading')
   const [sceneView, setSceneView] = useState<'2d' | '3d'>('3d')
   const [sceneWebglError, setSceneWebglError] = useState<string | null>(null)
   const [view, setView] = useState<'events' | 'viz'>('viz')
   const tlRef = useRef<HTMLDivElement | null>(null)
   const [mapResizeKey] = useState(0)
 
-  useEffect(() => {
-    let live = true
-    api
-      .listDemoScenarios()
-      .then((r) => {
-        if (!live) return
-        if (r.scenarios?.length) setCatalogue(r.scenarios)
-        setCatalogueSource('api')
-      })
-      .catch(() => {
-        if (live) setCatalogueSource('local')
-      })
-    return () => {
-      live = false
-    }
-  }, [])
+  const sceneParcels = DEMO_PARCELS
 
   const selectedSceneParcel = sceneParcels.find((parcel) => parcel.id === selectedSceneParcelId) ?? sceneParcels[0] ?? null
   const sceneFocus = parcelFocus(selectedSceneParcel) ?? DEFAULT_FOCUS
   const includesValidatorReview = ['verification', 'validator-routing', 'spatial-update', 'fraud-review', 'recovery']
     .includes(data?.scenario ?? '')
-
-  useEffect(() => {
-    let live = true
-    const loadFallbackParcels = async () => {
-      try {
-        const parcels = await api.listParcels()
-        if (!live) return
-        const usable = parcels.filter((parcel) => parcelRing(parcel).length >= 3)
-        if (usable.length) {
-          setSceneParcels(usable)
-          setSelectedSceneParcelId(usable[0].id)
-          setSceneSource('api')
-          return
-        }
-      } catch {
-        if (!live) return
-      }
-      if (live) {
-        setSceneParcels(DEMO_PARCELS)
-        setSelectedSceneParcelId(DEMO_PARCELS[0].id)
-        setSceneSource('sample')
-      }
-    }
-    const loadFootprints = async () => {
-      try {
-        const stats = await api.geoStats()
-        const total = stats.building_footprints ?? 0
-        const offset = total > 500 ? Math.floor(Math.random() * (total - 500)) : 0
-        const footprints = await api.osmBuildingFootprints(500, offset)
-        if (!live) return
-        const usable = shuffle(footprints).slice(0, 36)
-        if (usable.length) {
-          const mapped = footprintsAsParcels(usable)
-          setSceneParcels(mapped)
-          setSelectedSceneParcelId(mapped[0].id)
-          setSceneSource('osm')
-          return
-        }
-      } catch {
-        if (!live) return
-      }
-      await loadFallbackParcels()
-    }
-    void loadFootprints()
-    return () => {
-      live = false
-    }
-  }, [])
 
   const events = useMemo(() => data?.events ?? [], [data])
   const last = events.length - 1
@@ -263,18 +159,16 @@ export default function DemoPage() {
     setErr(null)
     setDet('idle')
     try {
-      const result = await executeScenario(scenario, seedVal ?? 'default')
-      setData(result.data)
-      setScenarioSource(result.source)
-      setOfflineReason(result.reason)
+      const result = buildLocalDemoScenario(scenario, seedVal ?? 'default')
+      setData(result)
+      setScenarioSource('local')
       setPhase(0)
       setRunId((n) => n + 1)
-      setPlaying(result.data.events.length > 1)
+      setPlaying(result.events.length > 1)
     } catch (e) {
       setData(null)
       setPlaying(false)
       setScenarioSource(null)
-      setOfflineReason(null)
       setErr(e instanceof Error ? e.message : String(e))
     } finally {
       setBusy(false)
@@ -300,13 +194,10 @@ export default function DemoPage() {
   const checkDeterminism = async () => {
     setDet('checking')
     try {
-      const [a, b] = await Promise.all([
-        executeScenario(sel, seed || 'default'),
-        executeScenario(sel, seed || 'default'),
-      ])
-      setDet(a.source === b.source && JSON.stringify(a.data) === JSON.stringify(b.data) ? 'same' : 'diff')
-      setScenarioSource(a.source)
-      setOfflineReason(a.reason)
+      const a = buildLocalDemoScenario(sel, seed || 'default')
+      const b = buildLocalDemoScenario(sel, seed || 'default')
+      setDet(JSON.stringify(a) === JSON.stringify(b) ? 'same' : 'diff')
+      setScenarioSource('local')
     } catch {
       setDet('error')
     }
@@ -351,9 +242,7 @@ export default function DemoPage() {
         </div>
         <div className="land-badges">
           <span className="lab-badge lab-badge-warn">{t('demoState')}</span>
-          <span className={`lab-badge ${catalogueSource === 'local' ? 'lab-badge-warn' : 'lab-badge-info'}`}>
-            {catalogueSource === 'checking' ? t('scenarioChecking') : catalogueSource === 'api' ? t('apiCatalogue') : t('builtinCatalogue')}
-          </span>
+          <span className="lab-badge lab-badge-warn">{t('builtinCatalogue')}</span>
           <Link className="btn btn-secondary px-2 py-1" to="/status">
             {t('engineStatus')} ↗
           </Link>
@@ -373,12 +262,8 @@ export default function DemoPage() {
         ))}
       </div>
       <div className="dm-catalogue-status">
-        <span className={`lab-badge ${catalogueSource === 'local' ? 'lab-badge-warn' : 'lab-badge-info'}`}>
-          {catalogueSource === 'checking' ? t('scenarioChecking') : catalogueSource === 'api' ? t('apiCatalogue') : t('builtinCatalogue')}
-        </span>
-        <span className="text-xs text-muted">
-          {catalogueSource === 'local' ? t('scenarioApiOffline') : t('seededDemosHint')}
-        </span>
+        <span className="lab-badge lab-badge-warn">{t('builtinCatalogue')}</span>
+        <span className="text-xs text-muted">{t('seededDemosHint')}</span>
       </div>
       <p className="text-xs text-muted mb-2">
         {catalogue.find((s) => s.name === sel)?.description}
@@ -425,7 +310,7 @@ export default function DemoPage() {
 
       {err && (
         <div className="dm-banner dm-banner-err">
-          <AlertTriangle size={14} /> {err} — is the API running on :8080?
+          <AlertTriangle size={14} /> {err}
         </div>
       )}
 
@@ -435,7 +320,7 @@ export default function DemoPage() {
           <div className="dm-result">
             <span className="lab-badge lab-badge-ok">{data.result}</span>
             <span className={`lab-badge ${scenarioSource === 'local' ? 'lab-badge-warn' : 'lab-badge-info'}`}>
-              {scenarioSource === 'local' ? 'LOCAL PREVIEW' : 'API ENGINE'}
+              {'LOCAL PREVIEW'}
             </span>
             <span className="text-xs text-muted">
               <ListChecks size={12} className="dm-inline" /> {data.scenario} · seed{' '}
@@ -468,13 +353,6 @@ export default function DemoPage() {
             </span>
           </div>
 
-          {offlineReason && (
-            <div className="dm-banner dm-banner-offline">
-              <AlertTriangle size={14} />
-              <span>{t('offlineBanner', { reason: offlineReason })}</span>
-            </div>
-          )}
-
           <section className="dm-spatial-grid" aria-label={t('spatialReplayAria')}>
             <div className="dm-scene-panel">
               <div className="dm-panel-h">
@@ -498,10 +376,8 @@ export default function DemoPage() {
               </div>
               <NarrationBar track={track} events={events} phase={phase} variant="scene" />
               <div className="dm-scene-map">
-                {sceneSource === 'loading' ? (
-                  <div className="dm-scene-placeholder">{t('loadingParcelGeometry')}</div>
-                ) : (
-                  <TerraGlobe
+                <>
+                  <AtlasMap
                     offChainParcels={sceneParcels}
                     roads={[]}
                     pois={[]}
@@ -517,7 +393,6 @@ export default function DemoPage() {
                     highlightParcelId={selectedSceneParcelId}
                     highlightBuildingId={null}
                     viewMode={sceneView}
-                    collapsibleHud
                     focus={sceneFocus}
                     basemap="imagery"
                     demoMode
@@ -542,28 +417,20 @@ export default function DemoPage() {
                     onFetchComponent={() => undefined}
                     viewCommand={null}
                   />
-                )}
+                </>
                 {phase >= 0 && spatial.stage && (
                   <>
                     <span className={`dm-scene-pulse st-${spatial.stage}`} aria-hidden="true" />
                     <span className={`dm-scene-state st-${spatial.stage}`}>{t(spatial.labelKey)}</span>
                   </>
                 )}
-                <span className={`dm-scene-source ${sceneSource === 'sample' ? 'sample' : ''}`}>
-                  {sceneSource === 'loading'
-                    ? t('loadingMap')
-                    : sceneSource === 'osm'
-                      ? t('osmBuilding')
-                      : sceneSource === 'sample'
-                        ? t('sampleLot')
-                        : t('registeredGeometry')}
-                </span>
+                <span className="dm-scene-source sample">{t('sampleLot')}</span>
                 {sceneWebglError && <span className="dm-scene-fallback">{t('threeDUnavailable')}</span>}
               </div>
               <div className="dm-scene-foot">
                 <strong>{selectedSceneParcel?.name ?? t('parcelContext')}</strong>
                 <span>{selectedSceneParcel?.area_m2 ? `${(selectedSceneParcel.area_m2 / 10_000).toFixed(2)} ha` : t('areaNotRecorded')}</span>
-                <span>{sceneSource === 'osm' ? t('imageryContext') : sceneSource === 'sample' ? t('sampleLot') : t('noMapOverlays')}</span>
+                <span>{t('sampleLot')}</span>
               </div>
             </div>
 

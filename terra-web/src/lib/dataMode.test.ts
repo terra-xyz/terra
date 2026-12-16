@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { mergeParcels, parseDataMode, parcelsForMode } from './dataMode'
+import { isDemoRoute, mergeParcels, parseDataMode, parcelsForMode } from './dataMode'
 import type { OffChainParcel } from './api'
 
 const parcel = (id: string, name = id): OffChainParcel => ({
@@ -37,6 +37,14 @@ describe('data mode selection', () => {
     const result = parcelsForMode('demo', local, [parcel('live-1')], demo)
     expect(result.map((p) => p.id)).toEqual(['shared', 'local-1', 'demo-1'])
     expect(result[0].name).toBe('Local wins')
+  })
+
+  it('forces demo mode on demo routes and demo links only', () => {
+    expect(isDemoRoute('/demo')).toBe(true)
+    expect(isDemoRoute('/story/demo-journey')).toBe(true)
+    expect(isDemoRoute('/atlas', '?demo=1')).toBe(true)
+    expect(isDemoRoute('/atlas')).toBe(false)
+    expect(isDemoRoute('/claims')).toBe(false)
   })
 
   it('mergeParcels keeps first occurrence order', () => {

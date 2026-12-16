@@ -1,4 +1,4 @@
-import { useState, useSyncExternalStore, type ReactNode } from 'react'
+import { useSyncExternalStore, type ReactNode } from 'react'
 import {
   frameForMode,
   formatAngleDegrees,
@@ -21,7 +21,7 @@ interface NavigationHudProps {
   subscribe: (listener: () => void) => () => void
   mode: NavigationMode
   speed: number
-  collapsible?: boolean
+  onClose?: () => void
   hasObjectTarget?: boolean
   onModeChange: (mode: NavigationMode) => void
   onSpeedChange: (speed: number) => void
@@ -120,7 +120,7 @@ export default function NavigationHud({
   subscribe,
   mode,
   speed,
-  collapsible = false,
+  onClose,
   hasObjectTarget = false,
   onModeChange,
   onSpeedChange,
@@ -138,18 +138,16 @@ export default function NavigationHud({
 }: NavigationHudProps) {
   const { t } = useLocale()
   const snapshot = useSyncExternalStore(subscribe, getSnapshot, getSnapshot)
-  const [collapsed, setCollapsed] = useState(false)
 
   const frame = frameForMode(mode)
   const digits = coordDigits(snapshot.height)
-  const compact = collapsible && collapsed
   const activeModeLabel = t(
     NAVIGATION_MODES.find((entry) => entry.id === mode)?.labelKey ?? 'navOrbitMode',
   )
 
   return (
     <section
-      className={`nav-hud${compact ? ' is-compact' : ''}`}
+      className="nav-hud"
       aria-label={t('navAriaLabel')}
     >
       <div className="nav-hud-top">
@@ -234,22 +232,20 @@ export default function NavigationHud({
             </div>
           )}
         </div>
-        {collapsible && (
+        {onClose && (
           <button
             type="button"
             className="nav-collapse-btn"
-            aria-expanded={!collapsed}
-            aria-label={collapsed ? t('navHudShow') : t('navHudHide')}
-            title={collapsed ? t('navHudShow') : t('navHudHide')}
-            onClick={() => setCollapsed((value) => !value)}
+            aria-label={t('navHudHide')}
+            title={t('navHudHide')}
+            onClick={onClose}
           >
-            {collapsed ? '▸' : '▾'}
+            ×
           </button>
         )}
       </div>
 
-      {!compact && (
-        <>
+      <>
           <div className="nav-section" aria-label={t('navModesLabel')}>
             <div className="nav-section-title">{t('navModesLabel')}</div>
             <div className="nav-chip-row">
@@ -444,8 +440,7 @@ export default function NavigationHud({
           <p className="nav-hint">
             {t('navShortcutHint')} · {t('navFrameHint')}
           </p>
-        </>
-      )}
+      </>
     </section>
   )
 }

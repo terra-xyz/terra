@@ -1,5 +1,5 @@
 import { useEffect } from 'react'
-import { NavLink } from 'react-router-dom'
+import { NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { WalletMultiButton, WalletDisconnectButton } from '@solana/wallet-adapter-react-ui'
 import {
   Activity,
@@ -16,6 +16,7 @@ import {
   ShieldCheck,
   Sun,
   Terminal,
+  FileCheck2,
 } from 'lucide-react'
 import TerraLogo from '../brand/TerraLogo'
 import { useWallet } from '../../lib/wallet'
@@ -30,6 +31,7 @@ interface Props {
 const navigation: { to: string; label: TranslationKey; icon: typeof Compass; end?: boolean }[] = [
   { to: '/welcome', label: 'home', icon: Compass, end: true },
   { to: '/atlas', label: 'explore', icon: Compass },
+  { to: '/claims', label: 'claimsNav', icon: FileCheck2 },
   { to: '/transactions', label: 'activity', icon: Activity },
   { to: '/demo', label: 'demo', icon: ShieldCheck },
   { to: '/stories', label: 'stories', icon: BookOpen },
@@ -47,10 +49,19 @@ export default function Navbar({ theme, onToggleTheme }: Props) {
   const dataMode = useAppStore((s) => s.dataMode)
   const setDataMode = useAppStore((s) => s.setDataMode)
   const { locale, setLocale, t } = useLocale()
+  const location = useLocation()
+  const navigate = useNavigate()
 
   useEffect(() => {
     if (publicKey) refreshParcels()
   }, [publicKey, refreshParcels])
+
+  const switchDataMode = (mode: 'live' | 'demo') => {
+    const onDemoRoute =
+      location.pathname === '/demo' || location.pathname.startsWith('/story/demo-')
+    if (mode === 'live' && onDemoRoute) navigate('/atlas')
+    setDataMode(mode)
+  }
 
   return (
     <header className="app-header">
@@ -65,6 +76,9 @@ export default function Navbar({ theme, onToggleTheme }: Props) {
             key={to}
             to={to}
             end={end}
+            onClick={() => {
+              if (to === '/demo') switchDataMode('demo')
+            }}
             className={({ isActive }) => `primary-nav-link${isActive ? ' active' : ''}`}
           >
             <Icon size={15} strokeWidth={1.8} />
@@ -82,7 +96,10 @@ export default function Navbar({ theme, onToggleTheme }: Props) {
               to={to}
               end={end}
               className={({ isActive }) => `compact-nav-link${isActive ? ' active' : ''}`}
-              onClick={(event) => event.currentTarget.closest('details')?.removeAttribute('open')}
+              onClick={(event) => {
+                if (to === '/demo') switchDataMode('demo')
+                event.currentTarget.closest('details')?.removeAttribute('open')
+              }}
             >
               <Icon size={15} /> {t(label)}
             </NavLink>
@@ -97,7 +114,7 @@ export default function Navbar({ theme, onToggleTheme }: Props) {
             className={dataMode === 'live' ? 'active' : ''}
             aria-pressed={dataMode === 'live'}
             title={t('dataModeLiveTitle')}
-            onClick={() => setDataMode('live')}
+            onClick={() => switchDataMode('live')}
           >
             <span className="data-mode-dot live" aria-hidden="true" />
             <span className="data-mode-label">{t('dataModeLive')}</span>
@@ -107,7 +124,7 @@ export default function Navbar({ theme, onToggleTheme }: Props) {
             className={dataMode === 'demo' ? 'active demo' : ''}
             aria-pressed={dataMode === 'demo'}
             title={t('dataModeDemoTitle')}
-            onClick={() => setDataMode('demo')}
+            onClick={() => switchDataMode('demo')}
           >
             <span className="data-mode-dot demo" aria-hidden="true" />
             <span className="data-mode-label">{t('dataModeDemo')}</span>

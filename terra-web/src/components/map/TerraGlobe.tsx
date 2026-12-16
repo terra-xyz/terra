@@ -60,6 +60,7 @@ import {
   type ViewPreset,
 } from '../../lib/navigation'
 import NavigationHud from './NavigationHud'
+import { clampZoomHeight, zoomHeightByFactor } from '../../lib/lod'
 import { FpsWatchdog, TIER_SETTINGS, type GraphicsTier } from '../../lib/perfTier'
 import { resolveTerrain, type TerrainStatus } from '../../lib/cesiumTerrain'
 import { type FetchedAsset, type SceneNodeRow } from '../../lib/runtime'
@@ -94,14 +95,18 @@ type DrawKind = 'parcel' | 'road' | 'measure'
 
 /** One-shot camera commands driven from the page / sidebar / HUD. */
 export interface ViewCommand {
-  kind: 'reset' | 'tilt' | 'front' | 'street' | ViewPreset
+  kind: 'reset' | 'tilt' | 'front' | 'street' | ViewPreset | 'zoom'
   longitude?: number
   latitude?: number
+  /** Zoom commands: multiply current height by this factor... */
+  factor?: number
+  /** ...or move to this exact clamped height in metres. */
+  height?: number
   /** Bumped per press so repeating the same command re-fires the effect. */
   nonce: number
 }
 
-interface TerraGlobeProps {
+export interface TerraGlobeProps {
   offChainParcels: OffChainParcel[]
   roads: RoadRow[]
   pois: PoiRow[]
@@ -127,8 +132,12 @@ interface TerraGlobeProps {
   /** Fetch an unfetched runtime scene node's component asset. */
   onFetchComponent?: (node: SceneNodeRow) => void
   viewMode: '2d' | '3d'
-  /** Immersive atlas: fold the 3D navigation pad behind one toggle button. */
-  collapsibleHud?: boolean
+  /** True only on the main Atlas map; embedded maps never expose 3D navigation. */
+  enableNavigation?: boolean
+  /** Whether the 3D navigation HUD is currently open from the rail logo. */
+  navOpen?: boolean
+  /** Called when the user closes the navigation HUD. */
+  onNavClose?: () => void
   focus?: FocusTarget | null
   /** Reports WebGL status upward: error message on fallback, null on success. */
   onWebGLStatus?: (msg: string | null) => void
@@ -238,6 +247,87 @@ function viewCenterTarget(viewer: CesiumWidget): Cartesian3 {
     viewer.camera.pickEllipsoid(center, viewer.scene.globe.ellipsoid) ??
     groundTargetFallback(viewer)
   )
+}
+
+function screenGroundTarget(
+  viewer: CesiumWidget,
+  clientX: number,
+  clientY: number,
+): Cartesian3 | null {
+  const canvas = viewer.canvas
+  const rect = canvas.getBoundingClientRect()
+  if (rect.width <= 0 || rect.height <= 0) return null
+  const pixel = new Cartesian2(
+    ((clientX - rect.left) / rect.width) * canvas.clientWidth,
+    ((clientY - rect.top) / rect.height) * canvas.clientHeight,
+  )
+  return viewer.camera.pickEllipsoid(pixel, viewer.scene.globe.ellipsoid) ?? null
+}
+
+/**
+ * Move the camera along the ray from a ground target toward the current camera
+ * while keeping the same view orientation, so the ground point stays under the
+ * same cursor pixel. The final ellipsoid height is snapped exactly (to 1 cm at
+ * maximum zoom) so repeated wheel/pinch/button attempts always converge to the
+ * same readout.
+ */
+function setCameraHeight(
+  viewer: CesiumWidget,
+  desiredHeight: number,
+  target?: Cartesian3 | null,
+): boolean {
+  const camera = viewer.camera
+  const ellipsoid = viewer.scene.globe.ellipsoid
+  const desired = clampZoomHeight(desiredHeight)
+  const currentCarto = ellipsoid.cartesianToCartographic(camera.positionWC)
+  if (!currentCarto) return false
+  const currentHeight = currentCarto.height
+  if (Object.is(currentHeight, desired)) return false
+
+  const direction = Cartesian3.clone(camera.directionWC, new Cartesian3())
+  const up = Cartesian3.clone(camera.upWC, new Cartesian3())
+  const groundTarget = target ?? viewCenterTarget(viewer)
+  const offset = Cartesian3.subtract(camera.positionWC, groundTarget, new Cartesian3())
+  const distance = Cartesian3.magnitude(offset)
+  if (!Number.isFinite(distance) || distance < 1e-6) {
+    const destination = ellipsoid.cartographicToCartesian(
+      new Cartographic(currentCarto.longitude, currentCarto.latitude, desired),
+    )
+    camera.setView({ destination, orientation: { direction, up } })
+    viewer.scene.requestRender()
+    return true
+  }
+
+  const offsetDir = Cartesian3.divideByScalar(offset, distance, new Cartesian3())
+  let range = Math.max(1e-5, distance * (desired / Math.max(Math.abs(currentHeight), 1e-6)))
+  for (let i = 0; i < 8; i += 1) {
+    const candidate = Cartesian3.add(
+      groundTarget,
+      Cartesian3.multiplyByScalar(offsetDir, range, new Cartesian3()),
+      new Cartesian3(),
+    )
+    const carto = ellipsoid.cartesianToCartographic(candidate)
+    if (!carto || !Number.isFinite(carto.height)) break
+    const diff = carto.height - desired
+    if (Math.abs(diff) < 1e-7) break
+    const normal = ellipsoid.geodeticSurfaceNormal(candidate, new Cartesian3())
+    const slope = Math.max(0.05, Cartesian3.dot(offsetDir, normal))
+    range = Math.max(1e-5, range - diff / slope)
+  }
+  const candidate = Cartesian3.add(
+    groundTarget,
+    Cartesian3.multiplyByScalar(offsetDir, range, new Cartesian3()),
+    new Cartesian3(),
+  )
+  const candidateCarto = ellipsoid.cartesianToCartographic(candidate)
+  if (!candidateCarto) return false
+  // Snap the geodetic height exactly, preserving longitude/latitude.
+  const destination = ellipsoid.cartographicToCartesian(
+    new Cartographic(candidateCarto.longitude, candidateCarto.latitude, desired),
+  )
+  camera.setView({ destination, orientation: { direction, up } })
+  viewer.scene.requestRender()
+  return true
 }
 
 function enuBasisAt(target: Cartesian3): {
@@ -356,7 +446,9 @@ export default function TerraGlobe({
   onParcelClick,
   onBuildingClick,
   viewMode,
-  collapsibleHud = false,
+  enableNavigation = false,
+  navOpen = false,
+  onNavClose,
   focus,
   onWebGLStatus,
   onCameraMoved,
@@ -683,7 +775,32 @@ export default function TerraGlobe({
     viewer.camera.changed.addEventListener(onCamChange)
     viewer.camera.moveEnd.addEventListener(onCamMoveEnd)
 
+    const shell = shellRef.current
+    const onWheel = (event: WheelEvent) => {
+      if (!(event.target instanceof HTMLCanvasElement)) return
+      if (viewer.scene.mode !== SceneMode.SCENE3D) return
+      event.preventDefault()
+      event.stopPropagation()
+      event.stopImmediatePropagation()
+      const active = orbitAnimRef.current
+      if (active?.frame != null) {
+        window.cancelAnimationFrame(active.frame)
+        orbitAnimRef.current = null
+      }
+      const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? 400 : 1
+      const delta = Math.max(-500, Math.min(500, event.deltaY * unit))
+      const factor = Math.exp(Math.max(-1.5, Math.min(1.5, delta * 0.0018)))
+      const currentHeight = viewer.camera.positionCartographic.height
+      const desired = zoomHeightByFactor(currentHeight, factor)
+      const target =
+        screenGroundTarget(viewer, event.clientX, event.clientY) ??
+        viewCenterTarget(viewer)
+      if (setCameraHeight(viewer, desired, target)) reportCamera(true)
+    }
+    shell?.addEventListener('wheel', onWheel, { capture: true, passive: false })
+
     return () => {
+      shell?.removeEventListener('wheel', onWheel, true)
       viewer.camera.changed.removeEventListener(onCamChange)
       viewer.camera.moveEnd.removeEventListener(onCamMoveEnd)
       viewer.scene.canvas.removeEventListener('webglcontextlost', onWebGLContextLost)
@@ -2110,6 +2227,27 @@ export default function TerraGlobe({
     if (!viewer || !viewCommand) return
     const camera = viewer.camera
     const kind = viewCommand.kind
+    if (kind === 'zoom') {
+      stopOrbitAnimation()
+      navMoveDirsRef.current.clear()
+      navOrbitHoldRef.current.clear()
+      const currentHeight = camera.positionCartographic?.height ?? 1
+      const desired =
+        viewCommand.height != null
+          ? clampZoomHeight(viewCommand.height)
+          : zoomHeightByFactor(currentHeight, viewCommand.factor ?? 1)
+      setCameraHeight(viewer, desired, viewCenterTarget(viewer))
+      const carto = camera.positionCartographic
+      if (carto) {
+        onCameraMovedRef.current?.({
+          longitude: CesiumMath.toDegrees(carto.longitude),
+          latitude: CesiumMath.toDegrees(carto.latitude),
+          height: carto.height,
+        })
+      }
+      publishCameraSnapshot(viewer)
+      return
+    }
     if (kind === 'reset' || kind === 'home') {
       flyToPreset('home')
       return
@@ -2190,7 +2328,7 @@ export default function TerraGlobe({
     camera.lookAt(target, offset)
     camera.lookAtTransform(Matrix4.IDENTITY)
     viewer.scene.requestRender()
-  }, [viewCommand, flyToPreset])
+  }, [viewCommand, flyToPreset, stopOrbitAnimation, publishCameraSnapshot])
 
   // ---- focus camera ---------------------------------------------------------
   useEffect(() => {
@@ -2512,21 +2650,6 @@ export default function TerraGlobe({
           Cartesian3.multiplyByScalar(twoFinger.north, pan.north, new Cartesian3()),
           destination,
         )
-        const ratio = Math.max(0.2, Math.min(10, next.dist / twoFinger.dist))
-        const newHeight = Math.max(0.01, twoFinger.height / ratio)
-        const vertical =
-          Math.max(
-            0.2,
-            Math.abs(Cartesian3.dot(twoFinger.direction, twoFinger.worldUp)),
-          )
-        const forward = (twoFinger.height - newHeight) / vertical
-        if (Math.abs(forward) > 1e-6) {
-          Cartesian3.add(
-            destination,
-            Cartesian3.multiplyByScalar(twoFinger.direction, forward, new Cartesian3()),
-            destination,
-          )
-        }
         camera.setView({
           destination,
           orientation: {
@@ -2534,6 +2657,14 @@ export default function TerraGlobe({
             up: twoFinger.up,
           },
         })
+        const ratio = Math.max(0.2, Math.min(10, next.dist / twoFinger.dist))
+        if (Math.abs(ratio - 1) > 0.002) {
+          const desired = clampZoomHeight(twoFinger.height / ratio)
+          const target =
+            screenGroundTarget(viewer, next.x, next.y) ??
+            groundTargetFallback(viewer)
+          setCameraHeight(viewer, desired, target)
+        }
         if (orbitTargetRef.current) {
           orbitTargetRef.current = viewCenterTarget(viewer)
         }
@@ -2644,13 +2775,13 @@ export default function TerraGlobe({
   return (
     <div ref={shellRef} className="terra-3d-shell w-full h-full">
       <div ref={containerRef} className="w-full h-full" />
-      {viewMode === '3d' && (
+      {enableNavigation && viewMode === '3d' && navOpen && (
         <NavigationHud
           getSnapshot={getCameraSnapshot}
           subscribe={subscribeCameraSnapshot}
           mode={navMode}
           speed={navSpeed}
-          collapsible={collapsibleHud}
+          onClose={onNavClose}
           hasObjectTarget={Boolean(navigationTarget)}
           onModeChange={handleModeChange}
           onSpeedChange={handleSpeedChange}

@@ -52,6 +52,12 @@ pub fn submit_observation(
             || claim.status == crate::verification::claim::claim_status::UNDER_VERIFICATION,
         TerraError::InvalidClaimStatus
     );
+    // Owner independence: a claim submitter can never act as an independent
+    // reviewer of their own claim (enforced on-chain, not only in the UI).
+    require!(
+        ctx.accounts.validator.key() != claim.submitted_by,
+        TerraError::NotAuthorized
+    );
 
     // If an observer PDA is provided via remaining_accounts, verify ownership
     // and status. Reject accounts not owned by this program (prevents

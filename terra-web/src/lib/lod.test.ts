@@ -1,5 +1,15 @@
 import { describe, it, expect } from 'vitest'
-import { LOD_LEVELS, heightFromLeafletZoom, lodFromHeight, lodFromLeafletZoom, leafletZoomFromHeight } from './lod'
+import {
+  LOD_LEVELS,
+  MAX_ZOOM_HEIGHT,
+  MIN_ZOOM_HEIGHT,
+  clampZoomHeight,
+  heightFromLeafletZoom,
+  lodFromHeight,
+  lodFromLeafletZoom,
+  leafletZoomFromHeight,
+  zoomHeightByFactor,
+} from './lod'
 
 describe('lodash — LOD level derivation', () => {
   it('exposes the full ordered LOD level table', () => {
@@ -40,6 +50,24 @@ describe('lodash — LOD level derivation', () => {
     expect(leafletZoomFromHeight(40)).toBeCloseTo(20.58, 2)
     expect(leafletZoomFromHeight(0.01)).toBe(26)
     expect(leafletZoomFromHeight(0)).toBe(26)
+  })
+
+  it('clamps zoom height deterministically to exactly 1 cm at max precision', () => {
+    expect(MIN_ZOOM_HEIGHT).toBe(0.01)
+    expect(MAX_ZOOM_HEIGHT).toBe(50_000_000)
+    expect(clampZoomHeight(0)).toBe(0.01)
+    expect(clampZoomHeight(-5)).toBe(0.01)
+    expect(clampZoomHeight(0.009999)).toBe(0.01)
+    expect(clampZoomHeight(0.01)).toBe(0.01)
+    expect(clampZoomHeight(123.456)).toBe(123.456)
+    expect(clampZoomHeight(Number.MAX_SAFE_INTEGER)).toBe(50_000_000)
+    expect(zoomHeightByFactor(0.02, 0.5)).toBe(0.01)
+    expect(zoomHeightByFactor(30_000_000, 2)).toBe(50_000_000)
+    expect(zoomHeightByFactor(10_000, 1e-6)).toBe(0.01)
+    expect(zoomHeightByFactor(500, 1e-5)).toBe(0.01)
+    expect(zoomHeightByFactor(3, 1e-3)).toBe(0.01)
+    expect(zoomHeightByFactor(0.2, 0.01)).toBe(0.01)
+    expect(zoomHeightByFactor(0.011, 0.5)).toBe(0.01)
   })
 
   it('maps Leaflet zoom back to an approximate camera height', () => {

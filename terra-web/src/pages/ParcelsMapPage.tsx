@@ -1,6 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
-import { MapContainer, TileLayer, Popup, Polygon, CircleMarker } from 'react-leaflet'
-import 'leaflet/dist/leaflet.css'
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
 import {
   MapPin,
   ShieldCheck,
@@ -16,89 +14,31 @@ import {
 } from 'lucide-react'
 import { api, parseGeoJSON, type OffChainParcel } from '../lib/api'
 import { DEMO_PARCELS } from '../lib/demoData'
+import { polygonCentroid, type LonLat } from '../lib/geo'
 import { useAppStore } from '../store/appStore'
 import { useLocale } from '../lib/locale'
+import type { FocusTarget } from '../components/map/TerraGlobe'
 
-// ============================================================================
-// Category 1: Spatial & Map-Based DePIN UIs
-//
-// Patterns:
-//   • Helium Network Explorer — map clustering by zoom level, hotspot → on-chain asset link
-//   • Deck.gl — GeoJsonLayer / PolygonLayer for PostGIS geometry rendering
-//   • DIMO Network Dashboard — "Asset Health", "Ownership Status", "Earnings/Yield"
-// Applied to: parcels.rs (list, geometry) + escrows.rs (deposit, settle)
-// ============================================================================
+// Shared Atlas map element: the same TerraGlobe/Cesium surface (with Leaflet
+// fallback) used on /atlas and /demo, never a separate Leaflet-only map.
 
-function createClusters(
-  parcels: OffChainParcel[],
-  zoom: number,
-): { id: string; lat: number; lon: number; count: number; parcels: OffChainParcel[] }[] {
-  const gridSize = zoom <= 5 ? 5 : zoom <= 10 ? 3 : zoom <= 13 ? 1.5 : 0.5
-  const grid = new Map<string, OffChainParcel[]>()
+const AtlasMap = lazy(() => import('../components/map/AtlasMap'))
 
-  for (const p of parcels) {
-    const geo = parseGeoJSON<{ coordinates: number[][][] }>(p.geometry)
-    if (!geo?.coordinates?.[0]?.[0]) continue
-    const [lon, lat] = geo.coordinates[0][0] as [number, number]
-    const cellX = Math.floor(lon / gridSize)
-    const cellY = Math.floor(lat / gridSize)
-    const key = `${cellX},${cellY}`
-    if (!grid.has(key)) grid.set(key, [])
-    grid.get(key)!.push(p)
-  }
-
-  return Array.from(grid.entries()).map(([key, ps]) => {
-    const [cellX, cellY] = key.split(',').map(Number)
-    const centerLon = (cellX + 0.5) * gridSize
-    const centerLat = (cellY + 0.5) * gridSize
-    return {
-      id: `cluster-${cellX}-${cellY}`,
-      lat: centerLat,
-      lon: centerLon,
-      count: ps.length,
-      parcels: ps,
-    }
-  })
+function parcelGeometry(parcel: OffChainParcel | null): { coordinates: number[][][] } | null {
+  return parseGeoJSON<{ type?: string; coordinates: number[][][] }>(parcel?.geometry ?? null)
 }
 
-interface ClusterPopupProps {
-  parcels: OffChainParcel[]
-  zoom: number
-}
-
-function ClusterPopup({ parcels, zoom }: ClusterPopupProps) {
-  const { t } = useLocale()
-  const showList = parcels.length <= 8 && zoom > 10
-  return (
-    <div className="parcels-map__cluster-popup">
-      <h3 className="parcels-map__cluster-title">
-        {parcels.length} {t('parcelsCount', { count: parcels.length })}
-      </h3>
-      {showList ? (
-        <ul className="parcels-map__cluster-list">
-          {parcels.map((p) => (
-            <li key={p.id} className="parcels-map__cluster-item">
-              <span className="parcels-map__cluster-item-name">{p.name}</span>
-              <span
-                className={`parcels-map__cluster-item-status lab-badge ${
-                  p.status === 'verified' ? 'lab-badge-ok' : 'lab-badge-mut'
-                }`}
-              >
-                {p.status}
-              </span>
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <p className="parcels-map__cluster-hint">{t('zoomToSeeParcels')}</p>
-      )}
-    </div>
-  )
+function parcelFocus(parcel: OffChainParcel | null): FocusTarget | null {
+  const geo = parcelGeometry(parcel)
+  const ring = geo?.coordinates?.[0]
+  if (!ring || ring.length < 3) return null
+  const [longitude, latitude] = polygonCentroid(ring.map(([lon, lat]) => [lon, lat] as LonLat))
+  return { longitude, latitude, height: 2200, duration: 0.8 }
 }
 
 function ParcelAssetCard({ parcel }: { parcel: OffChainParcel }) {
   const { t } = useLocale()
-  const geo = parseGeoJSON<{ coordinates: number[][][] }>(parcel.geometry)
+  const geo = parcelGeometry(parcel)
   const areaM2 = parcel.area_m2 ?? 0
   return (
     <div className="parcels-map__asset-card">
@@ -106,7 +46,11 @@ function ParcelAssetCard({ parcel }: { parcel: OffChainParcel }) {
         <h4 className="parcels-map__asset-name">{parcel.name}</h4>
         <span
           className={`parcels-map__asset-status lab-badge ${
-            parcel.status === 'verified' ? 'lab-badge-ok' : parcel.status === 'pending' ? 'lab-badge-warn' : 'lab-badge-mut'
+            parcel.status === 'verified'
+              ? 'lab-badge-ok'
+              : parcel.status === 'pending'
+                ? 'lab-badge-warn'
+                : 'lab-badge-mut'
           }`}
         >
           {parcel.status}
@@ -134,43 +78,12 @@ function ParcelAssetCard({ parcel }: { parcel: OffChainParcel }) {
                 .join(' ')}
               fill="rgba(59, 130, 246, 0.15)"
               stroke="#3b82f6"
-              stroke-width="1.5"
+              strokeWidth="1.5"
             />
           </svg>
           <p className="parcels-map__asset-geometry-caption">{t('geometryPreview')}</p>
         </div>
       )}
-    </div>
-  )
-}
-
-function PolygonLayer({ parcels }: { parcels: OffChainParcel[] }) {
-  const polyStyle = { color: '#3b82f6', weight: 2, fillColor: 'rgba(59, 130, 246, 0.1)', fillOpacity: 0.3 }
-  return (
-    <div className="parcels-map__polygon-layer">
-      {parcels.map((p) => {
-    const geo = parseGeoJSON<{ coordinates: number[][][] }>(p.geometry)
-        if (!geo?.coordinates?.[0]) return null
-        return (
-          <Polygon
-            key={p.id}
-            {...{
-              positions: geo.coordinates[0].map((coord) => {
-                const [lon, lat] = coord as [number, number]
-                return [lat, lon] as [number, number]
-              }),
-              pathOptions: polyStyle,
-            }}
-          >
-            <Popup>
-              <div className="parcels-map__polygon-popup">
-                <h3>{p.name}</h3>
-                <p className="parcels-map__polygon-popup-status">{p.status}</p>
-              </div>
-            </Popup>
-          </Polygon>
-        )
-      })}
     </div>
   )
 }
@@ -183,8 +96,6 @@ export default function ParcelsMapPage() {
   const [parcels, setParcels] = useState<OffChainParcel[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
-  const [zoom, setZoom] = useState(10)
-  const [center, setCenter] = useState<[number, number]>([4.0511, 9.7679])
   const [selectedParcel, setSelectedParcel] = useState<OffChainParcel | null>(null)
   const [refreshTick, setRefreshTick] = useState(0)
 
@@ -200,11 +111,6 @@ export default function ParcelsMapPage() {
             ? DEMO_PARCELS.find((p) => p.id === prev.id) ?? null
             : null,
         )
-        const firstDemo = DEMO_PARCELS[0]
-        const demoGeo = parseGeoJSON<{ coordinates: number[][][] }>(firstDemo?.geometry ?? null)
-        if (demoGeo?.coordinates?.[0]?.[0]) {
-          setCenter([demoGeo.coordinates[0][0][1] as number, demoGeo.coordinates[0][0][0] as number])
-        }
         setLoading(false)
         return
       }
@@ -217,13 +123,6 @@ export default function ParcelsMapPage() {
             ? list.find((p) => p.id === prev.id) ?? null
             : null,
         )
-        if (list.length > 0) {
-          const first = list[0]
-          const geo = parseGeoJSON<{ coordinates: number[][][] }>(first.geometry)
-          if (geo?.coordinates?.[0]?.[0]) {
-            setCenter([geo.coordinates[0][0][1] as number, geo.coordinates[0][0][0] as number])
-          }
-        }
       } catch (err) {
         if (cancelled) return
         setParcels([])
@@ -241,8 +140,38 @@ export default function ParcelsMapPage() {
     }
   }, [dataMode, t, refreshTick])
 
-  const clusters = useMemo(() => createClusters(parcels, zoom), [parcels, zoom])
-  const circleStyle = { color: '#3b82f6', fillColor: 'rgba(59, 130, 246, 0.2)', fillOpacity: 0.5, weight: 2 }
+  const focus = useMemo(
+    () => parcelFocus(selectedParcel) ?? parcelFocus(parcels[0] ?? null),
+    [parcels, selectedParcel],
+  )
+
+  const mapElement = (
+    <Suspense fallback={<div className="map-boot-status">{t('loadingEllipsis')}</div>}>
+      <AtlasMap
+        offChainParcels={parcels}
+        roads={[]}
+        pois={[]}
+        buildings={[]}
+        plannedRoads={[]}
+        drawing={false}
+        drawKind="parcel"
+        drawVertices={[]}
+        onDrawVertexAdd={() => {}}
+        onDrawFinish={() => {}}
+        onParcelClick={(id) => {
+          const found = parcels.find((p) => p.id === id)
+          if (found) setSelectedParcel(found)
+        }}
+        viewMode="2d"
+        focus={focus}
+        basemap="imagery"
+        demoMode={demoMode}
+        showLabels
+        graphicsTier="medium"
+        autoTier
+      />
+    </Suspense>
+  )
 
   return (
     <div className="parcels-map page-container">
@@ -265,9 +194,6 @@ export default function ParcelsMapPage() {
             </span>
             <span className="parcels-map__stat-label">{t('verifiedParcels')}</span>
           </div>
-          {demoMode && (
-            <span className="data-mode-banner">{t('dataModeDemoBanner')}</span>
-          )}
           <button
             className="btn btn-secondary parcels-map__refresh-btn"
             onClick={() => setRefreshTick((tick) => tick + 1)}
@@ -292,45 +218,7 @@ export default function ParcelsMapPage() {
         </div>
       )}
 
-      <div className="parcels-map__map-container">
-        <MapContainer
-          {...{
-            center,
-            zoom,
-            preferCanvas: true,
-            onZoomEnd: (e: { target: { getZoom: () => number } }) => setZoom(e.target.getZoom()),
-            onMoveEnd: (e: { target: { getCenter: () => { lat: number; lng: number } } }) => {
-              const c = e.target.getCenter()
-              setCenter([c.lat, c.lng])
-            },
-            style: { height: '100%', width: '100%' },
-          }}
-        >
-          <TileLayer
-            {...{
-              attribution: '&copy; OpenStreetMap contributors',
-              url: 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
-            }}
-          />
-          {zoom > 11 && (
-            <PolygonLayer parcels={parcels} />
-          )}
-          {zoom <= 11 && clusters.map((c) => (
-            <CircleMarker
-              key={c.id}
-              {...{
-                center: [c.lat, c.lon],
-                radius: Math.min(12, 6 + c.count),
-                pathOptions: circleStyle,
-              }}
-            >
-              <Popup>
-                <ClusterPopup parcels={c.parcels} zoom={zoom} />
-              </Popup>
-            </CircleMarker>
-          ))}
-        </MapContainer>
-      </div>
+      <div className="parcels-map__map-container">{mapElement}</div>
 
       <aside className="parcels-map__sidebar">
         {selectedParcel ? (
@@ -344,12 +232,7 @@ export default function ParcelsMapPage() {
             </button>
             <ParcelAssetCard parcel={selectedParcel} />
             <div className="parcels-map__asset-actions">
-              <button
-                className="btn btn-primary parcels-map__asset-btn"
-                onClick={() => {
-                  // Navigate to escrow flow for this parcel
-                }}
-              >
+              <button className="btn btn-primary parcels-map__asset-btn" onClick={() => {}}>
                 <DollarSign size={14} /> {t('createEscrow')}
               </button>
               <button className="btn btn-secondary parcels-map__asset-btn">
@@ -394,7 +277,9 @@ export default function ParcelsMapPage() {
         <div className="parcels-map__terminal-body">
           <div className="parcels-map__terminal-line parcels-map__terminal-line--ok">
             <CheckCircle2 size={12} className="parcels-map__terminal-icon" />
-            <span className="font-mono text-[10px]">cluster_grid_size={zoom <= 5 ? 5 : zoom <= 10 ? 3 : 1.5}</span>
+            <span className="font-mono text-[10px]">
+              atlas-map · {parcels.length} {t('totalParcels')}
+            </span>
             <span className="parcels-map__terminal-status ok">{t('clusteringActive')}</span>
           </div>
           {selectedParcel && (

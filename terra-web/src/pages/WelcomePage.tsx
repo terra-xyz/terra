@@ -65,7 +65,7 @@ export default function WelcomePage() {
   )
   const demoItems = useActivityStore((state) => state.items)
   const [apiItems, setApiItems] = useState<ActivityItem[]>([])
-  const [feedState, setFeedState] = useState<FeedState>('checking')
+  const [feedState, setFeedState] = useState<FeedState>(() => (demoMode ? 'online' : 'checking'))
   const cycleParcels = useMemo(() => offChainParcels.slice(0, 6), [offChainParcels])
   const [cycleIndex, setCycleIndex] = useState(0)
   const [cyclePaused, setCyclePaused] = useState(false)
@@ -88,6 +88,7 @@ export default function WelcomePage() {
   const activeParcel = cycleParcels[activeIndex] ?? null
 
   useEffect(() => {
+    if (demoMode) return
     let live = true
     const refresh = async () => {
       if (document.hidden) return
@@ -112,10 +113,10 @@ export default function WelcomePage() {
       live = false
       window.clearInterval(timer)
     }
-  }, [])
+  }, [demoMode])
 
   const recent = useMemo(
-    () => [...(demoMode ? demoItems : []), ...apiItems].sort((a, b) => b.at - a.at).slice(0, 6),
+    () => (demoMode ? demoItems : apiItems).slice().sort((a, b) => b.at - a.at).slice(0, 6),
     [apiItems, demoItems, demoMode],
   )
 
@@ -125,7 +126,7 @@ export default function WelcomePage() {
         <section className="welcome-hero">
           <div className="welcome-copy">
             <span className="welcome-eyebrow"><Sparkles size={13} /> {t('welcomeEyebrow')}</span>
-            {feedState === 'offline' && (
+            {!demoMode && feedState === 'offline' && (
               <span className="lab-badge lab-badge-warn">{t('apiOffline')}</span>
             )}
             <h1>{t('welcomeTitleA')}<br /><span>{t('welcomeTitleB')}</span></h1>
@@ -299,7 +300,7 @@ export default function WelcomePage() {
           <div className="welcome-activity">
             <div className="welcome-section-head">
               <div><span className="welcome-section-kicker">{t('networkPulse')}</span><h2>{t('recentActivity')}</h2></div>
-              <span className={`welcome-status ${feedState}`}><i />{feedState === 'online' ? t('apiConnected') : feedState === 'offline' ? t('apiOffline') : t('connecting')}</span>
+              <span className={`welcome-status ${feedState}`}><i />{demoMode ? t('dataModeDemo') : feedState === 'online' ? t('apiConnected') : feedState === 'offline' ? t('apiOffline') : t('connecting')}</span>
             </div>
             {recent.length ? (
               <div className="welcome-feed">
@@ -331,7 +332,7 @@ export default function WelcomePage() {
             <p>{t('welcomeNext')}</p>
             <Link to="/portfolio" className="welcome-next-link"><span className="welcome-next-icon"><Fingerprint size={17} /></span><span><strong>{t('setupPortfolio')}</strong><small>{t('portfolioDesc')}</small></span><ArrowUpRight size={15} /></Link>
             <Link to="/network" className="welcome-next-link"><span className="welcome-next-icon"><ShieldCheck size={17} /></span><span><strong>{t('browseNetwork')}</strong><small>{t('networkDesc')}</small></span><ArrowUpRight size={15} /></Link>
-            <div className="welcome-note"><ArrowDownRight size={14} /> {t('demoNotice')}</div>
+            {demoMode && <div className="welcome-note"><ArrowDownRight size={14} /> {t('demoNotice')}</div>}
           </aside>
         </section>
       </div>

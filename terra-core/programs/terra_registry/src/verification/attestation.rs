@@ -177,6 +177,13 @@ pub fn submit_attestation(
             || claim.status == crate::verification::claim::claim_status::UNDER_VERIFICATION,
         TerraError::InvalidClaimStatus
     );
+    // Owner independence: the claim submitter cannot attest/validate their own
+    // claim. This is a program invariant; PDA uniqueness already prevents the
+    // same validator address from attesting twice.
+    require!(
+        ctx.accounts.validator.key() != claim.submitted_by,
+        TerraError::NotAuthorized
+    );
 
     let now = Clock::get()?.unix_timestamp;
     let attestation = &mut ctx.accounts.attestation;

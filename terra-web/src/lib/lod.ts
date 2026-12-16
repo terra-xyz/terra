@@ -20,6 +20,24 @@ export const LOD_LEVELS: LodLevel[] = [
 
 const HEIGHT_BREAKS_M = [5_000_000, 800_000, 150_000, 30_000, 3_000, 500, 80, 2]
 
+export const MIN_ZOOM_HEIGHT = 0.01
+export const MAX_ZOOM_HEIGHT = 50_000_000
+
+/** Deterministic camera-height clamp shared by wheel, pinch, buttons and LOD. */
+export function clampZoomHeight(height: number): number {
+  if (!Number.isFinite(height)) return Math.max(MIN_ZOOM_HEIGHT, Math.min(MAX_ZOOM_HEIGHT, 1))
+  if (height <= MIN_ZOOM_HEIGHT) return MIN_ZOOM_HEIGHT
+  if (height >= MAX_ZOOM_HEIGHT) return MAX_ZOOM_HEIGHT
+  return height
+}
+
+export function zoomHeightByFactor(height: number, factor: number): number {
+  if (!Number.isFinite(height) || !Number.isFinite(factor) || factor <= 0) {
+    return clampZoomHeight(height)
+  }
+  return clampZoomHeight(height * factor)
+}
+
 export const LOD_TARGET_HEIGHT: number[] = [
   10_000_000,
   1_500_000,
@@ -48,12 +66,12 @@ export function lodFromLeafletZoom(zoom: number): number {
 
 /** Leaflet zoom equivalent for a camera height, extending to centimeter zoom. */
 export function leafletZoomFromHeight(heightM: number): number {
-  const h = Math.max(0.01, Math.min(50_000_000, Number.isFinite(heightM) ? heightM : 60))
+  const h = clampZoomHeight(Number.isFinite(heightM) ? heightM : 60)
   return Math.round(Math.max(0, Math.min(26, 20 - Math.log2(h / 60))) * 100) / 100
 }
 
 /** Approximate camera height for a Leaflet zoom (inverse of leafletZoomFromHeight). */
 export function heightFromLeafletZoom(zoom: number): number {
   const z = Number.isFinite(zoom) ? Math.max(0, Math.min(26, zoom)) : 13
-  return Math.max(0.01, Math.min(50_000_000, 60 * 2 ** (20 - z)))
+  return clampZoomHeight(60 * 2 ** (20 - z))
 }

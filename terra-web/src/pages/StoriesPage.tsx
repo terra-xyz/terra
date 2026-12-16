@@ -15,6 +15,7 @@ import { DEMO_ROADS } from '../lib/demoData'
 import { buildTrackFromStops, bearingDeg, suggestLegSeconds, haversineM } from '../story/timeline'
 import type { NavigationPath, StoryDefinition, StoryRow, StoryStop } from '../story/types'
 import { useLocale } from '../lib/locale'
+import { useAppStore } from '../store/appStore'
 import type { TranslationKey } from '../lib/locale'
 
 const TYPE_ICONS = { journey: Film, history: History, discovery: Compass } as const
@@ -34,41 +35,56 @@ const PRESET_POINTS: Array<{ label: string; lon: number; lat: number }> = [
 
 export default function StoriesPage() {
   const { t } = useLocale()
+  const dataMode = useAppStore((s) => s.dataMode)
+  const demoMode = dataMode === 'demo'
   const [rows, setRows] = useState<StoryRow[]>([])
   const [apiError, setApiError] = useState<string | null>(null)
   const [title, setTitle] = useState('')
   const [picked, setPicked] = useState<number[]>([0, 1])
   const [saving, setSaving] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
-  // Road network for road-graph routing; the bundled demo dataset until the
-  // fusion API answers with a non-empty set.
-  const [roads, setRoads] = useState<RoadRow[]>(DEMO_ROADS)
+  // Demo mode uses the bundled road graph; live mode uses only API roads.
+  const [roads, setRoads] = useState<RoadRow[]>([])
 
   const refresh = useCallback(() => {
+    if (demoMode) {
+      queueMicrotask(() => {
+        setRows([])
+        setApiError(null)
+      })
+      return
+    }
     listStories()
       .then((r) => {
         setRows(r)
         setApiError(null)
       })
       .catch((e: unknown) => setApiError(e instanceof Error ? e.message : String(e)))
-  }, [])
+  }, [demoMode])
 
   useEffect(refresh, [refresh])
 
   useEffect(() => {
+    if (demoMode) {
+      queueMicrotask(() => setRoads(DEMO_ROADS))
+      return
+    }
     let cancelled = false
+    queueMicrotask(() => {
+      if (!cancelled) setRoads([])
+    })
     api
       .roads()
       .then((rows) => {
-        if (!cancelled && rows.length > 0) setRoads(rows)
+        if (!cancelled) setRoads(rows)
       })
       .catch(() => {
-        /* keep the bundled demo road network */
+        if (!cancelled) setRoads([])
       })
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [demoMode])
 
   const togglePoint = (idx: number) => {
     setPicked((p) => (p.includes(idx) ? p.filter((x) => x !== idx) : [...p, idx].sort((a, b) => a - b)))
@@ -170,6 +186,7 @@ export default function StoriesPage() {
         <p className="text-[12px] text-muted">{t('storyListHint')}</p>
       </div>
 
+      {demoMode && (
       <section className="space-y-2">
         <h2 className="font-semibold">{t('storyDemos')}</h2>
         <div className="grid gap-2 sm:grid-cols-2">
@@ -193,7 +210,10 @@ export default function StoriesPage() {
           })}
         </div>
       </section>
+      )}
 
+      {!demoMode && (
+      <>
       <section className="space-y-2">
         <h2 className="font-semibold">{t('storySaved')}</h2>
         {apiError && <p className="text-[12px] text-amber-600">{t('storyApiOffline')}: {apiError}</p>}
@@ -263,6 +283,8 @@ export default function StoriesPage() {
         </button>
         {notice && <p className="text-[12px] text-muted">{notice}</p>}
       </section>
+      </>
+      )}
 
       <p className="text-[11px] text-muted border-t pt-3">{t('storyEngineNote')}</p>
     </div>
