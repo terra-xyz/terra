@@ -249,7 +249,7 @@ Grant, renew, revoke, and sweep time-limited parcel rights.
 ### Audit Trail
 Immutable audit entries for tracking system events.
 
-## Test Coverage (verified 2026-12-16)
+## Test Coverage (verified 2026-12-17)
 
 | Suite | Count | Notes |
 |-------|------:|-------|
@@ -264,7 +264,7 @@ Immutable audit entries for tracking system events.
 | terra-crypto | 37 lib + 6 ACVP (+1 ignored) | ML-DSA/ML-KEM/SLH-DSA adapters + hybrid envelope |
 | terra-web | 204 | Frontend vitest (see `terra-web/README.md`) |
 
-Verified locally and in CI run `50114061132` (`green` for commit `80101c7`; all jobs incl. Localnet Lifecycle E2E). `cargo fmt --check` + `cargo clippy -D
+Verified locally and in CI run `50116037579` (`green` for commit `566a182`, docs-only after code `80101c7`; all jobs incl. Localnet Lifecycle E2E). `cargo fmt --check` + `cargo clippy -D
 warnings` clean on Rust 1.100.1. Checked-in IDLs match source:
 `terra_registry` **183 instructions / 85 accounts / 170 events / 281 errors**,
 `terra_identity` **38 / 15 / 33 / 67** (`terra-core/idl/*.json` and
@@ -272,7 +272,7 @@ warnings` clean on Rust 1.100.1. Checked-in IDLs match source:
 `solana-program-test` runtime; devnet deployment requires SBPFv3
 (`./build.sh` uses `--arch v3`).
 
-## Current Status (as of 2026-12-16)
+## Current Status (as of 2026-12-17)
 
 **Live on devnet:** `terra_registry` (`GaEDbktvpZ3qiqp4PmFgHwDSa6JsFfVjXFqNb2nTbage`)
 and `terra_identity` (`HyjpaHY9yQg1KneLZGjpLDQfP9WV4LUEbNZcb7C4Vo6p`) were

@@ -4,11 +4,11 @@
 > Physical World**. North star: [`../../docs/VISION.md`](../../docs/VISION.md);
 > repo status: [`../../README.md`](../../README.md).
 
-**Date:** 2026-09-14 (original audit); **updated:** 2026-12-16 (deployment/CI truth sync; findings history retained)
+**Date:** 2026-09-14 (original audit); **updated:** 2026-12-17 (deployment/CI/RFC-006 Rev. B truth sync; findings history retained)
 **Programs:** `terra_registry` (GaEDbktvpZ3qiqp4PmFgHwDSa6JsFfVjXFqNb2nTbage), `terra_identity` (HyjpaHY9yQg1KneLZGjpLDQfP9WV4LUEbNZcb7C4Vo6p — ID rotated 2026-10-01; original `68urV9nG…` keypair lost before first deploy)  
 **Auditor:** Internal automated review; Phase 1 + A1 remediation + A2 IDL regen + A3 test/CI baseline applied on `dev`
 
-**Current verification note (2026-12-16):** no external audit has been completed. Both devnet programs are deployed and upgraded to SBPFv3 (2026-12-15); hosted API/Pages/Supabase 0070 are live and smoke is 14/14; CI run `49676568589` is green (registry BPF 314, identity BPF 30, API 344 with Postgres, security suite included). Checked-in IDLs: `terra_registry` 181 instructions/84 accounts/169 events/278 errors; `terra_identity` 20/5/18/43. Remaining mainnet items: external audit + ZK ceremony, RFC-005 governance reconfirm, bounded pause + multisig upgrade authority, and founder-gated Q-003/Q-004/Q-006/Q-032/Q-037/Q-039.
+**Current verification note (2026-12-17):** no external audit has been completed. Both devnet programs are deployed and upgraded to SBPFv3 (2026-12-15); `terra_identity` was upgraded to RFC-006 Rev. B on 2026-12-17 at slot 534097876 (ProgramData sha256 `9bea08f0…` matches local SBPFv3 `.so`); hosted Supabase `qgtstweelyankeqftepx` is migrated through **0071** (all 71 applied; `identity_personhood_accounts` 26 rows across 9 types, last mirror 2026-12-17 17:47 UTC); Pages run `50116037864` success for `566a182` (same bundle as `b8cf963`/`9eebfc6`); latest CI run `50116037579` is green across all jobs (registry BPF 316, identity BPF 35, API 346 with Postgres, frontend 204, Localnet E2E). Last direct hosted HTTP/smoke verification was 2026-12-15 (14/14); direct HTTPS re-checks from the development environment on 2026-12-17 were blocked by a CDN-edge TLS reset, while active hosted Supabase indexer writes confirm the deployed API is running. Checked-in IDLs: `terra_registry` 183 instructions/85 accounts/170 events/281 errors; `terra_identity` 38/15/33/67. Remaining mainnet items: external audit + ZK ceremony, TDUN v2/offline crypto/privacy audit, RFC-005 governance reconfirm, bounded pause + multisig upgrade authority, and founder-gated Q-003/Q-004/Q-006/Q-032/Q-037/Q-039.
 
 ---
 

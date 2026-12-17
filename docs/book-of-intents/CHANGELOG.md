@@ -2,6 +2,13 @@
 
 Format: date · version · what changed · evidence/why. Append-only.
 
+## 2026-12-17 — Documentation state sync (last verified commit `566a182`)
+
+- **Current verification basis:** last verified commit `566a182` (`dev`/`main`, pushed to `terra-xyz`; docs-only after code `80101c7`); latest CI run `50116037579` `green` across all six jobs (registry BPF 316/316, identity BPF 35/35, API 346/346 with Postgres incl. 0071, frontend 204/204, Secret Scan, Localnet Lifecycle E2E); latest Pages run `50116037864` success for `566a182` (same verified frontend bundle as `b8cf963`/`9eebfc6`; docs/API-only commits did not change frontend).
+- **Hosted database:** Supabase `qgtstweelyankeqftepx` has all 71 migrations applied (0071 installed 2026-12-17 14:56 UTC); hosted `identity_personhood_accounts` holds 26 devnet accounts across all 9 new/legacy personhood/MHE types (last mirror write 2026-12-17 17:47 UTC); `offline_sync_queue` exists with 0 pending rows.
+- **Hosted HTTP note:** last direct hosted HTTP/smoke verification remains 2026-12-15 (`/health` 200 DB up, `/mirror/audit` 15 tables, smoke 14/14). Direct HTTPS re-checks to Pages and Render from the development environment on 2026-12-17 were blocked by a CDN-edge TLS reset; active hosted Supabase indexer writes at 17:47 UTC confirm the deployed API is running.
+- **Doc corrections:** synced active README/VISION/runbook/Book/status registers to `566a182`, CI `50116037579`, Pages `50116037864`, migration `0071`, registry lib **171**, identity lib **8** (re-run locally 2026-12-17), migrations 71/71, and hosted mirror state; retained honest open gates (TDUN v2/offline external crypto/privacy audit, Squads/timelocked admin handoff, live-site Phantom flow, Q-032 provisioning, R-034 key rotation).
+
 ## 2026-12-17 — Sprint 089 / RFC-006 Rev. B: identity v2 (scoped nullifiers, MHE, governance, TDUN reference, offline layer)
 
 - **RFC upgrade in place:** `docs/rfc-006-cross-border-identity-bridge-protocol.md` upgraded to **Rev. B** (no RFC-017): identity core/lifecycle, A0–A3 assurance + sensitivity matrix, MHE semantics, credentials/issuer lifecycle, scoped-nullifier privacy fix, TDUN v1 composition + v2 threshold OPRF/FROST-like threshold Ed25519, recovery continuity, offline-first layer, governance, threat model, acceptance tests, audit gates and repo implementation map. Rev. A cross-border bridge sections retained.

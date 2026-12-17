@@ -1,7 +1,7 @@
 # Current Work Ledger
 
 Authoritative record of active execution. Phase derives from evidence here.
-Last reconciled: 2026-12-16. Previous ledger archived at
+Last reconciled: 2026-12-17. Previous ledger archived at
 `work/archive/CURRENT-2026-11-16.md` (sprints 001–062).
 
 ## Objective
@@ -19,7 +19,7 @@ with no “SIMULATION” chips on any step of that path.
 | **A** | Repeatable Surfpool localnet + full lifecycle smoke (parcel → rights → claim → evidence → observation → attestation → quorum → task → fund → route → reward → geometry → snapshot → escrow → dispute) | **delivered; CI green** | `terra-core/tests/localnet_e2e.ts` 9/9 local; `scripts/run-localnet-e2e.sh`; CI run `43855396029` green (all five jobs incl. Localnet Lifecycle E2E); commit `fd89d89`; note `sprints/056-sprint-a-localnet-lifecycle.md` |
 | **B** | Real write path: delete `tx_prep.rs`, IDL/client `program.methods`, fix identity PDAs, sync IDL/types, wire full UI loop | **delivered** | `tx_prep.rs` deleted; `program.methods` write path; identity PDA fix (`identityPda` → `terra_identity`); IDL sync (later updated to current core+web counts: registry 181/84/169/278, identity 20/5/18/43); initial commit `76d85df`; note `sprints/057-sprint-b-real-write-path.md` |
 | **C** | Chain indexer: `api/src/indexer.rs`, RPC in `AppState`, `chain_verified` mirror upserts, DB-vs-chain audit | **delivered; Q-033/Q-035 follow-ups complete locally** | `api/src/indexer.rs`; migrations `0051`/`0057`–`0061` applied; `GET /mirror/audit` covers typed mirrors + `chain_accounts` + `parcel_geometry_artifacts`; commits `ac754f6`/`62875fd`; ADR-026–029; notes `sprints/058-sprint-c-chain-indexer.md`, `sprints/063-sprint-q033-q035.md` |
-| **D** | Devnet hosting: real deploy, hosted API + managed PostGIS + private RPC, env-driven clients, Pages on hosted API, neutral globe focus | **in progress / partially delivered** | Render API `https://terra-gscx.onrender.com` healthy and serving current code (`/health` 200, `/mirror/audit` 15 tables, hosted smoke 14/14); Pages `https://terra-xyz.github.io/terra/` run `49657771007` verified; devnet programs deployed (registry `GaEDbk...bage`, identity `HyjpaH...Vo6p`); Supabase `qgtstweelyankeqftepx` migrated 0001–0070; hosted provisioning (OSM/VRF/durable store/always-on loop) still Q-032; browser-wallet E2E still pending; `sprints/059-sprint-d-devnet-hosting.md`, `sprints/081-main-merge-ci-clippy-fix-render-recovery.md`, `sprints/082-live-demo-data-mode-and-map-performance.md`, `sprints/083-cm-map-editor-geolocation-speed.md` |
+| **D** | Devnet hosting: real deploy, hosted API + managed PostGIS + private RPC, env-driven clients, Pages on hosted API, neutral globe focus | **in progress / partially delivered** | Render API `https://terra-gscx.onrender.com` last directly verified healthy 2026-12-15 (`/health` 200, `/mirror/audit` 15 tables, hosted smoke 14/14; direct HTTPS re-check 2026-12-17 blocked by CDN-edge TLS reset, hosted Supabase indexer writes at 17:47 UTC confirm API running); Pages `https://terra-xyz.github.io/terra/` run `50116037864` success for `566a182` (same bundle as `b8cf963`/`9eebfc6`); devnet programs deployed (registry `GaEDbk...bage`, identity `HyjpaH...Vo6p`, identity v2 slot 534097876); Supabase `qgtstweelyankeqftepx` migrated 0001–0071 (26 devnet personhood/MHE accounts mirrored); hosted provisioning (OSM/VRF/durable store/always-on loop) still Q-032; browser-wallet E2E still pending; `sprints/059-sprint-d-devnet-hosting.md`, `sprints/081-main-merge-ci-clippy-fix-render-recovery.md`, `sprints/082-live-demo-data-mode-and-map-performance.md`, `sprints/083-cm-map-editor-geolocation-speed.md` |
 | **E** | Routing/economics hardening: VRF-verified routing (server-side `GET /geo/route` with `from_node_id`/`to_node_id` topology), anti-spam staging bond, premium-category routing, reliability derived from challenge results | **partially delivered** | `geo-engine/src/reach.rs` `route_between` Dijkstra; `api/migrations/0049_provider_content_address.sql`; `storage_providers.stake_bond` + `wallet_address` (migration 0053); `GET /providers/replication-audit` enforces N-of-M ≥2 provider classes; commits `8cd7aa9`, `0f0a052`; note `sprints/060-sprint-e-routing-economics.md` |
 | **F** | Evidence durability: IPFS backend option (`IPFS_API_URL`), quarantine + TTL columns on `evidence_uploads`, `StorageBackend` enum (`Local`/`Ipfs`/`S3`/`Hybrid`), scheduled PoP + TTL purge in maintenance loop, derived ≥2-provider-class “verified” status (`/evidence/{id}/verification`), magic-byte sniffing/image/archive intake limits (`intake.rs`), honest labeling until paid | **delivered (hosted provisioning founder-gated)** | `api/src/storage.rs` (IPFS/S3/Hybrid, quarantine/TTL); migration `0053_evidence_durability_and_provider_economy.sql`; `api/src/routes/evidence.rs` + `api/src/intake.rs` + `main.rs` maintenance loop; Sprint 076/078 tests; notes `sprints/061-sprint-f-evidence-durability.md`, `sprints/076-evidence-verification-and-worker-guard.md`, `sprints/078-evidence-intake-hardening.md` |
 | **G** | Ratified vision features: institutional credentials, residency attestation, lien/encumbrance, one real reconstruction job hashed on-chain | planned — **Q-003/Q-004 ratification; Q-005 hard gate** | `sprints/062-sprint-g-ratified-vision.md` |
@@ -65,7 +65,7 @@ with no “SIMULATION” chips on any step of that path.
 
 - **Sprint 081 — Main merge + Rust 1.100 Clippy repair + hosted Render recovery (2026-12-15)**: merged divergent `main` into `dev` preserving the `main`-only `/disputes`, `/escrow-flow`, `/parcels-map`, `/zk-identity` routes, 1,288 CSS lines, and `deploy-pages.yml` `[dev, main]` trigger (merge `141e6ac`; post-merge frontend tsc/eslint clean, vitest **150/150**, bundle PASS entry 331.2 KB gz / total 1928.7 KB gz; pre-merge API **344/344** serial with throwaway Postgres `0001`–`0070`, Rust libs/fmt clean). First main CI run `49657771053` passed API/frontend/secrets but failed Clippy on Rust 1.100.1 `needless_range_loop`; fixed in `88982ba` (slice `contains`/`position` loops in `terra_identity` institutional signing; removed unused `zk-membership` `thiserror`), verified locally on Rust 1.100.1, fast-forwarded to `dev`+`main`, pushed to `terra-xyz`. Pages run `49657771007` verified serving the merged bundle (all four routes present, no `api-key`). Hosted Render API recovered and was verified directly: `/health` 200 DB up, `/mirror/audit` 200 with 15 tables incl. Sprint 069/073/075 identity mirrors, read routes 200, worker routes 401, hosted smoke **14/14 PASS** (wallet 45.254 SOL, both programs deployed). CI run `49663347603` **completed success across all jobs** (API Build, API Tests, Frontend Type Check + Tests, On-chain Program Tests incl. Clippy + BPF suites, Secret Scan, Localnet Lifecycle E2E). Detail: `sprints/081-main-merge-ci-clippy-fix-render-recovery.md`.
 
-- **Sprint 089 / RFC-006 Rev. B — Identity v2: scoped nullifiers, MHE, governance, TDUN reference, offline layer (2026-12-17; code `80101c7`, frontend `b8cf963`)**: RFC-006 upgraded in place Rev. B; scoped `ScopedPersonhoodAttestation`/`ScopedNullifier` (`["nullifier", domain, scope, N]`) with legacy d0 read/verify; permissionless issuer registration + non-terminal status (historical credentials survive suspension/revocation; admin reactivation); 72 h timelocked admin + bounded MHE parameters; MHE edges introduce/reject/endorse/verify/revoke with epoch caps/expiry; redacted events/UI; identity IDL 38/15/33/67; devnet identity upgrade slot 534097876 sha `9bea08f0…`; E2E PASS (scoped duplicate rejected, scope isolation, historical verify, reactivation, MHE). Frontend `personhood.ts` scoped status/legacy fallback/no nullifier display, `assurance.ts` A0–A3 policy, `tdun.ts` v1 composition + v2 threshold OPRF/threshold Ed25519 reference (audit-gated), `offlineBundle.ts` presentation/status TTL/sync conflicts; API migration 0071 generic identity personhood/MHE mirror + signed `/api/v1/offline/sync` queue; API follow-up 80101c7 makes double-enrollment conflict detection global across wallets; hosted Supabase migration 0071 applied 2026-12-17 14:56 UTC and 26 devnet accounts mirrored (all new personhood/MHE types); tests identity BPF 35/35 (incl. legacy d0 verify), lib 8/8, API 346/346 with Postgres (DB-backed offline sync conflict test), vitest 204/204 (24 files, incl. event/UI privacy + Sybil ring), bundle 1971.2 KB gz; CI run 50114061132 `green` for 80101c7, Pages 50090294969 success for 9eebfc6 (same bundle as b8cf963; API-only 80101c7 unchanged frontend). Remaining: Squads admin handoff, external audit TDUN v2/offline, offline UI/pilot, live Phantom flow.
+- **Sprint 089 / RFC-006 Rev. B — Identity v2: scoped nullifiers, MHE, governance, TDUN reference, offline layer (2026-12-17; repo commit `566a182` docs-only after code `80101c7`, frontend `b8cf963`)**: RFC-006 upgraded in place Rev. B; scoped `ScopedPersonhoodAttestation`/`ScopedNullifier` (`["nullifier", domain, scope, N]`) with legacy d0 read/verify; permissionless issuer registration + non-terminal status (historical credentials survive suspension/revocation; admin reactivation); 72 h timelocked admin + bounded MHE parameters; MHE edges introduce/reject/endorse/verify/revoke with epoch caps/expiry; redacted events/UI; identity IDL 38/15/33/67; devnet identity upgrade slot 534097876 sha `9bea08f0…`; E2E PASS (scoped duplicate rejected, scope isolation, historical verify, reactivation, MHE). Frontend `personhood.ts` scoped status/legacy fallback/no nullifier display, `assurance.ts` A0–A3 policy, `tdun.ts` v1 composition + v2 threshold OPRF/threshold Ed25519 reference (audit-gated), `offlineBundle.ts` presentation/status TTL/sync conflicts; API migration 0071 generic identity personhood/MHE mirror + signed `/api/v1/offline/sync` queue; API follow-up 80101c7 makes double-enrollment conflict detection global across wallets; hosted Supabase migration 0071 applied 2026-12-17 14:56 UTC and 26 devnet accounts mirrored (all new personhood/MHE types); tests identity BPF 35/35 (incl. legacy d0 verify), lib 8/8, API 346/346 with Postgres (DB-backed offline sync conflict test), vitest 204/204 (24 files, incl. event/UI privacy + Sybil ring), bundle 1971.2 KB gz; current HEAD 566a182 (docs-only after code 80101c7), CI run 50116037579 `green` and Pages 50116037864 success for 566a182 (same bundle as b8cf963/9eebfc6); prior CI 50114061132 green for 80101c7. Remaining: Squads admin handoff, external audit TDUN v2/offline, offline UI/pilot, live Phantom flow.
 
 - **Sprint 088 — Privacy-preserving personhood/nullifier credentials (2026-12-16; code `e238a25`)**: `terra_identity` adds `PersonhoodRegistry`, `PersonhoodIssuer`, `PersonhoodAttestation`, `PersonhoodNullifier` and 8 instructions (init/transfer admin, register/status issuer, attest/renew/revoke/verify personhood); admin-only issuer allowlist, owner+issuer signed attestation, global nullifier PDA rejects duplicate identity/reuse and rolls back account creation, owner/issuer revocation and re-attestation with same nullifier, revoked issuer terminal, no PII/biometrics on-chain; errors 6043–6054 and 7 events; IDL identity **28 instructions / 9 accounts / 25 events / 55 errors**. Devnet identity upgraded at slot **533690899** (ProgramData sha `78bef2bbf846048b…` matches local SBPFv3 `.so`, deploy tx `4VPaJHw1…`) after +131,072-byte extend; PersonhoodRegistry initialized admin=deployer. New `scripts/personhood-e2e.sh` / `tests/personhood_e2e.ts` / `make personhood-e2e` PASS on devnet (registry `HJJLF6Vw…`, duplicate nullifier rejected, revoke/re-attest/verify, revoked issuer terminal). Frontend `lib/personhood.ts` reads status and Portfolio binds identity on-chain before API mirror + shows status/nullifier; vitest **190/190** (21 files), bundle total **1969.5 KB gz**. Targeted identity BPF tests passed locally (2 passed; 30 filtered). CI run `49788876292` `green` (registry BPF 316/316, identity BPF 32/32, API 345/345); Pages run `49788876145` success for `e238a25` (chunks `index-B61f-kpZ.js` + `PortfolioPage-FLb1ud-1.js` + `ClaimsBoardPage-BFj4rv9_.js` + `ClaimEvidenceList-BpVHovUZ.js`, no `api-key=`). Limits: deployer single admin, cross-issuer shared-nullifier derivation/privacy and independent issuer governance pending.
 
@@ -85,7 +85,7 @@ with no “SIMULATION” chips on any step of that path.
 
 ## Deep-audit report
 
-- **`DEEP_AUDIT_REPORT.md`** (updated 2026-12-16): security architecture, dependency analysis, BPF adversarial test results (**registry BPF 314/314**, identity BPF 30/30, API 344/344, frontend vitest 154/154 in CI run `49663347603`), hosted devnet deployment status (Render/Pages/Supabase 0070, smoke 14/14), authority/pause key map, remaining founder-gated gaps and recommendations.
+- **`DEEP_AUDIT_REPORT.md`** (historical snapshot updated 2026-12-16; superseded by current baselines in `IMPLEMENTATION_STATUS.md`): security architecture, dependency analysis, BPF adversarial test results (**registry BPF 314/314**, identity BPF 30/30, API 344/344, frontend vitest 154/154 in CI run `49663347603`), hosted devnet deployment status (Render/Pages/Supabase 0070, smoke 14/14), authority/pause key map, remaining founder-gated gaps and recommendations.
 
 ## Known blockers
 
@@ -94,13 +94,14 @@ with no “SIMULATION” chips on any step of that path.
   Programs are deployed (`terra_registry` `GaEDbktvpZ3qiqp4PmFgHwDSa6JsFfVjXFqNb2nTbage`,
   `terra_identity` `HyjpaHY9yQg1KneLZGjpLDQfP9WV4LUEbNZcb7C4Vo6p`; last deployed
   2026-12-15 at slots 533475873 / 533475646, SBPFv3 `e_flags=3`).
-  Frontend on GitHub Pages (`https://terra-xyz.github.io/terra/`, run
-  `49657771007` verified serving the merged `141e6ac` bundle with the restored
-  `main` routes and no keyed RPC URL).
+  Frontend on GitHub Pages (`https://terra-xyz.github.io/terra/`, latest run
+  `50116037864` success for `566a182`, serving the same verified bundle as
+  `b8cf963`/`9eebfc6` with the restored `main` routes and no keyed RPC URL).
   Supabase project `qgtstweelyankeqftepx` is migrated through **0071** (0070 applied
   2026-12-15; 0071 applied 2026-12-17 14:56 UTC; hosted indexer mirrors 26 devnet
-  personhood/MHE accounts in `identity_personhood_accounts`; `offline_sync_queue` present).
-  **Render API is verified healthy (2026-12-15):**
+  personhood/MHE accounts in `identity_personhood_accounts`, last write
+  2026-12-17 17:47 UTC; `offline_sync_queue` present, 0 pending rows).
+  **Render API last directly verified healthy (2026-12-15):**
   `https://terra-gscx.onrender.com/health` returns HTTP 200
   `{"database":"up","osm_loaded":false,"status":"ok"}`; `/api/v1/mirror/audit`
   returns 200 with 15 tables including the Sprint 069/073/075 identity mirrors;
@@ -188,18 +189,21 @@ with no “SIMULATION” chips on any step of that path.
    Clippy clean.
 2. Sprint D (founder-gated provisioning): hosted API + Pages + devnet programs
    are live and hosted smoke passes 14/14 (Render `https://terra-gscx.onrender.com`
-   verified 2026-12-15; Pages run `49657771007`; Supabase migrated `0001`–`0070`).
+   verified 2026-12-15; Pages run `50116037864` for `566a182` (same bundle as `b8cf963`); Supabase migrated `0001`–`0071`).
    Remaining Q-032: OSM graph (`osm_loaded:true`), `VRF_ORACLE_PUBKEY`,
    durable object storage, always-on maintenance loop/monitor, and a
    second funded authority key.
 3. Sprint E remainder (founder-gated partially): **on-chain** protocol-side candidate discovery (not requester-supplied) and the on-chain requested-category validator guarantee. The off-chain runtime premium-category guarantee is already implemented and CI-tested (`runtime.rs:462-491`, `premium_category_guarantees_one_reputable_replica` runs with `DATABASE_URL`); do not re-implement it in the API. Worker re-registration guard + DB-backed regression tests delivered in Sprint 076 (`POST /workers` conflicting-wallet re-registration now returns 409 and preserves the stored wallet); worker mutating routes now require wallet signatures, route mounts match docs, and frontend signed paths are canonical `/api/v1/...` paths (Sprint 077).
 4. Sprint F remainder: scheduled PoP challenges and TTL purge were already wired in the API's 15-minute maintenance loop (`purge_expired_evidence` + `schedule_pop_challenges`, DB-backed tests); the derived ≥2-provider-class “verified” evidence rule and `/evidence/{id}/verification` read landed in Sprint 076 with no migration. Remaining is founder-gated provisioning only (Q-032/R-035: `VRF_ORACLE_PUBKEY`, durable object store with ≥2 replicas, always-on maintenance loop).
 5. Docs/book-of-intents and repo docs synced to code reality 2026-12-16 (edition 2024, test baselines, hosted endpoints, Sprint 082 data modes/perf); keep active registers updated each sprint.
-6. Pages and hosted API are verified live (2026-12-15): Pages run
-   `49657771007` serves the merged `141e6ac` bundle with `/disputes`,
-   `/escrow-flow`, `/parcels-map`, `/zk-identity`; Render `/health` 200,
-   `/mirror/audit` 15 tables; hosted smoke **14/14**. Remaining: rotate the
-   exposed Helius key (R-034) in the Helius dashboard.
+6. Pages and hosted API were last directly verified live (2026-12-15): Pages
+   run `50116037864` success for `566a182` serves the same verified bundle as
+   `b8cf963`/`9eebfc6` with `/disputes`, `/escrow-flow`, `/parcels-map`,
+   `/zk-identity`; Render `/health` 200, `/mirror/audit` 15 tables; hosted
+   smoke **14/14**. Direct HTTPS re-checks from the dev environment on
+   2026-12-17 were blocked by a CDN-edge TLS reset, while hosted Supabase
+   indexer writes at 17:47 UTC confirm the API is running. Remaining: rotate
+   the exposed Helius key (R-034) in the Helius dashboard.
 7. Investor demo walkthrough: `/welcome` → `/atlas` → `/demo` → `/mvp` →
    `/verify` → `/stories`, with demo labels visible and no live-chain claim.
 8. Verify the P0 + 1d/1e indexer fixes on hosted devnet: create a real Claim
@@ -230,8 +234,8 @@ verify local gates and CI BPF/localnet results before publishing.
     `aes-gcm-siv`/`x25519-dalek` path remain open; hosted Render API is serving
     current code (verified 2026-12-15).
 11. Sprint 072 residual: both devnet programs are now upgraded to SBPFv3
-    (2026-12-15: identity slot 533475646, registry slot 533475873) and
-    migrations `0066`–`0070` are applied to Supabase; hosted Render API is
+    (2026-12-15: identity slot 533475646, registry slot 533475873; identity
+    v2 upgraded 2026-12-17 at slot 534097876) and migrations `0066`–`0071` are applied to Supabase; hosted Render API is
     verified serving current code (health/audit/worker routes/smoke 14/14).
     Remaining: decide Q-039 PQ key rotation, run the founder root ceremony to
     produce a real dual-signed checkpoint and anchor it, and exercise

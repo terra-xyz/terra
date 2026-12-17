@@ -1,6 +1,6 @@
 # Devnet / Hosted Smoke Test
 
-Local checklist for the Terra devnet demo environment. Last verified **2026-12-15** (hosted Render + Pages + devnet, **14/14 PASS**).
+Local checklist for the Terra devnet demo environment. Last verified **2026-12-15** (hosted Render + Pages + devnet, **14/14 PASS**). Re-run attempts from the development environment on 2026-12-17 hit a CDN-edge TLS reset for both Pages and Render; hosted Supabase indexer writes at 17:47 UTC confirm the deployed API is running. Run the smoke from a network with direct HTTPS access.
 
 ## Quick run
 

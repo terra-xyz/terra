@@ -58,14 +58,19 @@ PostGIS mirror, geo-engine, story engine RFC-014 Phases 01–03.
   sprints 012/013/015); implemented and verified; REQ-025 traceability row added
   in the same change set; no stage criteria change.
 
-## Stage 2 — Devnet truth (entry: Stage 1 exit met; partially delivered 2026-12-15)
+## Stage 2 — Devnet truth (entry: Stage 1 exit met; partially delivered 2026-12-17)
 
-**Status (2026-12-16):** hosted devnet services are live: both programs are
-deployed and upgraded to **SBPFv3** (slots 533475646 / 533475873, ProgramData
-dumps match local `.so` with `e_flags=3`), Supabase `qgtstweelyankeqftepx` is
-migrated through **0070**, Render API `/health` is 200 DB-up with `/mirror/audit`
-15 tables, Pages run `49657771007` serves the merged bundle, and
-`scripts/devnet-smoke-test.sh` is **14/14**. Stage 2 **exit is not yet claimed**:
+**Status (2026-12-17):** hosted devnet services are live: both programs are
+deployed and upgraded to **SBPFv3** (registry slot 533475873, identity slot
+534097876 for RFC-006 Rev. B; ProgramData dumps match local `.so` with
+`e_flags=3`), Supabase `qgtstweelyankeqftepx` is migrated through **0071**
+(0071 applied 2026-12-17 14:56 UTC; 26 devnet personhood/MHE accounts mirrored),
+Render API last directly verified 2026-12-15 (`/health` 200 DB-up,
+`/mirror/audit` 15 tables; direct HTTPS re-checks 2026-12-17 blocked by
+CDN-edge TLS reset, Supabase indexer writes at 17:47 UTC confirm API running),
+Pages run `50116037864` serves the merged `566a182` bundle (same verified
+bundle as `b8cf963`/`9eebfc6`), and `scripts/devnet-smoke-test.sh` is **14/14**
+(2026-12-15 baseline). Stage 2 **exit is not yet claimed**:
 browser-wallet A1–A21/stranger flow on devnet remains unverified and Q-032
 hosted provisioning (OSM graph, VRF oracle key, durable evidence store,
 always-on maintenance/indexer/monitor, authority-key split) is open.

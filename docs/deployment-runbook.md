@@ -4,12 +4,16 @@ This is the operational companion to Sprint D (`059-sprint-d-devnet-hosting.md`)
 and to `DEEP_AUDIT_REPORT.md`. It lists every credential-gated step so the
 founder can complete them in order.
 
-> **Status 2026-12-16:** programs are deployed/upgraded SBPFv3 on devnet,
-> Supabase is migrated through **0070**, Render API + Pages are live and
-> `scripts/devnet-smoke-test.sh` passes **14/14**. The remaining checklist is
-> provisioning (OSM graph, VRF key, S3-compatible durable store, always-on
-> maintenance + monitor, second authority key), browser-wallet E2E, and key
-> rotation (R-034).
+> **Status 2026-12-17:** programs are deployed/upgraded SBPFv3 on devnet,
+> Supabase is migrated through **0071** (0071 applied 2026-12-17 14:56 UTC;
+> 26 devnet personhood/MHE accounts mirrored), Render API + Pages are live
+> (Pages run `50116037864` success for `566a182`; last direct hosted HTTP/smoke
+> verification 2026-12-15 **14/14**; direct HTTPS re-checks from the dev
+> environment on 2026-12-17 blocked by CDN-edge TLS reset, while hosted Supabase
+> indexer writes at 17:47 UTC confirm the API is running). The remaining
+> checklist is provisioning (OSM graph, VRF key, S3-compatible durable store,
+> always-on maintenance + monitor, second authority key), browser-wallet E2E,
+> and key rotation (R-034).
 
 The code side is done: `deploy.sh` verifies deploy keypairs against
 `declare_id!`, and `preflight-devnet.sh` reports the rent estimate, balance and
@@ -346,14 +350,14 @@ the debt: it can be honoured over another rail without changing the proof.
 
 ## 6. Go-live checklist
 
-Status as of 2026-12-16:
+Status as of 2026-12-17:
 
 - [x] `./preflight-devnet.sh` reported `Preflight PASSED`; deployer `AK3Lm...3` funded (~45.25 SOL devnet)
 - [x] Both programs deployed and upgraded to **SBPFv3** (2026-12-15): registry `GaEDbktvpZ3qiqp4PmFgHwDSa6JsFfVjXFqNb2nTbage`, identity `HyjpaHY9yQg1KneLZGjpLDQfP9WV4LUEbNZcb7C4Vo6p`; ProgramData dumps match local `.so`, `e_flags=3`
-- [x] Migrations applied to managed PostGIS (Supabase `qgtstweelyankeqftepx`, through **0070**)
+- [x] Migrations applied to managed PostGIS (Supabase `qgtstweelyankeqftepx`, through **0071**; 0071 applied 2026-12-17 14:56 UTC, 26 devnet personhood/MHE accounts mirrored)
 - [x] Render `/health` returns 200 `{"status":"ok","database":"up","osm_loaded":false}`; `/mirror/audit` 15 tables; read routes 200; worker routes 401
 - [x] `CORS_ALLOWED_ORIGINS` matches Pages origin (`https://terra-xyz.github.io`)
-- [x] Pages bundle verified (`49657771007` for merged `141e6ac`; live route strings present; no embedded `api-key`/credential)
+- [x] Pages bundle verified (run `50116037864` success for `566a182`; same verified bundle as `b8cf963`/`9eebfc6`, live route strings present; no embedded `api-key`/credential)
 - [x] Hosted smoke **14/14** with live Render API + Pages + devnet (2026-12-15)
 - [ ] OSM graph loaded (`/health` → `osm_loaded:true`; `GET /geo/route` working) — Q-032
 - [ ] `VRF_ORACLE_PUBKEY` configured (fail-closed today: no challenges, `prove_replica` 503) — Q-032

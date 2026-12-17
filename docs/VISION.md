@@ -26,16 +26,16 @@ Related: [`../README.md`](../README.md) (repo status) ·
 
 ---
 
-## Where we are today (verified 2026-12-16)
+## Where we are today (verified 2026-12-17)
 
 | Layer | State |
 |-------|-------|
-| On-chain programs | `terra_registry` **181 instructions · 84 accounts · 169 events · 278 errors**; `terra_identity` **20 · 5 · 18 · 43** — IDLs checked in and synced (core + web); both deployed on devnet and upgraded to **SBPFv3** (2026-12-15) |
+| On-chain programs | `terra_registry` **183 instructions · 85 accounts · 170 events · 281 errors**; `terra_identity` **38 · 15 · 33 · 67** — IDLs checked in and synced (core + web); both deployed on devnet and upgraded to **SBPFv3** (2026-12-15; identity v2 upgraded 2026-12-17 at slot 534097876) |
 | Protocol specs | **RFC-003 → RFC-018** — 003–016 delivered in code (RFC-016 on-chain core + partial off-chain enforcement; live-cluster/privacy phases open); RFC-017/018 evidence intake + residency flow implemented/tested; production ceremony/audit and founder-gated chapters remain spec-only |
 | Hardening | RFC-012 **Phases 0–10 complete** + Tier A1–A3 + B6 program boundary + P0-2 + **Vision Stage 3 Phases A–E** + RFC-013/015/016 route hardening; Rust 1.100.1 Clippy gate; PQ Phase 1–4 ADR-030 candidates implemented/off-chain-gated |
-| Tests | Registry lib **170**, identity lib **7**, RFC-012 structure **21**, registry BPF **314**, identity BPF **30**, API **344** with Postgres, geo **45 (+1 ignored)**, zk **6**, crypto **37+6 (+1 ignored)**, frontend vitest **154** — CI run `49663347603` green across all jobs |
-| Hosted release | Pages <https://terra-xyz.github.io/terra/> and Render API <https://terra-gscx.onrender.com> live; Supabase `qgtstweelyankeqftepx` migrated through **0070**; hosted smoke **14/14** (2026-12-15); Live/Demo data switch + Cesium render-on-demand shipped (Sprint 082) |
-| Off-chain | PostGIS mirror (migrations `0001…0070`), Axum REST API (38 route modules incl. identity/mirror indexers, evidence intake/quarantine, worker auth), OSM geo-engine; `/health` still `osm_loaded:false` pending Q-032 provisioning |
+| Tests | Registry lib **171**, identity lib **8**, RFC-012 structure **21**, registry BPF **316**, identity BPF **35**, API **346** with Postgres (incl. migration 0071), geo **45 (+1 ignored)**, zk **6**, crypto **37+6 (+1 ignored)**, frontend vitest **204** (24 files) — CI run `50116037579` green across all jobs (2026-12-17, commit `566a182`) |
+| Hosted release | Pages <https://terra-xyz.github.io/terra/> run `50116037864` success for `566a182` (same bundle as `b8cf963`), Render API <https://terra-gscx.onrender.com> live; Supabase `qgtstweelyankeqftepx` migrated through **0071** (all 71 applied; `identity_personhood_accounts` 26 rows, last mirror 2026-12-17 17:47 UTC); hosted smoke **14/14** (2026-12-15 baseline; direct HTTPS re-check from dev environment on 2026-12-17 blocked by CDN-edge TLS reset, indexer writes confirm API running) |
+| Off-chain | PostGIS mirror (migrations `0001…0071`), Axum REST API (38 route modules incl. identity/mirror indexers, evidence intake/quarantine, worker auth), OSM geo-engine; `/health` still `osm_loaded:false` pending Q-032 provisioning |
 | Frontend | React 19 + Vite: Cesium 3D globe with Leaflet/Three fallbacks, explicit Live/Demo mode switch, `/lab`, `/demo`, `/mvp`, `/verify`, `/transactions`, `/portfolio`, `/pq`, `/parcels-map`, `/disputes`, `/escrow-flow`, `/zk-identity`, stories, typed API client, wallet adapter |
 | Next | **Hosted provisioning Q-032** (OSM graph, VRF oracle key, durable evidence store, always-on maintenance/indexer/monitor, authority key split), browser-wallet E2E on live Pages, exposed Helius key rotation, plus mainnet gates (external audits, ZK ceremony, RFC-005 reconfirm, bounded pause/multisig, Q-006) |
 

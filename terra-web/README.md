@@ -199,9 +199,9 @@ the root README and `terra-core/Anchor.toml`.
 
 - Build, lint, tsc, **204/204** vitest tests (24 files) and bundle budget are
   green (local 2026-12-17 for Sprint 089 code commit `b8cf963` + test/comment-only
-  follow-up `9eebfc6` + API-only follow-up `80101c7`; entry 336.2 KB gz, initial 343.6 KB gz, lazy Cesium
-  1003.6 KB gz, total 1971.2 KB gz; total budget 2000; CI run `50114061132`
-  `green` and Pages run `50090294969` success (same bundle as `b8cf963`/`9eebfc6`); live chunks
+  follow-up `9eebfc6` + API-only follow-up `80101c7` + docs `566a182`; entry 336.2 KB gz, initial 343.6 KB gz, lazy Cesium
+  1003.6 KB gz, total 1971.2 KB gz; total budget 2000; CI run `50116037579`
+  `green` for `566a182` and Pages run `50116037864` success (same bundle as `b8cf963`/`9eebfc6`); live chunks
   verified `index-CJTmMI0w.js` + `PortfolioPage-Ck76PEEG.js` + `ClaimsBoardPage-BPNIHs4L.js` + `ClaimEvidenceList-52TalpEV.js` and no `api-key=`).
 - Shared Atlas map element, rail-opened 3D-only navigation HUD, deterministic
   1 cm max zoom, full Demo/Live isolation, `/claims` claims board and public
