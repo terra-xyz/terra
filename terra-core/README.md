@@ -264,7 +264,7 @@ Immutable audit entries for tracking system events.
 | terra-crypto | 37 lib + 6 ACVP (+1 ignored) | ML-DSA/ML-KEM/SLH-DSA adapters + hybrid envelope |
 | terra-web | 204 | Frontend vitest (see `terra-web/README.md`) |
 
-Verified locally and in CI run `50090295122` (`green` for commit `9eebfc6`; all jobs incl. Localnet Lifecycle E2E). `cargo fmt --check` + `cargo clippy -D
+Verified locally and in CI run `50114061132` (`green` for commit `80101c7`; all jobs incl. Localnet Lifecycle E2E). `cargo fmt --check` + `cargo clippy -D
 warnings` clean on Rust 1.100.1. Checked-in IDLs match source:
 `terra_registry` **183 instructions / 85 accounts / 170 events / 281 errors**,
 `terra_identity` **38 / 15 / 33 / 67** (`terra-core/idl/*.json` and

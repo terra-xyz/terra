@@ -213,7 +213,7 @@ guardianship owner rotation preserves credentials and nullifier base (tested in
 | Duplicate enrollment | same domain+scope+nullifier for second identity rejected + rolled back; offline sync flags conflict without overwrite | `personhood_scoped...`, `offlineBundle.test.ts` |
 | Event/UI leakage | nullifier absent from public personhood event schemas and Portfolio UI; events carry domain+scope only | `personhood.test.ts` event/UI privacy tests |
 | Legacy readability | Sprint 088 accounts still verify as legacy domain d0 (even with admin status revoked); revoked legacy attestation fails closed | `legacy_personhood_accounts_remain_verifiable_as_domain_d0` |
-| Offline sync append-only | API dedupes identical nonce, flags nonce mismatch and double-enrollment conflicts, preserves both versions, rejects non-wallet signatures | `offline_sync_queue_dedupes_and_flags_conflicts_without_overwrite` (DB-backed API test) |
+| Offline sync append-only | API dedupes identical nonce, flags nonce mismatch and cross-wallet double-enrollment conflicts, preserves both versions, rejects non-wallet signatures | `offline_sync_queue_dedupes_and_flags_conflicts_without_overwrite` (DB-backed API test) |
 | Recovery continuity | same nullifier base after succession/guardianship | `personhood_survives_owner_recovery_rotation` |
 | Governance capture | non-admin/timelock/parameter bounds enforced | `personhood_admin_transfer_timelock_and_parameters_bounds` |
 | TDUN v2 reference | any k-subset produces same OPRF output; tampered DLEQ rejected; threshold Ed25519 verifies as standard Ed25519 | `tdun.test.ts` |

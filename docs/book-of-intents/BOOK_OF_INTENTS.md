@@ -7,15 +7,15 @@ agent or human to continue the project without the founder repeating
 instructions.
 
 **Audit basis:** repository state at Sprint 089 / RFC-006 Rev. B code commit
-`9eebfc6` (dev/main, pushed to `terra-xyz`), re-verified 2026-12-17 (frontend
+`80101c7` (dev/main, pushed to `terra-xyz`), re-verified 2026-12-17 (frontend
 vitest **204/204** (24 files), tsc/eslint clean, build + bundle PASS entry
 336.2 KB gz / initial 343.6 KB gz / lazy Cesium 1003.6 KB gz / total 1971.2 KB
 gz (total ceiling 2000); IDL registry 183/85/170/281, identity **38/15/33/67**;
 identity BPF **35/35** (incl. legacy d0 verify), identity lib **8/8**; API **346/346** with Postgres incl. migration 0071 + check/clippy clean;
 devnet E2E passed for claims and RFC-006 Rev. B scoped personhood + MHE; CI run
-`50090295122` `green` across all jobs (registry BPF 316/316, identity BPF
+`50114061132` `green` across all jobs (registry BPF 316/316, identity BPF
 35/35, API 346/346 with Postgres incl. migration 0071, frontend 204/204) and
-Pages run `50090294969` success for `9eebfc6` (same bundle as `b8cf963`; serving
+Pages run `50090294969` success (same bundle as `b8cf963`/`9eebfc6`; serving
 `index-CJTmMI0w.js` + `PortfolioPage-Ck76PEEG.js` + `ClaimsBoardPage-BPNIHs4L.js`
 + `ClaimEvidenceList-52TalpEV.js`, no `api-key=`); prior CI `49788876292`/Pages
 `49788876145` for `e238a25`; ZK E2E prover→verifier added). Sprint 089 upgrades
