@@ -145,6 +145,8 @@ guardianship owner rotation preserves credentials and nullifier base (tested in
   detected at sync, flagged and resolved via dispute — never silent overwrite.
   API service: migration `0071` `offline_sync_queue`, `POST /api/v1/offline/sync`,
   `GET /api/v1/offline/sync/{wallet}`; client merge reference in `offlineBundle.ts`.
+  Migration 0071 is applied to hosted Supabase (2026-12-17 14:56 UTC); hosted
+  `identity_personhood_accounts` mirrors all new personhood/MHE account types.
 - **Partition policy:** low-risk (observe/draft/endorse) fully offline; high-risk
   (rights transfer/escrow release) require anchored state + quorum. Uniqueness
   is eventual in partitioned environments — say so honestly.

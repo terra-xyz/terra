@@ -202,7 +202,7 @@ terra-core/
 ├── api/                        # REST API backend (Axum + Postgres)
 │   ├── src/routes/             # 38 route modules (incl. identity indexer/mirror, evidence intake, worker routes)
 │   ├── src/indexer.rs          # chain mirror + identity_indexer.rs + generated decoders
-│   └── migrations/             # 0001…0070 (PostGIS + mirrors)
+│   └── migrations/             # 0001…0071 (PostGIS + mirrors)
 ├── geo-engine/                 # OSM data processing engine (terra-geo)
 ├── crates/terra-crypto/        # PQ adapters + hybrid envelope (ADR-030 candidate)
 ├── zk-membership/              # Groth16 membership circuit
@@ -280,7 +280,7 @@ deployed and upgraded to SBPFv3 on 2026-12-15 under authority
 `AK3LmJmQijTJbsqj1PGt1hfXtdHirhNZybhPrYeRPvs3` (45.25 SOL devnet balance);
 ProgramData dumps match local `.so` files with `e_flags=3`. Hosted API
 (`https://terra-gscx.onrender.com/health` DB up, `/mirror/audit` 15 tables)
-runs against Supabase `qgtstweelyankeqftepx` migrated through **0070**;
+runs against Supabase `qgtstweelyankeqftepx` migrated through **0071**;
 `scripts/devnet-smoke-test.sh` passed **14/14** on 2026-12-15.
 
 **Implemented on-chain (RFC-003 … RFC-016 core):** parcel registry + RRR rights
@@ -291,7 +291,7 @@ geometry/3D models/snapshots, subdivision/amalgamation/succession/forfeiture,
 identity/succession/guardianship/institutional signing/PQ rotation/personhood scoped-nullifier credentials + MHE edges + timelocked governance, Groth16 ZK
 ownership proofs, RFC-016 security/privacy governance PDAs + instructions,
 PQ root anchor (`PqRootAnchor` / `publish_pq_root_anchor`), and ZK membership
-circuit. Migration `0001`–`0070` schema is applied on managed PostGIS.
+circuit. Migration `0001`–`0071` schema is applied on managed PostGIS (0071 applied 2026-12-17 14:56 UTC; hosted `identity_personhood_accounts` mirrors 26 devnet personhood/MHE accounts across all new types).
 
 **Known gaps / founder-gated:** hosted provisioning Q-032 (`osm_loaded:false`,
 no `VRF_ORACLE_PUBKEY`, durable object-store creds outstanding, free-tier sleep
