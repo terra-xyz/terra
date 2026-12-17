@@ -172,11 +172,11 @@ pub async fn sync_batch(
             {
                 let conflict: Option<String> = sqlx::query_scalar(
                     "SELECT payload->>'identity' FROM offline_sync_queue \
-                     WHERE wallet = $1 AND kind = 'personhood' AND status <> 'conflict' \
-                       AND payload->>'domainHex' = $2 AND payload->>'scopeHex' = $3 \
-                       AND payload->>'nullifierHex' = $4 AND payload->>'identity' <> $5 LIMIT 1",
+                     WHERE kind = 'personhood' AND status <> 'conflict' \
+                       AND payload->>'domainHex' = $1 AND payload->>'scopeHex' = $2 \
+                       AND payload->>'nullifierHex' = $3 AND payload->>'identity' <> $4 \
+                     ORDER BY received_at ASC LIMIT 1",
                 )
-                .bind(&req.wallet)
                 .bind(domain)
                 .bind(scope)
                 .bind(nullifier)
@@ -421,6 +421,43 @@ mod tests {
                 .contains("double-enrollment")
         );
 
+        // Cross-wallet double-enrollment is also detected (a different wallet
+        // cannot bind the same scoped nullifier to another identity).
+        let key_b = SigningKey::from_bytes(&[93u8; 32]);
+        let wallet_b = bs58::encode(key_b.verifying_key().as_bytes()).into_string();
+        sqlx::query("DELETE FROM offline_sync_queue WHERE wallet = $1")
+            .bind(&wallet_b)
+            .execute(&pool)
+            .await
+            .expect("clean second wallet queue");
+        let nonce_cross = format!("dd{}", Uuid::new_v4().simple());
+        let cross_batch = SyncBatchRequest {
+            wallet: wallet_b.clone(),
+            items: vec![sync_item(&nonce_cross, "identityB", "scope1", "nullifier1")],
+        };
+        let Json(cross_conflict) = sync_batch(
+            State(state.clone()),
+            signed_request(&key_b, base + 3, &cross_batch),
+            Json(cross_batch),
+        )
+        .await
+        .expect("cross-wallet double-enrollment batch");
+        assert_eq!(cross_conflict.accepted.len(), 0);
+        assert_eq!(cross_conflict.conflicts.len(), 1);
+        assert!(
+            cross_conflict.conflicts[0]
+                .conflict_reason
+                .as_deref()
+                .unwrap_or("")
+                .contains("double-enrollment")
+        );
+        let Json(rows_b) =
+            list_sync_items(State(state.clone()), axum::extract::Path(wallet_b.clone()))
+                .await
+                .expect("list second wallet rows");
+        assert_eq!(rows_b.len(), 1);
+        assert_eq!(rows_b[0].status, "conflict");
+
         // A different scope isolates the same nullifier for identity B.
         let nonce_c = format!("cc{}", Uuid::new_v4().simple());
         let isolated_batch = SyncBatchRequest {
@@ -476,5 +513,10 @@ mod tests {
             .execute(&pool)
             .await
             .expect("cleanup wallet queue");
+        sqlx::query("DELETE FROM offline_sync_queue WHERE wallet = $1")
+            .bind(&wallet_b)
+            .execute(&pool)
+            .await
+            .expect("cleanup second wallet queue");
     }
 }
