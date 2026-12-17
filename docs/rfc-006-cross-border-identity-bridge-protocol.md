@@ -198,7 +198,8 @@ guardianship owner rotation preserves credentials and nullifier base (tested in
   conflict detection.
 - `api/migrations/0071_identity_personhood_mhe_offline.sql`,
   `api/src/identity_indexer.rs` (generic provenance mirror for new accounts),
-  `api/src/routes/offline.rs` (signed sync queue + conflict detection).
+  `api/src/routes/offline.rs` (signed sync queue + conflict detection, with
+  DB-backed append-only/conflict regression test).
 
 ### 1.B.12 Acceptance tests (concrete)
 | Scenario | Expectation | Test |
@@ -208,10 +209,13 @@ guardianship owner rotation preserves credentials and nullifier base (tested in
 | Fake endorsements / circularity | distinct actions, dedup by identity/root, epoch caps, expiry, target rejection/revocation | `mhe_relationships_are_distinct_capped_rejectable_and_revocable`, `assurance.test.ts` |
 | No documents / no network | low-risk offline presentation verifies with cached keys/status TTL; high-risk stale status rejected | `offlineBundle.test.ts` |
 | Duplicate enrollment | same domain+scope+nullifier for second identity rejected + rolled back; offline sync flags conflict without overwrite | `personhood_scoped...`, `offlineBundle.test.ts` |
-| Event leakage | nullifier absent from events/UI; event payload redacted | IDL events, `personhood.ts` |
+| Event/UI leakage | nullifier absent from public personhood event schemas and Portfolio UI; events carry domain+scope only | `personhood.test.ts` event/UI privacy tests |
+| Legacy readability | Sprint 088 accounts still verify as legacy domain d0 (even with admin status revoked); revoked legacy attestation fails closed | `legacy_personhood_accounts_remain_verifiable_as_domain_d0` |
+| Offline sync append-only | API dedupes identical nonce, flags nonce mismatch and double-enrollment conflicts, preserves both versions, rejects non-wallet signatures | `offline_sync_queue_dedupes_and_flags_conflicts_without_overwrite` (DB-backed API test) |
 | Recovery continuity | same nullifier base after succession/guardianship | `personhood_survives_owner_recovery_rotation` |
 | Governance capture | non-admin/timelock/parameter bounds enforced | `personhood_admin_transfer_timelock_and_parameters_bounds` |
 | TDUN v2 reference | any k-subset produces same OPRF output; tampered DLEQ rejected; threshold Ed25519 verifies as standard Ed25519 | `tdun.test.ts` |
+| Sybil ring | three introductions sharing one assurance root count as one signal and do not promote past A0 | `assurance.test.ts` Sybil-ring test |
 
 ### 1.B.13 Phasing and audit gates
 - **P0 (implemented Sprint 089):** scoped nullifiers, issuer lifecycle fix,

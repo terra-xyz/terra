@@ -36,7 +36,7 @@ pnpm dev         # Vite dev server (serves at /)
 pnpm build       # tsc -b && vite build && postbuild (404.html + .nojekyll)
 pnpm build:check # build + bundle-budget gate (R-012)
 pnpm lint        # ESLint (CI gate)
-pnpm test        # vitest run (190 tests)
+pnpm test        # vitest run (204 tests)
 pnpm preview     # Preview production build
 ```
 
@@ -152,7 +152,7 @@ The header carries a persisted two-state switch (`terra.demo` store key
   and uses the same exact clamp for touch pinch, buttons and LOD jumps. Repeated
   max-zoom attempts always read `1.00 cm` (`0.01 m`).
 - **Bundle budgets:** entry 336.2 KB gz (initial 343.6 KB gz, lazy Cesium
-  1003.6 KB gz, total 1969.5 KB gz; total ceiling raised 1950 → 2000 KB for the
+  1003.6 KB gz, total 1971.2 KB gz; total ceiling raised 1950 → 2000 KB for the
   lazy claims board/public readback routes) within `scripts/check-bundle.mjs`;
   Cesium is never in the initial graph.
 
@@ -161,8 +161,8 @@ The header carries a persisted two-state switch (`terra.demo` store key
 `src/idl/terra_registry.json` and `src/idl/terra_identity.json` are synced from
 `terra-core/idl/`; TS type helpers are generated alongside them.
 
-**Synced (2026-12-16):** registry **183 instructions / 85 accounts / 170 events /
-281 errors**; identity **28 instructions / 9 accounts / 25 events / 55 errors**.
+**Synced (2026-12-17):** registry **183 instructions / 85 accounts / 170 events /
+281 errors**; identity **38 instructions / 15 accounts / 33 events / 67 errors**.
 After changing programs, regenerate from `terra-core` (`make idl` / `./build.sh`)
 and copy both JSON IDLs into `terra-web/src/idl/`.
 
@@ -197,12 +197,12 @@ the root README and `terra-core/Anchor.toml`.
 
 ## Current status
 
-- Build, lint, tsc, **190/190** vitest tests (21 files) and bundle budget are
-  green (local 2026-12-16 for Sprint 088 code commit `e238a25`; entry 336.2 KB
-  gz, initial 343.6 KB gz, lazy Cesium 1003.6 KB gz, total 1969.5 KB gz; total
-  budget 2000; CI run `49788876292` `green` and Pages run `49788876145`
-  success for `e238a25`; live chunks verified `index-B61f-kpZ.js` + `PortfolioPage-FLb1ud-1.js` + `ClaimsBoardPage-BFj4rv9_.js` + `ClaimEvidenceList-BpVHovUZ.js` and no
-  `api-key=`).
+- Build, lint, tsc, **204/204** vitest tests (24 files) and bundle budget are
+  green (local 2026-12-17 for Sprint 089 code commit `b8cf963` + test/comment-only
+  follow-up `9eebfc6`; entry 336.2 KB gz, initial 343.6 KB gz, lazy Cesium
+  1003.6 KB gz, total 1971.2 KB gz; total budget 2000; CI run `50090295122`
+  `green` and Pages run `50090294969` success for `9eebfc6` (same bundle as `b8cf963`); live chunks
+  verified `index-CJTmMI0w.js` + `PortfolioPage-Ck76PEEG.js` + `ClaimsBoardPage-BPNIHs4L.js` + `ClaimEvidenceList-52TalpEV.js` and no `api-key=`).
 - Shared Atlas map element, rail-opened 3D-only navigation HUD, deterministic
   1 cm max zoom, full Demo/Live isolation, `/claims` claims board and public
   `/parcel/:address` readback shipped in Sprint 085.
@@ -212,6 +212,7 @@ the root README and `terra-core/Anchor.toml`.
   decisions + 128-byte reasons, non-owner enforced in the program, with
   2-approval quorum auto-verification. `./scripts/claims-e2e.sh` is the
   one-command 3-keypair E2E flow.
+- Rev. B identity modules: `lib/personhood.ts` uses scoped `ScopedPersonhoodAttestation`/`ScopedNullifier` PDAs (`["nullifier", domain, scope, N]`) with legacy domain `d0` fallback and never displays nullifiers; `lib/assurance.ts` implements A0–A3 assurance + verifier operation matrix + MHE edge scorer; `lib/tdun.ts` implements TDUN v1 federated composition and a v2 threshold OPRF (ristretto255 + DLEQ) + threshold Ed25519 reference (external crypto audit mandatory before production); `lib/offlineBundle.ts` implements signed offline presentations with cached-key/status TTLs and append-only sync conflict detection (nonce mismatch/double-enrollment flagged, never overwritten).
 - Identity/personhood UI: `lib/personhood.ts` reads `PersonhoodAttestation` /
   `PersonhoodIssuer` over RPC and derives the personhood PDAs; Portfolio binds
   the identity PDA on-chain (`bind_identity`) before the API mirror and shows

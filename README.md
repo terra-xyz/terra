@@ -40,19 +40,20 @@ Physical world observation is a first-class layer, not an afterthought. Validato
 
 **Verified 2026-12-16 (`dev` and `main` aligned on `terra-xyz`):**
 
-- **Hosted devnet product is live:** frontend <https://terra-xyz.github.io/terra/> (GitHub Pages run `49788876145` success for `e238a25`; verified serving `index-B61f-kpZ.js` + `PortfolioPage-FLb1ud-1.js` + `ClaimsBoardPage-BFj4rv9_.js` + `ClaimEvidenceList-BpVHovUZ.js` and no `api-key=` in the bundle), API <https://terra-gscx.onrender.com> (`/health` 200 `{"database":"up","osm_loaded":false,"status":"ok"}`; `/mirror/audit` 200 with 15 tables; `/evidence`, `/providers`, `/stories`, `/workers` 200; unauthenticated worker mutations 401), and `scripts/devnet-smoke-test.sh` **14/14 PASS**.
+- **Hosted devnet product is live:** frontend <https://terra-xyz.github.io/terra/> (GitHub Pages run `50080841158` success for `b8cf963`; tests/comment-only `9eebfc6` serves the same bundle (Pages run `50090294969` success); verified serving `index-CJTmMI0w.js` + `PortfolioPage-Ck76PEEG.js` + `ClaimsBoardPage-BPNIHs4L.js` + `ClaimEvidenceList-52TalpEV.js` with scoped personhood UI and no `api-key=` in the bundle), API <https://terra-gscx.onrender.com> (`/health` 200 `{"database":"up","osm_loaded":false,"status":"ok"}`; `/mirror/audit` 200 with 15 tables; `/evidence`, `/providers`, `/stories`, `/workers` 200; unauthenticated worker mutations 401), and `scripts/devnet-smoke-test.sh` **14/14 PASS**.
 - **On-chain programs:** `terra_registry` `GaEDbktvpZ3qiqp4PmFgHwDSa6JsFfVjXFqNb2nTbage` and `terra_identity` `HyjpaHY9yQg1KneLZGjpLDQfP9WV4LUEbNZcb7C4Vo6p` are deployed on devnet and upgraded to **SBPFv3** (`--arch v3`, 2026-12-15; ProgramData dumps match local `.so` with `e_flags=3`).
-- **Database:** managed Supabase `qgtstweelyankeqftepx` migrated through **0070** (all 70 migrations applied).
-- **CI:** GitHub Actions run `49788876292` `green` across all jobs for `e238a25` (On-chain Program Tests incl. Clippy/BPF 316 registry + 32 identity tests, API Build Check, API Tests 345/345, Frontend Type Check + Tests 190/190, Secret Scan, Localnet Lifecycle E2E); prior run `49780691165` green for `874965d`.
+- **Database:** managed Supabase `qgtstweelyankeqftepx` migrated through **0070** (all 70 migrations applied); repo migrations include **0071** for identity personhood/MHE generic mirror + offline sync queue (not yet applied to hosted Supabase).
+- **CI:** GitHub Actions run `50090295122` `green` across all jobs for `9eebfc6` (registry BPF 316/316, identity BPF **35/35**, API Build Check, API Tests **346/346** with Postgres incl. migration 0071, Frontend Type Check + Tests **204/204**, Secret Scan, Localnet Lifecycle E2E); prior run `50083037351` green for `61d2e77`, `49788876292` green for `e238a25`.
 - **Frontend data modes:** the header switch `Live data` / `Demo data` is explicit and persisted. Live mode shows API records only (no silent demo fallback); demo mode shows bundled/local records labelled as demo and performs no API writes. Map rendering uses Cesium request-on-demand (`maximumRenderTimeChange = Infinity`), progressive LOD/tier caps, throttled camera readouts, and Leaflet canvas rendering.
 - **Sprint 085 frontend:** removed the demo banner text; unified the Atlas map element (`components/map/AtlasMap.tsx`) across `/atlas`, `/demo`, `/parcels-map` and the claims-board polygon editor; 3D navigation is hidden by default behind a rail logo (main 3D Atlas only), hides mobile map controls while open, and never appears in 2D/embedded maps; wheel/pinch/button/LOD zoom deterministically clamp to `1.00 cm`; Demo/Live modes are fully isolated (demo routes force Demo data, `/demo` and stories run local previews with no API calls, live hides demo content). New `/claims` wallet-gated board (My claims / Validator queue, create claim, browser SHA-256 evidence upload, hash re-check, approvals/quorum) and public `/parcel/:address` readback (no wallet). Program source adds owner-independence guards in `submit_observation`/`submit_attestation`.
+- **Sprint 089 / RFC-006 Rev. B identity v2:** upgraded `RFC-006` in place (no RFC-017) with identity core/lifecycle, A0–A3 assurance matrix, MHE Introduction/Endorsement/Verification actions, issuer lifecycle, scoped nullifiers, TDUN v1/v2, recovery, offline-first layer, governance, threat model and acceptance tests. `terra_identity` now writes scoped `ScopedPersonhoodAttestation` + `ScopedNullifier` (`["nullifier", domain, scope, N]`), keeps Sprint 088 accounts readable/verifiable as legacy domain `d0`, registers issuers permissionlessly, makes issuer suspension/revocation non-terminal (historical credentials still verify; admin can reactivate after review), redacts nullifiers from events/UI, adds 72 h timelocked admin transfer + bounded MHE parameters, and adds distinct MHE relationship edges with per-identity epoch caps/expiry/rejection/revocation (**38 instructions / 15 accounts / 33 events / 67 errors** identity IDL). Devnet identity upgraded at slot **534097876** (ProgramData dump sha256 `9bea08f089c844f4…` matches local SBPFv3 `.so`; deploy tx `dRX2brE9…`); personhood E2E PASS on devnet (scoped duplicate rejected, scope isolation, suspend/revoke historical verify, reactivation, MHE actions). Frontend `lib/personhood.ts` reads scoped status (legacy d0 fallback) and no longer displays nullifiers; Portfolio shows scoped credential status/issuer. New `lib/assurance.ts` (A0–A3 matrix + MHE scorer), `lib/tdun.ts` (TDUN v1 composition + v2 threshold OPRF over ristretto255 with DLEQ + threshold Ed25519 reference, audit-gated) and `lib/offlineBundle.ts` (offline presentation/status TTL/sync conflict detection). API migration `0071` adds generic identity personhood/MHE provenance mirror + signed offline sync queue (`/api/v1/offline/sync`). Tests: identity BPF **35/35** (incl. legacy d0 verify), lib **8/8**, API **346/346** with Postgres (incl. DB-backed offline sync conflict test), vitest **204/204** (24 files, incl. personhood event/UI privacy + Sybil-ring tests); bundle total **1971.2 KB gz**.
 - **Sprint 088 personhood/nullifier credentials (MVP):** `terra_identity` adds an admin-allowlisted issuer registry and privacy-preserving personhood attestations: `PersonhoodRegistry`, `PersonhoodIssuer`, `PersonhoodAttestation`, `PersonhoodNullifier`; instructions `init_personhood_registry`, `transfer_personhood_admin`, `register_personhood_issuer`, `set_personhood_issuer_status`, `attest_personhood`, `renew_personhood_attestation`, `revoke_personhood_attestation`, `verify_personhood`. Owner + issuer both sign; a global nullifier PDA binds one identity per nullifier; revoked issuers are terminal; no PII/biometrics stored (credential hash + nullifier only). Identity upgraded on devnet at slot **533690899** (ProgramData sha256 `78bef2bbf846048b…` matches local SBPFv3 `.so`; deploy tx `4VPaJHw1…`); `PersonhoodRegistry` initialized on devnet admin = deployer. New `scripts/personhood-e2e.sh` / `tests/personhood_e2e.ts` / `make personhood-e2e` PASS on devnet (registry `HJJLF6Vw…`, duplicate nullifier rejected, revoked verify fails, re-attest succeeds, revoked issuer terminal). Frontend `lib/personhood.ts` reads status and Portfolio binds identity on-chain before API mirror and shows personhood status/nullifier. IDL identity **28 instructions / 9 accounts / 25 events / 55 errors**; vitest **190/190** (21 files); bundle total **1969.5 KB gz**.
 - **Sprint 087 claim evidence classification:** new `add_claim_evidence` instruction dual-writes the legacy claim `Evidence` PDA plus claim-bound `EvidenceManifest` (`["claim_evidence_manifest", claim, submitter, evidence_nonce]`) and `EvidenceArtifact` (`["evidence_artifact", manifest, 0]`) PDAs with hash + storage URL in one transaction; `terra_registry` upgraded on devnet at slot **533679132** (ProgramData dump sha256 `c67c0cca76bb0f5d…` matches local SBPFv3 `.so`; deploy tx `4Bs43i5o…`). IDL synced to **183 instructions / 85 accounts / 170 events / 281 errors**; frontend board/public pages show Evidence/Manifest/Artifact PDA explorer links and mark pre-existing evidence as `Legacy Evidence PDA`. Devnet E2E PASS with fresh clone (`874965d`, claim `EREbQqPp…`, 2/2) and mock IPFS (claim `4mtwcEFL…`, manifest `FcQKSHeK…`, artifact `6kFVTSsw…`; public browser verified hash re-check, Manifest/Artifact links, 4 tx links, no console errors/API key). Targeted BPF test passed (1 passed; 315 filtered); registry lib **171**; vitest **188/188**; bundle total **1962.4 KB gz**.
 - **Sprint 086 follow-up:** `evidenceUpload.test.ts` adds 7 adapter tests (browser SHA-256, local-preview/tamper, mock Kubo-compatible IPFS upload + gateway re-check/error paths, Arweave, generic endpoint, fetch failure) → vitest **188/188**; board and public evidence cards now label local references `Local preview — not publicly resolvable` and tag IPFS/Arweave/Public URL providers; claim selection resets stale upload/review state. Fresh-clone README E2E verified on devnet (`scripts/claims-e2e.sh` auto-installed deps, claim `U7sArhZR…`, 2/2 VERIFIED) and a mock IPFS E2E/browser path anchored `ipfs://` evidence (`8pHz8e4G…`; live hash re-check matched fetched bytes, `IPFS` badge + gateway link, no console errors, no API key).
 - **Sprint 086 program + E2E:** `terra_registry` upgraded on devnet (slot **533617474**, local/remote ProgramData sha256 `c12e01bc86668eb1…` matches) with owner-independence guards and the new `submit_claim_review`/`ClaimReview` instruction+account (approve/reject + 128-byte reason, non-owner enforced on-chain, 2 distinct approvals → `VERIFIED` atomically, rejections stored but never counted). New `terra-core/scripts/claims-e2e.sh` generates three fresh keypairs, creates a parcel+claim, hashes/anchors evidence, verifies owner self-review rejection and two-approval quorum on devnet, and prints addresses/signatures/Explorer links. Frontend `/claims` and `/parcel/:address` now read/write ClaimReview directly (decision/reason on-chain).
-- **Tests:** `terra-registry` lib **171**, `terra-identity` lib **7**, RFC-012 structural **21**, registry BPF integration **316**, identity BPF **32**, API **345** (with Postgres), geo **45 (+1 ignored)**, zk-membership **6**, crypto **37 lib + 6 ACVP (+1 ignored)**, frontend vitest **190/190** (21 files); bundle check PASS (entry 336.2 KB gz, initial 343.6 KB gz, Cesium 1003.6 KB gz lazy, total 1969.5 KB gz; total ceiling 2000 KB).
-- **Checked-in IDLs match source:** `terra_registry` **183 instructions / 85 accounts / 170 events / 281 errors**; `terra_identity` **28 / 9 / 25 / 55** — both `terra-core/idl/*.json` and `terra-web/src/idl/*.json` are synced.
-- **Remaining MVP gates:** Q-032 hosted provisioning (`osm_loaded:false`, `VRF_ORACLE_PUBKEY` unset, durable object store, always-on maintenance/indexer), browser-wallet E2E from the live site, independent issuer governance/cross-issuer shared-nullifier privacy for the personhood pilot (MVP issuer allowlist bootstrapped to deployer), exposed Helius key rotation (R-034), and founder-gated Q-003/Q-004/Q-005/Q-039. Protocol/RFC-016 live-cluster verification and external audit remain open as tracked in the Book.
+- **Tests:** `terra-registry` lib **171**, `terra-identity` lib **8**, RFC-012 structural **21**, registry BPF integration **316**, identity BPF **35**, API **346** (with Postgres), geo **45 (+1 ignored)**, zk-membership **6**, crypto **37 lib + 6 ACVP (+1 ignored)**, frontend vitest **204/204** (24 files); bundle check PASS (entry 336.2 KB gz, initial 343.6 KB gz, Cesium 1003.6 KB gz lazy, total 1971.2 KB gz; total ceiling 2000 KB).
+- **Checked-in IDLs match source:** `terra_registry` **183 instructions / 85 accounts / 170 events / 281 errors**; `terra_identity` **38 / 15 / 33 / 67** — both `terra-core/idl/*.json` and `terra-web/src/idl/*.json` are synced.
+- **Remaining MVP gates:** Q-032 hosted provisioning (`osm_loaded:false`, `VRF_ORACLE_PUBKEY` unset, durable object store, always-on maintenance/indexer), browser-wallet E2E from the live site, personhood pilot governance (deployer admin must move to Squads/timelocked council; issuer registry is permissionless with admin status curation), external cryptographic/privacy audit before TDUN v2 production, migration 0071 not yet applied to hosted Supabase, offline client UI integration/pilot testing, exposed Helius key rotation (R-034), and founder-gated Q-003/Q-004/Q-005/Q-039. Protocol/RFC-016 live-cluster verification and external audit remain open as tracked in the Book.
 - All Rust workspace crates are on **edition 2024**.
 
 ### How to continue (handoff)
@@ -107,8 +108,8 @@ peer-consensus), `quorum.rs` (unique-validator + signer dedup), `verification/*`
 Full specs live in [`docs/`](docs/) as `rfc-003…rfc-013`.
 
 Source counts (regenerate IDL after changes): **183 instructions · 85 account
-types · 170 events · 281 `TerraError` codes** in `terra_registry`; **28
-instructions · 9 accounts · 25 events · 55 `IdentityError` codes** in
+types · 170 events · 281 `TerraError` codes** in `terra_registry`; **38
+instructions · 15 accounts · 33 events · 67 `IdentityError` codes** in
 `terra_identity`. Both `terra-core/idl/*.json` and
 `terra-web/src/idl/*.json` match source; re-run `make idl` after program edits.
 
@@ -240,7 +241,7 @@ cd terra-core
 cargo check -p terra-registry            # on-chain program (native)
 cargo test -p terra-registry --lib       # 170 unit tests
 cargo test -p terra-identity --lib       # 7 unit tests
-cargo test -p terra-api                  # 345 API tests (DB-backed cases need DATABASE_URL)
+cargo test -p terra-api                  # 346 API tests (DB-backed cases need DATABASE_URL)
 DATABASE_URL=postgres://terra@127.0.0.1:5433/terra_dev PORT=18080 \
   cargo run -p terra-api                 # serves /api/v1 (migrations auto-applied)
 ```
@@ -278,7 +279,7 @@ cargo build-sbf --manifest-path programs/terra_registry/Cargo.toml
 cargo build-sbf --manifest-path programs/terra_identity/Cargo.toml
 # Long-form registry BPF suite (316 tests, ~7 min; needs built SBF):
 cargo test -p terra-registry --test integration -- --test-threads=1
-# Identity BPF suite (32 tests):
+# Identity BPF suite (35 tests):
 cargo test -p terra-identity --test integration
 ```
 
@@ -327,7 +328,7 @@ DATABASE_URL=postgres://terra@127.0.0.1:5433/terra_dev PORT=8080 \
 
 # API-backed live/demo gates
 cargo test -p terra-registry --lib  # 170 unit tests
-cargo test -p terra-api             # 345 tests (DB-backed cases need DATABASE_URL)
+cargo test -p terra-api             # 346 tests (DB-backed cases need DATABASE_URL)
 ```
 
 The new public read page `http://localhost:5173/parcel/<claim-address>` needs
@@ -357,8 +358,9 @@ notice. The script requires Node 22+ (`fetch`/`FormData`) and the deployed
 3.1.x CLIs reject the SBPFv3 deploy feature check) plus standalone
 `cargo-build-sbf` 4.6.0 / platform-tools 1.58.
 
-**Personhood/nullifier E2E** (issuer allowlist + global nullifier; funded
-admin keypair required; also `make personhood-e2e`):
+**Personhood v2 / MHE E2E** (scoped nullifier `[nullifier, domain, scope, N]`,
+issuer lifecycle, timelocked governance/parameters, MHE actions; funded admin
+keypair required; also `make personhood-e2e`):
 
 ```bash
 cd terra-core
@@ -376,15 +378,15 @@ TERRA_ADMIN_KEYPAIR=/path/to/funded-devnet-keypair.json \
 | Unit (on-chain guards/constants) | `cargo test -p terra-registry --lib` | 170/170 |
 | Unit (identity helpers) | `cargo test -p terra-identity --lib` | 7/7 |
 | RFC-012 structural | `cargo test -p terra-registry --test rfc012_structure` | 21/21 |
-| Identity BPF | `cargo test -p terra-identity --test integration` | 32 tests (CI run `49788876292` `green`) |
+| Identity BPF | `cargo test -p terra-identity --test integration` | 35/35 (new legacy d0 test + 4 Rev.B tests; legacy test passed locally; CI `50090295122` `green`) |
 | Registry BPF (long-form) | `cargo test -p terra-registry --test integration -- --test-threads=1` | 316 tests (CI run `49780691165` `green`; targeted `add_claim_evidence_dual_writes_manifest_and_artifact` passed locally 1/1) |
-| Unit (API validation logic) | `cargo test -p terra-api` | 345/345 with `DATABASE_URL` (CI run `49748669371` green) |
+| Unit (API validation logic) | `cargo test -p terra-api` | 346/346 with `DATABASE_URL` (CI run `50090295122` `green`; new DB-backed offline sync test passed locally against Postgres 0001–0071) |
 | Geo engine pure logic | `cargo test -p terra-geo` | 45/45 (+1 ignored) |
 | ZK membership crate | `cargo test -p terra-zk-membership` | 6/6 |
 | Crypto (ADR-030 candidate) | `cargo test -p terra-crypto` | 37 lib + 6 ACVP (+1 ignored) |
 | Migrations on real PostGIS 16 | CI service + local scratch instance | 70/70 apply |
-| Frontend types + tests | `pnpm exec tsc -b` + `pnpm lint` + `pnpm test` | clean / 190 pass |
-| Bundle budget | `pnpm build:check` | PASS (entry 336.2 KB gz, initial 343.6 KB gz, lazy Cesium 1003.6 KB gz, total 1969.5 KB gz) |
+| Frontend types + tests | `pnpm exec tsc -b` + `pnpm lint` + `pnpm test` | clean / 204 pass |
+| Bundle budget | `pnpm build:check` | PASS (entry 336.2 KB gz, initial 343.6 KB gz, lazy Cesium 1003.6 KB gz, total 1971.2 KB gz) |
 | Lints | `cargo fmt --check`, `cargo clippy -- -D warnings` | clean (Rust 1.100.1) |
 
 ### Devnet checklist
@@ -394,7 +396,7 @@ TERRA_ADMIN_KEYPAIR=/path/to/funded-devnet-keypair.json \
 - [x] Phase 0 — RFC-012 architecture contract + structural tests
 - [x] Phase 1 — security hardening (unique validator sets, endorsement action binding, ownership checks, admin constraints)
 - [x] Localnet lifecycle E2E (Surfpool) — `./scripts/run-localnet-e2e.sh`; CI run `49676568589` green
-- [x] Devnet deployer funded and both programs deployed, then upgraded to SBPFv3 (2026-12-15): deployer `AK3LmJmQijTJbsqj1PGt1hfXtdHirhNZybhPrYeRPvs3` holds devnet SOL; registry `GaEDbkt...`, identity `HyjpaH...`; dumps match local `.so`; Sprint 086 registry upgrade (slot `533617474`) adds ClaimReview + owner guard, sha256 `c12e01bc86668eb1…` matches local `.so`; Sprint 087 upgrade (slot `533679132`) adds claim EvidenceManifest/EvidenceArtifact dual-write, sha256 `c67c0cca76bb0f5d…` matches local `.so`; Sprint 088 identity upgrade (slot `533690899`) adds personhood issuer allowlist/nullifier credentials, sha256 `78bef2bbf846048b…` matches local `.so`, PersonhoodRegistry initialized on devnet admin = deployer
+- [x] Devnet deployer funded and both programs deployed, then upgraded to SBPFv3 (2026-12-15): deployer `AK3LmJmQijTJbsqj1PGt1hfXtdHirhNZybhPrYeRPvs3` holds devnet SOL; registry `GaEDbkt...`, identity `HyjpaH...`; dumps match local `.so`; Sprint 086 registry upgrade (slot `533617474`) adds ClaimReview + owner guard, sha256 `c12e01bc86668eb1…` matches local `.so`; Sprint 087 upgrade (slot `533679132`) adds claim EvidenceManifest/EvidenceArtifact dual-write, sha256 `c67c0cca76bb0f5d…` matches local `.so`; Sprint 088 identity upgrade (slot `533690899`) adds personhood issuer allowlist/nullifier credentials, sha256 `78bef2bbf846048b…` matches local `.so`; Sprint 089 identity v2 upgrade (slot `534097876`) adds scoped nullifiers/attestations, permissionless issuer lifecycle, MHE edges, timelocked admin + bounded parameters, sha256 `9bea08f089c844f4…` matches local `.so` (deploy tx `dRX2brE9…`), PersonhoodParameters initialized
 - [x] `terra_identity` deploy keypair rotated earlier to `HyjpaHY9…`; canonical keypairs backed up in `terra-core/deploy-backup/`; `deploy.sh` verifies keypairs against `declare_id!`
 - [x] Managed PostGIS (Supabase `qgtstweelyankeqftepx`, migrations through **0070**)
 - [x] Hosted API on Render — `https://terra-gscx.onrender.com` verified `/health` 200 DB up, `/mirror/audit` 15 tables, worker routes 401, hosted smoke **14/14**
