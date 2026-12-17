@@ -1,8 +1,10 @@
-// Read helpers for the terra_identity personhood / nullifier credential MVP.
+// Read helpers for terra_identity scoped personhood credentials (RFC-006 Rev. B).
 //
 // On-chain accounts are read directly over RPC; no API or wallet is required
 // for a public personhood-status check. Raw PII and biometrics are never
-// stored on-chain — only credential hash + pseudonymous nullifier.
+// stored on-chain — only credential/scope hashes. Public events and UI show
+// status and issuer, never nullifiers; legacy Sprint 088 accounts remain
+// readable as legacy domain d0.
 import { BorshCoder } from '@coral-xyz/anchor'
 import { PublicKey, SystemProgram, Transaction, type Connection } from '@solana/web3.js'
 import identityIdl from '../idl/terra_identity.json'

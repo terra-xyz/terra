@@ -115,4 +115,20 @@ describe('MHE edge semantics', () => {
       activeIntroductions([edge({ fromIdentity: 'A', fromRoot: 'root1' }), edge({ fromIdentity: 'C', fromRoot: 'root1' })], 'B', now),
     ).toHaveLength(1)
   })
+
+  it('does not promote a Sybil ring that shares one assurance root', () => {
+    const ring: MheEdge[] = ['A', 'B', 'C'].map((fromIdentity) =>
+      edge({ fromIdentity, toIdentity: 'T', fromRoot: 'sybil-ring-root' }),
+    )
+    const intros = activeIntroductions(ring, 'T', now)
+    // Three introductions from one root count as a single signal.
+    expect(intros).toHaveLength(1)
+    const independentRoots = new Set(intros.map((e) => e.fromRoot ?? e.fromIdentity)).size
+    const result = evaluateAssurance(
+      { introductions: ring.length, independentIntroducerRoots: independentRoots },
+      now,
+    )
+    expect(result.level).toBe('A0')
+    expect(result.reasons.join(' ')).toContain('not independent')
+  })
 })

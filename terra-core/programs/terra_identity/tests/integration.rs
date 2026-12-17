@@ -3626,3 +3626,103 @@ async fn personhood_survives_owner_recovery_rotation() {
     .await
     .expect("new owner revokes attestation");
 }
+
+#[tokio::test]
+async fn legacy_personhood_accounts_remain_verifiable_as_domain_d0() {
+    let (mut ctx, payer) = setup().await;
+
+    let id_hash = [240u8; 32];
+    let (identity_pk, _) = identity_pda(&id_hash);
+    let recovery = Keypair::new();
+    process(
+        &mut ctx,
+        &payer,
+        bind_identity_ix(&id_hash, &recovery.pubkey(), &payer.pubkey()),
+    )
+    .await
+    .expect("bind identity");
+
+    let issuer_wallet = Keypair::new().pubkey();
+    let nullifier = [241u8; 32];
+    let credential = [242u8; 32];
+    let now = 1_700_000_000i64;
+    let (issuer_pk, _) = personhood_issuer_pda(&issuer_wallet);
+    let (attestation_pk, _) = Pubkey::find_program_address(
+        &[b"personhood_attestation", identity_pk.as_ref()],
+        &PROGRAM_ID,
+    );
+    let (nullifier_pk, _) =
+        Pubkey::find_program_address(&[b"personhood_nullifier", nullifier.as_ref()], &PROGRAM_ID);
+
+    // Plant Sprint 088 legacy accounts with their original layouts. The issuer
+    // is marked revoked to demonstrate historical credentials remain readable
+    // as legacy domain d0 (status is interpreted by verifier policy).
+    let mut issuer_data = discriminator("account", "PersonhoodIssuer").to_vec();
+    issuer_data.extend_from_slice(&borsh_ser(&(
+        issuer_wallet,
+        "Legacy Issuer".to_string(),
+        *b"CM",
+        2u8, // revoked
+        1u32,
+        now,
+        now,
+    )));
+    let mut attestation_data = discriminator("account", "PersonhoodAttestation").to_vec();
+    attestation_data.extend_from_slice(&borsh_ser(&(
+        identity_pk,
+        issuer_wallet,
+        nullifier,
+        credential,
+        now,
+        0i64,
+        0i64,
+        now,
+        now,
+    )));
+    let mut nullifier_data = discriminator("account", "PersonhoodNullifier").to_vec();
+    nullifier_data.extend_from_slice(&borsh_ser(&(nullifier, identity_pk, issuer_wallet, now)));
+
+    let plant = |ctx: &mut ProgramTestContext, key: &Pubkey, data: &[u8]| {
+        let mut account =
+            solana_sdk::account::AccountSharedData::new(2_000_000, data.len(), &PROGRAM_ID);
+        account.set_data_from_slice(data);
+        ctx.set_account(key, &account);
+    };
+    plant(&mut ctx, &issuer_pk, &issuer_data);
+    plant(&mut ctx, &attestation_pk, &attestation_data);
+    plant(&mut ctx, &nullifier_pk, &nullifier_data);
+
+    let legacy_ix = || Instruction {
+        program_id: PROGRAM_ID,
+        accounts: vec![
+            AccountMeta::new_readonly(issuer_pk, false),
+            AccountMeta::new_readonly(identity_pk, false),
+            AccountMeta::new_readonly(attestation_pk, false),
+            AccountMeta::new_readonly(nullifier_pk, false),
+        ],
+        data: discriminator("global", "verify_legacy_personhood").to_vec(),
+    };
+    process(&mut ctx, &payer, legacy_ix())
+        .await
+        .expect("legacy personhood remains verifiable");
+
+    // A revoked legacy credential still fails closed.
+    let mut revoked_data = discriminator("account", "PersonhoodAttestation").to_vec();
+    revoked_data.extend_from_slice(&borsh_ser(&(
+        identity_pk,
+        issuer_wallet,
+        nullifier,
+        credential,
+        now,
+        0i64,
+        now + 100,
+        now,
+        now + 100,
+    )));
+    plant(&mut ctx, &attestation_pk, &revoked_data);
+    let revoked = process(&mut ctx, &payer, legacy_ix()).await;
+    assert!(
+        revoked.is_err(),
+        "revoked legacy attestation must not verify"
+    );
+}

@@ -24,7 +24,7 @@ pub fn router() -> Router<AppState> {
         .route("/sync/{wallet}", get(list_sync_items))
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SyncItemInput {
     pub kind: String,
@@ -35,7 +35,7 @@ pub struct SyncItemInput {
     pub payload: serde_json::Value,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SyncBatchRequest {
     pub wallet: String,
@@ -277,4 +277,204 @@ pub async fn list_sync_items(
         })
         .collect();
     Ok(Json(out))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::auth::ApiAuthority;
+    use crate::storage::StorageBackend;
+    use ed25519_dalek::{Signer, SigningKey};
+    use serde_json::json;
+    use std::sync::Arc;
+
+    fn signed_request(key: &SigningKey, timestamp: i64, batch: &SyncBatchRequest) -> SignedRequest {
+        let digest = hex::encode(Sha256::digest(
+            serde_json::to_string(batch).unwrap().as_bytes(),
+        ));
+        let payload = format!("POST\n/api/v1/offline/sync\n{digest}\n{timestamp}");
+        SignedRequest {
+            signature: key.sign(payload.as_bytes()),
+            timestamp,
+            body_hash_hex: digest,
+        }
+    }
+
+    fn sync_item(nonce: &str, identity: &str, scope: &str, nullifier: &str) -> SyncItemInput {
+        SyncItemInput {
+            kind: "personhood".into(),
+            nonce_hex: nonce.into(),
+            device_counter: 1,
+            timestamp: 1_800_000_000,
+            payload: json!({
+                "identity": identity,
+                "domainHex": "aa",
+                "scopeHex": scope,
+                "nullifierHex": nullifier,
+            }),
+        }
+    }
+
+    #[tokio::test]
+    async fn offline_sync_queue_dedupes_and_flags_conflicts_without_overwrite() {
+        let Ok(database_url) = std::env::var("DATABASE_URL") else {
+            eprintln!("skipping DB-backed offline sync test: DATABASE_URL is not set");
+            return;
+        };
+        let pool = crate::db::connect(&database_url)
+            .await
+            .expect("connect test database");
+        let state = AppState {
+            pool: pool.clone(),
+            geo: None,
+            api_authority: ApiAuthority(None),
+            api_pq_authority: None,
+            api_slh_dsa_authority: None,
+            api_root_ml_dsa_authority: None,
+            vrf_oracle_pubkey: None,
+            storage: Arc::new(StorageBackend::Local {
+                root: std::path::PathBuf::from("/tmp/terra-test-offline"),
+            }),
+            zk: None,
+        };
+
+        let key = SigningKey::from_bytes(&[91u8; 32]);
+        let wallet = bs58::encode(key.verifying_key().as_bytes()).into_string();
+        sqlx::query("DELETE FROM offline_sync_queue WHERE wallet = $1")
+            .bind(&wallet)
+            .execute(&pool)
+            .await
+            .expect("clean wallet queue");
+
+        let base = chrono::Utc::now().timestamp();
+        let nonce_a = format!("aa{}", Uuid::new_v4().simple());
+        let nonce_b = format!("bb{}", Uuid::new_v4().simple());
+        let item_a = sync_item(&nonce_a, "identityA", "scope1", "nullifier1");
+
+        // First batch is queued as pending.
+        let batch_a = SyncBatchRequest {
+            wallet: wallet.clone(),
+            items: vec![item_a],
+        };
+        let Json(first) = sync_batch(
+            State(state.clone()),
+            signed_request(&key, base, &batch_a),
+            Json(batch_a),
+        )
+        .await
+        .expect("first sync batch");
+        assert_eq!(first.accepted.len(), 1);
+        assert_eq!(first.accepted[0].status, "pending");
+        assert!(first.conflicts.is_empty());
+
+        // Identical replay is accepted as duplicate (replay-protected signature
+        // still needs a fresh timestamp).
+        let batch_dup = SyncBatchRequest {
+            wallet: wallet.clone(),
+            items: vec![sync_item(&nonce_a, "identityA", "scope1", "nullifier1")],
+        };
+        let Json(dup) = sync_batch(
+            State(state.clone()),
+            signed_request(&key, base + 1, &batch_dup),
+            Json(batch_dup),
+        )
+        .await
+        .expect("duplicate sync batch");
+        assert_eq!(dup.accepted[0].status, "duplicate");
+        assert!(dup.conflicts.is_empty());
+
+        // Same nonce with different content is flagged as conflict and kept.
+        let conflict_batch = SyncBatchRequest {
+            wallet: wallet.clone(),
+            items: vec![sync_item(&nonce_a, "identityA", "scope2", "nullifier1")],
+        };
+        let Json(nonce_conflict) = sync_batch(
+            State(state.clone()),
+            signed_request(&key, base + 2, &conflict_batch),
+            Json(conflict_batch),
+        )
+        .await
+        .expect("nonce conflict batch");
+        assert_eq!(nonce_conflict.accepted.len(), 0);
+        assert_eq!(nonce_conflict.conflicts.len(), 1);
+        assert_eq!(nonce_conflict.conflicts[0].status, "conflict");
+
+        // Same (domain, scope, nullifier) bound to another identity is flagged.
+        let double_batch = SyncBatchRequest {
+            wallet: wallet.clone(),
+            items: vec![sync_item(&nonce_b, "identityB", "scope1", "nullifier1")],
+        };
+        let Json(double_conflict) = sync_batch(
+            State(state.clone()),
+            signed_request(&key, base + 3, &double_batch),
+            Json(double_batch),
+        )
+        .await
+        .expect("double-enrollment batch");
+        assert_eq!(double_conflict.accepted.len(), 0);
+        assert_eq!(double_conflict.conflicts.len(), 1);
+        assert!(
+            double_conflict.conflicts[0]
+                .conflict_reason
+                .as_deref()
+                .unwrap_or("")
+                .contains("double-enrollment")
+        );
+
+        // A different scope isolates the same nullifier for identity B.
+        let nonce_c = format!("cc{}", Uuid::new_v4().simple());
+        let isolated_batch = SyncBatchRequest {
+            wallet: wallet.clone(),
+            items: vec![sync_item(&nonce_c, "identityB", "scope2", "nullifier1")],
+        };
+        let Json(isolated) = sync_batch(
+            State(state.clone()),
+            signed_request(&key, base + 4, &isolated_batch),
+            Json(isolated_batch),
+        )
+        .await
+        .expect("isolated scope batch");
+        assert_eq!(isolated.accepted.len(), 1);
+        assert_eq!(isolated.accepted[0].status, "pending");
+
+        // Wrong signer for the claimed wallet is rejected.
+        let other = SigningKey::from_bytes(&[92u8; 32]);
+        let bad_batch = SyncBatchRequest {
+            wallet: wallet.clone(),
+            items: vec![sync_item(&nonce_a, "identityA", "scope1", "nullifier1")],
+        };
+        let unauthorized = sync_batch(
+            State(state.clone()),
+            signed_request(&other, base + 5, &bad_batch),
+            Json(bad_batch),
+        )
+        .await;
+        assert!(
+            unauthorized.is_err(),
+            "non-wallet signature must be rejected"
+        );
+
+        // Append-only: all four rows remain (pending, conflict, conflict, pending).
+        let Json(rows) = list_sync_items(State(state), axum::extract::Path(wallet.clone()))
+            .await
+            .expect("list sync rows");
+        assert_eq!(rows.len(), 4);
+        assert_eq!(rows.iter().filter(|r| r.status == "pending").count(), 2);
+        assert_eq!(rows.iter().filter(|r| r.status == "conflict").count(), 2);
+        assert!(rows.iter().any(|r| r.nonce_hex == nonce_a
+            && r.conflict_reason.as_deref() == Some("nonce content mismatch")));
+        assert!(rows.iter().any(|r| {
+            r.nonce_hex == nonce_b
+                && r.conflict_reason
+                    .as_deref()
+                    .unwrap_or("")
+                    .contains("double-enrollment")
+        }));
+
+        sqlx::query("DELETE FROM offline_sync_queue WHERE wallet = $1")
+            .bind(&wallet)
+            .execute(&pool)
+            .await
+            .expect("cleanup wallet queue");
+    }
 }

@@ -1,5 +1,8 @@
+/// <reference types="node" />
 import { describe, expect, it } from 'vitest'
 import { PublicKey } from '@solana/web3.js'
+import { readFileSync } from 'node:fs'
+import identityIdl from '../idl/terra_identity.json'
 import type { Connection, Transaction } from '@solana/web3.js'
 import {
   IDENTITY_PROGRAM_ID,
@@ -85,5 +88,37 @@ describe('personhood on-chain identity binding', () => {
     )
     expect(existing).toBeNull()
     expect(called).toBe(false)
+  })
+})
+
+describe('personhood event and UI privacy', () => {
+  it('redacts nullifiers from public personhood events', () => {
+    const idl = identityIdl as unknown as {
+      events: Array<{ name: string }>
+      types: Array<{
+        name: string
+        type: { kind: string; fields?: Array<{ name: string }> }
+      }>
+    }
+    for (const eventName of ['PersonhoodAttested', 'PersonhoodAttestationRenewed']) {
+      expect(idl.events.some((e) => e.name === eventName)).toBe(true)
+      const eventType = idl.types.find((t) => t.name === eventName)
+      expect(eventType).toBeTruthy()
+      const fields = (eventType?.type.fields ?? []).map((f) => f.name)
+      expect(fields).not.toContain('nullifier')
+      expect(fields).not.toContain('nullifier_account')
+      expect(fields).toContain('domain')
+      expect(fields).toContain('scope')
+    }
+  })
+
+  it('never renders a nullifier in the Portfolio personhood UI', () => {
+    const portfolio = readFileSync(
+      new URL('../pages/PortfolioPage.tsx', import.meta.url),
+      'utf-8',
+    )
+    expect(portfolio).not.toContain('nullifierHex')
+    expect(portfolio).not.toContain('personhood.nullifier')
+    expect(portfolio).toContain('Scoped pseudonymous credential')
   })
 })
