@@ -141,10 +141,10 @@ pub fn update_personhood_parameters(
         IdentityError::InvalidPersonhoodParameters
     );
     require!(
-        max_relationship_age_secs >= MIN_RELATIONSHIP_EXPIRY_SECS
-            && max_relationship_age_secs <= MAX_RELATIONSHIP_AGE_SECS
-            && default_relationship_expiry_secs >= MIN_RELATIONSHIP_EXPIRY_SECS
-            && default_relationship_expiry_secs <= max_relationship_age_secs,
+        (MIN_RELATIONSHIP_EXPIRY_SECS..=MAX_RELATIONSHIP_AGE_SECS)
+            .contains(&max_relationship_age_secs)
+            && (MIN_RELATIONSHIP_EXPIRY_SECS..=max_relationship_age_secs)
+                .contains(&default_relationship_expiry_secs),
         IdentityError::InvalidPersonhoodParameters
     );
     let now = Clock::get()?.unix_timestamp;

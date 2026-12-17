@@ -1,7 +1,6 @@
 use anchor_lang::AccountDeserialize;
 use solana_program_test::{ProgramTest, ProgramTestContext, tokio};
 use solana_sdk::{
-    clock::Clock,
     hash::hash,
     instruction::{AccountMeta, Instruction},
     pubkey::Pubkey,
@@ -14,9 +13,8 @@ use terra_identity::{
     helpers::*,
     state::{
         Identity, InstitutionalIdentity, InstitutionalSignature, PersonhoodAdminTransfer,
-        PersonhoodAttestation, PersonhoodIssuer, PersonhoodNullifier, PersonhoodParameters,
-        PersonhoodRegistry, RelationshipBudget, RelationshipEdge, ScopedNullifier,
-        ScopedPersonhoodAttestation, Succession,
+        PersonhoodIssuer, PersonhoodParameters, PersonhoodRegistry, RelationshipBudget,
+        RelationshipEdge, ScopedNullifier, ScopedPersonhoodAttestation, Succession,
     },
 };
 
@@ -45,14 +43,6 @@ fn personhood_registry_pda() -> (Pubkey, u8) {
 
 fn personhood_issuer_pda(issuer: &Pubkey) -> (Pubkey, u8) {
     Pubkey::find_program_address(&[b"personhood_issuer", issuer.as_ref()], &PROGRAM_ID)
-}
-
-fn personhood_attestation_pda(identity: &Pubkey) -> (Pubkey, u8) {
-    Pubkey::find_program_address(&[b"personhood_attestation", identity.as_ref()], &PROGRAM_ID)
-}
-
-fn personhood_nullifier_pda(nullifier: &[u8; 32]) -> (Pubkey, u8) {
-    Pubkey::find_program_address(&[b"personhood_nullifier", nullifier.as_ref()], &PROGRAM_ID)
 }
 
 fn discriminator(namespace: &str, name: &str) -> [u8; 8] {
