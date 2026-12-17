@@ -8,6 +8,97 @@
   },
   "instructions": [
     {
+      "name": "accept_personhood_admin",
+      "discriminator": [
+        183,
+        96,
+        222,
+        6,
+        123,
+        233,
+        233,
+        245
+      ],
+      "accounts": [
+        {
+          "name": "registry",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  101,
+                  114,
+                  115,
+                  111,
+                  110,
+                  104,
+                  111,
+                  111,
+                  100,
+                  95,
+                  114,
+                  101,
+                  103,
+                  105,
+                  115,
+                  116,
+                  114,
+                  121
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "transfer",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  101,
+                  114,
+                  115,
+                  111,
+                  110,
+                  104,
+                  111,
+                  111,
+                  100,
+                  95,
+                  97,
+                  100,
+                  109,
+                  105,
+                  110,
+                  95,
+                  116,
+                  114,
+                  97,
+                  110,
+                  115,
+                  102,
+                  101,
+                  114
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "new_admin",
+          "writable": true,
+          "signer": true
+        }
+      ],
+      "args": []
+    },
+    {
       "name": "add_institutional_member",
       "discriminator": [
         119,
@@ -270,6 +361,14 @@
               {
                 "kind": "account",
                 "path": "identity"
+              },
+              {
+                "kind": "arg",
+                "path": "domain"
+              },
+              {
+                "kind": "arg",
+                "path": "scope"
               }
             ]
           }
@@ -282,17 +381,6 @@
               {
                 "kind": "const",
                 "value": [
-                  112,
-                  101,
-                  114,
-                  115,
-                  111,
-                  110,
-                  104,
-                  111,
-                  111,
-                  100,
-                  95,
                   110,
                   117,
                   108,
@@ -303,6 +391,14 @@
                   101,
                   114
                 ]
+              },
+              {
+                "kind": "arg",
+                "path": "domain"
+              },
+              {
+                "kind": "arg",
+                "path": "scope"
               },
               {
                 "kind": "arg",
@@ -317,6 +413,24 @@
         }
       ],
       "args": [
+        {
+          "name": "domain",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        },
+        {
+          "name": "scope",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        },
         {
           "name": "nullifier",
           "type": {
@@ -404,6 +518,96 @@
           "type": "pubkey"
         }
       ]
+    },
+    {
+      "name": "cancel_personhood_admin_transfer",
+      "discriminator": [
+        37,
+        72,
+        42,
+        15,
+        106,
+        212,
+        237,
+        188
+      ],
+      "accounts": [
+        {
+          "name": "registry",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  101,
+                  114,
+                  115,
+                  111,
+                  110,
+                  104,
+                  111,
+                  111,
+                  100,
+                  95,
+                  114,
+                  101,
+                  103,
+                  105,
+                  115,
+                  116,
+                  114,
+                  121
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "transfer",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  101,
+                  114,
+                  115,
+                  111,
+                  110,
+                  104,
+                  111,
+                  111,
+                  100,
+                  95,
+                  97,
+                  100,
+                  109,
+                  105,
+                  110,
+                  95,
+                  116,
+                  114,
+                  97,
+                  110,
+                  115,
+                  102,
+                  101,
+                  114
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "admin",
+          "writable": true,
+          "signer": true
+        }
+      ],
+      "args": []
     },
     {
       "name": "cancel_pq_rotation",
@@ -732,6 +936,216 @@
       ]
     },
     {
+      "name": "endorse_claim",
+      "discriminator": [
+        248,
+        77,
+        159,
+        187,
+        82,
+        35,
+        148,
+        217
+      ],
+      "accounts": [
+        {
+          "name": "from_identity",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  105,
+                  100,
+                  101,
+                  110,
+                  116,
+                  105,
+                  116,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "from_identity.identity_hash",
+                "account": "Identity"
+              }
+            ]
+          }
+        },
+        {
+          "name": "to_identity",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  105,
+                  100,
+                  101,
+                  110,
+                  116,
+                  105,
+                  116,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "to_identity.identity_hash",
+                "account": "Identity"
+              }
+            ]
+          }
+        },
+        {
+          "name": "signer",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "parameters",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  101,
+                  114,
+                  115,
+                  111,
+                  110,
+                  104,
+                  111,
+                  111,
+                  100,
+                  95,
+                  112,
+                  97,
+                  114,
+                  97,
+                  109,
+                  101,
+                  116,
+                  101,
+                  114,
+                  115
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "budget",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  114,
+                  101,
+                  108,
+                  97,
+                  116,
+                  105,
+                  111,
+                  110,
+                  115,
+                  104,
+                  105,
+                  112,
+                  95,
+                  98,
+                  117,
+                  100,
+                  103,
+                  101,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "from_identity"
+              }
+            ]
+          }
+        },
+        {
+          "name": "edge",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  114,
+                  101,
+                  108,
+                  97,
+                  116,
+                  105,
+                  111,
+                  110,
+                  115,
+                  104,
+                  105,
+                  112,
+                  95,
+                  101,
+                  100,
+                  103,
+                  101
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "from_identity"
+              },
+              {
+                "kind": "account",
+                "path": "to_identity"
+              },
+              {
+                "kind": "const",
+                "value": [
+                  1
+                ]
+              },
+              {
+                "kind": "arg",
+                "path": "scope"
+              }
+            ]
+          }
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "scope",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        },
+        {
+          "name": "claim",
+          "type": "pubkey"
+        },
+        {
+          "name": "expires_at",
+          "type": "i64"
+        }
+      ]
+    },
+    {
       "name": "endorse_succession",
       "discriminator": [
         70,
@@ -856,6 +1270,96 @@
         {
           "name": "new_owner",
           "signer": true
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "init_personhood_parameters",
+      "discriminator": [
+        182,
+        35,
+        201,
+        197,
+        207,
+        131,
+        132,
+        77
+      ],
+      "accounts": [
+        {
+          "name": "registry",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  101,
+                  114,
+                  115,
+                  111,
+                  110,
+                  104,
+                  111,
+                  111,
+                  100,
+                  95,
+                  114,
+                  101,
+                  103,
+                  105,
+                  115,
+                  116,
+                  114,
+                  121
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "parameters",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  101,
+                  114,
+                  115,
+                  111,
+                  110,
+                  104,
+                  111,
+                  111,
+                  100,
+                  95,
+                  112,
+                  97,
+                  114,
+                  97,
+                  109,
+                  101,
+                  116,
+                  101,
+                  114,
+                  115
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "admin",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
         }
       ],
       "args": []
@@ -1036,6 +1540,212 @@
       ]
     },
     {
+      "name": "introduce",
+      "discriminator": [
+        199,
+        239,
+        30,
+        138,
+        178,
+        72,
+        2,
+        183
+      ],
+      "accounts": [
+        {
+          "name": "from_identity",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  105,
+                  100,
+                  101,
+                  110,
+                  116,
+                  105,
+                  116,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "from_identity.identity_hash",
+                "account": "Identity"
+              }
+            ]
+          }
+        },
+        {
+          "name": "to_identity",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  105,
+                  100,
+                  101,
+                  110,
+                  116,
+                  105,
+                  116,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "to_identity.identity_hash",
+                "account": "Identity"
+              }
+            ]
+          }
+        },
+        {
+          "name": "signer",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "parameters",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  101,
+                  114,
+                  115,
+                  111,
+                  110,
+                  104,
+                  111,
+                  111,
+                  100,
+                  95,
+                  112,
+                  97,
+                  114,
+                  97,
+                  109,
+                  101,
+                  116,
+                  101,
+                  114,
+                  115
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "budget",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  114,
+                  101,
+                  108,
+                  97,
+                  116,
+                  105,
+                  111,
+                  110,
+                  115,
+                  104,
+                  105,
+                  112,
+                  95,
+                  98,
+                  117,
+                  100,
+                  103,
+                  101,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "from_identity"
+              }
+            ]
+          }
+        },
+        {
+          "name": "edge",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  114,
+                  101,
+                  108,
+                  97,
+                  116,
+                  105,
+                  111,
+                  110,
+                  115,
+                  104,
+                  105,
+                  112,
+                  95,
+                  101,
+                  100,
+                  103,
+                  101
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "from_identity"
+              },
+              {
+                "kind": "account",
+                "path": "to_identity"
+              },
+              {
+                "kind": "const",
+                "value": [
+                  0
+                ]
+              },
+              {
+                "kind": "arg",
+                "path": "scope"
+              }
+            ]
+          }
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "scope",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        },
+        {
+          "name": "expires_at",
+          "type": "i64"
+        }
+      ]
+    },
+    {
       "name": "migrate_identity_pq",
       "discriminator": [
         126,
@@ -1184,7 +1894,7 @@
           }
         },
         {
-          "name": "admin",
+          "name": "authority",
           "writable": true,
           "signer": true
         },
@@ -1208,6 +1918,134 @@
             "array": [
               "u8",
               2
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "reject_introduction",
+      "discriminator": [
+        196,
+        192,
+        132,
+        111,
+        87,
+        221,
+        34,
+        204
+      ],
+      "accounts": [
+        {
+          "name": "from_identity",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  105,
+                  100,
+                  101,
+                  110,
+                  116,
+                  105,
+                  116,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "from_identity.identity_hash",
+                "account": "Identity"
+              }
+            ]
+          }
+        },
+        {
+          "name": "to_identity",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  105,
+                  100,
+                  101,
+                  110,
+                  116,
+                  105,
+                  116,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "to_identity.identity_hash",
+                "account": "Identity"
+              }
+            ]
+          }
+        },
+        {
+          "name": "edge",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  114,
+                  101,
+                  108,
+                  97,
+                  116,
+                  105,
+                  111,
+                  110,
+                  115,
+                  104,
+                  105,
+                  112,
+                  95,
+                  101,
+                  100,
+                  103,
+                  101
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "from_identity"
+              },
+              {
+                "kind": "account",
+                "path": "to_identity"
+              },
+              {
+                "kind": "const",
+                "value": [
+                  0
+                ]
+              },
+              {
+                "kind": "arg",
+                "path": "scope"
+              }
+            ]
+          }
+        },
+        {
+          "name": "signer",
+          "signer": true
+        }
+      ],
+      "args": [
+        {
+          "name": "scope",
+          "type": {
+            "array": [
+              "u8",
+              32
             ]
           }
         }
@@ -1367,13 +2205,39 @@
               {
                 "kind": "account",
                 "path": "attestation.identity",
-                "account": "PersonhoodAttestation"
+                "account": "ScopedPersonhoodAttestation"
+              },
+              {
+                "kind": "arg",
+                "path": "domain"
+              },
+              {
+                "kind": "arg",
+                "path": "scope"
               }
             ]
           }
         }
       ],
       "args": [
+        {
+          "name": "domain",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        },
+        {
+          "name": "scope",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        },
         {
           "name": "credential_hash",
           "type": {
@@ -1894,6 +2758,14 @@
               {
                 "kind": "account",
                 "path": "identity"
+              },
+              {
+                "kind": "arg",
+                "path": "domain"
+              },
+              {
+                "kind": "arg",
+                "path": "scope"
               }
             ]
           }
@@ -1903,7 +2775,156 @@
           "signer": true
         }
       ],
-      "args": []
+      "args": [
+        {
+          "name": "domain",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        },
+        {
+          "name": "scope",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "revoke_relationship",
+      "discriminator": [
+        32,
+        212,
+        32,
+        93,
+        29,
+        52,
+        193,
+        7
+      ],
+      "accounts": [
+        {
+          "name": "from_identity",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  105,
+                  100,
+                  101,
+                  110,
+                  116,
+                  105,
+                  116,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "from_identity.identity_hash",
+                "account": "Identity"
+              }
+            ]
+          }
+        },
+        {
+          "name": "to_identity",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  105,
+                  100,
+                  101,
+                  110,
+                  116,
+                  105,
+                  116,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "to_identity.identity_hash",
+                "account": "Identity"
+              }
+            ]
+          }
+        },
+        {
+          "name": "edge",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  114,
+                  101,
+                  108,
+                  97,
+                  116,
+                  105,
+                  111,
+                  110,
+                  115,
+                  104,
+                  105,
+                  112,
+                  95,
+                  101,
+                  100,
+                  103,
+                  101
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "from_identity"
+              },
+              {
+                "kind": "account",
+                "path": "to_identity"
+              },
+              {
+                "kind": "arg",
+                "path": "action"
+              },
+              {
+                "kind": "arg",
+                "path": "scope"
+              }
+            ]
+          }
+        },
+        {
+          "name": "authority",
+          "signer": true
+        }
+      ],
+      "args": [
+        {
+          "name": "action",
+          "type": "u8"
+        },
+        {
+          "name": "scope",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        }
+      ]
     },
     {
       "name": "set_institutional_threshold",
@@ -2059,7 +3080,6 @@
         },
         {
           "name": "admin",
-          "writable": true,
           "signer": true
         }
       ],
@@ -2180,15 +3200,377 @@
           }
         },
         {
+          "name": "transfer",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  101,
+                  114,
+                  115,
+                  111,
+                  110,
+                  104,
+                  111,
+                  111,
+                  100,
+                  95,
+                  97,
+                  100,
+                  109,
+                  105,
+                  110,
+                  95,
+                  116,
+                  114,
+                  97,
+                  110,
+                  115,
+                  102,
+                  101,
+                  114
+                ]
+              }
+            ]
+          }
+        },
+        {
           "name": "admin",
           "writable": true,
           "signer": true
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
         }
       ],
       "args": [
         {
           "name": "new_admin",
           "type": "pubkey"
+        }
+      ]
+    },
+    {
+      "name": "update_personhood_parameters",
+      "discriminator": [
+        111,
+        213,
+        247,
+        164,
+        77,
+        180,
+        95,
+        79
+      ],
+      "accounts": [
+        {
+          "name": "registry",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  101,
+                  114,
+                  115,
+                  111,
+                  110,
+                  104,
+                  111,
+                  111,
+                  100,
+                  95,
+                  114,
+                  101,
+                  103,
+                  105,
+                  115,
+                  116,
+                  114,
+                  121
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "parameters",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  101,
+                  114,
+                  115,
+                  111,
+                  110,
+                  104,
+                  111,
+                  111,
+                  100,
+                  95,
+                  112,
+                  97,
+                  114,
+                  97,
+                  109,
+                  101,
+                  116,
+                  101,
+                  114,
+                  115
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "admin",
+          "signer": true
+        }
+      ],
+      "args": [
+        {
+          "name": "max_introductions_per_epoch",
+          "type": "u16"
+        },
+        {
+          "name": "max_endorsements_per_epoch",
+          "type": "u16"
+        },
+        {
+          "name": "max_verifications_per_epoch",
+          "type": "u16"
+        },
+        {
+          "name": "max_relationship_age_secs",
+          "type": "i64"
+        },
+        {
+          "name": "default_relationship_expiry_secs",
+          "type": "i64"
+        }
+      ]
+    },
+    {
+      "name": "verify_claim",
+      "discriminator": [
+        35,
+        121,
+        58,
+        82,
+        51,
+        132,
+        99,
+        113
+      ],
+      "accounts": [
+        {
+          "name": "from_identity",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  105,
+                  100,
+                  101,
+                  110,
+                  116,
+                  105,
+                  116,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "from_identity.identity_hash",
+                "account": "Identity"
+              }
+            ]
+          }
+        },
+        {
+          "name": "to_identity",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  105,
+                  100,
+                  101,
+                  110,
+                  116,
+                  105,
+                  116,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "to_identity.identity_hash",
+                "account": "Identity"
+              }
+            ]
+          }
+        },
+        {
+          "name": "signer",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "parameters",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  101,
+                  114,
+                  115,
+                  111,
+                  110,
+                  104,
+                  111,
+                  111,
+                  100,
+                  95,
+                  112,
+                  97,
+                  114,
+                  97,
+                  109,
+                  101,
+                  116,
+                  101,
+                  114,
+                  115
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "budget",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  114,
+                  101,
+                  108,
+                  97,
+                  116,
+                  105,
+                  111,
+                  110,
+                  115,
+                  104,
+                  105,
+                  112,
+                  95,
+                  98,
+                  117,
+                  100,
+                  103,
+                  101,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "from_identity"
+              }
+            ]
+          }
+        },
+        {
+          "name": "edge",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  114,
+                  101,
+                  108,
+                  97,
+                  116,
+                  105,
+                  111,
+                  110,
+                  115,
+                  104,
+                  105,
+                  112,
+                  95,
+                  101,
+                  100,
+                  103,
+                  101
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "from_identity"
+              },
+              {
+                "kind": "account",
+                "path": "to_identity"
+              },
+              {
+                "kind": "const",
+                "value": [
+                  2
+                ]
+              },
+              {
+                "kind": "arg",
+                "path": "scope"
+              }
+            ]
+          }
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "scope",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        },
+        {
+          "name": "claim",
+          "type": "pubkey"
+        },
+        {
+          "name": "evidence_manifest",
+          "type": "pubkey"
+        },
+        {
+          "name": "expires_at",
+          "type": "i64"
         }
       ]
     },
@@ -2301,16 +3683,16 @@
       ]
     },
     {
-      "name": "verify_personhood",
+      "name": "verify_legacy_personhood",
       "discriminator": [
-        164,
-        119,
-        199,
-        126,
-        141,
-        110,
-        235,
-        179
+        117,
+        76,
+        103,
+        60,
+        85,
+        25,
+        155,
+        93
       ],
       "accounts": [
         {
@@ -2449,6 +3831,180 @@
         }
       ],
       "args": []
+    },
+    {
+      "name": "verify_personhood",
+      "discriminator": [
+        164,
+        119,
+        199,
+        126,
+        141,
+        110,
+        235,
+        179
+      ],
+      "accounts": [
+        {
+          "name": "issuer_account",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  101,
+                  114,
+                  115,
+                  111,
+                  110,
+                  104,
+                  111,
+                  111,
+                  100,
+                  95,
+                  105,
+                  115,
+                  115,
+                  117,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "issuer_account.issuer",
+                "account": "PersonhoodIssuer"
+              }
+            ]
+          }
+        },
+        {
+          "name": "identity",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  105,
+                  100,
+                  101,
+                  110,
+                  116,
+                  105,
+                  116,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "identity.identity_hash",
+                "account": "Identity"
+              }
+            ]
+          }
+        },
+        {
+          "name": "attestation",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  101,
+                  114,
+                  115,
+                  111,
+                  110,
+                  104,
+                  111,
+                  111,
+                  100,
+                  95,
+                  97,
+                  116,
+                  116,
+                  101,
+                  115,
+                  116,
+                  97,
+                  116,
+                  105,
+                  111,
+                  110
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "identity"
+              },
+              {
+                "kind": "arg",
+                "path": "domain"
+              },
+              {
+                "kind": "arg",
+                "path": "scope"
+              }
+            ]
+          }
+        },
+        {
+          "name": "nullifier_account",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  110,
+                  117,
+                  108,
+                  108,
+                  105,
+                  102,
+                  105,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "arg",
+                "path": "domain"
+              },
+              {
+                "kind": "arg",
+                "path": "scope"
+              },
+              {
+                "kind": "account",
+                "path": "attestation.nullifier",
+                "account": "ScopedPersonhoodAttestation"
+              }
+            ]
+          }
+        }
+      ],
+      "args": [
+        {
+          "name": "domain",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        },
+        {
+          "name": "scope",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        }
+      ]
     }
   ],
   "accounts": [
@@ -2492,6 +4048,19 @@
       ]
     },
     {
+      "name": "PersonhoodAdminTransfer",
+      "discriminator": [
+        41,
+        148,
+        210,
+        200,
+        214,
+        252,
+        98,
+        215
+      ]
+    },
+    {
       "name": "PersonhoodAttestation",
       "discriminator": [
         133,
@@ -2531,6 +4100,19 @@
       ]
     },
     {
+      "name": "PersonhoodParameters",
+      "discriminator": [
+        123,
+        2,
+        254,
+        82,
+        141,
+        231,
+        231,
+        84
+      ]
+    },
+    {
       "name": "PersonhoodRegistry",
       "discriminator": [
         198,
@@ -2557,6 +4139,58 @@
       ]
     },
     {
+      "name": "RelationshipBudget",
+      "discriminator": [
+        9,
+        84,
+        3,
+        226,
+        63,
+        66,
+        253,
+        95
+      ]
+    },
+    {
+      "name": "RelationshipEdge",
+      "discriminator": [
+        58,
+        95,
+        224,
+        226,
+        229,
+        160,
+        98,
+        206
+      ]
+    },
+    {
+      "name": "ScopedNullifier",
+      "discriminator": [
+        112,
+        183,
+        128,
+        220,
+        129,
+        130,
+        166,
+        27
+      ]
+    },
+    {
+      "name": "ScopedPersonhoodAttestation",
+      "discriminator": [
+        185,
+        133,
+        65,
+        52,
+        201,
+        130,
+        249,
+        200
+      ]
+    },
+    {
       "name": "Succession",
       "discriminator": [
         51,
@@ -2571,6 +4205,32 @@
     }
   ],
   "events": [
+    {
+      "name": "ClaimEndorsed",
+      "discriminator": [
+        121,
+        150,
+        55,
+        225,
+        93,
+        205,
+        24,
+        59
+      ]
+    },
+    {
+      "name": "ClaimVerificationRecorded",
+      "discriminator": [
+        66,
+        36,
+        83,
+        7,
+        144,
+        226,
+        56,
+        76
+      ]
+    },
     {
       "name": "CourtGuardianshipRequested",
       "discriminator": [
@@ -2715,6 +4375,45 @@
       ]
     },
     {
+      "name": "IntroductionRejected",
+      "discriminator": [
+        176,
+        232,
+        101,
+        157,
+        219,
+        173,
+        101,
+        199
+      ]
+    },
+    {
+      "name": "PersonhoodAdminTransferCancelled",
+      "discriminator": [
+        139,
+        10,
+        201,
+        101,
+        34,
+        16,
+        26,
+        92
+      ]
+    },
+    {
+      "name": "PersonhoodAdminTransferRequested",
+      "discriminator": [
+        55,
+        204,
+        49,
+        112,
+        124,
+        205,
+        35,
+        88
+      ]
+    },
+    {
       "name": "PersonhoodAdminTransferred",
       "discriminator": [
         29,
@@ -2793,6 +4492,19 @@
       ]
     },
     {
+      "name": "PersonhoodParametersUpdated",
+      "discriminator": [
+        219,
+        12,
+        99,
+        12,
+        89,
+        36,
+        68,
+        167
+      ]
+    },
+    {
       "name": "PersonhoodRegistryInitialized",
       "discriminator": [
         82,
@@ -2842,6 +4554,32 @@
         49,
         100,
         183
+      ]
+    },
+    {
+      "name": "RelationshipIntroduced",
+      "discriminator": [
+        65,
+        72,
+        242,
+        85,
+        207,
+        99,
+        248,
+        43
+      ]
+    },
+    {
+      "name": "RelationshipRevoked",
+      "discriminator": [
+        245,
+        105,
+        123,
+        226,
+        40,
+        130,
+        70,
+        191
       ]
     },
     {
@@ -3162,9 +4900,147 @@
       "code": 6054,
       "name": "PersonhoodAttestationExpired",
       "msg": "Personhood attestation has expired"
+    },
+    {
+      "code": 6055,
+      "name": "EmptyPersonhoodScope",
+      "msg": "Personhood nullifier scope/domain must be non-zero"
+    },
+    {
+      "code": 6056,
+      "name": "PersonhoodTransferNotReady",
+      "msg": "Timelocked admin transfer has not matured yet"
+    },
+    {
+      "code": 6057,
+      "name": "InvalidPersonhoodParameters",
+      "msg": "Invalid personhood parameters"
+    },
+    {
+      "code": 6058,
+      "name": "InvalidRelationshipAction",
+      "msg": "Invalid MHE relationship action"
+    },
+    {
+      "code": 6059,
+      "name": "SelfRelationshipEdge",
+      "msg": "A relationship edge cannot target the same identity"
+    },
+    {
+      "code": 6060,
+      "name": "InvalidRelationshipClaim",
+      "msg": "Relationship claim reference is required"
+    },
+    {
+      "code": 6061,
+      "name": "InvalidRelationshipEvidence",
+      "msg": "Relationship evidence manifest reference is required"
+    },
+    {
+      "code": 6062,
+      "name": "InvalidRelationshipExpiry",
+      "msg": "Relationship expiry must be zero (default) or within bounds/future"
+    },
+    {
+      "code": 6063,
+      "name": "RelationshipExpired",
+      "msg": "Relationship edge has expired"
+    },
+    {
+      "code": 6064,
+      "name": "RelationshipRevoked",
+      "msg": "Relationship edge has already been revoked/rejected"
+    },
+    {
+      "code": 6065,
+      "name": "RelationshipCapReached",
+      "msg": "Per-epoch relationship issuance cap reached"
+    },
+    {
+      "code": 6066,
+      "name": "NotRelationshipParty",
+      "msg": "Signer is not a party to the relationship edge"
     }
   ],
   "types": [
+    {
+      "name": "ClaimEndorsed",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "edge",
+            "type": "pubkey"
+          },
+          {
+            "name": "from_identity",
+            "type": "pubkey"
+          },
+          {
+            "name": "to_identity",
+            "type": "pubkey"
+          },
+          {
+            "name": "claim",
+            "type": "pubkey"
+          },
+          {
+            "name": "scope",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "expires_at",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "ClaimVerificationRecorded",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "edge",
+            "type": "pubkey"
+          },
+          {
+            "name": "from_identity",
+            "type": "pubkey"
+          },
+          {
+            "name": "to_identity",
+            "type": "pubkey"
+          },
+          {
+            "name": "claim",
+            "type": "pubkey"
+          },
+          {
+            "name": "evidence_manifest",
+            "type": "pubkey"
+          },
+          {
+            "name": "scope",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "expires_at",
+            "type": "i64"
+          }
+        ]
+      }
+    },
     {
       "name": "CourtGuardianshipRequested",
       "type": {
@@ -3664,6 +5540,98 @@
       }
     },
     {
+      "name": "IntroductionRejected",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "edge",
+            "type": "pubkey"
+          },
+          {
+            "name": "from_identity",
+            "type": "pubkey"
+          },
+          {
+            "name": "to_identity",
+            "type": "pubkey"
+          },
+          {
+            "name": "rejected_by",
+            "type": "pubkey"
+          },
+          {
+            "name": "rejected_at",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "PersonhoodAdminTransfer",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "new_admin",
+            "type": "pubkey"
+          },
+          {
+            "name": "requested_by",
+            "type": "pubkey"
+          },
+          {
+            "name": "requested_at",
+            "type": "i64"
+          },
+          {
+            "name": "effective_at",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "PersonhoodAdminTransferCancelled",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "transfer",
+            "type": "pubkey"
+          },
+          {
+            "name": "admin",
+            "type": "pubkey"
+          }
+        ]
+      }
+    },
+    {
+      "name": "PersonhoodAdminTransferRequested",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "transfer",
+            "type": "pubkey"
+          },
+          {
+            "name": "previous_admin",
+            "type": "pubkey"
+          },
+          {
+            "name": "new_admin",
+            "type": "pubkey"
+          },
+          {
+            "name": "effective_at",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
       "name": "PersonhoodAdminTransferred",
       "type": {
         "kind": "struct",
@@ -3755,6 +5723,24 @@
             "type": "pubkey"
           },
           {
+            "name": "domain",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "scope",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
             "name": "credential_hash",
             "type": {
               "array": [
@@ -3804,10 +5790,6 @@
             "type": "pubkey"
           },
           {
-            "name": "nullifier_account",
-            "type": "pubkey"
-          },
-          {
             "name": "identity",
             "type": "pubkey"
           },
@@ -3816,7 +5798,16 @@
             "type": "pubkey"
           },
           {
-            "name": "nullifier",
+            "name": "domain",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "scope",
             "type": {
               "array": [
                 "u8",
@@ -3959,6 +5950,74 @@
           {
             "name": "created_at",
             "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "PersonhoodParameters",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "max_introductions_per_epoch",
+            "type": "u16"
+          },
+          {
+            "name": "max_endorsements_per_epoch",
+            "type": "u16"
+          },
+          {
+            "name": "max_verifications_per_epoch",
+            "type": "u16"
+          },
+          {
+            "name": "max_relationship_age_secs",
+            "type": "i64"
+          },
+          {
+            "name": "default_relationship_expiry_secs",
+            "type": "i64"
+          },
+          {
+            "name": "updated_at",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "PersonhoodParametersUpdated",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "parameters",
+            "type": "pubkey"
+          },
+          {
+            "name": "max_introductions_per_epoch",
+            "type": "u16"
+          },
+          {
+            "name": "max_endorsements_per_epoch",
+            "type": "u16"
+          },
+          {
+            "name": "max_verifications_per_epoch",
+            "type": "u16"
+          },
+          {
+            "name": "max_relationship_age_secs",
+            "type": "i64"
+          },
+          {
+            "name": "default_relationship_expiry_secs",
+            "type": "i64"
+          },
+          {
+            "name": "updated_by",
+            "type": "pubkey"
           }
         ]
       }
@@ -4135,6 +6194,271 @@
           {
             "name": "requested_by",
             "type": "pubkey"
+          }
+        ]
+      }
+    },
+    {
+      "name": "RelationshipBudget",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "identity",
+            "type": "pubkey"
+          },
+          {
+            "name": "epoch",
+            "type": "i64"
+          },
+          {
+            "name": "introductions",
+            "type": "u16"
+          },
+          {
+            "name": "endorsements",
+            "type": "u16"
+          },
+          {
+            "name": "verifications",
+            "type": "u16"
+          },
+          {
+            "name": "created_at",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "RelationshipEdge",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "from_identity",
+            "type": "pubkey"
+          },
+          {
+            "name": "to_identity",
+            "type": "pubkey"
+          },
+          {
+            "name": "action",
+            "type": "u8"
+          },
+          {
+            "name": "scope",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "claim",
+            "type": "pubkey"
+          },
+          {
+            "name": "evidence_manifest",
+            "type": "pubkey"
+          },
+          {
+            "name": "created_at",
+            "type": "i64"
+          },
+          {
+            "name": "expires_at",
+            "type": "i64"
+          },
+          {
+            "name": "revoked_at",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "RelationshipIntroduced",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "edge",
+            "type": "pubkey"
+          },
+          {
+            "name": "from_identity",
+            "type": "pubkey"
+          },
+          {
+            "name": "to_identity",
+            "type": "pubkey"
+          },
+          {
+            "name": "scope",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "expires_at",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "RelationshipRevoked",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "edge",
+            "type": "pubkey"
+          },
+          {
+            "name": "from_identity",
+            "type": "pubkey"
+          },
+          {
+            "name": "to_identity",
+            "type": "pubkey"
+          },
+          {
+            "name": "action",
+            "type": "u8"
+          },
+          {
+            "name": "revoked_by",
+            "type": "pubkey"
+          },
+          {
+            "name": "revoked_at",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "ScopedNullifier",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "domain",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "scope",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "nullifier",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "identity",
+            "type": "pubkey"
+          },
+          {
+            "name": "issuer",
+            "type": "pubkey"
+          },
+          {
+            "name": "created_at",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "ScopedPersonhoodAttestation",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "identity",
+            "type": "pubkey"
+          },
+          {
+            "name": "issuer",
+            "type": "pubkey"
+          },
+          {
+            "name": "domain",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "scope",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "nullifier",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "credential_hash",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "issued_at",
+            "type": "i64"
+          },
+          {
+            "name": "expires_at",
+            "type": "i64"
+          },
+          {
+            "name": "revoked_at",
+            "type": "i64"
+          },
+          {
+            "name": "created_at",
+            "type": "i64"
+          },
+          {
+            "name": "updated_at",
+            "type": "i64"
           }
         ]
       }

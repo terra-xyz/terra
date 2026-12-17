@@ -17,6 +17,7 @@ pub mod identities;
 pub mod institutional_signing;
 pub mod manifests;
 pub mod mirror;
+pub mod offline;
 pub mod parcels;
 pub mod pilot_zones;
 pub mod pq;
@@ -44,6 +45,7 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .nest("/parcels", parcels::router())
         .nest("/identities", identities::router())
+        .nest("/offline", offline::router())
         .nest("/institutional", institutional_signing::router())
         .nest("/assemblies", assemblies::router())
         .nest("/authority-registry", authority_registry::router())

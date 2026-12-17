@@ -4,11 +4,228 @@
 
 ## 1. Status
 
-- **Status:** Implemented (cross_border.rs; admin/validator constraints on VerifyCrossBorder)
-- **Created:** 2026-09-03
-- **Target Phase:** 7 (Regional Expansion) at earliest
-- **Supersedes:** None
-- **SDK:** `terra-identity` crate — canonical implementation of Identity account (`bind_identity`, succession, guardianship); see `programs/terra_identity/src/lib.rs` (`sdk_meta`)
+- **Status:** Rev. B upgraded — Partially implemented: Sprint 088 personhood MVP + Sprint 089 (RFC-006 Rev. B P0/P1) scoped nullifiers, issuer lifecycle, MHE endorsements, recovery continuity, timelocked governance, API mirror/offline sync queue and TDUN v1/v2 reference modules. TDUN v2 and offline sync require external cryptographic/privacy audit before production. Cross-border bridge (`cross_border.rs`) remains implemented from Rev. A.
+- **Revision:** Rev. B (2026-12-17) — merged identity core + TIP/MHE/TVCP/TDUN modules inside `terra_identity` (no new program; no RFC-017). Supersedes Rev. A guidance for personhood, credentials, recovery and offline use; §5–§14 cross-border bridge sections remain valid.
+- **Created:** 2026-09-03 (Rev. A); Rev. B 2026-12-17
+- **Target Phase:** 7 (Regional Expansion) at earliest; personhood pilot-ready on devnet
+- **Supersedes:** None (upgrades this RFC in place)
+- **SDK:** `terra-identity` crate — canonical implementation of Identity account (`bind_identity`, succession, guardianship, institutional signing, PQ rotation, personhood/MHE); see `programs/terra_identity/src/lib.rs` (`sdk_meta`)
+
+## 1.B Rev. B — Personhood, Credentials, MHE, TDUN and Offline-First
+
+> **Verdict.** Merge Position A's shippable reuse-first execution spine with
+> Proposal B's semantics (MHE distinct actions, issuer-failure survival,
+> acceptance testing) and add the offline-first layer. All new work is four
+> **modules inside `terra_identity`**, not four new protocols or a new program.
+> Policy lives at verifier/application boundaries; the protocol never bans users.
+>
+> **No new RFC.** RFC-017 remains unused; this RFC is the identity contract.
+> RFC-003 (vault shards), RFC-010 (guardianship/recovery), RFC-011 (ZK) and
+> `pq_rotation.rs` / `terra-crypto` are reused as assets.
+
+### 1.B.1 Identity core and lifecycle
+- Self-sovereign identity document (did:pkh/did:key), hash anchored on chain.
+  `identity` key ≠ `control` key ≠ `wallet` key; creation requires no issuer,
+  no vouch and no document (A0).
+- Key rotation uses existing `bind_identity` + `pq_rotation` (timelocked 72 h,
+  hybrid PQ envelope). Lifecycle states are derived from existing fields:
+  `ACTIVE` / `ROTATING` (pending `PqRotation`) / `RECOVERY_PENDING`
+  (`pending_revocation = true`) / `SUCCESSION` (pending `Succession`).
+- Four questions stay separate: *real human?* and *same human?* belong to the
+  uniqueness module; *claim trustworthy?* to credentials + evidence;
+  *authorized?* to verifier policy. Never collapse them into one score.
+
+### 1.B.2 Assurance levels and sensitivity matrix (policy at edges)
+A0–A3 are orthogonal to validator capability levels 0–3. Assurance gates
+operations, never existence.
+
+| Operation | Minimum | Additional factors |
+|---|---|---|
+| Create identity, observe, submit evidence, draft claims | **A0** | none — free basic participation |
+| Endorse others, recovery guardian | A1 | issuance caps, expiry |
+| Validator attestation | A1 + capability | evidence history, stake (RFC-005) |
+| Notarized/professional attestation | A2 | domain credential |
+| Rights transfer, high-value escrow release | A3 | k independent domains + jurisdiction credential + dispute window (RFC-007) |
+| Governance actions | A3 + role | council membership, timelock |
+
+Formal/legalized areas bind jurisdiction credentials via §5; informal areas
+use A1–A2 community MHE + physical evidence + validator quorum. Verifiers set
+thresholds — Terra supplies signals and never confers legal title.
+
+### 1.B.3 MHE — Introduction / Endorsement / Verification
+Three distinct signed relationship-edge actions, never interchangeable:
+**Introduction** (I know this person), **Endorsement** (claim-scoped support),
+**Verification** (evidence-linked check against an EvidenceManifest).
+Accounts/instructions implemented in `terra_identity`:
+`RelationshipEdge`, `RelationshipBudget`; `introduce`,
+`reject_introduction` (target's right), `endorse_claim`, `verify_claim`,
+`revoke_relationship`. Parameters are admin-configurable through
+`PersonhoodParameters` (bounded; never identity freezing) with per-epoch caps
+(30-day epoch), expiry (default 2 years, minimum 7 days) and rejection/revocation.
+Anti-circularity: open-source scorer (SybilRank/Advogato-class, reference
+implementation in `terra-web/src/lib/assurance.ts`); distinct assurance roots,
+jurisdiction spread and interaction history; no universal reputation score.
+Consequences are scoped capability demotion + appeal/rehab (`fraud_governance.rs`),
+never protocol-level user bans.
+
+### 1.B.4 Credentials and issuer lifecycle
+W3C VC 2.0 payloads stay off-chain; on-chain records only hashes/status/expiry
+(SAS-schema-compatible). `PersonhoodIssuer` states:
+- `ACTIVE`: may attest/renew.
+- `SUSPENDED`: no new attestations; existing credentials still verify with a
+  flag (verifier policy decides).
+- `REVOKED`: existing credentials marked compromised; verifiers decide per
+  sensitivity; **not terminal** — admin may reactivate after review.
+Issuer registration is **permissionless** (issuer signs/pays); the registry
+admin curates status/labels and parameters only. An issuer controls its own
+attestations, never the holder's identity or `Identity.owner`.
+
+### 1.B.5 Scoped nullifiers (privacy first)
+```
+N_{d,s} = H(domain_d || subject_commitment || scope_s)
+PDA seeds: ["nullifier", domain, scope, N]      // first-use anti-replay
+```
+- Public events and frontend redact nullifiers (events emit no nullifier;
+  evidence cards show status/provider, not the identifier).
+- `ScopedPersonhoodAttestation` PDA:
+  `["personhood_attestation", identity, domain, scope]`.
+- `ScopedNullifier` PDA: `["nullifier", domain, scope, nullifier]`.
+- Sprint 088 accounts (`PersonhoodAttestation`, `PersonhoodNullifier`) remain
+  readable/verifiable as legacy domain `d0` via `verify_legacy_personhood`;
+  no new global nullifiers can be minted.
+
+### 1.B.6 Uniqueness — TDUN v1 (ship) and TDUN v2 (audit-gated)
+**v1 — federated composition (no new cryptography).** Holder secret `K`
+(vault-protected); per-issuer pairwise commitment `C_i = H(K || issuer_i)` so
+issuers cannot link across domains. Each issuer dedups within its domain; a
+verifier composes `k` independent domains across jurisdictions (`composeUniquenessV1`
+in `tdun.ts`). Honest limit: duplicates are costly/detectable, not impossible.
+
+**v2 — threshold OPRF + threshold Ed25519 (reference implemented; external
+audit mandatory before production).**
+1. k-of-n independent uniqueness nodes bound via cross-border treaties
+   (`CrossBorderBinding`), diverse jurisdictions, hold Shamir shares of `sk`.
+2. Holder blinds `x = H(K || "terra-personhood-v1")`; nodes evaluate 2HashDH
+   OPRF shares over ristretto255 with DLEQ correctness proofs; holder verifies
+   and interpolates → `y = PRF_sk(x)`. No node learns `x` or `K`.
+3. `N_s = H(y || scope)`; federation FROST-threshold-signs (Ed25519) the
+   statement `(y, commitment, scope)`.
+4. On-chain: standard Ed25519 verification (Solana precompile-ready; no
+   BLS12-381/new syscalls) + scoped nullifier first-use. Any duplicate
+   enrollment through any issuer produces the same `y` → rejected. Recovery
+   restores `K` from Shamir shards → same `y` → identity continuity.
+5. Residual risk: ≥k node collusion; mitigate with jurisdiction diversity,
+   rotation, transparency logs, appeals. `terra-web/src/lib/tdun.ts` provides a
+   reference implementation with tests; do not claim production-ready until
+   externally audited.
+
+### 1.B.7 Recovery and continuity
+RFC-003 vault shards hold `K`; RFC-010 guardianship supplies threshold ≥3,
+≥90-day grace, court `case_hash`, revocation and appeal. Identity PDA and
+scoped nullifier/attestation remain keyed to `identity_hash`, so succession or
+guardianship owner rotation preserves credentials and nullifier base (tested in
+`personhood_survives_owner_recovery_rotation`). Guardians never gain keys/funds.
+`pq_rotation` + `terra-crypto` provide algorithm agility.
+
+### 1.B.8 Offline-first layer
+- **Custody:** passkeys/secure enclave where available; encrypted software key
+  otherwise; paper-distributable vault shards work in unconnected villages.
+- **Offline presentation:** holder signs a Verifiable Presentation locally;
+  verifier checks cached issuer keys + cached status-list snapshots with a
+  freshness TTL per sensitivity (low 7 days, medium 24 h, high 1 h; configurable).
+  Verification is Ed25519 + JSON parse, local and fast.
+  Reference: `terra-web/src/lib/offlineBundle.ts` (`issueOfflineCredential`,
+  `createOfflinePresentation`, `verifyOfflinePresentation`, `offlinePresentationHash`).
+- **Offline MHE + evidence:** signed bundles with monotonic nonce, device
+  counter, timestamp, optional GNSS fix, `DeviceIdentity` attestation; queued
+  locally and exchanged phone-to-phone/BLE/Wi-Fi Direct/USB or via community
+  sync nodes (store-and-forward, delay-tolerant).
+- **Sync/anchoring:** nullifier first-use enforced at anchor time; history is
+  append-only; partition conflicts (nonce mismatch / double-enrollment) are
+  detected at sync, flagged and resolved via dispute — never silent overwrite.
+  API service: migration `0071` `offline_sync_queue`, `POST /api/v1/offline/sync`,
+  `GET /api/v1/offline/sync/{wallet}`; client merge reference in `offlineBundle.ts`.
+- **Partition policy:** low-risk (observe/draft/endorse) fully offline; high-risk
+  (rights transfer/escrow release) require anchored state + quorum. Uniqueness
+  is eventual in partitioned environments — say so honestly.
+- **Eclipse/spam:** multiple independent sync endpoints, signed checkpoints,
+  replay-protected nonces, rate limits + fee policy (Phase 8); basic
+  participation stays free/sponsorable. SMS/USSD gateway for feature phones is
+  exploratory, not promised.
+
+### 1.B.9 Governance
+- `PersonhoodRegistry` admin transfer is **timelocked 72 h**
+  (`transfer_personhood_admin` request → `accept_personhood_admin`; cancel via
+  `cancel_personhood_admin_transfer`). Founder action: move admin to a Squads
+  multisig then timelocked multi-jurisdiction council (7-seat illustrative
+  target, not a guarantee).
+- Admin scope: issuer status/labels, bounded MHE parameters, schema/version
+  pointers; **never identity freezing**. Issuer admission permissionless;
+  governance actions publicly auditable with appeal; transparency logs planned.
+
+### 1.B.10 Threat model (summary)
+
+| Attack | Mitigation | Residual |
+|---|---|---|
+| Sybil / voucher farms | issuance caps, expiry, independence checks, open scorers, institution-seeded MHE | probabilistic |
+| Collusion rings | k independent domains/jurisdictions, graph analysis | costly/detectable |
+| Cross-issuer duplicates | TDUN v1 composition → v2 threshold OPRF | v1 eventual detection |
+| Issuer compromise/failure | suspended ≠ revoked; credential review; identity survives | verifier policy |
+| Governance capture | timelock, multisig diversity, appeals, bounded admin (no freeze) | social layer |
+| Recovery hijack | grace period, notification, dispute (RFC-010) | guardian selection |
+| Correlation/tracking | scoped nullifiers, event redaction, pairwise presentations | metadata analysis |
+| DoS/spam | nonces, rate limits, fee policy/staking, coverage subsidies | free-tier abuse budgeted |
+| Partition double-enroll | first-use-at-anchor, append-only queue, conflict flag/dispute | eventual uniqueness |
+| Key theft | rotation, guardians, vault shards | device security |
+| Quantum | `pq_rotation` + hybrid envelope (existing) | migration timing |
+
+### 1.B.11 Implementation map (Sprint 089 / Rev. B P0–P2)
+- `programs/terra_identity/src/instructions/personhood.rs`: scoped attest/renew/revoke/verify,
+  legacy verify, permissionless issuer registration, issuer lifecycle fix,
+  admin timelock, bounded MHE parameters.
+- `programs/terra_identity/src/instructions/endorsements.rs`: MHE
+  introduce/reject_introduction/endorse_claim/verify_claim/revoke_relationship.
+- `state.rs` / `errors.rs` / `events.rs` / `constants.rs` / `lib.rs`: new
+  accounts, instruction contexts, redacted events, error codes 6055–6066,
+  SDK metadata; IDL identity `38 instructions / 15 accounts / 33 events / 67 errors / 48 types`.
+- `tests/integration.rs`: scoped nullifier isolation/duplicate rollback, issuer
+  suspension/revocation survival + reactivation, admin timelock, parameter
+  bounds, MHE caps/reject/revoke/actions, recovery continuity.
+- `terra-web/src/lib/personhood.ts`: scoped nullifier/PDA helpers, RPC status
+  lookup (legacy domain d0 fallback), on-chain `bind_identity`, no nullifier display.
+- `terra-web/src/lib/assurance.ts`, `tdun.ts`, `offlineBundle.ts` + tests:
+  assurance matrix, MHE scorer, TDUN v1/v2 reference, offline presentation/sync
+  conflict detection.
+- `api/migrations/0071_identity_personhood_mhe_offline.sql`,
+  `api/src/identity_indexer.rs` (generic provenance mirror for new accounts),
+  `api/src/routes/offline.rs` (signed sync queue + conflict detection).
+
+### 1.B.12 Acceptance tests (concrete)
+| Scenario | Expectation | Test |
+|---|---|---|
+| Issuer unavailable/suspended/revoked | historical credential still verifies; no new mint; admin can reactivate after review | `personhood_scoped_attestation_nullifier_isolation_and_issuer_lifecycle` |
+| Device lost / recovery | owner rotation preserves identity PDA + scoped nullifier; new owner can revoke | `personhood_survives_owner_recovery_rotation` |
+| Fake endorsements / circularity | distinct actions, dedup by identity/root, epoch caps, expiry, target rejection/revocation | `mhe_relationships_are_distinct_capped_rejectable_and_revocable`, `assurance.test.ts` |
+| No documents / no network | low-risk offline presentation verifies with cached keys/status TTL; high-risk stale status rejected | `offlineBundle.test.ts` |
+| Duplicate enrollment | same domain+scope+nullifier for second identity rejected + rolled back; offline sync flags conflict without overwrite | `personhood_scoped...`, `offlineBundle.test.ts` |
+| Event leakage | nullifier absent from events/UI; event payload redacted | IDL events, `personhood.ts` |
+| Recovery continuity | same nullifier base after succession/guardianship | `personhood_survives_owner_recovery_rotation` |
+| Governance capture | non-admin/timelock/parameter bounds enforced | `personhood_admin_transfer_timelock_and_parameters_bounds` |
+| TDUN v2 reference | any k-subset produces same OPRF output; tampered DLEQ rejected; threshold Ed25519 verifies as standard Ed25519 | `tdun.test.ts` |
+
+### 1.B.13 Phasing and audit gates
+- **P0 (implemented Sprint 089):** scoped nullifiers, issuer lifecycle fix,
+  redacted events/UI, timelocked admin + bounded parameters, permissionless issuer.
+- **P1 (implemented Sprint 089):** MHE edges, assurance scorer, recovery
+  continuity tests, offline presentation/queue reference + API queue.
+- **P2 (implemented/TDUN v1 reference):** credentials/issuer lifecycle,
+  federated composition; Yaoundé formal + informal pilot still founder/orgs gated.
+- **P3 (reference implemented, audit-gated):** TDUN v2 threshold OPRF + FROST-like
+  threshold Ed25519; **external cryptographic audit mandatory before production**.
+- **P4 (planned):** OpenID4VCI/VP, cross-jurisdiction federation, privacy audit.
+- **Do not:** create RFC-017; require biometrics/vouching/deposit for basic A0;
+  publish a global nullifier; ban users at protocol level; claim
+  one-human-one-identity before TDUN v2 is audited; build a new program/chain.
 
 ## 2. Summary
 

@@ -119,4 +119,28 @@ pub enum IdentityError {
     InvalidPersonhoodExpiry,
     /// Personhood attestation has expired.
     PersonhoodAttestationExpired,
+    /// Personhood nullifier scope/domain must be non-zero.
+    EmptyPersonhoodScope,
+    /// Timelocked admin transfer has not matured yet.
+    PersonhoodTransferNotReady,
+    /// Invalid personhood parameters.
+    InvalidPersonhoodParameters,
+    /// Invalid MHE relationship action.
+    InvalidRelationshipAction,
+    /// A relationship edge cannot target the same identity.
+    SelfRelationshipEdge,
+    /// Relationship claim reference is required.
+    InvalidRelationshipClaim,
+    /// Relationship evidence manifest reference is required.
+    InvalidRelationshipEvidence,
+    /// Relationship expiry must be zero (default) or within bounds/future.
+    InvalidRelationshipExpiry,
+    /// Relationship edge has expired.
+    RelationshipExpired,
+    /// Relationship edge has already been revoked/rejected.
+    RelationshipRevoked,
+    /// Per-epoch relationship issuance cap reached.
+    RelationshipCapReached,
+    /// Signer is not a party to the relationship edge.
+    NotRelationshipParty,
 }

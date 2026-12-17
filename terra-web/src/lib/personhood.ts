@@ -30,8 +30,8 @@ export interface PersonhoodStatus {
   issuedAt?: number
   expiresAt?: number
   revokedAt?: number
-  nullifierHex?: string
   credentialHashHex?: string
+  legacy?: boolean
   message?: string
 }
 
@@ -46,15 +46,31 @@ export function identityPdaFromHash(identityHash: Uint8Array): PublicKey {
   return pda(['identity', identityHash])
 }
 
-export function personhoodAttestationPda(identity: PublicKey): PublicKey {
+export function legacyPersonhoodAttestationPda(identity: PublicKey): PublicKey {
   return pda(['personhood_attestation', identity.toBytes()])
+}
+
+export function personhoodAttestationPda(
+  identity: PublicKey,
+  domain: Uint8Array,
+  scope: Uint8Array,
+): PublicKey {
+  return pda(['personhood_attestation', identity.toBytes(), domain, scope])
+}
+
+export function scopedNullifierPda(
+  domain: Uint8Array,
+  scope: Uint8Array,
+  nullifier: Uint8Array,
+): PublicKey {
+  return pda(['nullifier', domain, scope, nullifier])
 }
 
 export function personhoodIssuerPda(issuer: PublicKey): PublicKey {
   return pda(['personhood_issuer', issuer.toBytes()])
 }
 
-export function personhoodNullifierPda(nullifier: Uint8Array): PublicKey {
+export function legacyPersonhoodNullifierPda(nullifier: Uint8Array): PublicKey {
   return pda(['personhood_nullifier', nullifier])
 }
 
@@ -113,12 +129,42 @@ export async function fetchPersonhoodStatus(
   }
   try {
     const identity = identityPdaFromHash(Uint8Array.from(hexToBytes(clean)))
-    const attestationPk = personhoodAttestationPda(identity)
-    const info = await conn.getAccountInfo(attestationPk)
-    if (!info || !info.owner.equals(IDENTITY_PROGRAM_ID)) {
-      return { state: 'none' }
+    const rows = await conn.getProgramAccounts(IDENTITY_PROGRAM_ID, {
+      filters: [{ memcmp: { offset: 8, bytes: identity.toBase58() } }],
+    })
+    const scoped: Array<{ address: string; data: Record<string, unknown> }> = []
+    for (const row of rows) {
+      try {
+        const decoded = coder.accounts.decode(
+          'ScopedPersonhoodAttestation',
+          row.account.data as never,
+        ) as Record<string, unknown>
+        if (String((decoded.identity as PublicKey).toBase58?.() ?? decoded.identity) === identity.toBase58()) {
+          scoped.push({ address: row.pubkey.toBase58(), data: decoded })
+        }
+      } catch {
+        // skip other identity-program account types that share offset 8
+      }
     }
-    const a = coder.accounts.decode('PersonhoodAttestation', info.data as never) as Record<string, unknown>
+    scoped.sort((a, b) => asNumber(b.data.issued_at) - asNumber(a.data.issued_at))
+
+    // Legacy Sprint 088 readable as domain d0 if no scoped attestation exists.
+    let a: Record<string, unknown> | null = null
+    let attestationAddress: string | undefined
+    let legacy = false
+    if (scoped.length > 0) {
+      a = scoped[0].data
+      attestationAddress = scoped[0].address
+    } else {
+      const legacyInfo = await conn.getAccountInfo(legacyPersonhoodAttestationPda(identity))
+      if (!legacyInfo || !legacyInfo.owner.equals(IDENTITY_PROGRAM_ID)) {
+        return { state: 'none' }
+      }
+      a = coder.accounts.decode('PersonhoodAttestation', legacyInfo.data as never) as Record<string, unknown>
+      attestationAddress = legacyPersonhoodAttestationPda(identity).toBase58()
+      legacy = true
+    }
+
     const issuerAddress = String((a.issuer as PublicKey).toBase58?.() ?? a.issuer)
     const issuerPk = new PublicKey(issuerAddress)
     const issuerInfo = await conn.getAccountInfo(personhoodIssuerPda(issuerPk))
@@ -138,20 +184,20 @@ export async function fetchPersonhoodStatus(
     const expiresAt = asNumber(a.expires_at)
     const base: PersonhoodStatus = {
       state: 'verified',
-      attestationAddress: attestationPk.toBase58(),
+      attestationAddress,
       issuerName,
       issuerAddress,
       jurisdiction,
       issuedAt: asNumber(a.issued_at),
       expiresAt,
       revokedAt,
-      nullifierHex: bytesToHex(asBytes(a.nullifier)),
       credentialHashHex: bytesToHex(asBytes(a.credential_hash)),
+      legacy,
     }
-    if (issuerStatus === 2) return { ...base, state: 'issuer_revoked' }
-    if (issuerStatus !== null && issuerStatus !== 0) return { ...base, state: 'issuer_suspended' }
     if (revokedAt !== 0) return { ...base, state: 'revoked' }
     if (expiresAt !== 0 && expiresAt <= nowSeconds) return { ...base, state: 'expired' }
+    if (issuerStatus === 2) return { ...base, state: 'issuer_revoked' }
+    if (issuerStatus !== null && issuerStatus !== 0) return { ...base, state: 'issuer_suspended' }
     return base
   } catch (error) {
     return {

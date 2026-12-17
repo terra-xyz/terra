@@ -5,9 +5,11 @@ import {
   IDENTITY_PROGRAM_ID,
   bindIdentityOnChain,
   identityPdaFromHash,
+  legacyPersonhoodAttestationPda,
+  legacyPersonhoodNullifierPda,
   personhoodAttestationPda,
   personhoodIssuerPda,
-  personhoodNullifierPda,
+  scopedNullifierPda,
 } from './personhood'
 
 describe('personhood helpers', () => {
@@ -19,9 +21,14 @@ describe('personhood helpers', () => {
     expect(idA.toBase58()).toBe(identityPdaFromHash(hashA).toBase58())
     expect(idA.toBase58()).not.toBe(idB.toBase58())
 
-    const attestation = personhoodAttestationPda(idA)
-    expect(attestation.toBase58()).toBe(personhoodAttestationPda(idA).toBase58())
-    expect(attestation.toBase58()).not.toBe(personhoodAttestationPda(idB).toBase58())
+    const domain = new Uint8Array(32).fill(1)
+    const scope = new Uint8Array(32).fill(2)
+    const scope2 = new Uint8Array(32).fill(3)
+    const attestation = personhoodAttestationPda(idA, domain, scope)
+    expect(attestation.toBase58()).toBe(personhoodAttestationPda(idA, domain, scope).toBase58())
+    expect(attestation.toBase58()).not.toBe(personhoodAttestationPda(idB, domain, scope).toBase58())
+    expect(attestation.toBase58()).not.toBe(personhoodAttestationPda(idA, domain, scope2).toBase58())
+    expect(legacyPersonhoodAttestationPda(idA).toBase58()).not.toBe(attestation.toBase58())
 
     const issuer = new PublicKey(new Uint8Array(32).fill(9))
     const other = new PublicKey(new Uint8Array(32).fill(10))
@@ -29,11 +36,14 @@ describe('personhood helpers', () => {
     expect(personhoodIssuerPda(issuer).toBase58()).not.toBe(personhoodIssuerPda(other).toBase58())
 
     const nullifier = new Uint8Array(32).fill(5)
-    expect(personhoodNullifierPda(nullifier).toBase58()).toBe(
-      personhoodNullifierPda(nullifier).toBase58(),
+    expect(scopedNullifierPda(domain, scope, nullifier).toBase58()).toBe(
+      scopedNullifierPda(domain, scope, nullifier).toBase58(),
     )
-    expect(personhoodNullifierPda(nullifier).toBase58()).not.toBe(
-      personhoodNullifierPda(new Uint8Array(32).fill(6)).toBase58(),
+    expect(scopedNullifierPda(domain, scope, nullifier).toBase58()).not.toBe(
+      scopedNullifierPda(domain, scope2, nullifier).toBase58(),
+    )
+    expect(scopedNullifierPda(domain, scope, nullifier).toBase58()).not.toBe(
+      legacyPersonhoodNullifierPda(nullifier).toBase58(),
     )
   })
 })

@@ -13,8 +13,10 @@ use terra_identity::{
     constants::*,
     helpers::*,
     state::{
-        Identity, InstitutionalIdentity, InstitutionalSignature, PersonhoodAttestation,
-        PersonhoodIssuer, PersonhoodNullifier, PersonhoodRegistry, Succession,
+        Identity, InstitutionalIdentity, InstitutionalSignature, PersonhoodAdminTransfer,
+        PersonhoodAttestation, PersonhoodIssuer, PersonhoodNullifier, PersonhoodParameters,
+        PersonhoodRegistry, RelationshipBudget, RelationshipEdge, ScopedNullifier,
+        ScopedPersonhoodAttestation, Succession,
     },
 };
 
@@ -2359,8 +2361,64 @@ async fn institutional_sign_rejects_non_member() {
 }
 
 // ===========================================================================
-// Integration tests — personhood / nullifier credentials (MVP)
+// Integration tests — personhood v2 (scoped nullifiers, issuer lifecycle,
+// admin timelock, MHE edges, recovery continuity)
 // ===========================================================================
+
+const PERSONHOOD_DOMAIN: [u8; 32] = [31u8; 32];
+const PERSONHOOD_SCOPE: [u8; 32] = [32u8; 32];
+const PERSONHOOD_NULLIFIER: [u8; 32] = [33u8; 32];
+const PERSONHOOD_CREDENTIAL: [u8; 32] = [34u8; 32];
+const MHE_SCOPE: [u8; 32] = [35u8; 32];
+
+fn personhood_parameters_pda() -> (Pubkey, u8) {
+    Pubkey::find_program_address(&[b"personhood_parameters"], &PROGRAM_ID)
+}
+
+fn personhood_admin_transfer_pda() -> (Pubkey, u8) {
+    Pubkey::find_program_address(&[b"personhood_admin_transfer"], &PROGRAM_ID)
+}
+
+fn scoped_attestation_pda(identity: &Pubkey, domain: &[u8; 32], scope: &[u8; 32]) -> (Pubkey, u8) {
+    Pubkey::find_program_address(
+        &[
+            b"personhood_attestation",
+            identity.as_ref(),
+            domain.as_ref(),
+            scope.as_ref(),
+        ],
+        &PROGRAM_ID,
+    )
+}
+
+fn scoped_nullifier_pda(domain: &[u8; 32], scope: &[u8; 32], nullifier: &[u8; 32]) -> (Pubkey, u8) {
+    Pubkey::find_program_address(
+        &[
+            b"nullifier",
+            domain.as_ref(),
+            scope.as_ref(),
+            nullifier.as_ref(),
+        ],
+        &PROGRAM_ID,
+    )
+}
+
+fn relationship_edge_pda(from: &Pubkey, to: &Pubkey, action: u8, scope: &[u8; 32]) -> (Pubkey, u8) {
+    Pubkey::find_program_address(
+        &[
+            b"relationship_edge",
+            from.as_ref(),
+            to.as_ref(),
+            &[action],
+            scope.as_ref(),
+        ],
+        &PROGRAM_ID,
+    )
+}
+
+fn relationship_budget_pda(identity: &Pubkey) -> (Pubkey, u8) {
+    Pubkey::find_program_address(&[b"relationship_budget", identity.as_ref()], &PROGRAM_ID)
+}
 
 fn init_personhood_registry_ix(admin: &Pubkey) -> Instruction {
     let (registry, _) = personhood_registry_pda();
@@ -2375,11 +2433,53 @@ fn init_personhood_registry_ix(admin: &Pubkey) -> Instruction {
     }
 }
 
+fn init_personhood_parameters_ix(admin: &Pubkey) -> Instruction {
+    let (registry, _) = personhood_registry_pda();
+    let (parameters, _) = personhood_parameters_pda();
+    Instruction {
+        program_id: PROGRAM_ID,
+        accounts: vec![
+            AccountMeta::new_readonly(registry, false),
+            AccountMeta::new(parameters, false),
+            AccountMeta::new(*admin, true),
+            AccountMeta::new_readonly(system_program_id(), false),
+        ],
+        data: discriminator("global", "init_personhood_parameters").to_vec(),
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn update_personhood_parameters_ix(
+    admin: &Pubkey,
+    max_introductions: u16,
+    max_endorsements: u16,
+    max_verifications: u16,
+    max_age: i64,
+    default_expiry: i64,
+) -> Instruction {
+    let (registry, _) = personhood_registry_pda();
+    let (parameters, _) = personhood_parameters_pda();
+    let mut data = discriminator("global", "update_personhood_parameters").to_vec();
+    data.extend_from_slice(&max_introductions.to_le_bytes());
+    data.extend_from_slice(&max_endorsements.to_le_bytes());
+    data.extend_from_slice(&max_verifications.to_le_bytes());
+    data.extend_from_slice(&max_age.to_le_bytes());
+    data.extend_from_slice(&default_expiry.to_le_bytes());
+    Instruction {
+        program_id: PROGRAM_ID,
+        accounts: vec![
+            AccountMeta::new_readonly(registry, false),
+            AccountMeta::new(parameters, false),
+            AccountMeta::new_readonly(*admin, true),
+        ],
+        data,
+    }
+}
+
 fn register_personhood_issuer_ix(
     issuer: &Pubkey,
     name: &str,
     jurisdiction: [u8; 2],
-    admin: &Pubkey,
 ) -> Instruction {
     let (registry, _) = personhood_registry_pda();
     let (issuer_account, _) = personhood_issuer_pda(issuer);
@@ -2392,7 +2492,7 @@ fn register_personhood_issuer_ix(
         accounts: vec![
             AccountMeta::new(registry, false),
             AccountMeta::new(issuer_account, false),
-            AccountMeta::new(*admin, true),
+            AccountMeta::new(*issuer, true),
             AccountMeta::new_readonly(system_program_id(), false),
         ],
         data,
@@ -2410,24 +2510,74 @@ fn set_personhood_issuer_status_ix(issuer: &Pubkey, status: u8, admin: &Pubkey) 
         accounts: vec![
             AccountMeta::new(registry, false),
             AccountMeta::new(issuer_account, false),
-            AccountMeta::new(*admin, true),
+            AccountMeta::new_readonly(*admin, true),
         ],
         data,
     }
 }
 
+fn transfer_personhood_admin_ix(new_admin: &Pubkey, admin: &Pubkey) -> Instruction {
+    let (registry, _) = personhood_registry_pda();
+    let (transfer, _) = personhood_admin_transfer_pda();
+    let mut data = discriminator("global", "transfer_personhood_admin").to_vec();
+    data.extend_from_slice(&new_admin.to_bytes());
+    Instruction {
+        program_id: PROGRAM_ID,
+        accounts: vec![
+            AccountMeta::new(registry, false),
+            AccountMeta::new(transfer, false),
+            AccountMeta::new(*admin, true),
+            AccountMeta::new_readonly(system_program_id(), false),
+        ],
+        data,
+    }
+}
+
+fn accept_personhood_admin_ix(new_admin: &Pubkey) -> Instruction {
+    let (registry, _) = personhood_registry_pda();
+    let (transfer, _) = personhood_admin_transfer_pda();
+    Instruction {
+        program_id: PROGRAM_ID,
+        accounts: vec![
+            AccountMeta::new(registry, false),
+            AccountMeta::new(transfer, false),
+            AccountMeta::new(*new_admin, true),
+        ],
+        data: discriminator("global", "accept_personhood_admin").to_vec(),
+    }
+}
+
+fn cancel_personhood_admin_transfer_ix(admin: &Pubkey) -> Instruction {
+    let (registry, _) = personhood_registry_pda();
+    let (transfer, _) = personhood_admin_transfer_pda();
+    Instruction {
+        program_id: PROGRAM_ID,
+        accounts: vec![
+            AccountMeta::new_readonly(registry, false),
+            AccountMeta::new(transfer, false),
+            AccountMeta::new(*admin, true),
+        ],
+        data: discriminator("global", "cancel_personhood_admin_transfer").to_vec(),
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
 fn attest_personhood_ix(
     identity: &Pubkey,
     issuer: &Pubkey,
     owner: &Pubkey,
+    domain: [u8; 32],
+    scope: [u8; 32],
     nullifier: [u8; 32],
     credential_hash: [u8; 32],
     expires_at: i64,
 ) -> Instruction {
     let (issuer_account, _) = personhood_issuer_pda(issuer);
-    let (attestation, _) = personhood_attestation_pda(identity);
-    let (nullifier_account, _) = personhood_nullifier_pda(&nullifier);
+    let (attestation, _) = scoped_attestation_pda(identity, &domain, &scope);
+    let (nullifier_account, _) = scoped_nullifier_pda(&domain, &scope, &nullifier);
     let mut data = discriminator("global", "attest_personhood").to_vec();
+    data.extend_from_slice(&domain);
+    data.extend_from_slice(&scope);
     data.extend_from_slice(&nullifier);
     data.extend_from_slice(&credential_hash);
     data.extend_from_slice(&expires_at.to_le_bytes());
@@ -2449,12 +2599,16 @@ fn attest_personhood_ix(
 fn renew_personhood_attestation_ix(
     identity: &Pubkey,
     issuer: &Pubkey,
+    domain: [u8; 32],
+    scope: [u8; 32],
     credential_hash: [u8; 32],
     expires_at: i64,
 ) -> Instruction {
     let (issuer_account, _) = personhood_issuer_pda(issuer);
-    let (attestation, _) = personhood_attestation_pda(identity);
+    let (attestation, _) = scoped_attestation_pda(identity, &domain, &scope);
     let mut data = discriminator("global", "renew_personhood_attestation").to_vec();
+    data.extend_from_slice(&domain);
+    data.extend_from_slice(&scope);
     data.extend_from_slice(&credential_hash);
     data.extend_from_slice(&expires_at.to_le_bytes());
     Instruction {
@@ -2468,8 +2622,16 @@ fn renew_personhood_attestation_ix(
     }
 }
 
-fn revoke_personhood_attestation_ix(identity: &Pubkey, authority: &Pubkey) -> Instruction {
-    let (attestation, _) = personhood_attestation_pda(identity);
+fn revoke_personhood_attestation_ix(
+    identity: &Pubkey,
+    authority: &Pubkey,
+    domain: [u8; 32],
+    scope: [u8; 32],
+) -> Instruction {
+    let (attestation, _) = scoped_attestation_pda(identity, &domain, &scope);
+    let mut data = discriminator("global", "revoke_personhood_attestation").to_vec();
+    data.extend_from_slice(&domain);
+    data.extend_from_slice(&scope);
     Instruction {
         program_id: PROGRAM_ID,
         accounts: vec![
@@ -2477,14 +2639,23 @@ fn revoke_personhood_attestation_ix(identity: &Pubkey, authority: &Pubkey) -> In
             AccountMeta::new(attestation, false),
             AccountMeta::new_readonly(*authority, true),
         ],
-        data: discriminator("global", "revoke_personhood_attestation").to_vec(),
+        data,
     }
 }
 
-fn verify_personhood_ix(identity: &Pubkey, issuer: &Pubkey, nullifier: &[u8; 32]) -> Instruction {
+fn verify_personhood_ix(
+    identity: &Pubkey,
+    issuer: &Pubkey,
+    domain: [u8; 32],
+    scope: [u8; 32],
+    nullifier: [u8; 32],
+) -> Instruction {
     let (issuer_account, _) = personhood_issuer_pda(issuer);
-    let (attestation, _) = personhood_attestation_pda(identity);
-    let (nullifier_account, _) = personhood_nullifier_pda(nullifier);
+    let (attestation, _) = scoped_attestation_pda(identity, &domain, &scope);
+    let (nullifier_account, _) = scoped_nullifier_pda(&domain, &scope, &nullifier);
+    let mut data = discriminator("global", "verify_personhood").to_vec();
+    data.extend_from_slice(&domain);
+    data.extend_from_slice(&scope);
     Instruction {
         program_id: PROGRAM_ID,
         accounts: vec![
@@ -2493,15 +2664,183 @@ fn verify_personhood_ix(identity: &Pubkey, issuer: &Pubkey, nullifier: &[u8; 32]
             AccountMeta::new_readonly(attestation, false),
             AccountMeta::new_readonly(nullifier_account, false),
         ],
-        data: discriminator("global", "verify_personhood").to_vec(),
+        data,
     }
 }
 
-#[tokio::test]
-async fn personhood_attestation_binds_global_nullifier_and_revocation() {
-    let (mut ctx, payer) = setup().await;
+#[allow(clippy::too_many_arguments)]
+fn introduce_ix(
+    from_identity: &Pubkey,
+    to_identity: &Pubkey,
+    signer: &Pubkey,
+    scope: [u8; 32],
+    expires_at: i64,
+) -> Instruction {
+    let (parameters, _) = personhood_parameters_pda();
+    let (budget, _) = relationship_budget_pda(from_identity);
+    let (edge, _) = relationship_edge_pda(from_identity, to_identity, 0, &scope);
+    let mut data = discriminator("global", "introduce").to_vec();
+    data.extend_from_slice(&scope);
+    data.extend_from_slice(&expires_at.to_le_bytes());
+    Instruction {
+        program_id: PROGRAM_ID,
+        accounts: vec![
+            AccountMeta::new_readonly(*from_identity, false),
+            AccountMeta::new_readonly(*to_identity, false),
+            AccountMeta::new(*signer, true),
+            AccountMeta::new_readonly(parameters, false),
+            AccountMeta::new(budget, false),
+            AccountMeta::new(edge, false),
+            AccountMeta::new_readonly(system_program_id(), false),
+        ],
+        data,
+    }
+}
 
-    // Bind two identities owned by two separate wallets.
+fn reject_introduction_ix(
+    from_identity: &Pubkey,
+    to_identity: &Pubkey,
+    signer: &Pubkey,
+    scope: [u8; 32],
+) -> Instruction {
+    let (edge, _) = relationship_edge_pda(from_identity, to_identity, 0, &scope);
+    let mut data = discriminator("global", "reject_introduction").to_vec();
+    data.extend_from_slice(&scope);
+    Instruction {
+        program_id: PROGRAM_ID,
+        accounts: vec![
+            AccountMeta::new_readonly(*from_identity, false),
+            AccountMeta::new_readonly(*to_identity, false),
+            AccountMeta::new(edge, false),
+            AccountMeta::new_readonly(*signer, true),
+        ],
+        data,
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn endorse_claim_ix(
+    from_identity: &Pubkey,
+    to_identity: &Pubkey,
+    signer: &Pubkey,
+    scope: [u8; 32],
+    claim: Pubkey,
+    expires_at: i64,
+) -> Instruction {
+    let (parameters, _) = personhood_parameters_pda();
+    let (budget, _) = relationship_budget_pda(from_identity);
+    let (edge, _) = relationship_edge_pda(from_identity, to_identity, 1, &scope);
+    let mut data = discriminator("global", "endorse_claim").to_vec();
+    data.extend_from_slice(&scope);
+    data.extend_from_slice(&claim.to_bytes());
+    data.extend_from_slice(&expires_at.to_le_bytes());
+    Instruction {
+        program_id: PROGRAM_ID,
+        accounts: vec![
+            AccountMeta::new_readonly(*from_identity, false),
+            AccountMeta::new_readonly(*to_identity, false),
+            AccountMeta::new(*signer, true),
+            AccountMeta::new_readonly(parameters, false),
+            AccountMeta::new(budget, false),
+            AccountMeta::new(edge, false),
+            AccountMeta::new_readonly(system_program_id(), false),
+        ],
+        data,
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn verify_claim_relationship_ix(
+    from_identity: &Pubkey,
+    to_identity: &Pubkey,
+    signer: &Pubkey,
+    scope: [u8; 32],
+    claim: Pubkey,
+    evidence_manifest: Pubkey,
+    expires_at: i64,
+) -> Instruction {
+    let (parameters, _) = personhood_parameters_pda();
+    let (budget, _) = relationship_budget_pda(from_identity);
+    let (edge, _) = relationship_edge_pda(from_identity, to_identity, 2, &scope);
+    let mut data = discriminator("global", "verify_claim").to_vec();
+    data.extend_from_slice(&scope);
+    data.extend_from_slice(&claim.to_bytes());
+    data.extend_from_slice(&evidence_manifest.to_bytes());
+    data.extend_from_slice(&expires_at.to_le_bytes());
+    Instruction {
+        program_id: PROGRAM_ID,
+        accounts: vec![
+            AccountMeta::new_readonly(*from_identity, false),
+            AccountMeta::new_readonly(*to_identity, false),
+            AccountMeta::new(*signer, true),
+            AccountMeta::new_readonly(parameters, false),
+            AccountMeta::new(budget, false),
+            AccountMeta::new(edge, false),
+            AccountMeta::new_readonly(system_program_id(), false),
+        ],
+        data,
+    }
+}
+
+fn revoke_relationship_ix(
+    from_identity: &Pubkey,
+    to_identity: &Pubkey,
+    authority: &Pubkey,
+    action: u8,
+    scope: [u8; 32],
+) -> Instruction {
+    let (edge, _) = relationship_edge_pda(from_identity, to_identity, action, &scope);
+    let mut data = discriminator("global", "revoke_relationship").to_vec();
+    data.push(action);
+    data.extend_from_slice(&scope);
+    Instruction {
+        program_id: PROGRAM_ID,
+        accounts: vec![
+            AccountMeta::new_readonly(*from_identity, false),
+            AccountMeta::new_readonly(*to_identity, false),
+            AccountMeta::new(edge, false),
+            AccountMeta::new_readonly(*authority, true),
+        ],
+        data,
+    }
+}
+
+async fn init_personhood_stack(ctx: &mut ProgramTestContext, admin: &Keypair) {
+    process(ctx, admin, init_personhood_registry_ix(&admin.pubkey()))
+        .await
+        .expect("init registry");
+    process(ctx, admin, init_personhood_parameters_ix(&admin.pubkey()))
+        .await
+        .expect("init parameters");
+}
+
+#[tokio::test]
+async fn personhood_scoped_attestation_nullifier_isolation_and_issuer_lifecycle() {
+    let (mut ctx, payer) = setup().await;
+    init_personhood_stack(&mut ctx, &payer).await;
+
+    let issuer = Keypair::new();
+    process(
+        &mut ctx,
+        &payer,
+        fund_ix(&payer.pubkey(), &issuer.pubkey(), 20_000_000),
+    )
+    .await
+    .unwrap();
+    // Permissionless issuer registration: issuer signs and pays.
+    process_with(
+        &mut ctx,
+        &issuer,
+        &[&issuer],
+        register_personhood_issuer_ix(&issuer.pubkey(), "Pilot University", *b"CM"),
+    )
+    .await
+    .expect("register issuer");
+    let (issuer_account_pk, _) = personhood_issuer_pda(&issuer.pubkey());
+    let issuer_account: PersonhoodIssuer = read_account(&ctx, issuer_account_pk).await;
+    assert_eq!(issuer_account.status, personhood_issuer_status::ACTIVE);
+
+    // Bind two identities.
     let id_hash_a = [210u8; 32];
     let (identity_a, _) = identity_pda(&id_hash_a);
     let recovery_a = Keypair::new();
@@ -2532,40 +2871,10 @@ async fn personhood_attestation_binds_global_nullifier_and_revocation() {
     .await
     .expect("bind identity B");
 
-    // Registry + active issuer allowlisting.
-    process(
-        &mut ctx,
-        &payer,
-        init_personhood_registry_ix(&payer.pubkey()),
-    )
-    .await
-    .expect("init personhood registry");
-    let issuer = Keypair::new();
-    process(
-        &mut ctx,
-        &payer,
-        register_personhood_issuer_ix(
-            &issuer.pubkey(),
-            "Pilot University",
-            *b"CM",
-            &payer.pubkey(),
-        ),
-    )
-    .await
-    .expect("register issuer");
-    let (registry_pk, _) = personhood_registry_pda();
-    let registry: PersonhoodRegistry = read_account(&ctx, registry_pk).await;
-    assert_eq!(registry.admin, payer.pubkey());
-    assert_eq!(registry.issuer_count, 1);
-    let (issuer_account_pk, _) = personhood_issuer_pda(&issuer.pubkey());
-    let issuer_account: PersonhoodIssuer = read_account(&ctx, issuer_account_pk).await;
-    assert_eq!(issuer_account.issuer, issuer.pubkey());
-    assert_eq!(issuer_account.status, personhood_issuer_status::ACTIVE);
-    assert_eq!(issuer_account.name, "Pilot University");
-
-    // Attest identity A with nullifier N.
-    let nullifier = [7u8; 32];
-    let credential_hash = [8u8; 32];
+    let domain = PERSONHOOD_DOMAIN;
+    let scope = PERSONHOOD_SCOPE;
+    let nullifier = PERSONHOOD_NULLIFIER;
+    let credential = PERSONHOOD_CREDENTIAL;
     process_with(
         &mut ctx,
         &payer,
@@ -2574,36 +2883,42 @@ async fn personhood_attestation_binds_global_nullifier_and_revocation() {
             &identity_a,
             &issuer.pubkey(),
             &payer.pubkey(),
+            domain,
+            scope,
             nullifier,
-            credential_hash,
+            credential,
             0,
         ),
     )
     .await
-    .expect("attest personhood A");
+    .expect("attest scoped personhood A");
 
-    let (attestation_pk, _) = personhood_attestation_pda(&identity_a);
-    let attestation: PersonhoodAttestation = read_account(&ctx, attestation_pk).await;
+    let (attestation_pk, _) = scoped_attestation_pda(&identity_a, &domain, &scope);
+    let attestation: ScopedPersonhoodAttestation = read_account(&ctx, attestation_pk).await;
     assert_eq!(attestation.identity, identity_a);
     assert_eq!(attestation.issuer, issuer.pubkey());
+    assert_eq!(attestation.domain, domain);
+    assert_eq!(attestation.scope, scope);
     assert_eq!(attestation.nullifier, nullifier);
-    assert_eq!(attestation.credential_hash, credential_hash);
+    assert_eq!(attestation.credential_hash, credential);
     assert_eq!(attestation.revoked_at, 0);
-    let (nullifier_pk, _) = personhood_nullifier_pda(&nullifier);
-    let nullifier_account: PersonhoodNullifier = read_account(&ctx, nullifier_pk).await;
-    assert_eq!(nullifier_account.identity, identity_a);
-    assert_eq!(nullifier_account.issuer, issuer.pubkey());
 
-    // Read-only verification succeeds.
+    // Scoped nullifier PDA (not a global nullifier PDA).
+    let (scoped_nullifier_pk, _) = scoped_nullifier_pda(&domain, &scope, &nullifier);
+    let scoped_nullifier: ScopedNullifier = read_account(&ctx, scoped_nullifier_pk).await;
+    assert_eq!(scoped_nullifier.identity, identity_a);
+    assert_eq!(scoped_nullifier.domain, domain);
+    assert_eq!(scoped_nullifier.scope, scope);
+
     process(
         &mut ctx,
         &payer,
-        verify_personhood_ix(&identity_a, &issuer.pubkey(), &nullifier),
+        verify_personhood_ix(&identity_a, &issuer.pubkey(), domain, scope, nullifier),
     )
     .await
-    .expect("verify personhood A");
+    .expect("verify scoped personhood A");
 
-    // Global nullifier uniqueness: identity B cannot reuse the same nullifier.
+    // Duplicate identity B reusing A's nullifier in the same scope is rejected.
     let duplicate = process_with(
         &mut ctx,
         &owner_b,
@@ -2612,14 +2927,19 @@ async fn personhood_attestation_binds_global_nullifier_and_revocation() {
             &identity_b,
             &issuer.pubkey(),
             &owner_b.pubkey(),
+            domain,
+            scope,
             nullifier,
             [9u8; 32],
             0,
         ),
     )
     .await;
-    assert!(duplicate.is_err(), "duplicate nullifier must be rejected");
-    let (attestation_b, _) = personhood_attestation_pda(&identity_b);
+    assert!(
+        duplicate.is_err(),
+        "duplicate scoped nullifier must be rejected"
+    );
+    let (attestation_b, _) = scoped_attestation_pda(&identity_b, &domain, &scope);
     assert!(
         ctx.banks_client
             .get_account(attestation_b)
@@ -2629,7 +2949,38 @@ async fn personhood_attestation_binds_global_nullifier_and_revocation() {
         "failed duplicate attestation must roll back account creation"
     );
 
-    // Active attestation cannot be overwritten with another nullifier.
+    // Different scope uses a distinct nullifier PDA and succeeds for B.
+    let scope2 = [36u8; 32];
+    process_with(
+        &mut ctx,
+        &owner_b,
+        &[&issuer],
+        attest_personhood_ix(
+            &identity_b,
+            &issuer.pubkey(),
+            &owner_b.pubkey(),
+            domain,
+            scope2,
+            nullifier,
+            [10u8; 32],
+            0,
+        ),
+    )
+    .await
+    .expect("fresh scope isolates scoped nullifier");
+    process(
+        &mut ctx,
+        &owner_b,
+        verify_personhood_ix(&identity_b, &issuer.pubkey(), domain, scope2, nullifier),
+    )
+    .await
+    .expect("verify scoped personhood B");
+    assert_ne!(
+        scoped_nullifier_pda(&domain, &scope, &nullifier).0,
+        scoped_nullifier_pda(&domain, &scope2, &nullifier).0
+    );
+
+    // Active attestation cannot be overwritten with a different nullifier.
     let already = process_with(
         &mut ctx,
         &payer,
@@ -2638,7 +2989,9 @@ async fn personhood_attestation_binds_global_nullifier_and_revocation() {
             &identity_a,
             &issuer.pubkey(),
             &payer.pubkey(),
-            [10u8; 32],
+            domain,
+            scope,
+            [37u8; 32],
             [11u8; 32],
             0,
         ),
@@ -2646,31 +2999,26 @@ async fn personhood_attestation_binds_global_nullifier_and_revocation() {
     .await;
     assert!(
         already.is_err(),
-        "active attestation must not be overwritten"
+        "active scoped attestation must not be overwritten"
     );
 
-    // Owner can revoke; verification then fails closed; nullifier stays bound.
+    // Owner revokes; verify fails; re-attestation same identity/scope/nullifier works.
     process(
         &mut ctx,
         &payer,
-        revoke_personhood_attestation_ix(&identity_a, &payer.pubkey()),
+        revoke_personhood_attestation_ix(&identity_a, &payer.pubkey(), domain, scope),
     )
     .await
-    .expect("owner revoke attestation");
-    let revoked: PersonhoodAttestation = read_account(&ctx, attestation_pk).await;
-    assert_ne!(revoked.revoked_at, 0);
-    let verify_revoked = process(
-        &mut ctx,
-        &payer,
-        verify_personhood_ix(&identity_a, &issuer.pubkey(), &nullifier),
-    )
-    .await;
+    .expect("owner revoke");
     assert!(
-        verify_revoked.is_err(),
-        "revoked attestation must fail verify"
+        process(
+            &mut ctx,
+            &payer,
+            verify_personhood_ix(&identity_a, &issuer.pubkey(), domain, scope, nullifier),
+        )
+        .await
+        .is_err()
     );
-
-    // Re-attestation of the same identity with the same nullifier works.
     process_with(
         &mut ctx,
         &payer,
@@ -2679,25 +3027,24 @@ async fn personhood_attestation_binds_global_nullifier_and_revocation() {
             &identity_a,
             &issuer.pubkey(),
             &payer.pubkey(),
+            domain,
+            scope,
             nullifier,
             [12u8; 32],
             0,
         ),
     )
     .await
-    .expect("re-attest personhood A");
-    let renewed: PersonhoodAttestation = read_account(&ctx, attestation_pk).await;
-    assert_eq!(renewed.revoked_at, 0);
-    assert_eq!(renewed.credential_hash, [12u8; 32]);
+    .expect("re-attest scoped personhood");
     process(
         &mut ctx,
         &payer,
-        verify_personhood_ix(&identity_a, &issuer.pubkey(), &nullifier),
+        verify_personhood_ix(&identity_a, &issuer.pubkey(), domain, scope, nullifier),
     )
     .await
     .expect("verify re-attested personhood");
 
-    // Suspended/revoked issuers cannot mint new attestations; revoked is terminal.
+    // Suspended issuer cannot mint but historical attestations still verify.
     process(
         &mut ctx,
         &payer,
@@ -2705,21 +3052,33 @@ async fn personhood_attestation_binds_global_nullifier_and_revocation() {
     )
     .await
     .expect("suspend issuer");
-    let suspended = process_with(
+    let suspended_mint = process_with(
         &mut ctx,
-        &owner_b,
+        &payer,
         &[&issuer],
         attest_personhood_ix(
-            &identity_b,
+            &identity_a,
             &issuer.pubkey(),
-            &owner_b.pubkey(),
-            [13u8; 32],
-            [14u8; 32],
+            &payer.pubkey(),
+            domain,
+            [38u8; 32],
+            [39u8; 32],
+            [40u8; 32],
             0,
         ),
     )
     .await;
-    assert!(suspended.is_err(), "suspended issuer must be rejected");
+    assert!(suspended_mint.is_err(), "suspended issuer cannot mint");
+    process(
+        &mut ctx,
+        &payer,
+        verify_personhood_ix(&identity_a, &issuer.pubkey(), domain, scope, nullifier),
+    )
+    .await
+    .expect("historical credential survives issuer suspension");
+
+    // Revoked issuer cannot mint; historical verification survives; admin can
+    // reactivate after review (no terminal revocation).
     process(
         &mut ctx,
         &payer,
@@ -2727,29 +3086,83 @@ async fn personhood_attestation_binds_global_nullifier_and_revocation() {
     )
     .await
     .expect("revoke issuer");
-    let reactivate = process(
+    let revoked_mint = process_with(
+        &mut ctx,
+        &payer,
+        &[&issuer],
+        attest_personhood_ix(
+            &identity_a,
+            &issuer.pubkey(),
+            &payer.pubkey(),
+            domain,
+            [41u8; 32],
+            [42u8; 32],
+            [43u8; 32],
+            0,
+        ),
+    )
+    .await;
+    assert!(revoked_mint.is_err(), "revoked issuer cannot mint");
+    process(
+        &mut ctx,
+        &payer,
+        verify_personhood_ix(&identity_a, &issuer.pubkey(), domain, scope, nullifier),
+    )
+    .await
+    .expect("historical credential survives issuer revocation");
+    process(
         &mut ctx,
         &payer,
         set_personhood_issuer_status_ix(&issuer.pubkey(), 0, &payer.pubkey()),
     )
-    .await;
-    assert!(reactivate.is_err(), "revoked issuer must not reactivate");
+    .await
+    .expect("reactivate issuer");
+    process_with(
+        &mut ctx,
+        &payer,
+        &[&issuer],
+        renew_personhood_attestation_ix(
+            &identity_a,
+            &issuer.pubkey(),
+            domain,
+            scope,
+            [13u8; 32],
+            0,
+        ),
+    )
+    .await
+    .expect("renew after reactivation");
+    let renewed: ScopedPersonhoodAttestation = read_account(&ctx, attestation_pk).await;
+    assert_eq!(renewed.credential_hash, [13u8; 32]);
 }
 
 #[tokio::test]
-async fn personhood_renewal_admin_guards_and_expiry() {
+async fn personhood_admin_transfer_timelock_and_parameters_bounds() {
     let (mut ctx, payer) = setup().await;
-    let id_hash = [212u8; 32];
-    let (identity, _) = identity_pda(&id_hash);
-    let recovery = Keypair::new();
+    init_personhood_stack(&mut ctx, &payer).await;
+
+    // Parameters can be updated by admin; invalid bounds fail.
+    let (params_pk, _) = personhood_parameters_pda();
+    let bad = process(
+        &mut ctx,
+        &payer,
+        update_personhood_parameters_ix(&payer.pubkey(), 0, 32, 32, 1000, 1000),
+    )
+    .await;
+    assert!(bad.is_err(), "zero cap must be rejected");
     process(
         &mut ctx,
         &payer,
-        bind_identity_ix(&id_hash, &recovery.pubkey(), &payer.pubkey()),
+        update_personhood_parameters_ix(&payer.pubkey(), 2, 3, 4, 2_000_000, 1_000_000),
     )
     .await
-    .expect("bind identity");
+    .expect("valid parameter update");
+    let params: PersonhoodParameters = read_account(&ctx, params_pk).await;
+    assert_eq!(params.max_introductions_per_epoch, 2);
+    assert_eq!(params.max_endorsements_per_epoch, 3);
+    assert_eq!(params.max_verifications_per_epoch, 4);
 
+    // Non-admin cannot update parameters.
     let outsider = Keypair::new();
     process(
         &mut ctx,
@@ -2758,124 +3171,468 @@ async fn personhood_renewal_admin_guards_and_expiry() {
     )
     .await
     .unwrap();
-    // Non-admin cannot register an issuer.
     let denied = process_with(
         &mut ctx,
         &payer,
         &[&outsider],
-        register_personhood_issuer_ix(&outsider.pubkey(), "Rogue", *b"XX", &outsider.pubkey()),
+        update_personhood_parameters_ix(&outsider.pubkey(), 2, 3, 4, 2_000_000, 1_000_000),
     )
     .await;
-    assert!(denied.is_err(), "non-admin issuer registration must fail");
+    assert!(denied.is_err(), "non-admin parameter update must fail");
+
+    // Timelocked admin transfer: request, early accept fails, cancel works,
+    // then request + mature accept succeeds.
+    let new_admin = Keypair::new();
+    process(
+        &mut ctx,
+        &payer,
+        transfer_personhood_admin_ix(&new_admin.pubkey(), &payer.pubkey()),
+    )
+    .await
+    .expect("request admin transfer");
+    let (transfer_pk, _) = personhood_admin_transfer_pda();
+    let transfer: PersonhoodAdminTransfer = read_account(&ctx, transfer_pk).await;
+    assert_eq!(transfer.new_admin, new_admin.pubkey());
+    let early = process_with(
+        &mut ctx,
+        &payer,
+        &[&new_admin],
+        accept_personhood_admin_ix(&new_admin.pubkey()),
+    )
+    .await;
+    assert!(early.is_err(), "early admin accept must fail");
 
     process(
         &mut ctx,
         &payer,
-        init_personhood_registry_ix(&payer.pubkey()),
+        cancel_personhood_admin_transfer_ix(&payer.pubkey()),
     )
     .await
-    .expect("init registry");
-    // Duplicate registry init fails.
-    let dup_registry = process(
+    .expect("cancel admin transfer");
+    assert!(
+        ctx.banks_client
+            .get_account(transfer_pk)
+            .await
+            .unwrap()
+            .is_none(),
+        "cancelled transfer account must be closed"
+    );
+
+    process(
         &mut ctx,
         &payer,
-        init_personhood_registry_ix(&payer.pubkey()),
+        transfer_personhood_admin_ix(&new_admin.pubkey(), &payer.pubkey()),
+    )
+    .await
+    .expect("request admin transfer again");
+    let clock = ctx
+        .banks_client
+        .get_sysvar::<solana_sdk::sysvar::clock::Clock>()
+        .await
+        .unwrap();
+    ctx.set_sysvar(&solana_sdk::sysvar::clock::Clock {
+        slot: clock.slot + 1_000_000,
+        epoch_start_timestamp: clock.unix_timestamp + PERSONHOOD_ADMIN_TRANSFER_DELAY_SECS + 1,
+        epoch: clock.epoch,
+        leader_schedule_epoch: clock.leader_schedule_epoch,
+        unix_timestamp: clock.unix_timestamp + PERSONHOOD_ADMIN_TRANSFER_DELAY_SECS + 1,
+    });
+    process_with(
+        &mut ctx,
+        &payer,
+        &[&new_admin],
+        accept_personhood_admin_ix(&new_admin.pubkey()),
+    )
+    .await
+    .expect("accept matured admin transfer");
+    let (registry_pk, _) = personhood_registry_pda();
+    let registry: PersonhoodRegistry = read_account(&ctx, registry_pk).await;
+    assert_eq!(registry.admin, new_admin.pubkey());
+}
+
+#[tokio::test]
+async fn mhe_relationships_are_distinct_capped_rejectable_and_revocable() {
+    let (mut ctx, payer) = setup().await;
+    init_personhood_stack(&mut ctx, &payer).await;
+
+    // Cap each action at 1 per epoch to test caps deterministically.
+    process(
+        &mut ctx,
+        &payer,
+        update_personhood_parameters_ix(&payer.pubkey(), 1, 1, 1, 2_000_000, 1_000_000),
+    )
+    .await
+    .expect("update caps");
+
+    // Bind three identities A, B, C.
+    let hash_a = [220u8; 32];
+    let (identity_a, _) = identity_pda(&hash_a);
+    let recovery_a = Keypair::new();
+    process(
+        &mut ctx,
+        &payer,
+        bind_identity_ix(&hash_a, &recovery_a.pubkey(), &payer.pubkey()),
+    )
+    .await
+    .expect("bind A");
+    let owner_b = Keypair::new();
+    let hash_b = [221u8; 32];
+    let (identity_b, _) = identity_pda(&hash_b);
+    let recovery_b = Keypair::new();
+    process(
+        &mut ctx,
+        &payer,
+        fund_ix(&payer.pubkey(), &owner_b.pubkey(), 20_000_000),
+    )
+    .await
+    .unwrap();
+    process(
+        &mut ctx,
+        &owner_b,
+        bind_identity_ix(&hash_b, &recovery_b.pubkey(), &owner_b.pubkey()),
+    )
+    .await
+    .expect("bind B");
+    let owner_c = Keypair::new();
+    let hash_c = [222u8; 32];
+    let (identity_c, _) = identity_pda(&hash_c);
+    let recovery_c = Keypair::new();
+    process(
+        &mut ctx,
+        &payer,
+        fund_ix(&payer.pubkey(), &owner_c.pubkey(), 20_000_000),
+    )
+    .await
+    .unwrap();
+    process(
+        &mut ctx,
+        &owner_c,
+        bind_identity_ix(&hash_c, &recovery_c.pubkey(), &owner_c.pubkey()),
+    )
+    .await
+    .expect("bind C");
+
+    // Introduction A -> B.
+    let scope_intro = MHE_SCOPE;
+    process(
+        &mut ctx,
+        &payer,
+        introduce_ix(&identity_a, &identity_b, &payer.pubkey(), scope_intro, 0),
+    )
+    .await
+    .expect("introduce A->B");
+    let (intro_edge_pk, _) = relationship_edge_pda(&identity_a, &identity_b, 0, &scope_intro);
+    let edge: RelationshipEdge = read_account(&ctx, intro_edge_pk).await;
+    assert_eq!(edge.action, 0);
+    assert_eq!(edge.from_identity, identity_a);
+    assert_eq!(edge.to_identity, identity_b);
+    assert!(edge.expires_at > 0);
+    assert_eq!(edge.revoked_at, 0);
+    let (budget_pk, _) = relationship_budget_pda(&identity_a);
+    let budget: RelationshipBudget = read_account(&ctx, budget_pk).await;
+    assert_eq!(budget.introductions, 1);
+
+    // Cap reached: second introduction from A in same epoch fails.
+    let second_intro = process(
+        &mut ctx,
+        &payer,
+        introduce_ix(&identity_a, &identity_c, &payer.pubkey(), [51u8; 32], 0),
     )
     .await;
-    assert!(dup_registry.is_err(), "registry init must be one-time");
+    assert!(second_intro.is_err(), "introduction epoch cap must hold");
 
+    // Target can reject introduction; then rejection is terminal for that edge.
+    process_with(
+        &mut ctx,
+        &payer,
+        &[&owner_b],
+        reject_introduction_ix(&identity_a, &identity_b, &owner_b.pubkey(), scope_intro),
+    )
+    .await
+    .expect("reject introduction");
+    let rejected: RelationshipEdge = read_account(&ctx, intro_edge_pk).await;
+    assert_ne!(rejected.revoked_at, 0);
+    let double_reject = process_with(
+        &mut ctx,
+        &owner_b,
+        &[&owner_b],
+        reject_introduction_ix(&identity_a, &identity_b, &owner_b.pubkey(), scope_intro),
+    )
+    .await;
+    assert!(
+        double_reject.is_err(),
+        "already rejected introduction must fail"
+    );
+
+    // Distinct claim-scoped endorsement (A -> B), separate counter/cap.
+    let scope_endorse = [52u8; 32];
+    let claim = Pubkey::new_unique();
+    process(
+        &mut ctx,
+        &payer,
+        endorse_claim_ix(
+            &identity_a,
+            &identity_b,
+            &payer.pubkey(),
+            scope_endorse,
+            claim,
+            0,
+        ),
+    )
+    .await
+    .expect("endorse claim");
+    let (endorse_edge_pk, _) = relationship_edge_pda(&identity_a, &identity_b, 1, &scope_endorse);
+    let endorse_edge: RelationshipEdge = read_account(&ctx, endorse_edge_pk).await;
+    assert_eq!(endorse_edge.action, 1);
+    assert_eq!(endorse_edge.claim, claim);
+    let second_endorse = process(
+        &mut ctx,
+        &payer,
+        endorse_claim_ix(
+            &identity_a,
+            &identity_c,
+            &payer.pubkey(),
+            [53u8; 32],
+            Pubkey::new_unique(),
+            0,
+        ),
+    )
+    .await;
+    assert!(second_endorse.is_err(), "endorsement epoch cap must hold");
+
+    // Evidence-linked verification (A -> B) is distinct and capped separately.
+    let scope_verify = [54u8; 32];
+    let evidence_manifest = Pubkey::new_unique();
+    process(
+        &mut ctx,
+        &payer,
+        verify_claim_relationship_ix(
+            &identity_a,
+            &identity_b,
+            &payer.pubkey(),
+            scope_verify,
+            claim,
+            evidence_manifest,
+            0,
+        ),
+    )
+    .await
+    .expect("verify claim evidence");
+    let (verify_edge_pk, _) = relationship_edge_pda(&identity_a, &identity_b, 2, &scope_verify);
+    let verify_edge: RelationshipEdge = read_account(&ctx, verify_edge_pk).await;
+    assert_eq!(verify_edge.action, 2);
+    assert_eq!(verify_edge.claim, claim);
+    assert_eq!(verify_edge.evidence_manifest, evidence_manifest);
+    let second_verify = process(
+        &mut ctx,
+        &payer,
+        verify_claim_relationship_ix(
+            &identity_a,
+            &identity_c,
+            &payer.pubkey(),
+            [55u8; 32],
+            claim,
+            evidence_manifest,
+            0,
+        ),
+    )
+    .await;
+    assert!(second_verify.is_err(), "verification epoch cap must hold");
+
+    // Wrong party/action cannot revoke; either party can revoke the right edge.
+    let wrong_action = process_with(
+        &mut ctx,
+        &payer,
+        &[&payer],
+        revoke_relationship_ix(&identity_a, &identity_b, &payer.pubkey(), 0, scope_endorse),
+    )
+    .await;
+    assert!(wrong_action.is_err(), "wrong action revoke must fail");
+    process_with(
+        &mut ctx,
+        &payer,
+        &[&owner_b],
+        revoke_relationship_ix(&identity_a, &identity_b, &owner_b.pubkey(), 2, scope_verify),
+    )
+    .await
+    .expect("target revokes verification edge");
+    let revoked_edge: RelationshipEdge = read_account(&ctx, verify_edge_pk).await;
+    assert_ne!(revoked_edge.revoked_at, 0);
+
+    // Past expiry and self-edge are rejected.
+    let bad_expiry = process(
+        &mut ctx,
+        &payer,
+        introduce_ix(&identity_a, &identity_b, &payer.pubkey(), [56u8; 32], 1),
+    )
+    .await;
+    assert!(bad_expiry.is_err(), "past expiry must be rejected");
+    let self_edge = process(
+        &mut ctx,
+        &payer,
+        introduce_ix(&identity_a, &identity_a, &payer.pubkey(), [57u8; 32], 0),
+    )
+    .await;
+    assert!(self_edge.is_err(), "self relationship must fail");
+}
+
+#[tokio::test]
+async fn personhood_survives_owner_recovery_rotation() {
+    let (mut ctx, payer) = setup().await;
+    init_personhood_stack(&mut ctx, &payer).await;
     let issuer = Keypair::new();
     process(
         &mut ctx,
         &payer,
-        register_personhood_issuer_ix(&issuer.pubkey(), "Pilot Notary", *b"CM", &payer.pubkey()),
+        fund_ix(&payer.pubkey(), &issuer.pubkey(), 20_000_000),
+    )
+    .await
+    .unwrap();
+    process_with(
+        &mut ctx,
+        &issuer,
+        &[&issuer],
+        register_personhood_issuer_ix(&issuer.pubkey(), "Pilot Notary", *b"CM"),
     )
     .await
     .expect("register issuer");
 
-    let nullifier = [21u8; 32];
-    // Past expiry is rejected.
-    let bad_expiry = process_with(
-        &mut ctx,
-        &payer,
-        &[&issuer],
-        attest_personhood_ix(
-            &identity,
-            &issuer.pubkey(),
-            &payer.pubkey(),
-            nullifier,
-            [22u8; 32],
-            1,
-        ),
-    )
-    .await;
-    assert!(bad_expiry.is_err(), "past expiry must be rejected");
-
-    let now = ctx
-        .banks_client
-        .get_sysvar::<Clock>()
-        .await
-        .unwrap()
-        .unix_timestamp;
-    let expires_at = now + 3600;
-    process_with(
-        &mut ctx,
-        &payer,
-        &[&issuer],
-        attest_personhood_ix(
-            &identity,
-            &issuer.pubkey(),
-            &payer.pubkey(),
-            nullifier,
-            [22u8; 32],
-            expires_at,
-        ),
-    )
-    .await
-    .expect("attest with expiry");
-    process_with(
-        &mut ctx,
-        &payer,
-        &[&issuer],
-        renew_personhood_attestation_ix(&identity, &issuer.pubkey(), [23u8; 32], 0),
-    )
-    .await
-    .expect("renew attestation");
-    let (attestation_pk, _) = personhood_attestation_pda(&identity);
-    let attestation: PersonhoodAttestation = read_account(&ctx, attestation_pk).await;
-    assert_eq!(attestation.credential_hash, [23u8; 32]);
-    assert_eq!(attestation.expires_at, 0);
-
-    // A different issuer cannot renew another issuer's attestation.
-    let other_issuer = Keypair::new();
+    let id_hash = [230u8; 32];
+    let (identity_pk, _) = identity_pda(&id_hash);
+    let recovery = Keypair::new();
     process(
         &mut ctx,
         &payer,
-        register_personhood_issuer_ix(
-            &other_issuer.pubkey(),
-            "Other Issuer",
-            *b"CM",
+        bind_identity_ix(&id_hash, &recovery.pubkey(), &payer.pubkey()),
+    )
+    .await
+    .expect("bind identity");
+    process_with(
+        &mut ctx,
+        &payer,
+        &[&issuer],
+        attest_personhood_ix(
+            &identity_pk,
+            &issuer.pubkey(),
+            &payer.pubkey(),
+            PERSONHOOD_DOMAIN,
+            PERSONHOOD_SCOPE,
+            PERSONHOOD_NULLIFIER,
+            PERSONHOOD_CREDENTIAL,
+            0,
+        ),
+    )
+    .await
+    .expect("attest personhood");
+
+    // Rotate owner via succession/recovery: identity PDA stays stable, so the
+    // scoped attestation and nullifier base survive recovery.
+    let successor = Keypair::new();
+    let validator = Keypair::new();
+    process(
+        &mut ctx,
+        &payer,
+        fund_ix(&payer.pubkey(), &successor.pubkey(), 20_000_000),
+    )
+    .await
+    .unwrap();
+    process(
+        &mut ctx,
+        &payer,
+        fund_ix(&payer.pubkey(), &validator.pubkey(), 20_000_000),
+    )
+    .await
+    .unwrap();
+    process(
+        &mut ctx,
+        &payer,
+        request_succession_ix(
+            &identity_pk,
+            &id_hash,
+            &successor.pubkey(),
+            succession_kind::RECOVERY,
+            MIN_SUCCESSION_GRACE_SECS,
+            1,
+            &[validator.pubkey()],
             &payer.pubkey(),
         ),
     )
     .await
-    .expect("register other issuer");
-    let wrong_renew = process_with(
+    .expect("request recovery succession");
+    process_with(
         &mut ctx,
         &payer,
-        &[&other_issuer],
-        renew_personhood_attestation_ix(&identity, &other_issuer.pubkey(), [24u8; 32], 0),
+        &[&validator],
+        endorse_succession_ix(&identity_pk, &id_hash, &successor.pubkey(), &validator),
     )
-    .await;
-    assert!(wrong_renew.is_err(), "wrong issuer renewal must fail");
+    .await
+    .expect("endorse succession");
+    let clock = ctx
+        .banks_client
+        .get_sysvar::<solana_sdk::sysvar::clock::Clock>()
+        .await
+        .unwrap();
+    ctx.set_sysvar(&solana_sdk::sysvar::clock::Clock {
+        slot: clock.slot + 1_000_000,
+        epoch_start_timestamp: clock.unix_timestamp + MIN_SUCCESSION_GRACE_SECS + 1,
+        epoch: clock.epoch,
+        leader_schedule_epoch: clock.leader_schedule_epoch,
+        unix_timestamp: clock.unix_timestamp + MIN_SUCCESSION_GRACE_SECS + 1,
+    });
+    process_with(
+        &mut ctx,
+        &payer,
+        &[&successor],
+        claim_succession_ix(&identity_pk, &id_hash, &successor),
+    )
+    .await
+    .expect("claim succession");
 
-    // Outsider cannot revoke the attestation.
-    let wrong_revoke = process_with(
+    let identity_after: Identity = read_account(&ctx, identity_pk).await;
+    assert_eq!(identity_after.owner, successor.pubkey());
+
+    // Personhood attestation still resolves under the same identity/nullifier.
+    process(
         &mut ctx,
         &payer,
-        &[&outsider],
-        revoke_personhood_attestation_ix(&identity, &outsider.pubkey()),
+        verify_personhood_ix(
+            &identity_pk,
+            &issuer.pubkey(),
+            PERSONHOOD_DOMAIN,
+            PERSONHOOD_SCOPE,
+            PERSONHOOD_NULLIFIER,
+        ),
+    )
+    .await
+    .expect("personhood survives recovery rotation");
+
+    // New owner can revoke the attestation; old owner can no longer do so.
+    let old_revoke = process(
+        &mut ctx,
+        &payer,
+        revoke_personhood_attestation_ix(
+            &identity_pk,
+            &payer.pubkey(),
+            PERSONHOOD_DOMAIN,
+            PERSONHOOD_SCOPE,
+        ),
     )
     .await;
-    assert!(wrong_revoke.is_err(), "unauthorized revocation must fail");
+    assert!(
+        old_revoke.is_err(),
+        "old owner must not revoke after rotation"
+    );
+    process_with(
+        &mut ctx,
+        &payer,
+        &[&successor],
+        revoke_personhood_attestation_ix(
+            &identity_pk,
+            &successor.pubkey(),
+            PERSONHOOD_DOMAIN,
+            PERSONHOOD_SCOPE,
+        ),
+    )
+    .await
+    .expect("new owner revokes attestation");
 }

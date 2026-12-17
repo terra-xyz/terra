@@ -180,3 +180,91 @@ pub struct PersonhoodNullifier {
     pub issuer: Pubkey,
     pub created_at: i64,
 }
+
+/// Sprint 088 legacy personhood accounts (global nullifier) remain readable
+/// on-chain as legacy domain `d0`; new attestations use
+/// `ScopedPersonhoodAttestation` + `ScopedNullifier` below.
+#[account]
+#[derive(InitSpace)]
+pub struct ScopedPersonhoodAttestation {
+    pub identity: Pubkey,
+    pub issuer: Pubkey,
+    pub domain: [u8; 32],
+    pub scope: [u8; 32],
+    pub nullifier: [u8; 32],
+    pub credential_hash: [u8; 32],
+    pub issued_at: i64,
+    pub expires_at: i64,
+    pub revoked_at: i64,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+/// Scoped nullifier first-use PDA: `["nullifier", domain, scope, nullifier]`.
+/// Correlation-resistant: no single global public identifier.
+#[account]
+#[derive(InitSpace)]
+pub struct ScopedNullifier {
+    pub domain: [u8; 32],
+    pub scope: [u8; 32],
+    pub nullifier: [u8; 32],
+    pub identity: Pubkey,
+    pub issuer: Pubkey,
+    pub created_at: i64,
+}
+
+/// Pending timelocked personhood admin transfer (72 h).
+/// PDA: `["personhood_admin_transfer"]`.
+#[account]
+#[derive(InitSpace)]
+pub struct PersonhoodAdminTransfer {
+    pub new_admin: Pubkey,
+    pub requested_by: Pubkey,
+    pub requested_at: i64,
+    pub effective_at: i64,
+}
+
+/// Admin-configurable MHE parameters (bounded; never identity freezing).
+/// PDA: `["personhood_parameters"]`.
+#[account]
+#[derive(InitSpace)]
+pub struct PersonhoodParameters {
+    pub max_introductions_per_epoch: u16,
+    pub max_endorsements_per_epoch: u16,
+    pub max_verifications_per_epoch: u16,
+    pub max_relationship_age_secs: i64,
+    pub default_relationship_expiry_secs: i64,
+    pub updated_at: i64,
+}
+
+/// MHE signed relationship action (Introduction / Endorsement / Verification).
+/// PDA: `["relationship_edge", from_identity, to_identity, action, scope]`.
+#[account]
+#[derive(InitSpace)]
+pub struct RelationshipEdge {
+    pub from_identity: Pubkey,
+    pub to_identity: Pubkey,
+    /// 0 = Introduction, 1 = Endorsement, 2 = Verification.
+    pub action: u8,
+    pub scope: [u8; 32],
+    /// Claim referenced by Endorsement/Verification (default for Introduction).
+    pub claim: Pubkey,
+    /// EvidenceManifest referenced by Verification (default for others).
+    pub evidence_manifest: Pubkey,
+    pub created_at: i64,
+    pub expires_at: i64,
+    pub revoked_at: i64,
+}
+
+/// Per-identity epoch issuance counters for MHE edges.
+/// PDA: `["relationship_budget", identity]`.
+#[account]
+#[derive(InitSpace)]
+pub struct RelationshipBudget {
+    pub identity: Pubkey,
+    pub epoch: i64,
+    pub introductions: u16,
+    pub endorsements: u16,
+    pub verifications: u16,
+    pub created_at: i64,
+}

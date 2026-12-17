@@ -184,10 +184,10 @@ pub struct PersonhoodIssuerStatusChanged {
 #[event]
 pub struct PersonhoodAttested {
     pub attestation: Pubkey,
-    pub nullifier_account: Pubkey,
     pub identity: Pubkey,
     pub issuer: Pubkey,
-    pub nullifier: [u8; 32],
+    pub domain: [u8; 32],
+    pub scope: [u8; 32],
     pub credential_hash: [u8; 32],
     pub expires_at: i64,
 }
@@ -197,6 +197,8 @@ pub struct PersonhoodAttestationRenewed {
     pub attestation: Pubkey,
     pub identity: Pubkey,
     pub issuer: Pubkey,
+    pub domain: [u8; 32],
+    pub scope: [u8; 32],
     pub credential_hash: [u8; 32],
     pub expires_at: i64,
 }
@@ -205,6 +207,80 @@ pub struct PersonhoodAttestationRenewed {
 pub struct PersonhoodAttestationRevoked {
     pub attestation: Pubkey,
     pub identity: Pubkey,
+    pub revoked_by: Pubkey,
+    pub revoked_at: i64,
+}
+
+#[event]
+pub struct PersonhoodAdminTransferRequested {
+    pub transfer: Pubkey,
+    pub previous_admin: Pubkey,
+    pub new_admin: Pubkey,
+    pub effective_at: i64,
+}
+
+#[event]
+pub struct PersonhoodAdminTransferCancelled {
+    pub transfer: Pubkey,
+    pub admin: Pubkey,
+}
+
+#[event]
+pub struct PersonhoodParametersUpdated {
+    pub parameters: Pubkey,
+    pub max_introductions_per_epoch: u16,
+    pub max_endorsements_per_epoch: u16,
+    pub max_verifications_per_epoch: u16,
+    pub max_relationship_age_secs: i64,
+    pub default_relationship_expiry_secs: i64,
+    pub updated_by: Pubkey,
+}
+
+#[event]
+pub struct RelationshipIntroduced {
+    pub edge: Pubkey,
+    pub from_identity: Pubkey,
+    pub to_identity: Pubkey,
+    pub scope: [u8; 32],
+    pub expires_at: i64,
+}
+
+#[event]
+pub struct IntroductionRejected {
+    pub edge: Pubkey,
+    pub from_identity: Pubkey,
+    pub to_identity: Pubkey,
+    pub rejected_by: Pubkey,
+    pub rejected_at: i64,
+}
+
+#[event]
+pub struct ClaimEndorsed {
+    pub edge: Pubkey,
+    pub from_identity: Pubkey,
+    pub to_identity: Pubkey,
+    pub claim: Pubkey,
+    pub scope: [u8; 32],
+    pub expires_at: i64,
+}
+
+#[event]
+pub struct ClaimVerificationRecorded {
+    pub edge: Pubkey,
+    pub from_identity: Pubkey,
+    pub to_identity: Pubkey,
+    pub claim: Pubkey,
+    pub evidence_manifest: Pubkey,
+    pub scope: [u8; 32],
+    pub expires_at: i64,
+}
+
+#[event]
+pub struct RelationshipRevoked {
+    pub edge: Pubkey,
+    pub from_identity: Pubkey,
+    pub to_identity: Pubkey,
+    pub action: u8,
     pub revoked_by: Pubkey,
     pub revoked_at: i64,
 }

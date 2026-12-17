@@ -56,3 +56,29 @@ pub mod personhood_issuer_status {
     pub const REVOKED: u8 = 2;
     pub const MAX: u8 = REVOKED;
 }
+
+// ---------------------------------------------------------------------------
+// Personhood v2 / MHE (RFC-006 Rev. B)
+// ---------------------------------------------------------------------------
+
+/// Timelock for personhood registry admin transfers (72 h).
+pub const PERSONHOOD_ADMIN_TRANSFER_DELAY_SECS: i64 = 72 * 3600;
+/// Relationship/issuance epoch length (30 days; Duniter-style epoch cap).
+pub const PERSONHOOD_EPOCH_SECS: i64 = 30 * 24 * 3600;
+
+/// Defaults for the admin-configurable MHE relationship parameters.
+pub const DEFAULT_MAX_INTRODUCTIONS_PER_EPOCH: u16 = 16;
+pub const DEFAULT_MAX_ENDORSEMENTS_PER_EPOCH: u16 = 32;
+pub const DEFAULT_MAX_VERIFICATIONS_PER_EPOCH: u16 = 32;
+pub const MAX_RELATIONSHIP_AGE_SECS: i64 = 2 * 365 * 24 * 3600;
+pub const DEFAULT_RELATIONSHIP_EXPIRY_SECS: i64 = 2 * 365 * 24 * 3600;
+pub const MIN_RELATIONSHIP_EXPIRY_SECS: i64 = 7 * 24 * 3600;
+pub const MAX_MHE_EPOCH_CAP: u16 = 1000;
+
+/// MHE distinct, non-interchangeable signed actions.
+pub mod relationship_action {
+    pub const INTRODUCTION: u8 = 0;
+    pub const ENDORSEMENT: u8 = 1;
+    pub const VERIFICATION: u8 = 2;
+    pub const MAX: u8 = VERIFICATION;
+}

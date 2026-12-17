@@ -352,8 +352,9 @@ export default function PortfolioPage() {
               </div>
               {personhood?.state === 'verified' && (
                 <p className="identity-privacy-note">
-                  <Shield size={13} /> Pseudonymous nullifier {personhood.nullifierHex?.slice(0, 12)}… · issuer{' '}
-                  {personhood.issuerAddress ? shortAddress(personhood.issuerAddress) : '—'} · no PII on-chain
+                  <Shield size={13} /> Scoped pseudonymous credential · issuer{' '}
+                  {personhood.issuerAddress ? shortAddress(personhood.issuerAddress) : '—'}
+                  {personhood.legacy ? ' · legacy domain d0' : ''} · no PII on-chain
                 </p>
               )}
               <p className="identity-privacy-note"><Shield size={13} /> {t('identityPrivacyNote')}</p>

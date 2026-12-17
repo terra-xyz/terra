@@ -57,6 +57,29 @@ pub const INSTITUTIONAL_IDENTITY_DISCRIMINATOR: [u8; 8] = [16, 195, 74, 158, 105
 /// Anchor discriminator for `InstitutionalSignature` (IDL account entry).
 pub const INSTITUTIONAL_SIGNATURE_DISCRIMINATOR: [u8; 8] = [95, 142, 123, 53, 141, 159, 147, 109];
 
+/// Generic personhood/MHE account discriminators (migration 0071).
+const PERSONHOOD_ACCOUNT_TYPES: &[([u8; 8], &str)] = &[
+    ([198, 131, 43, 16, 152, 196, 142, 16], "PersonhoodRegistry"),
+    ([47, 92, 9, 25, 45, 93, 41, 39], "PersonhoodIssuer"),
+    (
+        [133, 103, 115, 254, 161, 136, 144, 234],
+        "PersonhoodAttestation",
+    ),
+    ([14, 225, 191, 128, 104, 214, 45, 89], "PersonhoodNullifier"),
+    (
+        [185, 133, 65, 52, 201, 130, 249, 200],
+        "ScopedPersonhoodAttestation",
+    ),
+    ([112, 183, 128, 220, 129, 130, 166, 27], "ScopedNullifier"),
+    (
+        [41, 148, 210, 200, 214, 252, 98, 215],
+        "PersonhoodAdminTransfer",
+    ),
+    ([123, 2, 254, 82, 141, 231, 231, 84], "PersonhoodParameters"),
+    ([58, 95, 224, 226, 229, 160, 98, 206], "RelationshipEdge"),
+    ([9, 84, 3, 226, 63, 66, 253, 95], "RelationshipBudget"),
+];
+
 /// `terra_identity::constants::MAX_VALIDATORS` / on-chain array length.
 pub const MAX_VALIDATORS: usize = 8;
 /// `terra_identity::constants::MAX_VALIDATORS` / on-chain member array length.
@@ -480,12 +503,20 @@ pub fn parse_identity_account(data: &[u8]) -> Option<ParsedIdentityAccount> {
     }
 }
 
+fn personhood_account_type(header: &[u8]) -> Option<&'static str> {
+    PERSONHOOD_ACCOUNT_TYPES
+        .iter()
+        .find(|(disc, _)| header == disc.as_slice())
+        .map(|(_, name)| *name)
+}
+
 fn is_identity_header(header: &[u8]) -> bool {
     header == IDENTITY_DISCRIMINATOR
         || header == PQ_ROTATION_DISCRIMINATOR
         || header == SUCCESSION_DISCRIMINATOR
         || header == INSTITUTIONAL_IDENTITY_DISCRIMINATOR
         || header == INSTITUTIONAL_SIGNATURE_DISCRIMINATOR
+        || personhood_account_type(header).is_some()
 }
 
 struct IdentityScan {
@@ -878,6 +909,48 @@ pub(crate) async fn prune_pq_rotations(pool: &PgPool, observed_keys: &[Pubkey]) 
     Ok(result.rows_affected())
 }
 
+/// Generic provenance-preserving mirror for personhood/MHE accounts
+/// (migration 0071). Stores raw bytes so future typed projections can be added
+/// without losing account history; no nullifier value is exposed via a route.
+pub(crate) async fn upsert_identity_personhood_account(
+    pool: &PgPool,
+    pubkey: &Pubkey,
+    account_type: &str,
+    data: &[u8],
+    provenance: &AccountProvenance,
+) -> Result<()> {
+    let pda = pubkey.to_string();
+    let discriminator = hex::encode(&data[..8.min(data.len())]);
+    let (verified, chain_slot, chain_signature) = provenance_columns(provenance);
+    sqlx::query(
+        r#"
+        INSERT INTO identity_personhood_accounts (
+            pda, account_type, discriminator, data, chain_verified, chain_slot,
+            chain_signature, mirrored_at
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, now())
+        ON CONFLICT (pda) DO UPDATE SET
+            account_type = EXCLUDED.account_type,
+            discriminator = EXCLUDED.discriminator,
+            data = EXCLUDED.data,
+            chain_verified = EXCLUDED.chain_verified,
+            chain_slot = EXCLUDED.chain_slot,
+            chain_signature = EXCLUDED.chain_signature,
+            mirrored_at = now()
+        "#,
+    )
+    .bind(&pda)
+    .bind(account_type)
+    .bind(&discriminator)
+    .bind(data)
+    .bind(verified)
+    .bind(chain_slot)
+    .bind(chain_signature)
+    .execute(pool)
+    .await
+    .with_context(|| format!("identity personhood mirror failed for {pubkey}"))?;
+    Ok(())
+}
+
 /// Single identity-program poll. Per-account failures are isolated.
 ///
 /// `PqRotation` PDAs are closed by cancel/apply; after a complete scan any
@@ -897,11 +970,38 @@ pub(crate) async fn poll_identity_once(
     let mut upserted = 0usize;
     let mut failed = 0usize;
     for (pubkey, data) in accounts {
-        let Some(parsed) = parse_identity_account(&data) else {
+        if parse_identity_account(&data).is_none() {
+            let header: [u8; 8] = match data.get(..8).and_then(|s| s.try_into().ok()) {
+                Some(h) => h,
+                None => {
+                    failed += 1;
+                    continue;
+                }
+            };
+            if let Some(account_type) = personhood_account_type(&header) {
+                let provenance = resolve_provenance(client, &pubkey);
+                match upsert_identity_personhood_account(
+                    pool,
+                    &pubkey,
+                    account_type,
+                    &data,
+                    &provenance,
+                )
+                .await
+                {
+                    Ok(()) => upserted += 1,
+                    Err(err) => {
+                        warn!(%pubkey, error = %err, "identity personhood mirror failed; continuing");
+                        failed += 1;
+                    }
+                }
+                continue;
+            }
             warn!(%pubkey, "identity account failed to decode; skipping");
             failed += 1;
             continue;
-        };
+        }
+        let parsed = parse_identity_account(&data).expect("checked above");
         let provenance = resolve_provenance(client, &pubkey);
         let result = match &parsed {
             ParsedIdentityAccount::Identity(identity) => {

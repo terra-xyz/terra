@@ -184,6 +184,39 @@ pub mod terra_identity_program {
         instructions::personhood::transfer_personhood_admin(ctx, new_admin)
     }
 
+    pub fn accept_personhood_admin(ctx: Context<AcceptPersonhoodAdmin>) -> Result<()> {
+        instructions::personhood::accept_personhood_admin(ctx)
+    }
+
+    pub fn cancel_personhood_admin_transfer(
+        ctx: Context<CancelPersonhoodAdminTransfer>,
+    ) -> Result<()> {
+        instructions::personhood::cancel_personhood_admin_transfer(ctx)
+    }
+
+    pub fn init_personhood_parameters(ctx: Context<InitPersonhoodParameters>) -> Result<()> {
+        instructions::personhood::init_personhood_parameters(ctx)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn update_personhood_parameters(
+        ctx: Context<UpdatePersonhoodParameters>,
+        max_introductions_per_epoch: u16,
+        max_endorsements_per_epoch: u16,
+        max_verifications_per_epoch: u16,
+        max_relationship_age_secs: i64,
+        default_relationship_expiry_secs: i64,
+    ) -> Result<()> {
+        instructions::personhood::update_personhood_parameters(
+            ctx,
+            max_introductions_per_epoch,
+            max_endorsements_per_epoch,
+            max_verifications_per_epoch,
+            max_relationship_age_secs,
+            default_relationship_expiry_secs,
+        )
+    }
+
     pub fn register_personhood_issuer(
         ctx: Context<RegisterPersonhoodIssuer>,
         issuer: Pubkey,
@@ -202,29 +235,96 @@ pub mod terra_identity_program {
         instructions::personhood::set_personhood_issuer_status(ctx, status)
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn attest_personhood(
         ctx: Context<AttestPersonhood>,
+        domain: [u8; 32],
+        scope: [u8; 32],
         nullifier: [u8; 32],
         credential_hash: [u8; 32],
         expires_at: i64,
     ) -> Result<()> {
-        instructions::personhood::attest_personhood(ctx, nullifier, credential_hash, expires_at)
+        instructions::personhood::attest_personhood(
+            ctx,
+            domain,
+            scope,
+            nullifier,
+            credential_hash,
+            expires_at,
+        )
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn renew_personhood_attestation(
         ctx: Context<RenewPersonhoodAttestation>,
+        domain: [u8; 32],
+        scope: [u8; 32],
         credential_hash: [u8; 32],
         expires_at: i64,
     ) -> Result<()> {
-        instructions::personhood::renew_personhood_attestation(ctx, credential_hash, expires_at)
+        instructions::personhood::renew_personhood_attestation(
+            ctx,
+            domain,
+            scope,
+            credential_hash,
+            expires_at,
+        )
     }
 
-    pub fn revoke_personhood_attestation(ctx: Context<RevokePersonhoodAttestation>) -> Result<()> {
-        instructions::personhood::revoke_personhood_attestation(ctx)
+    pub fn revoke_personhood_attestation(
+        ctx: Context<RevokePersonhoodAttestation>,
+        domain: [u8; 32],
+        scope: [u8; 32],
+    ) -> Result<()> {
+        let _ = (domain, scope);
+        instructions::personhood::revoke_personhood_attestation(ctx, domain, scope)
     }
 
-    pub fn verify_personhood(ctx: Context<VerifyPersonhood>) -> Result<()> {
-        instructions::personhood::verify_personhood(ctx)
+    pub fn verify_personhood(
+        ctx: Context<VerifyPersonhood>,
+        domain: [u8; 32],
+        scope: [u8; 32],
+    ) -> Result<()> {
+        instructions::personhood::verify_personhood(ctx, domain, scope)
+    }
+
+    pub fn verify_legacy_personhood(ctx: Context<VerifyLegacyPersonhood>) -> Result<()> {
+        instructions::personhood::verify_legacy_personhood(ctx)
+    }
+
+    pub fn introduce(ctx: Context<Introduce>, scope: [u8; 32], expires_at: i64) -> Result<()> {
+        instructions::endorsements::introduce(ctx, scope, expires_at)
+    }
+
+    pub fn reject_introduction(ctx: Context<RejectIntroduction>, scope: [u8; 32]) -> Result<()> {
+        instructions::endorsements::reject_introduction(ctx, scope)
+    }
+
+    pub fn endorse_claim(
+        ctx: Context<EndorseClaim>,
+        scope: [u8; 32],
+        claim: Pubkey,
+        expires_at: i64,
+    ) -> Result<()> {
+        instructions::endorsements::endorse_claim(ctx, scope, claim, expires_at)
+    }
+
+    pub fn verify_claim(
+        ctx: Context<VerifyClaimRelationship>,
+        scope: [u8; 32],
+        claim: Pubkey,
+        evidence_manifest: Pubkey,
+        expires_at: i64,
+    ) -> Result<()> {
+        instructions::endorsements::verify_claim(ctx, scope, claim, evidence_manifest, expires_at)
+    }
+
+    pub fn revoke_relationship(
+        ctx: Context<RevokeRelationship>,
+        action: u8,
+        scope: [u8; 32],
+    ) -> Result<()> {
+        instructions::endorsements::revoke_relationship(ctx, action, scope)
     }
 }
 
@@ -597,7 +697,7 @@ pub struct MigrateIdentityPq<'info> {
 }
 
 // ---------------------------------------------------------------------------
-// Personhood / nullifier credentials (MVP)
+// Personhood v2 / MHE credentials (RFC-006 Rev. B)
 // ---------------------------------------------------------------------------
 
 #[derive(Accounts)]
@@ -616,10 +716,76 @@ pub struct InitPersonhoodRegistry<'info> {
 }
 
 #[derive(Accounts)]
+#[instruction(new_admin: Pubkey)]
 pub struct TransferPersonhoodAdmin<'info> {
     #[account(mut, seeds = [b"personhood_registry"], bump)]
     pub registry: Account<'info, state::PersonhoodRegistry>,
+    #[account(
+        init,
+        payer = admin,
+        space = 8 + state::PersonhoodAdminTransfer::INIT_SPACE,
+        seeds = [b"personhood_admin_transfer"],
+        bump
+    )]
+    pub transfer: Account<'info, state::PersonhoodAdminTransfer>,
     #[account(mut)]
+    pub admin: Signer<'info>,
+    pub system_program: Program<'info, System>,
+}
+
+#[derive(Accounts)]
+pub struct AcceptPersonhoodAdmin<'info> {
+    #[account(mut, seeds = [b"personhood_registry"], bump)]
+    pub registry: Account<'info, state::PersonhoodRegistry>,
+    #[account(
+        mut,
+        close = new_admin,
+        seeds = [b"personhood_admin_transfer"],
+        bump
+    )]
+    pub transfer: Account<'info, state::PersonhoodAdminTransfer>,
+    #[account(mut)]
+    pub new_admin: Signer<'info>,
+}
+
+#[derive(Accounts)]
+pub struct CancelPersonhoodAdminTransfer<'info> {
+    #[account(seeds = [b"personhood_registry"], bump)]
+    pub registry: Account<'info, state::PersonhoodRegistry>,
+    #[account(
+        mut,
+        close = admin,
+        seeds = [b"personhood_admin_transfer"],
+        bump
+    )]
+    pub transfer: Account<'info, state::PersonhoodAdminTransfer>,
+    #[account(mut)]
+    pub admin: Signer<'info>,
+}
+
+#[derive(Accounts)]
+pub struct InitPersonhoodParameters<'info> {
+    #[account(seeds = [b"personhood_registry"], bump)]
+    pub registry: Account<'info, state::PersonhoodRegistry>,
+    #[account(
+        init,
+        payer = admin,
+        space = 8 + state::PersonhoodParameters::INIT_SPACE,
+        seeds = [b"personhood_parameters"],
+        bump
+    )]
+    pub parameters: Account<'info, state::PersonhoodParameters>,
+    #[account(mut)]
+    pub admin: Signer<'info>,
+    pub system_program: Program<'info, System>,
+}
+
+#[derive(Accounts)]
+pub struct UpdatePersonhoodParameters<'info> {
+    #[account(seeds = [b"personhood_registry"], bump)]
+    pub registry: Account<'info, state::PersonhoodRegistry>,
+    #[account(mut, seeds = [b"personhood_parameters"], bump)]
+    pub parameters: Account<'info, state::PersonhoodParameters>,
     pub admin: Signer<'info>,
 }
 
@@ -630,14 +796,14 @@ pub struct RegisterPersonhoodIssuer<'info> {
     pub registry: Account<'info, state::PersonhoodRegistry>,
     #[account(
         init,
-        payer = admin,
+        payer = authority,
         space = 8 + state::PersonhoodIssuer::INIT_SPACE,
         seeds = [b"personhood_issuer", issuer.as_ref()],
         bump
     )]
     pub issuer_account: Account<'info, state::PersonhoodIssuer>,
     #[account(mut)]
-    pub admin: Signer<'info>,
+    pub authority: Signer<'info>,
     pub system_program: Program<'info, System>,
 }
 
@@ -648,12 +814,11 @@ pub struct SetPersonhoodIssuerStatus<'info> {
     pub registry: Account<'info, state::PersonhoodRegistry>,
     #[account(mut, seeds = [b"personhood_issuer", issuer.as_ref()], bump)]
     pub issuer_account: Account<'info, state::PersonhoodIssuer>,
-    #[account(mut)]
     pub admin: Signer<'info>,
 }
 
 #[derive(Accounts)]
-#[instruction(nullifier: [u8; 32], credential_hash: [u8; 32], expires_at: i64)]
+#[instruction(domain: [u8; 32], scope: [u8; 32], nullifier: [u8; 32], credential_hash: [u8; 32], expires_at: i64)]
 pub struct AttestPersonhood<'info> {
     #[account(
         mut,
@@ -672,24 +837,29 @@ pub struct AttestPersonhood<'info> {
     #[account(
         init_if_needed,
         payer = owner,
-        space = 8 + state::PersonhoodAttestation::INIT_SPACE,
-        seeds = [b"personhood_attestation", identity.key().as_ref()],
+        space = 8 + state::ScopedPersonhoodAttestation::INIT_SPACE,
+        seeds = [
+            b"personhood_attestation",
+            identity.key().as_ref(),
+            domain.as_ref(),
+            scope.as_ref(),
+        ],
         bump
     )]
-    pub attestation: Account<'info, state::PersonhoodAttestation>,
+    pub attestation: Account<'info, state::ScopedPersonhoodAttestation>,
     #[account(
         init_if_needed,
         payer = owner,
-        space = 8 + state::PersonhoodNullifier::INIT_SPACE,
-        seeds = [b"personhood_nullifier", nullifier.as_ref()],
+        space = 8 + state::ScopedNullifier::INIT_SPACE,
+        seeds = [b"nullifier", domain.as_ref(), scope.as_ref(), nullifier.as_ref()],
         bump
     )]
-    pub nullifier_account: Account<'info, state::PersonhoodNullifier>,
+    pub nullifier_account: Account<'info, state::ScopedNullifier>,
     pub system_program: Program<'info, System>,
 }
 
 #[derive(Accounts)]
-#[instruction(credential_hash: [u8; 32], expires_at: i64)]
+#[instruction(domain: [u8; 32], scope: [u8; 32], credential_hash: [u8; 32], expires_at: i64)]
 pub struct RenewPersonhoodAttestation<'info> {
     #[account(
         seeds = [b"personhood_issuer", issuer.key().as_ref()],
@@ -699,13 +869,19 @@ pub struct RenewPersonhoodAttestation<'info> {
     pub issuer: Signer<'info>,
     #[account(
         mut,
-        seeds = [b"personhood_attestation", attestation.identity.as_ref()],
+        seeds = [
+            b"personhood_attestation",
+            attestation.identity.as_ref(),
+            domain.as_ref(),
+            scope.as_ref(),
+        ],
         bump
     )]
-    pub attestation: Account<'info, state::PersonhoodAttestation>,
+    pub attestation: Account<'info, state::ScopedPersonhoodAttestation>,
 }
 
 #[derive(Accounts)]
+#[instruction(domain: [u8; 32], scope: [u8; 32])]
 pub struct RevokePersonhoodAttestation<'info> {
     #[account(
         seeds = [b"identity", identity.identity_hash.as_ref()],
@@ -714,15 +890,55 @@ pub struct RevokePersonhoodAttestation<'info> {
     pub identity: Account<'info, state::Identity>,
     #[account(
         mut,
-        seeds = [b"personhood_attestation", identity.key().as_ref()],
+        seeds = [
+            b"personhood_attestation",
+            identity.key().as_ref(),
+            domain.as_ref(),
+            scope.as_ref(),
+        ],
         bump
     )]
-    pub attestation: Account<'info, state::PersonhoodAttestation>,
+    pub attestation: Account<'info, state::ScopedPersonhoodAttestation>,
     pub authority: Signer<'info>,
 }
 
 #[derive(Accounts)]
+#[instruction(domain: [u8; 32], scope: [u8; 32])]
 pub struct VerifyPersonhood<'info> {
+    #[account(
+        seeds = [b"personhood_issuer", issuer_account.issuer.as_ref()],
+        bump
+    )]
+    pub issuer_account: Account<'info, state::PersonhoodIssuer>,
+    #[account(
+        seeds = [b"identity", identity.identity_hash.as_ref()],
+        bump
+    )]
+    pub identity: Account<'info, state::Identity>,
+    #[account(
+        seeds = [
+            b"personhood_attestation",
+            identity.key().as_ref(),
+            domain.as_ref(),
+            scope.as_ref(),
+        ],
+        bump
+    )]
+    pub attestation: Account<'info, state::ScopedPersonhoodAttestation>,
+    #[account(
+        seeds = [
+            b"nullifier",
+            domain.as_ref(),
+            scope.as_ref(),
+            attestation.nullifier.as_ref(),
+        ],
+        bump
+    )]
+    pub nullifier_account: Account<'info, state::ScopedNullifier>,
+}
+
+#[derive(Accounts)]
+pub struct VerifyLegacyPersonhood<'info> {
     #[account(
         seeds = [b"personhood_issuer", issuer_account.issuer.as_ref()],
         bump
@@ -743,6 +959,188 @@ pub struct VerifyPersonhood<'info> {
         bump
     )]
     pub nullifier_account: Account<'info, state::PersonhoodNullifier>,
+}
+
+#[derive(Accounts)]
+#[instruction(scope: [u8; 32], expires_at: i64)]
+pub struct Introduce<'info> {
+    #[account(
+        seeds = [b"identity", from_identity.identity_hash.as_ref()],
+        bump
+    )]
+    pub from_identity: Account<'info, state::Identity>,
+    #[account(
+        seeds = [b"identity", to_identity.identity_hash.as_ref()],
+        bump
+    )]
+    pub to_identity: Account<'info, state::Identity>,
+    #[account(mut)]
+    pub signer: Signer<'info>,
+    #[account(seeds = [b"personhood_parameters"], bump)]
+    pub parameters: Account<'info, state::PersonhoodParameters>,
+    #[account(
+        init_if_needed,
+        payer = signer,
+        space = 8 + state::RelationshipBudget::INIT_SPACE,
+        seeds = [b"relationship_budget", from_identity.key().as_ref()],
+        bump
+    )]
+    pub budget: Account<'info, state::RelationshipBudget>,
+    #[account(
+        init,
+        payer = signer,
+        space = 8 + state::RelationshipEdge::INIT_SPACE,
+        seeds = [
+            b"relationship_edge",
+            from_identity.key().as_ref(),
+            to_identity.key().as_ref(),
+            &[0u8],
+            scope.as_ref(),
+        ],
+        bump
+    )]
+    pub edge: Account<'info, state::RelationshipEdge>,
+    pub system_program: Program<'info, System>,
+}
+
+#[derive(Accounts)]
+#[instruction(scope: [u8; 32])]
+pub struct RejectIntroduction<'info> {
+    #[account(
+        seeds = [b"identity", from_identity.identity_hash.as_ref()],
+        bump
+    )]
+    pub from_identity: Account<'info, state::Identity>,
+    #[account(
+        seeds = [b"identity", to_identity.identity_hash.as_ref()],
+        bump
+    )]
+    pub to_identity: Account<'info, state::Identity>,
+    #[account(
+        mut,
+        seeds = [
+            b"relationship_edge",
+            from_identity.key().as_ref(),
+            to_identity.key().as_ref(),
+            &[0u8],
+            scope.as_ref(),
+        ],
+        bump
+    )]
+    pub edge: Account<'info, state::RelationshipEdge>,
+    pub signer: Signer<'info>,
+}
+
+#[derive(Accounts)]
+#[instruction(scope: [u8; 32], claim: Pubkey, expires_at: i64)]
+pub struct EndorseClaim<'info> {
+    #[account(
+        seeds = [b"identity", from_identity.identity_hash.as_ref()],
+        bump
+    )]
+    pub from_identity: Account<'info, state::Identity>,
+    #[account(
+        seeds = [b"identity", to_identity.identity_hash.as_ref()],
+        bump
+    )]
+    pub to_identity: Account<'info, state::Identity>,
+    #[account(mut)]
+    pub signer: Signer<'info>,
+    #[account(seeds = [b"personhood_parameters"], bump)]
+    pub parameters: Account<'info, state::PersonhoodParameters>,
+    #[account(
+        init_if_needed,
+        payer = signer,
+        space = 8 + state::RelationshipBudget::INIT_SPACE,
+        seeds = [b"relationship_budget", from_identity.key().as_ref()],
+        bump
+    )]
+    pub budget: Account<'info, state::RelationshipBudget>,
+    #[account(
+        init,
+        payer = signer,
+        space = 8 + state::RelationshipEdge::INIT_SPACE,
+        seeds = [
+            b"relationship_edge",
+            from_identity.key().as_ref(),
+            to_identity.key().as_ref(),
+            &[1u8],
+            scope.as_ref(),
+        ],
+        bump
+    )]
+    pub edge: Account<'info, state::RelationshipEdge>,
+    pub system_program: Program<'info, System>,
+}
+
+#[derive(Accounts)]
+#[instruction(scope: [u8; 32], claim: Pubkey, evidence_manifest: Pubkey, expires_at: i64)]
+pub struct VerifyClaimRelationship<'info> {
+    #[account(
+        seeds = [b"identity", from_identity.identity_hash.as_ref()],
+        bump
+    )]
+    pub from_identity: Account<'info, state::Identity>,
+    #[account(
+        seeds = [b"identity", to_identity.identity_hash.as_ref()],
+        bump
+    )]
+    pub to_identity: Account<'info, state::Identity>,
+    #[account(mut)]
+    pub signer: Signer<'info>,
+    #[account(seeds = [b"personhood_parameters"], bump)]
+    pub parameters: Account<'info, state::PersonhoodParameters>,
+    #[account(
+        init_if_needed,
+        payer = signer,
+        space = 8 + state::RelationshipBudget::INIT_SPACE,
+        seeds = [b"relationship_budget", from_identity.key().as_ref()],
+        bump
+    )]
+    pub budget: Account<'info, state::RelationshipBudget>,
+    #[account(
+        init,
+        payer = signer,
+        space = 8 + state::RelationshipEdge::INIT_SPACE,
+        seeds = [
+            b"relationship_edge",
+            from_identity.key().as_ref(),
+            to_identity.key().as_ref(),
+            &[2u8],
+            scope.as_ref(),
+        ],
+        bump
+    )]
+    pub edge: Account<'info, state::RelationshipEdge>,
+    pub system_program: Program<'info, System>,
+}
+
+#[derive(Accounts)]
+#[instruction(action: u8, scope: [u8; 32])]
+pub struct RevokeRelationship<'info> {
+    #[account(
+        seeds = [b"identity", from_identity.identity_hash.as_ref()],
+        bump
+    )]
+    pub from_identity: Account<'info, state::Identity>,
+    #[account(
+        seeds = [b"identity", to_identity.identity_hash.as_ref()],
+        bump
+    )]
+    pub to_identity: Account<'info, state::Identity>,
+    #[account(
+        mut,
+        seeds = [
+            b"relationship_edge",
+            from_identity.key().as_ref(),
+            to_identity.key().as_ref(),
+            &[action],
+            scope.as_ref(),
+        ],
+        bump
+    )]
+    pub edge: Account<'info, state::RelationshipEdge>,
+    pub authority: Signer<'info>,
 }
 
 // ---------------------------------------------------------------------------
@@ -771,7 +1169,9 @@ pub mod sdk_meta {
             "guardianship: request/execute/revoke court-appointed guardianship",
             "institutional-signing: create/add/remove/sign/verify institutional identities",
             "pq-keyset: request_pq_rotation/cancel_pq_rotation/apply_pq_rotation (timelocked, ADR-030) + migrate_identity_pq",
-            "personhood: issuer allowlist + privacy-preserving nullifier attestation/renewal/revocation/verification",
+            "personhood: permissionless issuer registration + admin-curated status, scoped-nullifier attestation/renewal/revocation/verification + legacy reader",
+            "mhe: Introduction / Endorsement / Verification relationship edges with epoch caps + expiry + rejection/revocation",
+            "governance: timelocked personhood admin transfer + bounded MHE parameters",
         ]
     }
 
@@ -786,7 +1186,13 @@ pub mod sdk_meta {
             ("PersonhoodRegistry PDA schema", "1"),
             ("PersonhoodIssuer PDA schema", "1"),
             ("PersonhoodAttestation PDA schema", "1"),
-            ("PersonhoodNullifier PDA schema", "1"),
+            ("PersonhoodNullifier PDA schema", "1 (legacy)"),
+            ("ScopedPersonhoodAttestation PDA schema", "2"),
+            ("ScopedNullifier PDA schema", "2"),
+            ("RelationshipEdge PDA schema", "1"),
+            ("RelationshipBudget PDA schema", "1"),
+            ("PersonhoodParameters PDA schema", "1"),
+            ("PersonhoodAdminTransfer PDA schema", "1"),
         ]
     }
 
@@ -802,7 +1208,9 @@ pub mod sdk_meta {
             "Succession requires quorum of validators before claim can execute.",
             "Guardianship revocation requires court order scope and pending revocation.",
             "InstitutionalIdentity requires authority_wallet for member management; actions require threshold signatures.",
-            "Personhood attestations require an admin-allowlisted issuer and the identity owner; nullifiers are globally unique PDAs, while raw PII/biometrics stay off-chain.",
+            "Personhood v2 attestations require a registered issuer and the identity owner; scoped nullifier PDAs are domain+scope separated, events/UI redact identifiers, and raw PII/biometrics stay off-chain.",
+            "MHE edges are distinct signed actions (Introduction/Endorsement/Verification) with per-epoch caps and expiry; consequences are off-chain capability policy, never protocol-level user bans.",
+            "Personhood admin is timelocked (72 h) and parameter-scoped; admin cannot freeze holder identities.",
         ]
     }
 
