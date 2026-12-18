@@ -13,6 +13,7 @@ use uuid::Uuid;
 use crate::auth::{self, RequestParts, SignedRequest, verify_pq_from_headers};
 use crate::error::AppError;
 use crate::geoutil::geojson_polygon;
+use crate::privacy::{self, PublicReadAction};
 use crate::routes::{disputes, identities, rights};
 use crate::state::AppState;
 
@@ -165,6 +166,20 @@ pub fn router() -> Router<AppState> {
         )
 }
 
+fn redacted_parcel(row: &ParcelRow) -> Parcel {
+    Parcel {
+        id: row.id,
+        name: "redacted".into(),
+        holder: None,
+        status: "redacted".into(),
+        geometry: None,
+        area_m2: None,
+        created_at: row.created_at,
+        updated_at: row.updated_at,
+        onchain_id: None,
+    }
+}
+
 async fn list(
     State(state): State<AppState>,
     Query(params): Query<ListParams>,
@@ -201,10 +216,29 @@ async fn list(
     let authority = state.api_authority.0.as_ref();
     let method = parts.method.as_str();
     let path = parts.uri.path();
+    let mut privacy_keys = Vec::new();
+    for row in &rows {
+        privacy_keys.push(row.id.to_string());
+        if let Some(onchain_id) = &row.onchain_id {
+            privacy_keys.push(onchain_id.clone());
+        }
+    }
+    let privacy_map = privacy::effective_many(&state.pool, &privacy_keys).await?;
     let mut out = Vec::with_capacity(rows.len());
     for r in rows {
         let disclose = auth::disclose_wallet(&signed, authority, &r.holder, method, path);
-        out.push(r.into_parcel(disclose));
+        let privacy_state = [Some(r.id.to_string()), r.onchain_id.clone()]
+            .into_iter()
+            .flatten()
+            .filter_map(|key| privacy_map.get(&privacy::normalize_subject(&key)))
+            .map(|entry| entry.state)
+            .max_by_key(|state| state.severity())
+            .unwrap_or(privacy::PrivacyState::Public);
+        match privacy::public_read_action(privacy_state, disclose) {
+            PublicReadAction::Allow => out.push(r.into_parcel(disclose)),
+            PublicReadAction::Redact => out.push(redacted_parcel(&r)),
+            PublicReadAction::NotFound => {}
+        }
     }
     Ok(Json(out))
 }
@@ -222,7 +256,16 @@ async fn get_by_id(
     .fetch_one(&state.pool)
     .await?;
     let disclose = disclose_holder(&state, &mut parts, &row.holder).await;
-    Ok(Json(row.into_parcel(disclose)))
+    let keys = [Some(id.to_string()), row.onchain_id.clone()]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>();
+    let refs: Vec<&str> = keys.iter().map(String::as_str).collect();
+    match privacy::public_read_action_for(&state.pool, &refs, disclose).await? {
+        PublicReadAction::Allow => Ok(Json(row.into_parcel(disclose))),
+        PublicReadAction::Redact => Ok(Json(redacted_parcel(&row))),
+        PublicReadAction::NotFound => Err(AppError::not_found("parcel not found")),
+    }
 }
 
 async fn create_parcel(
@@ -749,6 +792,28 @@ pub async fn upload_geometry_artifact(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn redacted_parcel_removes_protected_fields() {
+        let now = Utc::now();
+        let row = ParcelRow {
+            id: Uuid::nil(),
+            name: "Secret Plot".into(),
+            holder: "wallet".into(),
+            status: "registered".into(),
+            geometry: Some("{}".into()),
+            area_m2: Some(100.0),
+            created_at: now,
+            updated_at: now,
+            onchain_id: Some("pda".into()),
+        };
+        let parcel = redacted_parcel(&row);
+        assert_eq!(parcel.name, "redacted");
+        assert_eq!(parcel.status, "redacted");
+        assert!(parcel.holder.is_none());
+        assert!(parcel.geometry.is_none());
+        assert!(parcel.onchain_id.is_none());
+    }
 
     #[test]
     fn geometry_artifact_pubkey_accepts_base58_and_hex() {

@@ -1040,6 +1040,7 @@ export interface OfflineSyncRow {
   nonceHex: string
   deviceCounter: number
   timestamp: number
+  payload: Record<string, unknown>
   status: string
   conflictReason: string | null
   bundleHash: string

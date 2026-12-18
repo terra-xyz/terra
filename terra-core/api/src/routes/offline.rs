@@ -245,6 +245,7 @@ pub struct SyncRow {
     pub nonce_hex: String,
     pub device_counter: i64,
     pub timestamp: i64,
+    pub payload: serde_json::Value,
     pub status: String,
     pub conflict_reason: Option<String>,
     pub bundle_hash: String,
@@ -255,7 +256,7 @@ pub async fn list_sync_items(
     axum::extract::Path(wallet): axum::extract::Path<String>,
 ) -> Result<Json<Vec<SyncRow>>, AppError> {
     let rows = sqlx::query(
-        "SELECT id::text, wallet, kind, nonce_hex, device_counter, timestamp, status, \
+        "SELECT id::text, wallet, kind, nonce_hex, device_counter, timestamp, payload, status, \
                 conflict_reason, bundle_hash \
          FROM offline_sync_queue WHERE wallet = $1 ORDER BY received_at ASC",
     )
@@ -271,6 +272,7 @@ pub async fn list_sync_items(
             nonce_hex: row.get("nonce_hex"),
             device_counter: row.get("device_counter"),
             timestamp: row.get("timestamp"),
+            payload: row.get("payload"),
             status: row.get("status"),
             conflict_reason: row.get("conflict_reason"),
             bundle_hash: row.get("bundle_hash"),
@@ -457,6 +459,7 @@ mod tests {
                 .expect("list second wallet rows");
         assert_eq!(rows_b.len(), 1);
         assert_eq!(rows_b[0].status, "conflict");
+        assert_eq!(rows_b[0].payload["identity"], "identityB");
 
         // A different scope isolates the same nullifier for identity B.
         let nonce_c = format!("cc{}", Uuid::new_v4().simple());

@@ -1,7 +1,7 @@
 // Client-side helpers for the offline identity workspace (RFC-006 §1.B.8).
 // All operations stay in the browser; no API/chain calls are made here.
 import { ed25519 } from '@noble/curves/ed25519'
-import type { OfflineSyncItemInput } from './api'
+import type { OfflineSyncItemInput, OfflineSyncRow } from './api'
 import { bytesToHex } from './tdun'
 import {
   createOfflinePresentation,
@@ -192,6 +192,20 @@ export function offlineSyncItemsToInputs(items: OfflineSyncItem[]): OfflineSyncI
     deviceCounter: item.deviceCounter,
     timestamp: item.timestamp,
     payload: item.payload,
+  }))
+}
+
+export function offlineSyncRowsToItems(rows: OfflineSyncRow[]): OfflineSyncItem[] {
+  return rows.map((row) => ({
+    id: row.id,
+    wallet: row.wallet,
+    kind: row.kind as OfflineSyncItem['kind'],
+    nonceHex: row.nonceHex,
+    deviceCounter: row.deviceCounter,
+    timestamp: row.timestamp,
+    payload: row.payload,
+    status: row.status as OfflineSyncItem['status'],
+    ...(row.conflictReason ? { conflictReason: row.conflictReason } : {}),
   }))
 }
 

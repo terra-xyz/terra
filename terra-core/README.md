@@ -258,11 +258,11 @@ Immutable audit entries for tracking system events.
 | rfc012_structure | 21 | RFC document structural checks |
 | terra-identity integration | 38 | BPF happy paths + guard rails + institutional signing + wallet bindings |
 | terra-registry integration | 319 | Full instruction matrix (~7 min, single-threaded) |
-| terra-api | 350 | Route validation, storage, indexer/identity mirrors, privacy notifications/cache hardening, evidence intake/verification, workers; DB-backed cases require `DATABASE_URL` |
+| terra-api | 355 | Route validation, storage, indexer/identity mirrors, privacy notifications/cache/route-family coverage, evidence intake/verification, workers; DB-backed cases require `DATABASE_URL` |
 | terra-geo | 45 (+1 ignored) | Reachability + `terra-geom` canonical digest |
 | terra-zk-membership | 6 | Membership circuit / frame tests |
 | terra-crypto | 37 lib + 6 ACVP (+1 ignored) | ML-DSA/ML-KEM/SLH-DSA adapters + hybrid envelope |
-| terra-web | 217 | Frontend vitest (see `terra-web/README.md`) |
+| terra-web | 221 | Frontend vitest (see `terra-web/README.md`) |
 
 Verified locally and in CI run `50116037579` (`green` for commit `566a182`, docs-only after code `80101c7`; all jobs incl. Localnet Lifecycle E2E). `cargo fmt --check` + `cargo clippy -D
 warnings` clean on Rust 1.100.1. Checked-in IDLs match source:
@@ -291,7 +291,7 @@ geometry/3D models/snapshots, subdivision/amalgamation/succession/forfeiture,
 identity/succession/guardianship/institutional signing/PQ rotation/personhood scoped-nullifier credentials + MHE edges + timelocked governance, Groth16 ZK
 ownership proofs, RFC-016 security/privacy governance PDAs + instructions,
 PQ root anchor (`PqRootAnchor` / `publish_pq_root_anchor`), and ZK membership
-circuit. Migration `0001`–`0071` schema is applied on managed PostGIS (0071 applied 2026-12-17 14:56 UTC; hosted `identity_personhood_accounts` mirrors 26 devnet personhood/MHE accounts across all new types). The repo also contains migrations `0072` (`identity_wallet_bindings`) and `0073` (`privacy_notifications_cache_epochs`), applied and tested only on a throwaway Postgres 16 so far. Local 2026-12-18 gates: de-versioning/identity↔wallet tree committed `ddca1bd`; on-chain `route_task_discovered` + offline workspace/live sync + passkey signer wiring + privacy notification/cache hardening. identity BPF **38/38** + lib **8/8**, registry **172** lib + **319** integration + **21** rfc012, API **350/350** with Postgres `0001`–`0073` (serial), geo **45 (+1 ignored)**, crypto **37 lib + 6 ACVP (+1 ignored)**, frontend tsc/eslint clean + vitest **217/217** (27 files) + bundle PASS (1984.4 KB gz total), fmt + targeted clippy clean; identity IDL **40/16/35/74/51 types**, registry IDL **184/85/170/282/257**.
+circuit. Migration `0001`–`0071` schema is applied on managed PostGIS (0071 applied 2026-12-17 14:56 UTC; hosted `identity_personhood_accounts` mirrors 26 devnet personhood/MHE accounts across all new types). The repo also contains migrations `0072` (`identity_wallet_bindings`) and `0073` (`privacy_notifications_cache_epochs`), applied and tested only on a throwaway Postgres 16 so far. Local 2026-12-18 gates: de-versioning/identity↔wallet tree committed `ddca1bd`; on-chain `route_task_discovered` + offline workspace/live sync + passkey signer wiring + privacy notification/cache hardening. identity BPF **38/38** + lib **8/8**, registry **172** lib + **319** integration + **21** rfc012, API **355/355** with Postgres `0001`–`0073` (serial), geo **45 (+1 ignored)**, crypto **37 lib + 6 ACVP (+1 ignored)**, frontend tsc/eslint clean + vitest **221/221** (29 files) + bundle PASS (1984.6 KB gz total), fmt + targeted clippy clean; identity IDL **40/16/35/74/51 types**, registry IDL **184/85/170/282/257**.
 
 **Known gaps / founder-gated:** hosted provisioning Q-032 (`osm_loaded:false`,
 no `VRF_ORACLE_PUBKEY`, durable object-store creds outstanding, free-tier sleep

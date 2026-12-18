@@ -1,8 +1,9 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
   DEFAULT_RECOVERY_ITERATIONS,
   WALLET_SEED_INFO,
   decryptSeedFromRecovery,
+  createPrfProtectedWalletWithRecovery,
   decryptSeedWithPrf,
   derivePrfWrappingKey,
   detectWebAuthnPrf,
@@ -10,6 +11,7 @@ import {
   encryptSeedWithPrf,
   extractPrfOutput,
   generateWalletSeed,
+  unlockPrfProtectedWallet,
   walletPublicKeyHex,
 } from './walletKey'
 
@@ -82,6 +84,47 @@ describe('wallet seed custody', () => {
         getClientExtensionResults: () => ({ prf: { results: { first: new Uint8Array(16).buffer } } }),
       }),
     ).toThrow(/32 bytes/i)
+  })
+
+  it('creates and unlocks a combined PRF + recovery wallet through the WebAuthn flow', async () => {
+    const prfBytes = new Uint8Array(32).fill(33)
+    const credential = {
+      rawId: new Uint8Array(16).fill(7).buffer,
+      getClientExtensionResults: () => ({
+        prf: { enabled: true, results: { first: prfBytes.buffer } },
+      }),
+    }
+    vi.stubGlobal('navigator', {
+      credentials: {
+        create: async () => credential,
+        get: async () => credential,
+      },
+    })
+    try {
+      const wallet = await createPrfProtectedWalletWithRecovery({
+        rp: { name: 'Terra' },
+        user: { name: 'terra-passkey', displayName: 'Terra Holder' },
+        recoverySecret: 'correct horse battery staple',
+        recoveryIterations: 1000,
+      })
+      expect(wallet.credentialIdHex).toHaveLength(32)
+      expect(wallet.publicKeyHex).toHaveLength(64)
+      const fromPrf = await decryptSeedWithPrf(wallet.envelope, prfBytes)
+      expect(Array.from(fromPrf)).toEqual(Array.from(wallet.seed))
+      expect(walletPublicKeyHex(fromPrf)).toBe(wallet.publicKeyHex)
+      const fromRecovery = await decryptSeedFromRecovery(
+        wallet.recoveryEnvelope,
+        'correct horse battery staple',
+      )
+      expect(walletPublicKeyHex(fromRecovery)).toBe(wallet.publicKeyHex)
+      const unlocked = await unlockPrfProtectedWallet({
+        credentialIdHex: wallet.credentialIdHex,
+        envelope: wallet.envelope,
+      })
+      expect(walletPublicKeyHex(unlocked)).toBe(wallet.publicKeyHex)
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 
   it('reports WebAuthn/PRF capability honestly when WebAuthn is absent', async () => {

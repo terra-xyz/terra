@@ -28,8 +28,9 @@ use terra_crypto::{AlgorithmId, CryptoPolicy, SignatureScheme};
 use terra_geo::{ContentAddress, ManifestPayload, QuadCell, SignedManifest};
 use uuid::Uuid;
 
-use crate::auth::{SignedRequest, verify_pq_from_headers};
+use crate::auth::{OptionalSignedRequest, SignedRequest, verify_pq_from_headers};
 use crate::error::AppError;
+use crate::privacy::{self, PublicReadAction};
 use crate::state::AppState;
 
 pub fn router() -> Router<AppState> {
@@ -128,6 +129,36 @@ pub struct ManifestObjectRow {
 // ---------------------------------------------------------------------------
 // POST /manifests
 // ---------------------------------------------------------------------------
+
+fn redact_manifest_row(row: &mut ManifestRow) {
+    row.region_name = "redacted".into();
+    row.description = Some("redacted".into());
+    row.neighbor_manifest_ids.clear();
+}
+
+async fn manifest_privacy_action(
+    state: &AppState,
+    subjects: &[&str],
+    auth: &OptionalSignedRequest,
+    headers: &HeaderMap,
+    method: &str,
+    path: &str,
+) -> Result<PublicReadAction, AppError> {
+    let caller = privacy::caller_auth(state, auth.0.as_ref(), headers, method, path);
+    privacy::public_read_action_for(&state.pool, subjects, caller.authority).await
+}
+
+async fn signed_manifest_privacy_action(
+    state: &AppState,
+    address: &str,
+    auth: &OptionalSignedRequest,
+    headers: &HeaderMap,
+    method: &str,
+    path: &str,
+) -> Result<PublicReadAction, AppError> {
+    let caller = privacy::caller_auth(state, auth.0.as_ref(), headers, method, path);
+    privacy::public_read_action_for(&state.pool, &[address], caller.authority).await
+}
 
 pub async fn create_manifest(
     State(state): State<AppState>,
@@ -333,6 +364,8 @@ pub struct SignedManifestSummary {
 pub async fn list_signed_manifests(
     State(state): State<AppState>,
     Query(params): Query<ListSignedManifestsParams>,
+    auth: OptionalSignedRequest,
+    headers: HeaderMap,
 ) -> Result<Json<Vec<SignedManifestSummary>>, AppError> {
     let cell = match params.cell {
         Some(raw) => Some(
@@ -357,7 +390,25 @@ pub async fn list_signed_manifests(
     .fetch_all(&state.pool)
     .await
     .map_err(|e| AppError::internal(format!("query signed manifests failed: {e}")))?;
-
+    let caller = privacy::caller_auth(
+        &state,
+        auth.0.as_ref(),
+        &headers,
+        "GET",
+        "/api/v1/manifests/signed",
+    );
+    let keys: Vec<String> = rows.iter().map(|row| row.content_address.clone()).collect();
+    let map = privacy::effective_many(&state.pool, &keys).await?;
+    let rows = rows
+        .into_iter()
+        .filter(|row| {
+            let state = map
+                .get(&privacy::normalize_subject(&row.content_address))
+                .map(|entry| entry.state)
+                .unwrap_or(privacy::PrivacyState::Public);
+            privacy::public_read_action(state, caller.authority) == PublicReadAction::Allow
+        })
+        .collect();
     Ok(Json(rows))
 }
 
@@ -367,10 +418,35 @@ pub async fn list_signed_manifests(
 pub async fn get_signed_manifest(
     State(state): State<AppState>,
     Path(address): Path<String>,
+    auth: OptionalSignedRequest,
+    headers: HeaderMap,
 ) -> Result<Json<SignedManifest>, AppError> {
     let requested: ContentAddress = address
         .parse()
         .map_err(|e| AppError::bad_request(format!("invalid content address: {e}")))?;
+    let path = format!("/api/v1/manifests/signed/{address}");
+    match signed_manifest_privacy_action(
+        &state,
+        &requested.to_string(),
+        &auth,
+        &headers,
+        "GET",
+        &path,
+    )
+    .await?
+    {
+        PublicReadAction::Allow => {}
+        PublicReadAction::Redact => {
+            return Err(AppError::Forbidden(
+                "signed manifest has been redacted by a privacy decision".into(),
+            ));
+        }
+        PublicReadAction::NotFound => {
+            return Err(AppError::not_found(format!(
+                "signed manifest {address} not found"
+            )));
+        }
+    }
 
     let envelope = sqlx::query_scalar::<_, serde_json::Value>(
         "SELECT envelope FROM signed_manifests WHERE content_address = $1 \
@@ -597,6 +673,8 @@ pub struct SignedManifestPqSummary {
 pub async fn list_signed_manifests_pq(
     State(state): State<AppState>,
     Query(params): Query<ListSignedManifestsParams>,
+    auth: OptionalSignedRequest,
+    headers: HeaderMap,
 ) -> Result<Json<Vec<SignedManifestPqSummary>>, AppError> {
     let cell = match params.cell {
         Some(raw) => Some(
@@ -622,7 +700,25 @@ pub async fn list_signed_manifests_pq(
     .fetch_all(&state.pool)
     .await
     .map_err(|e| AppError::internal(format!("query signed pq manifests failed: {e}")))?;
-
+    let caller = privacy::caller_auth(
+        &state,
+        auth.0.as_ref(),
+        &headers,
+        "GET",
+        "/api/v1/manifests/signed/pq",
+    );
+    let keys: Vec<String> = rows.iter().map(|row| row.content_address.clone()).collect();
+    let map = privacy::effective_many(&state.pool, &keys).await?;
+    let rows = rows
+        .into_iter()
+        .filter(|row| {
+            let state = map
+                .get(&privacy::normalize_subject(&row.content_address))
+                .map(|entry| entry.state)
+                .unwrap_or(privacy::PrivacyState::Public);
+            privacy::public_read_action(state, caller.authority) == PublicReadAction::Allow
+        })
+        .collect();
     Ok(Json(rows))
 }
 
@@ -631,10 +727,35 @@ pub async fn list_signed_manifests_pq(
 pub async fn get_signed_manifest_pq(
     State(state): State<AppState>,
     Path(address): Path<String>,
+    auth: OptionalSignedRequest,
+    headers: HeaderMap,
 ) -> Result<Json<SignedManifestPqResponse>, AppError> {
     let requested: ContentAddress = address
         .parse()
         .map_err(|e| AppError::bad_request(format!("invalid content address: {e}")))?;
+    let path = format!("/api/v1/manifests/signed/pq/{address}");
+    match signed_manifest_privacy_action(
+        &state,
+        &requested.to_string(),
+        &auth,
+        &headers,
+        "GET",
+        &path,
+    )
+    .await?
+    {
+        PublicReadAction::Allow => {}
+        PublicReadAction::Redact => {
+            return Err(AppError::Forbidden(
+                "signed PQ manifest has been redacted by a privacy decision".into(),
+            ));
+        }
+        PublicReadAction::NotFound => {
+            return Err(AppError::not_found(format!(
+                "signed pq manifest {address} not found"
+            )));
+        }
+    }
 
     let stored = sqlx::query_scalar::<_, serde_json::Value>(
         "SELECT envelope FROM signed_manifests_pq WHERE content_address = $1 \
@@ -685,13 +806,35 @@ const OBJECTS_SELECT: &str = "SELECT id, manifest_id, object_id, \
 pub async fn get_manifest(
     State(state): State<AppState>,
     Path(id): Path<Uuid>,
+    auth: OptionalSignedRequest,
+    headers: HeaderMap,
 ) -> Result<Json<ManifestWithObjects>, AppError> {
-    let manifest = sqlx::query_as::<_, ManifestRow>(MANIFEST_SELECT)
+    let mut manifest = sqlx::query_as::<_, ManifestRow>(MANIFEST_SELECT)
         .bind(id)
         .fetch_optional(&state.pool)
         .await
         .map_err(|e| AppError::internal(format!("query failed: {e}")))?
         .ok_or_else(|| AppError::not_found(format!("manifest {id} not found")))?;
+    let path = format!("/api/v1/manifests/{id}");
+    let subjects = [
+        Some(id.to_string()),
+        manifest.parent_manifest_id.map(|v| v.to_string()),
+    ]
+    .into_iter()
+    .flatten()
+    .collect::<Vec<_>>();
+    let refs: Vec<&str> = subjects.iter().map(String::as_str).collect();
+    let action = manifest_privacy_action(&state, &refs, &auth, &headers, "GET", &path).await?;
+    if action == PublicReadAction::NotFound {
+        return Err(AppError::not_found(format!("manifest {id} not found")));
+    }
+    if action == PublicReadAction::Redact {
+        redact_manifest_row(&mut manifest);
+        return Ok(Json(ManifestWithObjects {
+            manifest,
+            objects: vec![],
+        }));
+    }
 
     let objects = sqlx::query_as::<_, ManifestObjectRow>(OBJECTS_SELECT)
         .bind(id)
@@ -719,6 +862,8 @@ const LIST_MANIFESTS: &str = "SELECT id, region_id, region_name, version, \
 pub async fn list_manifests(
     State(state): State<AppState>,
     Query(params): Query<ListManifestsParams>,
+    auth: OptionalSignedRequest,
+    headers: HeaderMap,
 ) -> Result<Json<Vec<ManifestRow>>, AppError> {
     let limit = params.limit.min(500);
     let rows: Vec<ManifestRow> = match &params.region_id {
@@ -739,8 +884,45 @@ pub async fn list_manifests(
         .await
         .map_err(|e| AppError::internal(format!("query failed: {e}")))?,
     };
-
-    Ok(Json(rows))
+    let caller = privacy::caller_auth(
+        &state,
+        auth.0.as_ref(),
+        &headers,
+        "GET",
+        "/api/v1/manifests",
+    );
+    let mut keys = Vec::new();
+    for row in &rows {
+        keys.push(row.id.to_string());
+        if let Some(parent) = row.parent_manifest_id {
+            keys.push(parent.to_string());
+        }
+        keys.extend(row.neighbor_manifest_ids.iter().map(Uuid::to_string));
+    }
+    let map = privacy::effective_many(&state.pool, &keys).await?;
+    let mut out = Vec::with_capacity(rows.len());
+    for mut row in rows {
+        let mut row_keys = vec![row.id.to_string()];
+        if let Some(parent) = row.parent_manifest_id {
+            row_keys.push(parent.to_string());
+        }
+        row_keys.extend(row.neighbor_manifest_ids.iter().map(Uuid::to_string));
+        let state = row_keys
+            .iter()
+            .filter_map(|key| map.get(&privacy::normalize_subject(key)))
+            .map(|entry| entry.state)
+            .max_by_key(|state| state.severity())
+            .unwrap_or(privacy::PrivacyState::Public);
+        match privacy::public_read_action(state, caller.authority) {
+            PublicReadAction::Allow => out.push(row),
+            PublicReadAction::Redact => {
+                redact_manifest_row(&mut row);
+                out.push(row);
+            }
+            PublicReadAction::NotFound => {}
+        }
+    }
+    Ok(Json(out))
 }
 
 // ---------------------------------------------------------------------------
@@ -843,6 +1025,30 @@ pub async fn update_manifest_objects(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn redacted_manifest_hides_region_and_description() {
+        let now = chrono::Utc::now();
+        let mut row = ManifestRow {
+            id: Uuid::nil(),
+            region_id: "cm-centre".into(),
+            region_name: "Yaounde".into(),
+            version: 2,
+            parent_manifest_id: None,
+            neighbor_manifest_ids: vec![Uuid::nil()],
+            description: Some("private details".into()),
+            created_at: now,
+            updated_at: now,
+        };
+        redact_manifest_row(&mut row);
+        assert_eq!(row.region_name, "redacted");
+        assert_eq!(row.description.as_deref(), Some("redacted"));
+        assert!(row.neighbor_manifest_ids.is_empty());
+        assert_eq!(row.version, 2);
+    }
+    fn anon() -> (OptionalSignedRequest, HeaderMap) {
+        (OptionalSignedRequest(None), HeaderMap::new())
+    }
     use crate::auth::ApiAuthority;
     use crate::storage::StorageBackend;
     use ed25519_dalek::SigningKey;
@@ -944,14 +1150,24 @@ mod tests {
 
     #[tokio::test]
     async fn get_endpoint_rejects_malformed_content_address() {
-        let err = get_signed_manifest(State(test_state()), Path("sha256:nothex".to_string()))
-            .await
-            .unwrap_err();
+        let err = get_signed_manifest(
+            State(test_state()),
+            Path("sha256:nothex".to_string()),
+            anon().0,
+            anon().1,
+        )
+        .await
+        .unwrap_err();
         assert!(matches!(err, AppError::BadRequest(_)));
 
-        let err = get_signed_manifest(State(test_state()), Path("not-an-address".to_string()))
-            .await
-            .unwrap_err();
+        let err = get_signed_manifest(
+            State(test_state()),
+            Path("not-an-address".to_string()),
+            anon().0,
+            anon().1,
+        )
+        .await
+        .unwrap_err();
         assert!(matches!(err, AppError::BadRequest(_)));
     }
 
@@ -964,6 +1180,8 @@ mod tests {
                 cell: Some("q/8/not-a-number/1".to_string()),
                 limit: 20,
             }),
+            anon().0,
+            anon().1,
         )
         .await
         .unwrap_err();
@@ -1025,9 +1243,14 @@ mod tests {
         assert_eq!(status, axum::http::StatusCode::OK);
         assert!(!repeated.created);
 
-        let Json(fetched) = get_signed_manifest(State(state.clone()), Path(address.clone()))
-            .await
-            .unwrap();
+        let Json(fetched) = get_signed_manifest(
+            State(state.clone()),
+            Path(address.clone()),
+            anon().0,
+            anon().1,
+        )
+        .await
+        .unwrap();
         assert_eq!(fetched, manifest);
 
         let Json(listed) = list_signed_manifests(
@@ -1037,6 +1260,8 @@ mod tests {
                 cell: Some(manifest.payload.region_cell.to_string()),
                 limit: 10,
             }),
+            anon().0,
+            anon().1,
         )
         .await
         .unwrap();
@@ -1228,9 +1453,14 @@ mod tests {
         assert_eq!(status, axum::http::StatusCode::OK);
         assert!(!repeated.created);
 
-        let Json(fetched) = get_signed_manifest_pq(State(state.clone()), Path(address.clone()))
-            .await
-            .unwrap();
+        let Json(fetched) = get_signed_manifest_pq(
+            State(state.clone()),
+            Path(address.clone()),
+            anon().0,
+            anon().1,
+        )
+        .await
+        .unwrap();
         assert_eq!(fetched.payload, payload);
         assert_eq!(fetched.envelope, wire);
 
@@ -1241,6 +1471,8 @@ mod tests {
                 cell: Some(payload.region_cell.to_string()),
                 limit: 10,
             }),
+            anon().0,
+            anon().1,
         )
         .await
         .unwrap();
@@ -1329,6 +1561,8 @@ mod tests {
                 cell: Some(payload.region_cell.to_string()),
                 limit: 10,
             }),
+            anon().0,
+            anon().1,
         )
         .await
         .unwrap();

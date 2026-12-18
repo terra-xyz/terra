@@ -26,7 +26,9 @@ use sqlx::PgPool;
 use std::collections::HashMap;
 use uuid::Uuid;
 
+use crate::auth::{SignedRequest, verify_pq_from_headers};
 use crate::error::AppError;
+use crate::state::AppState;
 
 /// A local safety measure can never outlive the on-chain emergency window.
 pub const MAX_LOCAL_MEASURE_SECS: i64 = 7 * 24 * 3600;
@@ -352,6 +354,102 @@ pub async fn effective(pool: &PgPool, subject: &str) -> Result<EffectivePrivacy,
     Ok(map
         .remove(&key)
         .unwrap_or_else(|| EffectivePrivacy::public(key)))
+}
+
+/// Access decision for a public resource after merging linked subjects.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PublicReadAction {
+    Allow,
+    Redact,
+    NotFound,
+}
+
+/// Map an effective privacy state to a public-read action. Tombstoned records
+/// disappear; redacted rows return a placeholder to anonymous callers;
+/// restricted/private rows disappear unless the caller is an authorised owner
+/// or authority.
+pub fn public_read_action(state: PrivacyState, authorized: bool) -> PublicReadAction {
+    if authorized {
+        return PublicReadAction::Allow;
+    }
+    match state {
+        PrivacyState::Tombstoned => PublicReadAction::NotFound,
+        state if state.redacts() => PublicReadAction::Redact,
+        state if state.hides_from_public() => PublicReadAction::NotFound,
+        _ => PublicReadAction::Allow,
+    }
+}
+
+pub async fn public_read_action_for(
+    pool: &PgPool,
+    subjects: &[&str],
+    authorized: bool,
+) -> Result<PublicReadAction, AppError> {
+    let verdict = verdict_for(pool, subjects).await?;
+    Ok(public_read_action(verdict.state, authorized))
+}
+
+/// Verified caller identity for owner-aware privacy checks. The signed request
+/// is validated once per request (authority, wallet header, or PQ headers).
+#[derive(Debug, Clone, Default)]
+pub struct CallerAuth {
+    pub authority: bool,
+    pub wallet: Option<String>,
+}
+
+impl CallerAuth {
+    pub fn owns(&self, owner: Option<&str>) -> bool {
+        if self.authority {
+            return true;
+        }
+        match (self.wallet.as_deref(), owner) {
+            (Some(caller), Some(owner)) => caller.eq_ignore_ascii_case(owner),
+            _ => false,
+        }
+    }
+}
+
+pub fn caller_auth(
+    state: &AppState,
+    auth: Option<&SignedRequest>,
+    headers: &HeaderMap,
+    method: &str,
+    path: &str,
+) -> CallerAuth {
+    if let Some(auth) = auth {
+        if auth
+            .verify_authority_or_wallet(state.api_authority.0.as_ref(), None, method, path)
+            .is_ok()
+        {
+            return CallerAuth {
+                authority: true,
+                wallet: None,
+            };
+        }
+        if let Some(wallet) = headers
+            .get("x-wallet")
+            .and_then(|value| value.to_str().ok())
+            && auth.verify_wallet(wallet, method, path).is_ok()
+        {
+            return CallerAuth {
+                authority: false,
+                wallet: Some(wallet.to_string()),
+            };
+        }
+    }
+    if verify_pq_from_headers(
+        headers,
+        state.api_pq_authority.as_ref(),
+        state.api_slh_dsa_authority.as_ref(),
+        method,
+        path,
+    ) {
+        return CallerAuth {
+            authority: true,
+            wallet: None,
+        };
+    }
+    CallerAuth::default()
 }
 
 /// Evaluate several linked subjects and return the most restrictive verdict.
@@ -971,5 +1069,32 @@ mod tests {
         let mut health = HeaderMap::new();
         apply_default_privacy_cache_headers("/health", &mut health);
         assert!(!health.contains_key(header::CACHE_CONTROL));
+    }
+    #[test]
+    fn public_read_action_handles_tombstone_redaction_and_restriction() {
+        assert_eq!(
+            public_read_action(PrivacyState::Public, false),
+            PublicReadAction::Allow
+        );
+        assert_eq!(
+            public_read_action(PrivacyState::Tombstoned, false),
+            PublicReadAction::NotFound
+        );
+        assert_eq!(
+            public_read_action(PrivacyState::Redacted, false),
+            PublicReadAction::Redact
+        );
+        assert_eq!(
+            public_read_action(PrivacyState::Private, false),
+            PublicReadAction::NotFound
+        );
+        assert_eq!(
+            public_read_action(PrivacyState::Private, true),
+            PublicReadAction::Allow
+        );
+        assert_eq!(
+            public_read_action(PrivacyState::Redacted, true),
+            PublicReadAction::Allow
+        );
     }
 }

@@ -7,8 +7,9 @@ use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::auth::SignedRequest;
+use crate::auth::{OptionalSignedRequest, SignedRequest};
 use crate::error::AppError;
+use crate::privacy::{self, PublicReadAction};
 use crate::state::AppState;
 
 pub fn router() -> Router<AppState> {
@@ -305,9 +306,50 @@ pub async fn upload_evidence(
 }
 
 /// List uploaded evidence records, optionally filtered by parcel or hash.
+fn redact_evidence_row(row: &mut EvidenceUploadRow) {
+    row.content_hash = "redacted".into();
+    row.storage_ref = "redacted".into();
+    row.storage_backend = "redacted".into();
+    row.filename = "redacted".into();
+    row.content_type = "application/octet-stream".into();
+    row.size_bytes = 0;
+    row.uploaded_by = None;
+    row.parcel_id = None;
+    row.quarantined = false;
+    row.quarantine_reason = None;
+    row.verified = false;
+    row.verification_status = "redacted".into();
+    row.verified_replica_count = 0;
+}
+
+fn evidence_privacy_keys(row: &EvidenceUploadRow) -> Vec<String> {
+    let mut keys = vec![row.id.to_string(), row.content_hash.clone()];
+    if let Some(parcel) = &row.parcel_id {
+        keys.push(parcel.clone());
+    }
+    keys
+}
+
+async fn evidence_privacy_action(
+    state: &AppState,
+    row: &EvidenceUploadRow,
+    auth: &OptionalSignedRequest,
+    headers: &HeaderMap,
+    method: &str,
+    path: &str,
+) -> Result<PublicReadAction, AppError> {
+    let caller = privacy::caller_auth(state, auth.0.as_ref(), headers, method, path);
+    let authorized = caller.owns(row.uploaded_by.as_deref());
+    let keys = evidence_privacy_keys(row);
+    let refs: Vec<&str> = keys.iter().map(String::as_str).collect();
+    privacy::public_read_action_for(&state.pool, &refs, authorized).await
+}
+
 pub async fn list_evidence_uploads(
     State(state): State<AppState>,
     Query(params): Query<EvidenceListParams>,
+    auth: OptionalSignedRequest,
+    headers: HeaderMap,
 ) -> Result<Json<Vec<EvidenceUploadRow>>, AppError> {
     let rows = match (params.parcel_id, params.content_hash) {
         (Some(parcel), Some(hash)) => {
@@ -346,20 +388,61 @@ pub async fn list_evidence_uploads(
             .await?
         }
     };
-    Ok(Json(rows))
+    let caller = privacy::caller_auth(
+        &state,
+        auth.0.as_ref(),
+        &headers,
+        "GET",
+        "/api/v1/evidence/",
+    );
+    let mut keys = Vec::new();
+    for row in &rows {
+        keys.extend(evidence_privacy_keys(row));
+    }
+    let map = privacy::effective_many(&state.pool, &keys).await?;
+    let mut out = Vec::with_capacity(rows.len());
+    for mut row in rows {
+        let state = evidence_privacy_keys(&row)
+            .iter()
+            .filter_map(|key| map.get(&privacy::normalize_subject(key)))
+            .map(|entry| entry.state)
+            .max_by_key(|state| state.severity())
+            .unwrap_or(privacy::PrivacyState::Public);
+        let authorized = caller.owns(row.uploaded_by.as_deref());
+        match privacy::public_read_action(state, authorized) {
+            PublicReadAction::Allow => out.push(row),
+            PublicReadAction::Redact => {
+                redact_evidence_row(&mut row);
+                out.push(row);
+            }
+            PublicReadAction::NotFound => {}
+        }
+    }
+    Ok(Json(out))
 }
 
 /// Get a single evidence upload by id.
 pub async fn get_evidence_upload(
     State(state): State<AppState>,
     Path(id): Path<Uuid>,
+    auth: OptionalSignedRequest,
+    headers: HeaderMap,
 ) -> Result<Json<EvidenceUploadRow>, AppError> {
-    let row =
+    let mut row =
         sqlx::query_as::<_, EvidenceUploadRow>(&format!("{EVIDENCE_SELECT} WHERE eu.id = $1"))
             .bind(id)
-            .fetch_one(&state.pool)
-            .await?;
-    Ok(Json(row))
+            .fetch_optional(&state.pool)
+            .await?
+            .ok_or_else(|| AppError::not_found("evidence upload not found"))?;
+    let path = format!("/api/v1/evidence/{id}");
+    match evidence_privacy_action(&state, &row, &auth, &headers, "GET", &path).await? {
+        PublicReadAction::Allow => Ok(Json(row)),
+        PublicReadAction::Redact => {
+            redact_evidence_row(&mut row);
+            Ok(Json(row))
+        }
+        PublicReadAction::NotFound => Err(AppError::not_found("evidence upload not found")),
+    }
 }
 
 /// Get the derived verification status for one evidence upload, listing every
@@ -369,6 +452,8 @@ pub async fn get_evidence_upload(
 pub async fn get_evidence_verification(
     State(state): State<AppState>,
     Path(id): Path<Uuid>,
+    auth: OptionalSignedRequest,
+    headers: HeaderMap,
 ) -> Result<Json<EvidenceVerificationResponse>, AppError> {
     let row =
         sqlx::query_as::<_, EvidenceUploadRow>(&format!("{EVIDENCE_SELECT} WHERE eu.id = $1"))
@@ -376,6 +461,18 @@ pub async fn get_evidence_verification(
             .fetch_optional(&state.pool)
             .await?
             .ok_or_else(|| AppError::not_found("evidence upload not found"))?;
+    let path = format!("/api/v1/evidence/{id}/verification");
+    match evidence_privacy_action(&state, &row, &auth, &headers, "GET", &path).await? {
+        PublicReadAction::Allow => {}
+        PublicReadAction::Redact => {
+            return Err(AppError::Forbidden(
+                "evidence verification has been redacted by a privacy decision".into(),
+            ));
+        }
+        PublicReadAction::NotFound => {
+            return Err(AppError::not_found("evidence upload not found"));
+        }
+    }
 
     let replicas = sqlx::query_as::<_, ReplicaProofView>(
         r#"
@@ -458,6 +555,7 @@ fn parse_single_range(value: &str, len: usize) -> Option<(usize, usize)> {
 pub async fn get_evidence_file(
     State(state): State<AppState>,
     Path(id): Path<Uuid>,
+    auth: OptionalSignedRequest,
     headers: HeaderMap,
 ) -> Result<Response, AppError> {
     let row =
@@ -466,6 +564,18 @@ pub async fn get_evidence_file(
             .fetch_optional(&state.pool)
             .await?
             .ok_or_else(|| AppError::not_found("evidence upload not found"))?;
+    let path = format!("/api/v1/evidence/{id}/file");
+    match evidence_privacy_action(&state, &row, &auth, &headers, "GET", &path).await? {
+        PublicReadAction::Allow => {}
+        PublicReadAction::Redact => {
+            return Err(AppError::Forbidden(
+                "evidence file is protected by a redaction decision".into(),
+            ));
+        }
+        PublicReadAction::NotFound => {
+            return Err(AppError::not_found("evidence upload not found"));
+        }
+    }
 
     if row.quarantined {
         return Err(AppError::Forbidden(
@@ -505,6 +615,10 @@ pub async fn get_evidence_file(
     *response.status_mut() = status;
     let headers_mut = response.headers_mut();
     headers_mut.insert(header::CONTENT_TYPE, content_type.parse().unwrap());
+    headers_mut.insert(
+        header::CACHE_CONTROL,
+        header::HeaderValue::from_static("private, no-store"),
+    );
     headers_mut.insert(header::ACCEPT_RANGES, "bytes".parse().unwrap());
     if let Some(content_range) = content_range {
         headers_mut.insert(header::CONTENT_RANGE, content_range.parse().unwrap());
@@ -516,6 +630,9 @@ pub async fn get_evidence_file(
 #[allow(clippy::items_after_test_module)]
 mod tests {
     use super::*;
+    fn anon() -> (OptionalSignedRequest, HeaderMap) {
+        (OptionalSignedRequest(None), HeaderMap::new())
+    }
     use axum::body::Body;
     use axum::http::{Request, StatusCode};
     use sha2::Digest;
@@ -845,6 +962,34 @@ mod tests {
     }
 
     #[test]
+    fn evidence_redaction_replaces_protected_fields() {
+        let mut row = EvidenceUploadRow {
+            id: Uuid::nil(),
+            content_hash: hex::encode([0xAA; 32]),
+            storage_ref: "private/ref".into(),
+            storage_backend: "local".into(),
+            filename: "sensitive.pdf".into(),
+            content_type: "application/pdf".into(),
+            size_bytes: 2048,
+            uploaded_by: Some("owner-wallet".into()),
+            parcel_id: Some("PARCEL-1".into()),
+            created_at: chrono::Utc::now(),
+            quarantined: false,
+            quarantine_reason: None,
+            verified: true,
+            verification_status: "verified".into(),
+            verified_replica_count: 2,
+        };
+        redact_evidence_row(&mut row);
+        assert_eq!(row.filename, "redacted");
+        assert_eq!(row.content_hash, "redacted");
+        assert_eq!(row.uploaded_by, None);
+        assert_eq!(row.parcel_id, None);
+        assert_eq!(row.verification_status, "redacted");
+        assert!(!row.verified);
+    }
+
+    #[test]
     fn evidence_status_requires_two_independent_provider_classes() {
         assert_eq!(evidence_status(false, &[]), ("unverified", false));
         assert_eq!(
@@ -1063,9 +1208,10 @@ mod tests {
         }
 
         // 0 replicas proven yet -> unverified even though 4 providers exist.
-        let report = get_evidence_verification(State(state.clone()), Path(evidence_id))
-            .await
-            .expect("verification report");
+        let report =
+            get_evidence_verification(State(state.clone()), Path(evidence_id), anon().0, anon().1)
+                .await
+                .expect("verification report");
         assert!(!report.verified);
         assert_eq!(report.status, "unverified");
         assert_eq!(report.verified_replica_count, 0);
@@ -1080,9 +1226,10 @@ mod tests {
                 .await
                 .expect("mark fresh proof");
         }
-        let report = get_evidence_verification(State(state.clone()), Path(evidence_id))
-            .await
-            .expect("verification report");
+        let report =
+            get_evidence_verification(State(state.clone()), Path(evidence_id), anon().0, anon().1)
+                .await
+                .expect("verification report");
         assert!(!report.verified);
         assert_eq!(report.status, "unverified");
         assert_eq!(report.verified_replica_count, 2);
@@ -1095,9 +1242,10 @@ mod tests {
             .execute(&pool)
             .await
             .expect("mark fresh ipfs proof");
-        let report = get_evidence_verification(State(state.clone()), Path(evidence_id))
-            .await
-            .expect("verification report");
+        let report =
+            get_evidence_verification(State(state.clone()), Path(evidence_id), anon().0, anon().1)
+                .await
+                .expect("verification report");
         assert!(report.verified);
         assert_eq!(report.status, "verified");
         assert_eq!(report.verified_replica_count, 3);
@@ -1114,6 +1262,8 @@ mod tests {
                 parcel_id: None,
                 content_hash: Some(content_hash.clone()),
             }),
+            anon().0,
+            anon().1,
         )
         .await
         .expect("list evidence")
@@ -1126,11 +1276,49 @@ mod tests {
         assert_eq!(listed.verification_status, "verified");
         assert_eq!(listed.verified_replica_count, 3);
 
-        let row = get_evidence_upload(State(state.clone()), Path(evidence_id))
+        let row = get_evidence_upload(State(state.clone()), Path(evidence_id), anon().0, anon().1)
             .await
             .expect("get evidence")
             .0;
         assert!(row.verified);
+
+        // Protocol privacy decision: REDACTED returns a placeholder, TOMBSTONED
+        // hides the record from anonymous reads.
+        sqlx::query(
+            "INSERT INTO privacy_states (subject, version, state, chain_verified) \
+             VALUES ($1, 1, 3, TRUE)",
+        )
+        .bind(evidence_id.to_string())
+        .execute(&pool)
+        .await
+        .expect("seed privacy state");
+        let redacted =
+            get_evidence_upload(State(state.clone()), Path(evidence_id), anon().0, anon().1)
+                .await
+                .expect("redacted evidence")
+                .0;
+        assert_eq!(redacted.filename, "redacted");
+        assert_eq!(redacted.verification_status, "redacted");
+        assert!(
+            get_evidence_verification(State(state.clone()), Path(evidence_id), anon().0, anon().1)
+                .await
+                .is_err()
+        );
+        sqlx::query("UPDATE privacy_states SET state = 7 WHERE subject = $1")
+            .bind(evidence_id.to_string())
+            .execute(&pool)
+            .await
+            .expect("tombstone privacy state");
+        assert!(
+            get_evidence_upload(State(state.clone()), Path(evidence_id), anon().0, anon().1)
+                .await
+                .is_err()
+        );
+        sqlx::query("DELETE FROM privacy_states WHERE subject = $1")
+            .bind(evidence_id.to_string())
+            .execute(&pool)
+            .await
+            .expect("cleanup privacy state");
 
         // Inactive provider (ipfs provider 3 is inactive) never qualifies even
         // with a fresh proof, but the active classes keep it verified.
@@ -1144,9 +1332,10 @@ mod tests {
         .execute(&pool)
         .await
         .expect("age object_storage proofs");
-        let report = get_evidence_verification(State(state.clone()), Path(evidence_id))
-            .await
-            .expect("verification report");
+        let report =
+            get_evidence_verification(State(state.clone()), Path(evidence_id), anon().0, anon().1)
+                .await
+                .expect("verification report");
         assert!(!report.verified);
         assert_eq!(report.status, "unverified");
         assert_eq!(report.verified_provider_class_count, 1);
@@ -1163,9 +1352,10 @@ mod tests {
             .execute(&pool)
             .await
             .expect("deactivate ipfs provider");
-        let report = get_evidence_verification(State(state.clone()), Path(evidence_id))
-            .await
-            .expect("verification report");
+        let report =
+            get_evidence_verification(State(state.clone()), Path(evidence_id), anon().0, anon().1)
+                .await
+                .expect("verification report");
         assert!(!report.verified);
         assert_eq!(report.status, "unverified");
 
@@ -1181,9 +1371,10 @@ mod tests {
             .execute(&pool)
             .await
             .expect("quarantine evidence");
-        let report = get_evidence_verification(State(state.clone()), Path(evidence_id))
-            .await
-            .expect("verification report");
+        let report =
+            get_evidence_verification(State(state.clone()), Path(evidence_id), anon().0, anon().1)
+                .await
+                .expect("verification report");
         assert!(!report.verified);
         assert_eq!(report.status, "quarantined");
 

@@ -20,8 +20,9 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
-use crate::auth::SignedRequest;
+use crate::auth::{OptionalSignedRequest, SignedRequest};
 use crate::error::AppError;
+use crate::privacy::{self, PublicReadAction};
 use crate::state::AppState;
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -490,6 +491,51 @@ fn caller_wallet(headers: &axum::http::HeaderMap) -> Option<String> {
         .map(str::to_string)
 }
 
+fn story_privacy_keys(story: &Story) -> Vec<String> {
+    let mut keys = vec![story.id.clone()];
+    keys.extend(story.entity_refs.iter().cloned());
+    keys
+}
+
+async fn story_privacy_action(
+    state: &AppState,
+    story: &Story,
+    auth: &OptionalSignedRequest,
+    headers: &axum::http::HeaderMap,
+    method: &str,
+    path: &str,
+) -> Result<PublicReadAction, AppError> {
+    let caller = privacy::caller_auth(state, auth.0.as_ref(), headers, method, path);
+    let authorized = caller.owns(story.author_wallet.as_deref());
+    let keys = story_privacy_keys(story);
+    let refs: Vec<&str> = keys.iter().map(String::as_str).collect();
+    privacy::public_read_action_for(&state.pool, &refs, authorized).await
+}
+
+fn redacted_story(mut story: Story) -> Story {
+    story.title = "redacted".into();
+    story.description = None;
+    story.author_wallet = None;
+    story.stop_count = 0;
+    story.entity_refs.clear();
+    story
+}
+
+fn redacted_definition(story: &Story) -> StoryDefinition {
+    StoryDefinition {
+        schema_version: SCHEMA_VERSION,
+        id: story.id.clone(),
+        story_type: story.story_type.clone(),
+        title: "redacted".into(),
+        description: None,
+        stops: vec![],
+        camera_track: CameraTrack { keyframes: vec![] },
+        routes: vec![],
+        captions: vec![],
+        duration_s: story.duration_s.max(1.0),
+    }
+}
+
 #[derive(Debug, Deserialize)]
 pub struct StoryListQuery {
     pub story_type: Option<String>,
@@ -551,6 +597,8 @@ async fn story_row(pool: &sqlx::PgPool, id: &str) -> Result<StoryWithDefinition,
 pub async fn list_stories(
     State(state): State<AppState>,
     Query(params): Query<StoryListQuery>,
+    auth: OptionalSignedRequest,
+    headers: axum::http::HeaderMap,
 ) -> Result<Json<Vec<Story>>, AppError> {
     let limit = params.limit.unwrap_or(50).clamp(1, 200);
     let rows = match (&params.story_type, &params.entity) {
@@ -590,14 +638,49 @@ pub async fn list_stories(
             .await?
         }
     };
-    Ok(Json(rows))
+    let caller = privacy::caller_auth(&state, auth.0.as_ref(), &headers, "GET", "/api/v1/stories");
+    let mut keys = Vec::new();
+    for story in &rows {
+        keys.extend(story_privacy_keys(story));
+    }
+    let map = privacy::effective_many(&state.pool, &keys).await?;
+    let mut out = Vec::with_capacity(rows.len());
+    for story in rows {
+        let state = story_privacy_keys(&story)
+            .iter()
+            .filter_map(|key| map.get(&privacy::normalize_subject(key)))
+            .map(|entry| entry.state)
+            .max_by_key(|state| state.severity())
+            .unwrap_or(privacy::PrivacyState::Public);
+        let authorized = caller.owns(story.author_wallet.as_deref());
+        match privacy::public_read_action(state, authorized) {
+            PublicReadAction::Allow => out.push(story),
+            PublicReadAction::Redact => out.push(redacted_story(story)),
+            PublicReadAction::NotFound => {}
+        }
+    }
+    Ok(Json(out))
 }
 
 pub async fn get_story(
     State(state): State<AppState>,
     Path(id): Path<String>,
+    auth: OptionalSignedRequest,
+    headers: axum::http::HeaderMap,
 ) -> Result<Json<StoryWithDefinition>, AppError> {
-    Ok(Json(story_row(&state.pool, &id).await?))
+    let story = story_row(&state.pool, &id).await?;
+    let path = format!("/api/v1/stories/{id}");
+    match story_privacy_action(&state, &story.story, &auth, &headers, "GET", &path).await? {
+        PublicReadAction::Allow => Ok(Json(story)),
+        PublicReadAction::Redact => {
+            let definition = redacted_definition(&story.story);
+            Ok(Json(StoryWithDefinition {
+                story: redacted_story(story.story),
+                definition,
+            }))
+        }
+        PublicReadAction::NotFound => Err(AppError::not_found("story not found")),
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -811,16 +894,43 @@ async fn story_for_replay(
 pub async fn story_replay(
     State(state): State<AppState>,
     Path(id): Path<String>,
+    auth: OptionalSignedRequest,
+    headers: axum::http::HeaderMap,
 ) -> Result<Json<StoryReplay>, AppError> {
     let (story, definition, hash) = story_for_replay(&state.pool, &id).await?;
+    let path = format!("/api/v1/stories/{id}/replay");
+    let (story, definition, hash) =
+        match story_privacy_action(&state, &story, &auth, &headers, "GET", &path).await? {
+            PublicReadAction::Allow => (story, definition, hash),
+            PublicReadAction::Redact => {
+                let redacted = redacted_story(story);
+                let definition = redacted_definition(&redacted);
+                let hash = hex::encode(Sha256::digest(b"redacted"));
+                (redacted, definition, hash)
+            }
+            PublicReadAction::NotFound => return Err(AppError::not_found("story not found")),
+        };
     Ok(Json(build_replay(&story, &definition, hash)))
 }
 
 pub async fn story_replay_geojson(
     State(state): State<AppState>,
     Path(id): Path<String>,
+    auth: OptionalSignedRequest,
+    headers: axum::http::HeaderMap,
 ) -> Result<Response, AppError> {
     let (story, definition, _) = story_for_replay(&state.pool, &id).await?;
+    let path = format!("/api/v1/stories/{id}/replay.geojson");
+    let (story, definition) =
+        match story_privacy_action(&state, &story, &auth, &headers, "GET", &path).await? {
+            PublicReadAction::Allow => (story, definition),
+            PublicReadAction::Redact => {
+                let redacted = redacted_story(story);
+                let definition = redacted_definition(&redacted);
+                (redacted, definition)
+            }
+            PublicReadAction::NotFound => return Err(AppError::not_found("story not found")),
+        };
     let body = serde_json::to_vec(&build_geojson(&story, &definition))
         .map_err(|e| AppError::internal(format!("serialize geojson: {e}")))?;
     Ok(([(header::CONTENT_TYPE, "application/geo+json")], body).into_response())
@@ -1277,6 +1387,33 @@ pub async fn list_exports(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn redacted_story_and_definition_hide_content() {
+        let now = chrono::Utc::now();
+        let story = Story {
+            id: "story-1".into(),
+            schema_version: 1,
+            story_type: "journey".into(),
+            title: "Private place".into(),
+            description: Some("sensitive".into()),
+            author_wallet: Some("wallet".into()),
+            duration_s: 10.0,
+            stop_count: 3,
+            entity_refs: vec!["parcel-1".into()],
+            created_at: now,
+            updated_at: now,
+        };
+        let redacted = redacted_story(story.clone());
+        assert_eq!(redacted.title, "redacted");
+        assert!(redacted.description.is_none());
+        assert!(redacted.author_wallet.is_none());
+        assert!(redacted.entity_refs.is_empty());
+        let definition = redacted_definition(&story);
+        assert_eq!(definition.title, "redacted");
+        assert!(definition.stops.is_empty());
+        assert_eq!(definition.id, "story-1");
+    }
 
     fn minimal_journey() -> StoryDefinition {
         StoryDefinition {

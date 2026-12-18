@@ -10,6 +10,17 @@ import type { AnchorWallet } from '@solana/wallet-adapter-react'
 import { ed25519 } from '@noble/curves/ed25519'
 import { TERRA_RPC_URL } from './constants'
 import { setStorySigner } from '../story/api'
+import {
+  clearPasskeySigner,
+  getPasskeySignerServerSnapshot,
+  getPasskeySignerSnapshot,
+  signPasskeyAllTransactions,
+  signPasskeyMessage,
+  signPasskeyTransaction,
+  subscribePasskeySigner,
+} from './passkeySigner'
+
+export { activatePasskeySigner, clearPasskeySigner } from './passkeySigner'
 
 // The official @solana/wallet-adapter stack is used for all signing. The
 // WalletProvider auto-discovers any Wallet Standard-compatible wallet installed
@@ -43,43 +54,6 @@ function parseE2EKeypair(): Keypair | null {
 
 const e2eKeypair = parseE2EKeypair()
 
-// ---------------------------------------------------------------------------
-// In-memory PWA passkey signer.
-//
-// The unlocked seed lives only in this module while the tab is open; it is
-// never written to localStorage or displayed. A reload requires another
-// user-verified passkey assertion (or recovery secret) to restore it.
-// ---------------------------------------------------------------------------
-let passkeyKeypair: Keypair | null = null
-const passkeySignerListeners = new Set<() => void>()
-
-function notifyPasskeySigner() {
-  for (const listener of passkeySignerListeners) listener()
-}
-
-export function activatePasskeySigner(seed: Uint8Array): string {
-  if (seed.length !== 32) throw new Error('Passkey wallet seed must be 32 bytes')
-  passkeyKeypair = Keypair.fromSeed(seed)
-  notifyPasskeySigner()
-  return passkeyKeypair.publicKey.toBase58()
-}
-
-export function clearPasskeySigner(): void {
-  if (!passkeyKeypair) return
-  passkeyKeypair = null
-  notifyPasskeySigner()
-}
-
-function subscribePasskeySigner(listener: () => void): () => void {
-  passkeySignerListeners.add(listener)
-  return () => passkeySignerListeners.delete(listener)
-}
-
-function getPasskeySignerSnapshot(): Keypair | null {
-  return passkeyKeypair
-}
-
-const getPasskeySignerServerSnapshot = (): Keypair | null => null
 
 // ---------------------------------------------------------------------------
 // Hardened, per-request sign-and-send.
@@ -164,18 +138,15 @@ function useWalletView(): WalletView {
   const keypairSignTransaction = useMemo(
     () =>
       activeKeypair
-        ? async (tx: Transaction): Promise<Transaction> => {
-            tx.partialSign(activeKeypair)
-            return tx
-          }
+        ? (tx: Transaction): Promise<Transaction> => signPasskeyTransaction(activeKeypair, tx)
         : null,
     [activeKeypair],
   )
   const keypairSignMessage = useMemo(
     () =>
       activeKeypair
-        ? async (message: Uint8Array): Promise<Uint8Array> =>
-            ed25519.sign(message, activeKeypair.secretKey.slice(0, 32))
+        ? (message: Uint8Array): Promise<Uint8Array> =>
+            signPasskeyMessage(activeKeypair, message)
         : null,
     [activeKeypair],
   )
@@ -184,10 +155,8 @@ function useWalletView(): WalletView {
   const activeSignAllTransactions = useMemo(
     () =>
       activeKeypair
-        ? async (txs: Transaction[]): Promise<Transaction[]> => {
-            for (const tx of txs) tx.partialSign(activeKeypair)
-            return txs
-          }
+        ? (txs: Transaction[]): Promise<Transaction[]> =>
+            signPasskeyAllTransactions(activeKeypair, txs)
         : signAllTransactions,
     [activeKeypair, signAllTransactions],
   )

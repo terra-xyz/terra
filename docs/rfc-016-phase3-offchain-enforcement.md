@@ -57,13 +57,16 @@ entity id), the most restrictive verdict wins.
 
 ### Route enforcement
 
-Enforcement verdicts remain route-specific where linked subjects are resolved
-(today `api/src/routes/components.rs` for component get/list/artifact reads),
-while a global middleware applies a default privacy-safe `Cache-Control:
-no-store` to `/api/v1` responses unless a route sets a narrower policy. Public
+Enforcement verdicts are applied in route handlers that resolve linked
+subjects (`components`, `evidence`, `parcels`, `stories`, and `manifests`
+including signed/PQ lists and gets), while a global middleware applies a
+default privacy-safe `Cache-Control: no-store` to `/api/v1` responses unless a
+route sets a narrower policy. Public
 component artifacts use `public, max-age=0, must-revalidate` with conditional
-ETag 304 so a later privacy state invalidates cached copies. Component
-enforcement:
+ETag 304 so a later privacy state invalidates cached copies. Evidence files add `private, no-store` and redact/404/403 per verdict; parcels
+and stories apply owner/authority checks via `CallerAuth`; manifests
+redact list/get metadata and suppress signed bodies when not public.
+Component enforcement:
 
 - public read blocked → owner/authority gate;
 - redacted → protected fields replaced with a placeholder;
@@ -166,8 +169,9 @@ checkpoints because that is an operator/ceremony action, not a public write.
 ## 5. Honest residual gaps
 
 - Enforcement verdicts are route-specific (not a universal subject-resolving
-  middleware) and do not yet cover every API surface; the global middleware
-  currently hardens cache headers.
+  middleware) and cover components, evidence, parcels, stories and manifests;
+  future route families must add subject resolvers. The global middleware
+  hardens cache headers globally.
 - Migration `0073_privacy_notifications_cache_epochs.sql` adds per-subject cache
   epochs (`privacy_cache_epochs`) and an append-only provider notification
   queue (`privacy_provider_notifications`). Protocol `PrivacyState` mirror
@@ -177,10 +181,10 @@ checkpoints because that is an operator/ceremony action, not a public write.
   acknowledge via `GET/POST /api/v1/privacy/notifications*` and
   `/api/v1/privacy/providers/{provider_id}/notifications*` (API authority or
   registered provider wallet).
-- Automatic provider hard-delete and outbound webhook delivery are still not
-  implemented; redaction happens at the API response layer and providers poll
-  and acknowledge. Enforcement verdicts still need to be extended to route
-  families outside components.
+- Design decision: redaction happens at the API response layer; providers are
+  notified through the poll/ack queue (no outbound webhook or automatic hard
+  delete). Cache invalidation uses global `no-store` defaults, per-subject
+  cache epochs, and public artifact `max-age=0, must-revalidate` + ETag 304.
 - SLH-DSA signing is publisher-side; `terra-crypto` is verify-only. The founder
   ceremony and ADR amendment are still required.
 - The keyset root is not yet published on-chain.

@@ -199,11 +199,12 @@ the root README and `terra-core/Anchor.toml`.
 
 ## Current status
 
-- Build, lint, tsc, **217/217** vitest tests (27 files) and bundle budget are
-  green locally (2026-12-18 working tree; entry 338.7 KB gz, initial 346.1 KB gz,
-  lazy Cesium 1002.0 KB gz, total 1984.4 KB gz; total budget 2000; includes
-  `walletKey.test.ts` PRF/HKDF/AES-GCM + PBKDF2 recovery envelope tests,
-  `custodyWorkspace.test.ts` passkey bundle/recovery + Solana Keypair parity
+- Build, lint, tsc, **221/221** vitest tests (29 files) and bundle budget are
+  green locally (2026-12-18 working tree; entry 338.8 KB gz, initial 346.2 KB gz,
+  lazy Cesium 1002.0 KB gz, total 1984.6 KB gz; total budget 2000; includes
+  `walletKey.test.ts` WebAuthn PRF flow + PBKDF2 recovery tests,
+  `passkeySigner.test.ts` local signer/tx/message tests, `pwa.test.ts` manifest/SW
+  tests, `custodyWorkspace.test.ts` passkey bundle/recovery + Solana Keypair parity
   helpers, `offlineWorkspace.test.ts` presentation/queue + sync mapping helpers,
   and renamed TDUN/personhood tests). Last committed baseline: Sprint 089 code `b8cf963` /
   `9eebfc6` + API-only `80101c7` + docs `566a182`, vitest **204/204** (24 files),
@@ -217,7 +218,7 @@ the root README and `terra-core/Anchor.toml`.
   decisions + 128-byte reasons, non-owner enforced in the program, with
   2-approval quorum auto-verification. `./scripts/claims-e2e.sh` is the
   one-command 3-keypair E2E flow.
-- Rev. B identity modules: `lib/personhood.ts` uses scoped `ScopedPersonhoodAttestation`/`ScopedNullifier` PDAs (`["nullifier", domain, scope, N]`) with legacy domain `d0` fallback and never displays nullifiers; `lib/assurance.ts` implements A0–A3 assurance + verifier operation matrix + MHE edge scorer; `lib/tdun.ts` implements TDUN federated mode (`composeFederatedUniqueness`) and threshold-mode OPRF (ristretto255 + DLEQ) + threshold Ed25519 reference (advisory audit only; never a coding prerequisite); `lib/walletKey.ts` implements PWA-first random Ed25519 seed custody wrapped by HKDF-SHA-256(WebAuthn PRF) → AES-256-GCM with a PBKDF2 recovery envelope; `lib/offlineBundle.ts` implements signed offline presentations with cached-key/status TTLs and append-only sync conflict detection (nonce mismatch/double-enrollment flagged, never overwritten); `/offline` (`OfflineIdentityPage.tsx` + `lib/offlineWorkspace.ts`) exposes local presentation build/verify and queue merge plus Live-mode signed sync push/fetch (`api.offlineSync`/`offlineSyncQueue`); `/passkey` (`PasskeyWalletPage.tsx` + `lib/custodyWorkspace.ts` + `walletKey.ts`) exposes PWA-first passkey wallet creation/unlock with independent PBKDF2 recovery fallback and activates the unlocked seed as the in-memory `useWallet()` signer (seed never displayed/persisted).
+- Rev. B identity modules: `lib/personhood.ts` uses scoped `ScopedPersonhoodAttestation`/`ScopedNullifier` PDAs (`["nullifier", domain, scope, N]`) with legacy domain `d0` fallback and never displays nullifiers; `lib/assurance.ts` implements A0–A3 assurance + verifier operation matrix + MHE edge scorer; `lib/tdun.ts` implements TDUN federated mode (`composeFederatedUniqueness`) and threshold-mode OPRF (ristretto255 + DLEQ) + threshold Ed25519 reference (advisory audit only; never a coding prerequisite); `lib/walletKey.ts` implements PWA-first random Ed25519 seed custody wrapped by HKDF-SHA-256(WebAuthn PRF) → AES-256-GCM with a PBKDF2 recovery envelope; `lib/offlineBundle.ts` implements signed offline presentations with cached-key/status TTLs and append-only sync conflict detection (nonce mismatch/double-enrollment flagged, never overwritten); `/offline` (`OfflineIdentityPage.tsx` + `lib/offlineWorkspace.ts`) exposes local presentation build/verify and queue merge plus Live-mode signed sync push/fetch (`api.offlineSync`/`offlineSyncQueue`) with server payload merge (`offlineSyncRowsToItems`); `/passkey` (`PasskeyWalletPage.tsx` + `lib/custodyWorkspace.ts` + `passkeySigner.ts`) exposes PWA-first passkey wallet creation/unlock with independent PBKDF2 recovery fallback and activates the unlocked seed as the in-memory `useWallet()` signer (seed never displayed/persisted). Installable PWA shell: `public/manifest.webmanifest`, `public/sw.js` (app-shell cache bypassing `/api/` + cross-origin), 192/512 PNG icons, production registration in `main.tsx`.
 - Identity/personhood UI: `lib/personhood.ts` reads `PersonhoodAttestation` /
   `PersonhoodIssuer` over RPC and derives the personhood PDAs; Portfolio binds
   the identity PDA on-chain (`bind_identity`) before the API mirror and shows

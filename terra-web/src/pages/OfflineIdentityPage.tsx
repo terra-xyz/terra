@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { CheckCircle2, Copy, Download, RefreshCw, ShieldAlert, WifiOff, XCircle } from 'lucide-react'
 import {
   DEFAULT_STATUS_MAX_AGE_SECS,
+  mergeOfflineSyncQueues,
   verifyOfflinePresentation,
   type OfflinePresentation,
   type OfflineSensitivity,
@@ -17,6 +18,7 @@ import {
   mergeOfflineQueueJson,
   offlineConflictExample,
   offlineSyncItemsToInputs,
+  offlineSyncRowsToItems,
   parseOfflinePresentationJson,
   parseOfflineSyncQueueJson,
 } from '../lib/offlineWorkspace'
@@ -193,7 +195,15 @@ export default function OfflineIdentityPage() {
     }
     setSyncBusy(true)
     try {
-      setServerQueue(await api.offlineSyncQueue(publicKey.toBase58()))
+      const rows = await api.offlineSyncQueue(publicKey.toBase58())
+      setServerQueue(rows)
+      const mapped = offlineSyncRowsToItems(rows)
+      setRemoteQueue(JSON.stringify(mapped, null, 2))
+      const local = parseOfflineSyncQueueJson(localQueue)
+      if (local.ok) {
+        setMergeError(null)
+        setMergeResult(mergeOfflineSyncQueues(local.value, mapped))
+      }
     } catch (err) {
       setSyncError(err instanceof Error ? err.message : String(err))
     } finally {
