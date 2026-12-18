@@ -246,6 +246,9 @@ Executed 2026-12-18 (local):
   build + `check-bundle.mjs` PASS (entry **339.1 KB gz**, initial **346.5 KB gz**,
   lazy Cesium **1002.0 KB gz**, total **1990.7 KB gz**, within 340/360/1200/2000
   budgets).
-- Prior commit `ec1c022` CI run `50354747115` completed success across all jobs;
-  Pages serves `assets/index-DhFwLAkk.js` (no Pages run for `ec1c022` because no
-  `terra-web/**` path changed).
+- Sprint 097 commits `a2a0a15` + `94ddfee` CI run `50390286200` completed
+  success across all jobs (earlier `a2a0a15` run `50372696291` failed only API
+  Tests from parallel zone interference, fixed in `94ddfee`); Pages run
+  `50372696315` succeeded for `a2a0a15` and serves `assets/index-DC7xSsYt.js`
+  (no Pages run for docs/API-only `94ddfee`); prior `ec1c022` CI run
+  `50354747115` was also green.
