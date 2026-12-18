@@ -7,6 +7,7 @@
 `0f0a052`; edition 2024 migration `1d495d5`; MVP demo release `15af9fc`.
 PQ wiring into create_vault `7c3de93`; doc/physical-world alignment + test
 compilation fix `f86ddd6`.
+Sprint 096 localnet smoke fix: `tests/localnet_e2e.ts` aligned to `ClaimObservation`/`submit_claim_observation`/`claim_observation` seed; local Surfpool `1.7.0` run **9/9** with fresh Solana 3.1.14 artifacts (CI run recorded in `work/CURRENT.md`).
 **Method:** source inspection + test execution where machine limits allow.
 Vitest **204/204** executed 2026-12-17 (all passed; 24 files). BPF suite **316** registry + **35** identity
 `#[tokio::test]` attributes in `tests/integration.rs` (CI run `50116037579`

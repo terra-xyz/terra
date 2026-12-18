@@ -145,3 +145,4 @@ Stage 3.
 - [sprints/093-pwa-signer-offline-sync-privacy-hardening.md](sprints/093-pwa-signer-offline-sync-privacy-hardening.md) — PWA signer activation, offline sync live wiring, privacy notification/cache hardening (A35/A36)
 - [sprints/094-pwa-end-to-end-privacy-coverage-offline-sync-ux.md](sprints/094-pwa-end-to-end-privacy-coverage-offline-sync-ux.md) — PWA shell + passkey flow tests, privacy route-family coverage, offline sync server merge UX
 - [sprints/095-3d-earth-experience-upgrade.md](sprints/095-3d-earth-experience-upgrade.md) — zero-budget 3D Earth upgrade: Copernicus GLO-30 pilot + keyless terrain, atmosphere, OSM building provenance/roofs, terrain-aware navigation/loading
+- [sprints/096-localnet-e2e-claim-observation-fix.md](sprints/096-localnet-e2e-claim-observation-fix.md) — Surfpool localnet lifecycle smoke aligned with `ClaimObservation` rename (9/9)

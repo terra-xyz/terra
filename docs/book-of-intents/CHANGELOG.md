@@ -2,6 +2,8 @@
 
 Format: date · version · what changed · evidence/why. Append-only.
 
+**CI repair (2026-12-18):** `tests/localnet_e2e.ts` updated to the renamed claim-observation chain (`submit_claim_observation`, `["claim_observation", claim, validator]` seed, `claimObservation` fetch) after `ddca1bd`; local Surfpool `1.7.0` lifecycle smoke is **9/9** with fresh Solana `3.1.14` SBF artifacts. Detail: `sprints/096-localnet-e2e-claim-observation-fix.md`.
+
 ## 2026-12-18 — 3D Earth Experience Upgrade (free terrain pilot, atmosphere, OSM building provenance/roofs, navigation/loading)
 
 - **Assessment first:** added `docs/3d-earth-upgrade-assessment.md` (current architecture/gaps, `littleearth.web.app` interaction takeaways, free dataset/licence/accuracy comparison, implementation plan, performance/bundle risks) and `docs/geospatial-data.md` (authoritative sources, attribution strings, Copernicus GLO-30 DSM vs SRTM bare-earth caveats, pilot statistics, known limits).

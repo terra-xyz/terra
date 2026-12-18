@@ -200,7 +200,7 @@ describe("terra localnet lifecycle (Sprint A)", function () {
   const claimPda = pda(["claim", parcelPda.toBuffer(), claimId]);
   const evidencePda = pda(["evidence", claimPda.toBuffer(), u8(0)]);
   const observationPda = (v: PublicKey) =>
-    pda(["observation", claimPda.toBuffer(), v.toBuffer()]);
+    pda(["claim_observation", claimPda.toBuffer(), v.toBuffer()]);
   const attestationPda = (v: PublicKey) =>
     pda(["verification_attestation", claimPda.toBuffer(), v.toBuffer()]);
 
@@ -432,7 +432,7 @@ describe("terra localnet lifecycle (Sprint A)", function () {
 
     for (const [i, v] of [v1, v2].entries()) {
       await program.methods
-        .submitObservation(
+        .submitClaimObservation(
           [new anchor.BN(-6_200_000_000), new anchor.BN(106_800_000_000)],
           0,
           digest([`observation:${i}`]),
@@ -448,7 +448,7 @@ describe("terra localnet lifecycle (Sprint A)", function () {
         .signers([v])
         .rpc();
 
-      const obs = await accts.observation.fetch(observationPda(v.publicKey));
+      const obs = await accts.claimObservation.fetch(observationPda(v.publicKey));
       assert.strictEqual(obs.validator.toBase58(), v.publicKey.toBase58());
       assert.strictEqual(obs.confidence, 90);
     }
