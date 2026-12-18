@@ -55,10 +55,21 @@ export interface OsmBuildingFootprint {
   osm_id: number
   name: string | null
   building: string
+  /** `building:part=*` value when this is a building component. */
+  building_part?: string | null
   /** Mapped height in metres (`height=*`), when present. */
   height_m?: number | null
   /** Mapped storey count (`building:levels=*`), when present. */
   levels?: number | null
+  /** Approximate mapped roof form (`roof:shape=*`), when present. */
+  roof_shape?: string | null
+  /** Mapped roof height in metres (`roof:height=*`), when present. */
+  roof_height_m?: number | null
+  /** Mapped material/colour tags, when present (OSM values are not verified). */
+  material?: string | null
+  colour?: string | null
+  roof_material?: string | null
+  roof_colour?: string | null
   geometry: { type: 'Polygon'; coordinates: number[][][] }
 }
 

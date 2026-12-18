@@ -23,6 +23,7 @@ import {
   type AtlasLayers,
 } from '../../lib/atlasLayers'
 import type { TierPreference } from '../../lib/perfTier'
+import type { TerrainMode } from '../../lib/terrainProviders'
 import { LOD_LEVELS } from '../../lib/lod'
 import type { ViewPreset } from '../../lib/navigation'
 
@@ -45,6 +46,8 @@ interface Props {
   lod: number
   onJumpLod: (lod: number) => void
   viewMode?: '2d' | '3d'
+  terrainMode?: TerrainMode
+  onTerrainMode?: (mode: TerrainMode) => void
   /** Rendered beneath the controls (shared with the map stage). */
   children?: React.ReactNode
 }
@@ -71,6 +74,13 @@ const TIERS: { value: TierPreference; labelKey: TranslationKey }[] = [
   { value: 'ultra', labelKey: 'tierUltra' },
 ]
 
+const TERRAIN_MODES: { value: TerrainMode; labelKey: TranslationKey }[] = [
+  { value: 'auto', labelKey: 'terrainModeAuto' },
+  { value: 'global', labelKey: 'terrainModeGlobal' },
+  { value: 'pilot', labelKey: 'terrainModePilot' },
+  { value: 'flat', labelKey: 'terrainModeFlat' },
+]
+
 /**
  * Every atlas control that used to float over the map now lives here, inside
  * the single sidebar: place search, exact coordinate navigation, view
@@ -93,6 +103,8 @@ export default function AtlasControlsPanel({
   lod,
   onJumpLod,
   viewMode = '3d',
+  terrainMode = 'auto',
+  onTerrainMode,
   children,
 }: Props) {
   const { t } = useLocale()
@@ -326,6 +338,25 @@ export default function AtlasControlsPanel({
                 {fps !== null ? t('fpsLabel', { n: fps }) : t('fpsIdle')}
               </span>
             </div>
+          </section>
+
+          <section className="atlas-controls-section">
+            <h4>{t('terrainSectionTitle')}</h4>
+            <div className="atlas-tier-row">
+              <label htmlFor="atlas-terrain">{t('terrainModeLabel')}</label>
+              <select
+                id="atlas-terrain"
+                value={terrainMode}
+                onChange={(event) => onTerrainMode?.(event.target.value as TerrainMode)}
+              >
+                {TERRAIN_MODES.map(({ value, labelKey }) => (
+                  <option key={value} value={value}>
+                    {t(labelKey)}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <p className="atlas-lod-reveals">{t('terrainDsmNote')}</p>
           </section>
 
           <section className="atlas-controls-section">

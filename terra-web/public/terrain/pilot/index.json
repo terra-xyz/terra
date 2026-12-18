@@ -1,0 +1,60 @@
+{
+  "schema": 1,
+  "modelType": "DSM",
+  "source": "Copernicus DEM GLO-30 Public (2021 release, 1 arc-second \u2248 30 m)",
+  "licence": "Copernicus DEM Licence \u2014 free use with attribution; see Copernicus DEM product licence",
+  "attribution": "Copernicus DEM GLO-30 Public \u00a9 DLR e.V. and \u00a9 Airbus Defence and Space GmbH, provided under COPERNICUS by the European Union and ESA",
+  "resolutionNote": "Downsampled to 256\u00d7256 for zero-network pilot preview; not survey data.",
+  "grid": 256,
+  "encoding": "int16 little-endian metres, row-major north to south, west to east",
+  "tiles": [
+    {
+      "id": "yaounde",
+      "name": "Yaound\u00e9, Cameroon",
+      "file": "yaounde.bin",
+      "width": 256,
+      "height": 256,
+      "bounds": [
+        11.0,
+        3.0,
+        12.0,
+        4.0
+      ],
+      "center": [
+        11.5021,
+        3.848
+      ],
+      "centerHeightM": 720.5,
+      "minHeightM": 373.6,
+      "maxHeightM": 1206.6,
+      "meanHeightM": 690.8,
+      "source": "Copernicus DEM GLO-30 Public N03_00_E011_00",
+      "sha256": "2067959456c4941717c5114e8cf604a613ab66ba3ee7b00ffa2e4df19db5ad77",
+      "bytes": 131072
+    },
+    {
+      "id": "zurich",
+      "name": "Zurich, Switzerland",
+      "file": "zurich.bin",
+      "width": 256,
+      "height": 256,
+      "bounds": [
+        8.0,
+        47.0,
+        9.0,
+        48.0
+      ],
+      "center": [
+        8.5417,
+        47.3769
+      ],
+      "centerHeightM": 413.7,
+      "minHeightM": 296.0,
+      "maxHeightM": 2683.9,
+      "meanHeightM": 650.9,
+      "source": "Copernicus DEM GLO-30 Public N47_00_E008_00",
+      "sha256": "bf4ba5aaeb8bda84ac2b49e8abd0c2e961a54947013207d090d7a82120c85777",
+      "bytes": 131072
+    }
+  ]
+}

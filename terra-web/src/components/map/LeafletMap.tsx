@@ -20,7 +20,7 @@ import {
   type PoiRow,
   type OsmBuildingFootprint,
 } from '../../lib/api'
-import { roadStyle, type PlannedRoad } from '../../lib/atlasLayers'
+import { buildingVisual, roadStyle, type PlannedRoad } from '../../lib/atlasLayers'
 import { sanitizeRing } from '../../lib/geo'
 import { heightFromLeafletZoom, leafletZoomFromHeight } from '../../lib/lod'
 import { useLocale } from '../../lib/locale'
@@ -387,15 +387,16 @@ export default function LeafletMap({
       {mapZoom >= 16 && buildings.map((building) => {
         const ring = sanitizeRing(building.geometry?.coordinates?.[0])
         if (ring.length < 3) return null
+        const visual = buildingVisual(building)
         return (
           <Fragment key={`bld-${building.osm_id}`}>
           <Polygon
             key={`bld-${building.osm_id}`}
             positions={ring.map(([lon, lat]) => [lat, lon] as [number, number])}
             pathOptions={{
-              color: '#5c7387',
-              fillColor: '#9fb6c9',
-              fillOpacity: 0.45,
+              color: visual.roofColour,
+              fillColor: visual.wallColour,
+              fillOpacity: 0.55,
               weight: 1,
             }}
             eventHandlers={{

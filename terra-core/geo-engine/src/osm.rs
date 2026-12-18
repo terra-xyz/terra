@@ -34,12 +34,41 @@ pub struct BuildingFootprint {
     pub id: i64,
     pub name: Option<String>,
     pub building: String,
+    /// `building:part=*` value when this way is a building component.
+    pub building_part: Option<String>,
     /// Mapped height in metres (`height=*` tag), when present.
     pub height_m: Option<f32>,
     /// Mapped storey count (`building:levels=*` tag), when present.
     pub levels: Option<i16>,
+    /// Approximate roof form (`roof:shape=*`), when mapped.
+    pub roof_shape: Option<String>,
+    /// Mapped roof height in metres (`roof:height=*`), when present.
+    pub roof_height_m: Option<f32>,
+    /// Mapped facade material (`building:material=*`), when present.
+    pub material: Option<String>,
+    /// Mapped facade colour (`building:colour=*` / `building:color=*`).
+    pub colour: Option<String>,
+    /// Mapped roof material/colour (`roof:material=*`, `roof:colour=*`).
+    pub roof_material: Option<String>,
+    pub roof_colour: Option<String>,
     /// Closed polygon ring in [longitude, latitude] order.
     pub ring: Vec<Coord<f64>>,
+}
+
+/// Trim an OSM tag value and bound its length; empty/control-only tags are
+/// treated as absent so untrusted PBF data cannot bloat API responses.
+fn clean_tag(raw: &str, max_len: usize) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let out: String = trimmed
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(max_len)
+        .collect();
+    let out = out.trim().to_string();
+    if out.is_empty() { None } else { Some(out) }
 }
 
 /// Parse an OSM `height=*` value like "12", "12 m", or "12.5m" into metres.
@@ -114,16 +143,49 @@ pub fn read_osm_pbf(path: &Path) -> Result<OsmData> {
                 .map(|(k, v)| (k.to_string(), v.to_string()))
                 .collect();
             let refs: Vec<i64> = way.refs().collect();
-            if let Some(kind) = tags.get("building").filter(|kind| kind.as_str() != "no") {
-                building_ways.push((
-                    way.id(),
-                    tags.get("name").cloned(),
-                    kind.clone(),
-                    tags.get("height").and_then(|raw| parse_height_m(raw)),
-                    tags.get("building:levels")
+            let building = tags
+                .get("building")
+                .filter(|kind| kind.as_str() != "no")
+                .cloned();
+            let building_part = tags
+                .get("building:part")
+                .filter(|part| part.as_str() != "no")
+                .and_then(|raw| clean_tag(raw, 64));
+            if let Some(kind) = building.or_else(|| building_part.clone()) {
+                let colour = tags
+                    .get("building:colour")
+                    .or_else(|| tags.get("building:color"))
+                    .and_then(|raw| clean_tag(raw, 32));
+                let roof_colour = tags
+                    .get("roof:colour")
+                    .or_else(|| tags.get("roof:color"))
+                    .and_then(|raw| clean_tag(raw, 32));
+                building_ways.push(RawBuilding {
+                    id: way.id(),
+                    name: tags.get("name").cloned(),
+                    building: kind,
+                    building_part,
+                    height_m: tags.get("height").and_then(|raw| parse_height_m(raw)),
+                    levels: tags
+                        .get("building:levels")
                         .and_then(|raw| parse_levels(raw)),
-                    refs.clone(),
-                ));
+                    roof_shape: tags
+                        .get("roof:shape")
+                        .and_then(|raw| clean_tag(raw, 32))
+                        .map(|s| s.to_ascii_lowercase()),
+                    roof_height_m: tags.get("roof:height").and_then(|raw| parse_height_m(raw)),
+                    material: tags
+                        .get("building:material")
+                        .and_then(|raw| clean_tag(raw, 64))
+                        .map(|s| s.to_ascii_lowercase()),
+                    colour,
+                    roof_material: tags
+                        .get("roof:material")
+                        .and_then(|raw| clean_tag(raw, 64))
+                        .map(|s| s.to_ascii_lowercase()),
+                    roof_colour,
+                    refs: refs.clone(),
+                });
             }
             if let Some(highway) = tags.get("highway")
                 && is_road_highway(highway)
@@ -146,26 +208,50 @@ pub fn read_osm_pbf(path: &Path) -> Result<OsmData> {
 
     data.buildings = building_ways
         .into_iter()
-        .filter_map(|(id, name, building, height_m, levels, refs)| {
-            if refs.len() < 4 || refs.first() != refs.last() {
+        .filter_map(|raw| {
+            if raw.refs.len() < 4 || raw.refs.first() != raw.refs.last() {
                 return None;
             }
-            let ring: Option<Vec<Coord<f64>>> = refs
+            let ring: Option<Vec<Coord<f64>>> = raw
+                .refs
                 .iter()
                 .map(|node| data.nodes.get(node).copied())
                 .collect();
             ring.map(|ring| BuildingFootprint {
-                id,
-                name,
-                building,
-                height_m,
-                levels,
+                id: raw.id,
+                name: raw.name,
+                building: raw.building,
+                building_part: raw.building_part,
+                height_m: raw.height_m,
+                levels: raw.levels,
+                roof_shape: raw.roof_shape,
+                roof_height_m: raw.roof_height_m,
+                material: raw.material,
+                colour: raw.colour,
+                roof_material: raw.roof_material,
+                roof_colour: raw.roof_colour,
                 ring,
             })
         })
         .collect();
 
     Ok(data)
+}
+
+struct RawBuilding {
+    id: i64,
+    name: Option<String>,
+    building: String,
+    building_part: Option<String>,
+    height_m: Option<f32>,
+    levels: Option<i16>,
+    roof_shape: Option<String>,
+    roof_height_m: Option<f32>,
+    material: Option<String>,
+    colour: Option<String>,
+    roof_material: Option<String>,
+    roof_colour: Option<String>,
+    refs: Vec<i64>,
 }
 
 /// `highway=*` values that count as a road for access purposes.
@@ -228,7 +314,18 @@ where
 
 #[cfg(test)]
 mod tests {
-    use super::{parse_height_m, parse_levels};
+    use super::{clean_tag, parse_height_m, parse_levels};
+
+    #[test]
+    fn clean_tag_trims_bounds_and_rejects_empty_values() {
+        assert_eq!(clean_tag("  gabled  ", 32).as_deref(), Some("gabled"));
+        assert_eq!(clean_tag("   \n", 32), None);
+        assert_eq!(clean_tag("abcdef", 4).as_deref(), Some("abcd"));
+        assert_eq!(
+            clean_tag("red\u{0000}green", 32).as_deref(),
+            Some("redgreen")
+        );
+    }
 
     #[test]
     fn height_parses_bare_and_suffixed_values() {

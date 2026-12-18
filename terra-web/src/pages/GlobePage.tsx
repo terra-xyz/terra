@@ -95,7 +95,13 @@ import {
   type GraphicsTier,
   type TierPreference,
 } from '../lib/perfTier'
-import { type TerrainStatus } from '../lib/cesiumTerrain'
+import {
+  TERRAIN_METADATA,
+  loadTerrainMode,
+  saveTerrainMode,
+  type TerrainMode,
+  type TerrainStatus,
+} from '../lib/terrainProviders'
 
 function parcelFocus(parcel: OffChainParcel | null): FocusTarget | null {
   if (!parcel) return null
@@ -247,7 +253,12 @@ export default function GlobePage() {
       return saved === 'osm' || saved === 'terrain' ? saved : 'imagery'
     },
   )
-  const lastCamRef = useRef({ ...focus })
+  const lastCamRef = useRef<{
+    longitude: number
+    latitude: number
+    height: number
+    groundHeight?: number
+  }>({ ...focus })
   // Mirror of the camera for render output: refs must not be read during
   // render (React compiler rule), so the status bar reads this state instead.
   const [cameraReadout, setCameraReadout] = useState({ ...focus })
@@ -263,7 +274,16 @@ export default function GlobePage() {
   const [tierPref, setTierPref] = useState<TierPreference>(() => loadTierPreference())
   const [tierStep, setTierStep] = useState(0)
   const [fps, setFps] = useState<number | null>(null)
-  const [, setTerrainStatus] = useState<TerrainStatus>('flat')
+  const [terrainStatus, setTerrainStatus] = useState<TerrainStatus>('flat')
+  const [terrainMode, setTerrainModeState] = useState<TerrainMode>(loadTerrainMode)
+
+  useEffect(() => {
+    saveTerrainMode(terrainMode)
+  }, [terrainMode])
+
+  const setTerrainMode = useCallback((mode: TerrainMode) => {
+    setTerrainModeState(mode)
+  }, [])
   const [hudNotice, setHudNotice] = useState<string | null>(null)
   const hardwareCap = useMemo(() => detectHardwareCap(), [])
 
@@ -372,10 +392,18 @@ export default function GlobePage() {
     }
   }, [])
 
-  const onCameraMoved = useCallback((cam: { longitude: number; latitude: number; height: number }) => {
+  const onCameraMoved = useCallback((cam: {
+    longitude: number
+    latitude: number
+    height: number
+    groundHeight?: number
+  }) => {
     lastCamRef.current = cam
+    // LOD is driven by height above local terrain when relief is active so
+    // neighbourhood/parcel levels stay reachable on elevated cities.
+    const aglHeight = Math.max(0.01, cam.height - (cam.groundHeight ?? 0))
     setLod((prev) => {
-      const next = lodFromHeight(cam.height)
+      const next = lodFromHeight(aglHeight)
       return next === prev ? prev : next
     })
     const now = performance.now()
@@ -624,22 +652,24 @@ export default function GlobePage() {
   const buildingQueryRef = useRef({ lon: Number.NaN, lat: Number.NaN, tier: '', token: 0 })
   const refreshBuildings = useCallback(
     (
-      cam: { longitude: number; latitude: number; height: number },
+      cam: { longitude: number; latitude: number; height: number; groundHeight?: number },
       tier: GraphicsTier,
       layerOn: boolean,
     ) => {
       if (demoMode) return
       const cap = TIER_SETTINGS[tier].buildingCap
-      // Buildings are only drawn within a few km of the camera, so at
-      // neighbourhood-plus heights we skip the OSM query entirely; reset the
-      // query key so the same grid cell re-fetches when we descend again.
-      if (!layerOn || cap <= 0 || cam.height > 40000) {
+      const aglHeight = Math.max(1, cam.height - (cam.groundHeight ?? 0))
+      // Buildings become visible at LOD 5 (<=3 km); fetch only once near that
+      // scale (with a small head start) so descending from orbit does not pull
+      // a city dataset that is still hidden, and reset the query key so the
+      // same grid cell re-fetches when we descend again.
+      if (!layerOn || cap <= 0 || aglHeight > 8000) {
         buildingQueryRef.current.lon = Number.NaN
         buildingQueryRef.current.lat = Number.NaN
         setBuildings((prev) => (prev && prev.length === 0 ? prev : []))
         return
       }
-      const span = Math.min(0.06, Math.max(0.015, cam.height / 9000))
+      const span = Math.min(0.04, Math.max(0.015, aglHeight / 9000))
       const grid = 0.008
       const lon = Math.round(cam.longitude / grid) * grid
       const lat = Math.round(cam.latitude / grid) * grid
@@ -903,8 +933,16 @@ export default function GlobePage() {
     }
   }, [sceneGraph, fetchedNodeIds])
   useEffect(() => {
+    // Short debounce: buildings appear promptly after settling while stale
+    // viewport requests are ignored by the token + grid-cell dedupe.
     const timer = window.setTimeout(() => {
       refreshBuildings(lastCamRef.current, resolvedTier, layers.buildings)
+    }, 550)
+    return () => window.clearTimeout(timer)
+  }, [camMoveTick, refreshBuildings, resolvedTier, layers.buildings])
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
       // Shareable camera link: keep ?c=lon,lat,height in sync only after the
       // user has actually moved the camera (never write the default overview).
       if (!hasUserCameraInteractedRef.current) return
@@ -912,9 +950,9 @@ export default function GlobePage() {
       const url = new URL(window.location.href)
       url.searchParams.set('c', formatCameraParam(cam))
       window.history.replaceState(null, '', url)
-    }, 2200)
+    }, 1600)
     return () => window.clearTimeout(timer)
-  }, [camMoveTick, refreshBuildings, resolvedTier, layers.buildings])
+  }, [camMoveTick])
 
   useEffect(() => {
     localStorage.setItem('terra-map-view', viewMode)
@@ -1478,6 +1516,7 @@ export default function GlobePage() {
             onFps={setFps}
             onTierCapped={onTierCapped}
             onTerrainStatus={setTerrainStatus}
+            terrainMode={terrainMode}
             tilesetUrl={tilesetUrl}
             runtimeNodes={culledNodes}
             coverCells={coverCells}
@@ -1578,6 +1617,24 @@ export default function GlobePage() {
           </span>
           <span>{formatHeight(cameraReadout.height)}</span>
           <span>{t('zoomDetail')} {lod}</span>
+          {terrainStatus !== 'flat' && (
+            <span
+              className={`terrain-badge terrain-${terrainStatus}`}
+              title={
+                terrainStatus === 'loading'
+                  ? t('terrainBadgeLoading')
+                  : `${TERRAIN_METADATA[terrainStatus].source} · ${TERRAIN_METADATA[terrainStatus].notes}`
+              }
+            >
+              {terrainStatus === 'loading'
+                ? t('terrainBadgeLoading')
+                : terrainStatus === 'pilot'
+                  ? t('terrainBadgePilot')
+                  : terrainStatus === 'ion'
+                    ? t('terrainBadgeIon')
+                    : t('terrainBadgeRelief')}
+            </span>
+          )}
         </div>
 
         <div className="explore-heading">
@@ -1748,6 +1805,8 @@ export default function GlobePage() {
           lod={lod}
           onJumpLod={jumpToLod}
           viewMode={viewMode}
+          terrainMode={terrainMode}
+          onTerrainMode={setTerrainMode}
         />
         <div className="flex border-b panel-tabs">
           {(['register', 'browse', 'plan', 'media', 'scene'] as const).map((tabId) => (

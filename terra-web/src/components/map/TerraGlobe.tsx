@@ -39,7 +39,13 @@ import {
   type PoiRow,
   type OsmBuildingFootprint,
 } from '../../lib/api'
-import { buildingHeightM, roadStyle, type PlannedRoad } from '../../lib/atlasLayers'
+import {
+  buildingRing,
+  buildingRoofFaces,
+  buildingVisual,
+  roadStyle,
+  type PlannedRoad,
+} from '../../lib/atlasLayers'
 import { sanitizeRing } from '../../lib/geo'
 import {
   clampPitch,
@@ -62,7 +68,12 @@ import {
 import NavigationHud from './NavigationHud'
 import { clampZoomHeight, zoomHeightByFactor } from '../../lib/lod'
 import { FpsWatchdog, TIER_SETTINGS, type GraphicsTier } from '../../lib/perfTier'
-import { resolveTerrain, type TerrainStatus } from '../../lib/cesiumTerrain'
+import {
+  resolveTerrain,
+  type TerrainMode,
+  type TerrainStatus,
+} from '../../lib/cesiumTerrain'
+import { polygonCentroid } from '../../lib/geo'
 import { type FetchedAsset, type SceneNodeRow } from '../../lib/runtime'
 import { type QuadCellRow, type QuadCoverRow } from '../../lib/runtime'
 const LeafletMap = lazy(() => import('./LeafletMap'))
@@ -141,8 +152,14 @@ export interface TerraGlobeProps {
   focus?: FocusTarget | null
   /** Reports WebGL status upward: error message on fallback, null on success. */
   onWebGLStatus?: (msg: string | null) => void
-  /** Reports camera position (lon/lat in degrees, height above ellipsoid in metres) as the view moves. */
-  onCameraMoved?: (cam: { longitude: number; latitude: number; height: number }) => void
+  /** Reports camera position (lon/lat in degrees, ellipsoid height in metres,
+   *  plus sampled ground height when terrain is active) as the view moves. */
+  onCameraMoved?: (cam: {
+    longitude: number
+    latitude: number
+    height: number
+    groundHeight?: number
+  }) => void
   /** Reports Leaflet zoom level when the 2D fallback map is active. */
   onMapZoom?: (zoom: number) => void
   /** Parcel/building/POI name labels follow progressive disclosure (hidden until close zoom). */
@@ -158,6 +175,8 @@ export interface TerraGlobeProps {
   autoTier?: boolean
   /** Bumped when the ion token changes so terrain is re-resolved. */
   ionTokenRev?: number
+  /** Terrain provider mode (auto/global/pilot/flat); persisted by the page. */
+  terrainMode?: TerrainMode
   /** Rolling FPS report (null while the scene is idle). */
   onFps?: (fps: number | null) => void
   /** The watchdog sustained <30 fps in auto mode — the page should step the tier down. */
@@ -238,15 +257,25 @@ function groundTargetFallback(viewer: CesiumWidget): Cartesian3 {
   return Cartesian3.fromRadians(carto.longitude, carto.latitude, 0)
 }
 
+/**
+ * Pick a ground point, preferring the actual terrain mesh when relief is
+ * active so orbit/zoom targets stay on the visible surface.
+ */
+function pickGroundTarget(viewer: CesiumWidget, pixel: Cartesian2): Cartesian3 | null {
+  if (viewer.scene.globe.depthTestAgainstTerrain) {
+    const ray = viewer.camera.getPickRay(pixel)
+    const hit = ray ? viewer.scene.globe.pick(ray, viewer.scene) : undefined
+    if (hit) return hit
+  }
+  return viewer.camera.pickEllipsoid(pixel, viewer.scene.globe.ellipsoid) ?? null
+}
+
 function viewCenterTarget(viewer: CesiumWidget): Cartesian3 {
   const center = new Cartesian2(
     viewer.canvas.clientWidth / 2,
     viewer.canvas.clientHeight / 2,
   )
-  return (
-    viewer.camera.pickEllipsoid(center, viewer.scene.globe.ellipsoid) ??
-    groundTargetFallback(viewer)
-  )
+  return pickGroundTarget(viewer, center) ?? groundTargetFallback(viewer)
 }
 
 function screenGroundTarget(
@@ -261,7 +290,7 @@ function screenGroundTarget(
     ((clientX - rect.left) / rect.width) * canvas.clientWidth,
     ((clientY - rect.top) / rect.height) * canvas.clientHeight,
   )
-  return viewer.camera.pickEllipsoid(pixel, viewer.scene.globe.ellipsoid) ?? null
+  return pickGroundTarget(viewer, pixel)
 }
 
 /**
@@ -278,15 +307,30 @@ function setCameraHeight(
 ): boolean {
   const camera = viewer.camera
   const ellipsoid = viewer.scene.globe.ellipsoid
-  const desired = clampZoomHeight(desiredHeight)
   const currentCarto = ellipsoid.cartesianToCartographic(camera.positionWC)
   if (!currentCarto) return false
   const currentHeight = currentCarto.height
+  const groundTarget = target ?? viewCenterTarget(viewer)
+  let desired = clampZoomHeight(desiredHeight)
+  if (viewer.scene.globe.depthTestAgainstTerrain) {
+    const targetCarto = ellipsoid.cartesianToCartographic(groundTarget)
+    const pickedHeight =
+      targetCarto && Number.isFinite(targetCarto.height) ? targetCarto.height : 0
+    const sampledHeight = targetCarto
+      ? viewer.scene.globe.getHeight(targetCarto)
+      : undefined
+    const surface = Math.max(
+      0,
+      pickedHeight,
+      sampledHeight !== undefined && Number.isFinite(sampledHeight) ? sampledHeight : 0,
+    )
+    // Never let wheel/pinch/LOD jumps push the camera into terrain.
+    desired = Math.max(desired, surface + 0.01)
+  }
   if (Object.is(currentHeight, desired)) return false
 
   const direction = Cartesian3.clone(camera.directionWC, new Cartesian3())
   const up = Cartesian3.clone(camera.upWC, new Cartesian3())
-  const groundTarget = target ?? viewCenterTarget(viewer)
   const offset = Cartesian3.subtract(camera.positionWC, groundTarget, new Cartesian3())
   const distance = Cartesian3.magnitude(offset)
   if (!Number.isFinite(distance) || distance < 1e-6) {
@@ -460,6 +504,7 @@ export default function TerraGlobe({
   graphicsTier = 'high',
   autoTier = true,
   ionTokenRev = 0,
+  terrainMode = 'auto',
   onFps,
   onTierCapped,
   onTerrainStatus,
@@ -521,8 +566,9 @@ export default function TerraGlobe({
     ],
     target: null,
   })
-  // Bumped whenever the terrain provider changes so effects that sample
-  // terrain heights (building bases) can re-run after tiles become available.
+  // Bumped whenever the terrain provider changes or tiles settle so effects
+  // that sample terrain heights (building roofs) can re-run.
+  const [terrainRev, setTerrainRev] = useState(0)
   const [webglError, setWebglError] = useState<string | null>(null)
   const getCameraSnapshot = useCallback(() => cameraSnapshotRef.current, [])
   const subscribeCameraSnapshot = useCallback((listener: () => void) => {
@@ -653,10 +699,14 @@ export default function TerraGlobe({
       })
       appliedBasemapRef.current = `${basemap}@${TIER_SETTINGS[graphicsTier].imageryMaxLevel}`
 
+      const initialSettings = TIER_SETTINGS[graphicsTier]
+      viewer.scene.backgroundColor = Color.fromCssColorString('#050b14')
       viewer.scene.globe.enableLighting = false
-      viewer.scene.globe.baseColor = Color.fromCssColorString('#dfe3e1')
-      viewer.scene.globe.showGroundAtmosphere = false
-      if (viewer.scene.skyAtmosphere) viewer.scene.skyAtmosphere.show = false
+      viewer.scene.globe.baseColor = Color.fromCssColorString('#1b3442')
+      viewer.scene.globe.showGroundAtmosphere = initialSettings.atmosphere
+      if (viewer.scene.skyAtmosphere) viewer.scene.skyAtmosphere.show = initialSettings.atmosphere
+      viewer.scene.fog.enabled = initialSettings.atmosphere
+      viewer.scene.fog.density = 0.00018
       const navigation = viewer.scene.screenSpaceCameraController
       // Centimetre-level zoom precision in 3D (1 cm minimum camera distance).
       navigation.minimumZoomDistance = 0.01
@@ -754,10 +804,16 @@ export default function TerraGlobe({
       lastRoll = roll
       publishCameraSnapshot(viewer)
       if (geometryChanged) {
+        let groundHeight: number | undefined
+        if (terrainActiveRef.current) {
+          const ground = viewer.scene.globe.getHeight(carto)
+          if (ground !== undefined && Number.isFinite(ground)) groundHeight = ground
+        }
         onCameraMovedRef.current?.({
           longitude: lon,
           latitude: lat,
           height: h,
+          ...(groundHeight !== undefined ? { groundHeight } : {}),
         })
       }
     }
@@ -831,7 +887,7 @@ export default function TerraGlobe({
     viewer.scene.requestRender()
   }, [basemap, graphicsTier])
 
-  // ---- tier settings: resolution, render mode, MSAA ------------------------
+  // ---- tier settings: resolution, render mode, MSAA, atmosphere -----------
   useEffect(() => {
     const viewer = viewerRef.current
     if (!viewer) return
@@ -850,49 +906,68 @@ export default function TerraGlobe({
     } catch {
       /* WebGL1 has no MSAA render targets */
     }
+    viewer.scene.globe.showGroundAtmosphere = settings.atmosphere
+    if (viewer.scene.skyAtmosphere) viewer.scene.skyAtmosphere.show = settings.atmosphere
+    viewer.scene.fog.enabled = settings.atmosphere
+    viewer.scene.fog.density = 0.00018
     viewer.scene.requestRender()
   }, [graphicsTier])
 
-  // ---- terrain: resolve per tier, fall back to the flat ellipsoid ----------
+  // ---- terrain: modular providers, flat fallback, DSM provenance -----------
   useEffect(() => {
     const viewer = viewerRef.current
     if (!viewer) return
     let cancelled = false
-    if (!TIER_SETTINGS[graphicsTier].terrain) {
+    let tileSettled = false
+    let removeTileListener: (() => void) | undefined
+    const applyFlatTerrain = () => {
       viewer.terrainProvider = new EllipsoidTerrainProvider()
       viewer.scene.globe.depthTestAgainstTerrain = false
       viewer.scene.globe.enableLighting = false
       terrainActiveRef.current = false
       onTerrainStatusRef.current?.('flat')
+      viewer.camera.moveEnd.raiseEvent()
       viewer.scene.requestRender()
+    }
+    const tierAllowsTerrain = TIER_SETTINGS[graphicsTier].terrain
+    if (terrainMode === 'flat' || (terrainMode === 'auto' && !tierAllowsTerrain)) {
+      applyFlatTerrain()
       return
     }
     onTerrainStatusRef.current?.('loading')
-    resolveTerrain(graphicsTier).then((resolution) => {
-      if (cancelled) return
+    resolveTerrain(graphicsTier, terrainMode).then((resolution) => {
+      if (cancelled || viewer.isDestroyed()) return
       if (!resolution) {
-        viewer.terrainProvider = new EllipsoidTerrainProvider()
-        viewer.scene.globe.depthTestAgainstTerrain = false
-        viewer.scene.globe.enableLighting = false
-        terrainActiveRef.current = false
-        onTerrainStatusRef.current?.('flat')
-        viewer.scene.requestRender()
+        applyFlatTerrain()
         return
       }
       viewer.terrainProvider = resolution.provider
       viewer.scene.globe.depthTestAgainstTerrain = true
-      // The keyless Re:Earth mesh ships vertex normals that Cesium's sun
-      // lighting shades almost black; ion world terrain has proper normals
-      // and keeps the day/night shading. (GEV also renders this mesh unlit.)
+      // The keyless mesh/pilot heightmaps have no lighting-friendly normals;
+      // ion world terrain has proper normals and keeps day/night shading.
       viewer.scene.globe.enableLighting = resolution.source === 'ion'
       terrainActiveRef.current = true
       onTerrainStatusRef.current?.(resolution.source)
+      // Re-place roof geometry once terrain tiles settle so rooflines sit on
+      // the loaded surface rather than on a coarse parent tile.
+      removeTileListener = viewer.scene.globe.tileLoadProgressEvent.addEventListener(
+        (remaining) => {
+          if (remaining === 0 && !tileSettled) {
+            tileSettled = true
+            setTerrainRev((rev) => rev + 1)
+            // Refresh AGL-based LOD/readout once terrain samples are available.
+            viewer.camera.moveEnd.raiseEvent()
+          }
+        },
+      )
+      viewer.camera.moveEnd.raiseEvent()
       viewer.scene.requestRender()
     })
     return () => {
       cancelled = true
+      removeTileListener?.()
     }
-  }, [graphicsTier, ionTokenRev])
+  }, [graphicsTier, ionTokenRev, terrainMode])
 
   // ---- FPS watchdog: readout always, auto step-down only in auto mode ------
   useEffect(() => {
@@ -1352,44 +1427,62 @@ export default function TerraGlobe({
     }
   }, [graphicsTier, demoMode, nearGround])
 
-  // ---- extruded building footprints (tier-capped) -------------------------
-  // Ground-relative heights clamp roof and base to the surface; manual
-  // getHeight sampling was unusable (−1.8 km over a 500 m valley), so none.
+  // ---- extruded building footprints (attribute-aware, tier-capped) --------
+  // Mapped height/levels/type fallbacks and OSM material/colour/roof tags are
+  // visual approximations, never surveyed geometry. Shaped roof faces are
+  // progressive: only the nearest tier budget (High/Ultra) receives them.
   useEffect(() => {
     const viewer = viewerRef.current
     if (!viewer) return
     removeEntitiesByIdPrefix(viewer, ['bld-'])
     if (buildings.length === 0) return
     const labelsAllowed = showLabels && graphicsTier !== 'medium'
-    // Ground-relative clamping only when a real terrain mesh is active — on
-    // flat tiers (and while terrain tiles are still streaming) ground
-    // primitives stay invisible, so extrude against the ellipsoid instead.
     const groundClamp = terrainActiveRef.current
-    for (const building of buildings) {
-      const ring = sanitizeRing(building.geometry?.coordinates?.[0])
-      if (ring.length < 3) continue
-      const hierarchy = ring.map(([lon, lat]) => Cartesian3.fromDegrees(lon, lat))
+    const roofCap = TIER_SETTINGS[graphicsTier].roofCap
+    buildings.forEach((building, index) => {
+      const ring = buildingRing(building)
+      if (!ring || ring.length < 3) return
+      const visual = buildingVisual(building)
       const selected = building.osm_id === highlightBuildingId
+      const hierarchy = new PolygonHierarchy(
+        ring.map(([lon, lat]) => Cartesian3.fromDegrees(lon, lat)),
+      )
+      const [centreLon, centreLat] = polygonCentroid(ring)
+      const terrainBase = groundClamp
+        ? viewer.scene.globe.getHeight(Cartographic.fromDegrees(centreLon, centreLat))
+        : 0
+      const showRoofDetail = roofCap > 0 && index < roofCap
+      const roofFaces =
+        showRoofDetail && visual.roofShape !== 'flat' && terrainBase !== undefined
+          ? buildingRoofFaces(ring, visual)
+          : []
+      const useRoofFaces = roofFaces.length > 0
+      const bodyHeightM = useRoofFaces ? visual.wallHeightM : visual.heightM
+      const wallColour = Color.fromCssColorString(
+        selected ? '#5eead4' : visual.wallColour,
+      )
+      const roofColour = Color.fromCssColorString(
+        selected ? '#a7f3d0' : visual.roofColour,
+      )
       viewer.entities.add({
         id: `bld-${building.osm_id}`,
         polygon: {
-          hierarchy: new PolygonHierarchy(hierarchy),
+          hierarchy,
           height: 0,
-          extrudedHeight: buildingHeightM(building),
+          extrudedHeight: bodyHeightM,
           ...(groundClamp
             ? {
                 heightReference: HeightReference.RELATIVE_TO_GROUND,
                 extrudedHeightReference: HeightReference.RELATIVE_TO_GROUND,
               }
             : {}),
-          material: selected
-            ? Color.fromCssColorString('#5eead4').withAlpha(0.85)
-            : Color.fromCssColorString('#9fb6c9').withAlpha(0.72),
+          material: wallColour.withAlpha(selected ? 0.92 : 0.9),
           distanceDisplayCondition: new DistanceDisplayCondition(0, 6000),
         },
         properties: {
           bldId: building.osm_id,
           bldName: building.name ?? '',
+          bldHeightSource: visual.heightSource,
         },
         label:
           labelsAllowed && building.name
@@ -1405,9 +1498,56 @@ export default function TerraGlobe({
               }
             : undefined,
       })
-    }
+      if (showRoofDetail && useRoofFaces && terrainBase !== undefined) {
+        roofFaces.forEach((face, faceIndex) => {
+          viewer.entities.add({
+            id: `bld-roof-${building.osm_id}-${faceIndex}`,
+            polygon: {
+              hierarchy: new PolygonHierarchy(
+                face.map((point) =>
+                  Cartesian3.fromDegrees(
+                    point.lon,
+                    point.lat,
+                    terrainBase + point.heightM,
+                  ),
+                ),
+              ),
+              perPositionHeight: true,
+              material: roofColour.withAlpha(selected ? 0.96 : 0.92),
+              distanceDisplayCondition: new DistanceDisplayCondition(0, 3000),
+            },
+            properties: {
+              bldId: building.osm_id,
+              bldName: building.name ?? '',
+              bldHeightSource: visual.heightSource,
+            },
+          })
+        })
+      } else if (showRoofDetail && visual.roofShape === 'flat') {
+        // Flat roofs still get an attribute-coloured cap when mapped/estimated.
+        viewer.entities.add({
+          id: `bld-cap-${building.osm_id}`,
+          polygon: {
+            hierarchy,
+            ...(groundClamp
+              ? {
+                  heightReference: HeightReference.RELATIVE_TO_GROUND,
+                  height: visual.heightM + 0.05,
+                }
+              : { height: visual.heightM + 0.05 }),
+            material: roofColour.withAlpha(selected ? 0.96 : 0.92),
+            distanceDisplayCondition: new DistanceDisplayCondition(0, 3000),
+          },
+          properties: {
+            bldId: building.osm_id,
+            bldName: building.name ?? '',
+            bldHeightSource: visual.heightSource,
+          },
+        })
+      }
+    })
     viewer.scene.requestRender()
-  }, [buildings, showLabels, graphicsTier, highlightBuildingId])
+  }, [buildings, showLabels, graphicsTier, highlightBuildingId, terrainRev])
 
   // Optional 3D Tiles model (photogrammetry scaffolding, RFC-013 Ph.C).
   // The page only supplies a URL on high/ultra tiers; a failed load never
@@ -2338,13 +2478,37 @@ export default function TerraGlobe({
     navMoveDirsRef.current.clear()
     navOrbitHoldRef.current.clear()
     orbitTargetRef.current = Cartesian3.fromDegrees(focus.longitude, focus.latitude, 0)
+    // Scale flight time with distance so planet→country→city descents stay
+    // smooth without long cinematic delays; explicit durations still win.
+    const current = viewer.camera.positionCartographic
+    const currentHeight = Math.max(1, current?.height ?? DEFAULT_FOCUS.height)
+    const heightRatio = Math.max(
+      currentHeight / Math.max(1, focus.height),
+      focus.height / currentHeight,
+    )
+    const distanceDeg = Math.hypot(
+      CesiumMath.toDegrees(current?.longitude ?? 0) - focus.longitude,
+      CesiumMath.toDegrees(current?.latitude ?? 0) - focus.latitude,
+    )
+    const duration =
+      focus.duration ??
+      Math.min(2.4, Math.max(0.75, 0.55 + Math.log10(heightRatio) * 0.5 + Math.min(0.4, distanceDeg / 180)))
+    const focusGround = viewer.scene.globe.depthTestAgainstTerrain
+      ? viewer.scene.globe.getHeight(
+          Cartographic.fromDegrees(focus.longitude, focus.latitude),
+        )
+      : undefined
+    const destinationHeight =
+      focusGround !== undefined && Number.isFinite(focusGround)
+        ? Math.max(focus.height, focusGround + 15)
+        : focus.height
     viewer.camera.flyTo({
       destination: Cartesian3.fromDegrees(
         focus.longitude,
         focus.latitude,
-        focus.height,
+        destinationHeight,
       ),
-      duration: focus.duration ?? 1.2,
+      duration,
     })
   }, [focus, stopOrbitAnimation])
 

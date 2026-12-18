@@ -73,6 +73,10 @@ export const DEMO_BUILDINGS: OsmBuildingFootprint[] = DEMO_PARCELS.map((lot, ind
     building: ['apartments', 'office', 'commercial'][index % 3],
     height_m: 8 + ((index * 7) % 38),
     levels: 2 + (index % 6),
+    roof_shape: ['gabled', 'hipped', 'flat', 'pyramidal'][index % 4],
+    roof_height_m: index % 4 === 2 ? 0 : 2 + (index % 2),
+    material: ['plaster', 'concrete', 'brick', 'glass'][index % 4],
+    colour: ['#d8cfc0', '#b9b3a7', '#b98a72', '#8ea6b1'][index % 4],
     geometry: {
       type: 'Polygon',
       coordinates: [[

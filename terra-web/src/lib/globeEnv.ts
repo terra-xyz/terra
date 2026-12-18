@@ -79,7 +79,7 @@ export interface GlobeEnv {
   setLod: (lod: number) => void
   setLayers: (layers: AtlasLayers) => void
   setPlannedRoads: (roads: PlannedRoad[]) => void
-  onCameraMoved: (cam: { longitude: number; latitude: number; height: number }) => void
+  onCameraMoved: (cam: { longitude: number; latitude: number; height: number; groundHeight?: number }) => void
   onMapZoom: (zoom: number) => void
   onTierCapped: () => void
   settleMapResize: () => void
@@ -202,10 +202,16 @@ export function useGlobeEnv(source: GlobeEnvSource = {}): GlobeEnv {
     setLodState(l)
   }, [])
 
-  const onCameraMoved = useCallback((cam: { longitude: number; latitude: number; height: number }) => {
+  const onCameraMoved = useCallback((cam: {
+    longitude: number
+    latitude: number
+    height: number
+    groundHeight?: number
+  }) => {
     lastCamRef.current = cam
+    const aglHeight = Math.max(0.01, cam.height - (cam.groundHeight ?? 0))
     setLodState((prev) => {
-      const next = lodFromHeight(cam.height)
+      const next = lodFromHeight(aglHeight)
       return next === prev ? prev : next
     })
   }, [])

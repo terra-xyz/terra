@@ -3,6 +3,7 @@ export type TierPreference = 'auto' | GraphicsTier
 
 export interface TierSettings {
   terrain: boolean
+  atmosphere: boolean
   imageryMaxLevel: number
   requestRenderMode: boolean
   resolutionScale: number
@@ -10,11 +11,16 @@ export interface TierSettings {
   labelMinLod: number
   buildings: boolean
   buildingCap: number
+  /** Max buildings that receive shaped roof faces (0 = flat-coloured caps only). */
+  roofCap: number
 }
 
 export const TIER_SETTINGS: Record<GraphicsTier, TierSettings> = {
   low: {
+    // Weak/software GPUs keep the flat ellipsoid and no atmospheric passes;
+    // relief remains one explicit terrain-mode click away if the user wants it.
     terrain: false,
+    atmosphere: false,
     imageryMaxLevel: 18,
     requestRenderMode: true,
     resolutionScale: 0.75,
@@ -24,9 +30,11 @@ export const TIER_SETTINGS: Record<GraphicsTier, TierSettings> = {
     // still need the 3D houses, otherwise the atlas has nothing to fly into.
     buildings: true,
     buildingCap: 120,
+    roofCap: 0,
   },
   medium: {
-    terrain: false,
+    terrain: true,
+    atmosphere: true,
     imageryMaxLevel: 19,
     requestRenderMode: true,
     resolutionScale: 1,
@@ -34,9 +42,11 @@ export const TIER_SETTINGS: Record<GraphicsTier, TierSettings> = {
     labelMinLod: 4,
     buildings: true,
     buildingCap: 600,
+    roofCap: 0,
   },
   high: {
-    terrain: false,
+    terrain: true,
+    atmosphere: true,
     imageryMaxLevel: 20,
     requestRenderMode: false,
     resolutionScale: 1,
@@ -44,9 +54,11 @@ export const TIER_SETTINGS: Record<GraphicsTier, TierSettings> = {
     labelMinLod: 4,
     buildings: true,
     buildingCap: 1200,
+    roofCap: 220,
   },
   ultra: {
-    terrain: false,
+    terrain: true,
+    atmosphere: true,
     imageryMaxLevel: 20,
     requestRenderMode: false,
     resolutionScale: 1.5,
@@ -54,6 +66,7 @@ export const TIER_SETTINGS: Record<GraphicsTier, TierSettings> = {
     labelMinLod: 4,
     buildings: true,
     buildingCap: 2000,
+    roofCap: 360,
   },
 }
 

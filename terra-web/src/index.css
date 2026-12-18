@@ -4614,9 +4614,22 @@ body.atlas-immersive .measure-bar {
   white-space: nowrap;
 }
 .terrain-badge.terrain-keyless,
-.terrain-badge.terrain-ion {
+.terrain-badge.terrain-ion,
+.terrain-badge.terrain-pilot {
   color: #a9e879;
   border-color: #a9e87966;
+}
+.terrain-badge.terrain-pilot {
+  color: #93c5fd;
+  border-color: #93c5fd66;
+}
+.bld-swatch {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  border: 1px solid rgba(0, 0, 0, 0.18);
+  flex: none;
 }
 .hud-notice {
   position: absolute;

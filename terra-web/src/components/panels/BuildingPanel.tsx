@@ -2,7 +2,7 @@ import { useMemo } from 'react'
 import { Box, Eye, Footprints, X } from 'lucide-react'
 import type { OsmBuildingFootprint } from '../../lib/api'
 import { polygonAreaM2, polygonCentroid } from '../../lib/geo'
-import { buildingRing } from '../../lib/atlasLayers'
+import { buildingRing, buildingVisual } from '../../lib/atlasLayers'
 import { useLocale } from '../../lib/locale'
 
 interface Props {
@@ -15,6 +15,12 @@ interface Props {
   onClose: () => void
 }
 
+const HEIGHT_KEYS = {
+  mapped: 'bldHeightMapped',
+  levels: 'bldHeightLevels',
+  estimated: 'bldHeightEstimated',
+} as const
+
 export default function BuildingPanel({
   footprint,
   onView3D,
@@ -24,6 +30,7 @@ export default function BuildingPanel({
 }: Props) {
   const { t } = useLocale()
   const ring = useMemo(() => buildingRing(footprint), [footprint])
+  const visual = useMemo(() => buildingVisual(footprint), [footprint])
   const metrics = useMemo(() => {
     if (!ring) return null
     const closed =
@@ -34,9 +41,13 @@ export default function BuildingPanel({
       area: polygonAreaM2(ring),
       centroid: polygonCentroid(ring),
       vertices: closed ? ring.length - 1 : ring.length,
-      estimate: Math.min(120, Math.max(6, Math.sqrt(polygonAreaM2(ring)) * 0.35)),
     }
   }, [ring])
+
+  const heightPrefix = visual.heightSource === 'mapped' ? '' : '~'
+  const roofDetail = visual.roofShapeMapped
+    ? visual.roofShape
+    : `${visual.roofShape} (${t('bldRoofApprox')})`
 
   return (
     <div className="p-3 text-sm space-y-3">
@@ -58,15 +69,35 @@ export default function BuildingPanel({
         </div>
         <div className="flex justify-between">
           <dt className="text-muted">{t('labelType')}</dt>
-          <dd className="font-medium capitalize">{footprint.building || 'yes'}</dd>
+          <dd className="font-medium capitalize">
+            {footprint.building_part || footprint.building || 'yes'}
+          </dd>
         </div>
         <div className="flex justify-between">
-          <dt className="text-muted">{t('labelHeightEst')}</dt>
-          <dd className="font-medium">{metrics ? `~${Math.round(metrics.estimate)} m` : '—'}</dd>
+          <dt className="text-muted">{t(HEIGHT_KEYS[visual.heightSource])}</dt>
+          <dd className="font-medium">
+            {heightPrefix}
+            {visual.heightM.toFixed(1)} m
+          </dd>
         </div>
         <div className="flex justify-between">
           <dt className="text-muted">{t('labelVertices')}</dt>
           <dd className="font-medium">{metrics ? metrics.vertices : '—'}</dd>
+        </div>
+        <div className="flex justify-between">
+          <dt className="text-muted">{t('bldRoofLabel')}</dt>
+          <dd className="font-medium capitalize">{roofDetail}</dd>
+        </div>
+        <div className="flex justify-between items-center gap-2">
+          <dt className="text-muted">{t('bldMaterialLabel')}</dt>
+          <dd className="font-medium capitalize flex items-center gap-1.5">
+            <span
+              aria-hidden="true"
+              className="bld-swatch"
+              style={{ background: visual.wallColour }}
+            />
+            {visual.material ?? '—'}
+          </dd>
         </div>
       </dl>
 

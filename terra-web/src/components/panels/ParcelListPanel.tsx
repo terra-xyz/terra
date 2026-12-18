@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { useAppStore, type OnChainParcelItem } from '../../store/appStore'
 import type { OffChainParcel } from '../../lib/api'
 import type { OsmBuildingFootprint } from '../../lib/api'
+import { buildingVisual } from '../../lib/atlasLayers'
 import { PARCEL_STATUS } from '../../lib/constants'
 import { Loader2, RefreshCw, Search, X } from 'lucide-react'
 import { useLocale } from '../../lib/locale'
@@ -213,6 +214,7 @@ export default function ParcelListPanel({
           <ul className="atlas-sidebar-object-list">
             {filteredBuildings.slice(0, visibleCount).map((building) => {
               const active = selectedBuildingId === building.osm_id
+              const visual = buildingVisual(building)
               return (
                 <li key={building.osm_id}>
                   <button
@@ -222,7 +224,10 @@ export default function ParcelListPanel({
                   >
                     <span>
                       <strong>{building.name ?? `Building ${building.osm_id}`}</strong>
-                      <small>{building.building ?? 'building'} · {building.height_m ?? 0} m</small>
+                      <small>
+                        {building.building ?? 'building'} · {visual.heightSource === 'mapped' ? '' : '~'}
+                        {visual.heightM.toFixed(0)} m
+                      </small>
                     </span>
                   </button>
                 </li>

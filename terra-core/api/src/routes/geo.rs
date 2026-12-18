@@ -96,10 +96,21 @@ pub struct BuildingFootprintView {
     pub osm_id: i64,
     pub name: Option<String>,
     pub building: String,
+    /// `building:part=*` value when this way is a building component.
+    pub building_part: Option<String>,
     /// Mapped height in metres (`height=*`), when present.
     pub height_m: Option<f32>,
     /// Mapped storey count (`building:levels=*`), when present.
     pub levels: Option<i16>,
+    /// Approximate mapped roof form (`roof:shape=*`), when present.
+    pub roof_shape: Option<String>,
+    /// Mapped roof height in metres (`roof:height=*`), when present.
+    pub roof_height_m: Option<f32>,
+    /// Mapped facade material/colour tags, when present.
+    pub material: Option<String>,
+    pub colour: Option<String>,
+    pub roof_material: Option<String>,
+    pub roof_colour: Option<String>,
     /// OSM-mapped building footprint; not a legal parcel outline.
     pub geometry: Value,
 }
@@ -146,19 +157,30 @@ async fn buildings(
         })
         .skip(params.offset)
         .take(limit)
-        .map(|(building, _)| BuildingFootprintView {
-            osm_id: building.id,
-            name: building.name.clone(),
-            building: building.building.clone(),
-            height_m: building.height_m,
-            levels: building.levels,
-            geometry: json!({
-                "type": "Polygon",
-                "coordinates": [building.ring.iter().map(|point| [point.x, point.y]).collect::<Vec<_>>()]
-            }),
-        })
+        .map(|(building, _)| building_view(building))
         .collect();
     Ok(Json(footprints))
+}
+
+fn building_view(building: &terra_geo::BuildingFootprint) -> BuildingFootprintView {
+    BuildingFootprintView {
+        osm_id: building.id,
+        name: building.name.clone(),
+        building: building.building.clone(),
+        building_part: building.building_part.clone(),
+        height_m: building.height_m,
+        levels: building.levels,
+        roof_shape: building.roof_shape.clone(),
+        roof_height_m: building.roof_height_m,
+        material: building.material.clone(),
+        colour: building.colour.clone(),
+        roof_material: building.roof_material.clone(),
+        roof_colour: building.roof_colour.clone(),
+        geometry: json!({
+            "type": "Polygon",
+            "coordinates": [building.ring.iter().map(|point| [point.x, point.y]).collect::<Vec<_>>()]
+        }),
+    }
 }
 
 fn footprint_intersects_bbox(
@@ -305,10 +327,45 @@ mod tests {
             id: 1,
             name: None,
             building: "yes".into(),
+            building_part: None,
             height_m: None,
             levels: None,
+            roof_shape: None,
+            roof_height_m: None,
+            material: None,
+            colour: None,
+            roof_material: None,
+            roof_colour: None,
             ring: coords.iter().map(|(x, y)| Coord { x: *x, y: *y }).collect(),
         }
+    }
+
+    #[test]
+    fn building_view_carries_osm_shape_attributes() {
+        let mut building = footprint(&[(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 0.0)]);
+        building.id = 77;
+        building.building = "house".into();
+        building.building_part = Some("roof".into());
+        building.height_m = Some(9.5);
+        building.levels = Some(3);
+        building.roof_shape = Some("gabled".into());
+        building.roof_height_m = Some(2.5);
+        building.material = Some("brick".into());
+        building.colour = Some("#aa8866".into());
+        building.roof_material = Some("tile".into());
+        building.roof_colour = Some("red".into());
+        let view = building_view(&building);
+        assert_eq!(view.osm_id, 77);
+        assert_eq!(view.building_part.as_deref(), Some("roof"));
+        assert_eq!(view.height_m, Some(9.5));
+        assert_eq!(view.levels, Some(3));
+        assert_eq!(view.roof_shape.as_deref(), Some("gabled"));
+        assert_eq!(view.roof_height_m, Some(2.5));
+        assert_eq!(view.material.as_deref(), Some("brick"));
+        assert_eq!(view.colour.as_deref(), Some("#aa8866"));
+        assert_eq!(view.roof_material.as_deref(), Some("tile"));
+        assert_eq!(view.roof_colour.as_deref(), Some("red"));
+        assert_eq!(view.geometry["type"], "Polygon");
     }
 
     #[test]

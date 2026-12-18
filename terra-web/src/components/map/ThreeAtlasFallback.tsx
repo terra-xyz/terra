@@ -5,7 +5,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { DEMO_BUILDINGS } from '../../lib/demoData'
 import { parseGeoJSON, type OffChainParcel, type OsmBuildingFootprint } from '../../lib/api'
 import type { FocusTarget, ViewCommand } from './TerraGlobe'
-import { buildingHeightM } from '../../lib/atlasLayers'
+import { buildingVisual } from '../../lib/atlasLayers'
 import { assetUrl } from '../../lib/assets'
 import { headingPitchBasis, presetHeadingPitch } from '../../lib/navigation'
 
@@ -209,10 +209,16 @@ export default function ThreeAtlasFallback({
       const ring = b.geometry?.coordinates?.[0] ?? []
       if (ring.length < 3) continue
       const sel = b.osm_id === highlightBuildingId
+      const visual = buildingVisual(b)
       const shape = new THREE.Shape(ring.map(([lon, lat]) => { const p = project(lon, lat); return new THREE.Vector2(p.x, p.z) }))
       const mesh = new THREE.Mesh(
-        new THREE.ExtrudeGeometry(shape, { depth: Math.max(3, buildingHeightM(b) * 6.48), bevelEnabled: false }),
-        new THREE.MeshStandardMaterial({ color: sel ? 0x5eead4 : 0x9fb6c9, transparent: true, opacity: sel ? 0.85 : 0.72, roughness: 0.85 }),
+        new THREE.ExtrudeGeometry(shape, { depth: Math.max(3, visual.heightM * 6.48), bevelEnabled: false }),
+        new THREE.MeshStandardMaterial({
+          color: sel ? 0x5eead4 : Number.parseInt(visual.wallColour.slice(1), 16),
+          transparent: true,
+          opacity: sel ? 0.9 : 0.88,
+          roughness: 0.85,
+        }),
       )
       mesh.rotation.x = -Math.PI / 2
       mesh.position.y = 0.1
