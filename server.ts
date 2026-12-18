@@ -12,8 +12,10 @@ import {
   getAuthStatus,
   getHeaderWallet,
   isValidHex32,
+  isValidHexString,
   optionalCallerAuth,
   parseSignedRequest,
+  redactUrlForLog,
   sendAuthError,
   signedPathFor,
   verifyAuthority,
@@ -116,6 +118,10 @@ function mountLocalApi(app: express.Express): void {
     }),
   )
   api.use((err: unknown, _req: Request, res: Response, next: NextFunction) => {
+    if (err && typeof err === 'object' && 'type' in err && (err as { type?: string }).type === 'entity.too.large') {
+      res.status(413).json({ error: 'request body too large' })
+      return
+    }
     if (err instanceof SyntaxError && 'status' in err && (err as { status?: number }).status === 400) {
       res.status(400).json({ error: 'invalid JSON body' })
       return
@@ -264,12 +270,15 @@ function mountLocalApi(app: express.Express): void {
               }
             })()
           : rawGeom
+      const requestedStatus = asString(req.body?.status, 'registered', 32).toLowerCase()
+      const allowedInitialStatuses = new Set(['registered', 'pending', 'draft', 'active'])
+      const status = allowedInitialStatuses.has(requestedStatus) ? requestedStatus : 'registered'
       const now = new Date().toISOString()
       const parcel = {
         id: newId(),
         name,
         holder,
-        status: asString(req.body?.status, 'registered', 32) || 'registered',
+        status,
         geometry: geometryStr,
         area_m2: estimateGeoJsonAreaM2(parsedGeom),
         created_at: now,
@@ -331,6 +340,7 @@ function mountLocalApi(app: express.Express): void {
 
   // Spatial stats derived from locally stored parcels
   api.get('/spatial/parcels/near', (req, res) => {
+    const caller = optionalCallerAuth(req as RawBodyRequest)
     const lon = asNumber(req.query.lon, NaN)
     const lat = asNumber(req.query.lat, NaN)
     const radius = asNumber(req.query.radius_m, 1000)
@@ -349,7 +359,7 @@ function mountLocalApi(app: express.Express): void {
           ? {
               id: p.id,
               name: p.name,
-              holder: p.holder,
+              holder: callerOwns(caller, p.holder) ? p.holder : null,
               status: p.status,
               area_m2: p.area_m2,
               distance_m: Math.round(dist),
@@ -369,11 +379,12 @@ function mountLocalApi(app: express.Express): void {
       res.status(404).json({ error: 'Parcel not found' })
       return
     }
+    const caller = optionalCallerAuth(req as RawBodyRequest)
     const b = parsePolygonBbox(p.geometry)
     res.json({
       id: p.id,
       name: p.name,
-      holder: p.holder,
+      holder: callerOwns(caller, p.holder) ? p.holder : null,
       status: p.status,
       onchain_id: p.onchain_id ?? null,
       area_m2: p.area_m2,
@@ -453,10 +464,14 @@ function mountLocalApi(app: express.Express): void {
 
   // Stories & exports
   api.get('/stories', (req, res) => {
+    const caller = optionalCallerAuth(req as RawBodyRequest)
     const storyType = asString(req.query.story_type, '', 64)
     const list = store.data.stories
       .filter((s) => (!storyType ? true : s.story_type === storyType))
-      .map(({ definition: _def, ...row }) => row)
+      .map(({ definition: _def, ...row }) => ({
+        ...row,
+        author_wallet: callerOwns(caller, row.author_wallet) ? row.author_wallet ?? null : null,
+      }))
     res.json(list)
   })
   api.get('/stories/:id', (req, res) => {
@@ -465,15 +480,19 @@ function mountLocalApi(app: express.Express): void {
       res.status(404).json({ error: 'Story not found' })
       return
     }
-    res.json(s)
+    const caller = optionalCallerAuth(req as RawBodyRequest)
+    res.json({
+      ...s,
+      author_wallet: callerOwns(caller, s.author_wallet) ? s.author_wallet ?? null : null,
+    })
   })
   api.post('/stories', (req, res) => {
     withAuth(res, () => {
       const signed = parseSignedRequest(req as RawBodyRequest)
       const wallet = getHeaderWallet(req)
       if (!wallet) throw new AuthError(401, 'x-wallet required to create a story')
-      checkStoryRateLimit(wallet)
       verifyWallet(signed, wallet, req.method, signedPathFor(req))
+      checkStoryRateLimit(wallet)
       const id = asString(req.body?.id, newId(), 128) || newId()
       const existing = store.data.stories.find((s) => s.id === id)
       if (existing) {
@@ -503,12 +522,12 @@ function mountLocalApi(app: express.Express): void {
       const signed = parseSignedRequest(req as RawBodyRequest)
       const wallet = getHeaderWallet(req)
       if (!wallet) throw new AuthError(401, 'x-wallet required to update a story')
-      checkStoryRateLimit(wallet)
       verifyWallet(signed, wallet, req.method, signedPathFor(req))
+      checkStoryRateLimit(wallet)
       const idx = store.data.stories.findIndex((s) => s.id === req.params.id)
       const now = new Date().toISOString()
       const existing = idx >= 0 ? store.data.stories[idx] : null
-      if (existing?.author_wallet && existing.author_wallet !== wallet) {
+      if (existing && (!existing.author_wallet || existing.author_wallet !== wallet)) {
         throw new AuthError(401, 'only the story author may modify it')
       }
       const record = {
@@ -533,15 +552,15 @@ function mountLocalApi(app: express.Express): void {
       const signed = parseSignedRequest(req as RawBodyRequest)
       const wallet = getHeaderWallet(req)
       if (!wallet) throw new AuthError(401, 'x-wallet required to delete a story')
-      checkStoryRateLimit(wallet)
       verifyWallet(signed, wallet, req.method, signedPathFor(req))
+      checkStoryRateLimit(wallet)
       const idx = store.data.stories.findIndex((s) => s.id === req.params.id)
       if (idx === -1) {
         res.status(404).json({ error: 'Story not found' })
         return
       }
       const existing = store.data.stories[idx]
-      if (existing.author_wallet && existing.author_wallet !== wallet) {
+      if (!existing.author_wallet || existing.author_wallet !== wallet) {
         throw new AuthError(401, 'only the story author may modify it')
       }
       store.data.stories.splice(idx, 1)
@@ -557,8 +576,8 @@ function mountLocalApi(app: express.Express): void {
       const signed = parseSignedRequest(req as RawBodyRequest)
       const wallet = getHeaderWallet(req)
       if (!wallet) throw new AuthError(401, 'x-wallet required to create an export')
-      checkStoryRateLimit(wallet)
       verifyWallet(signed, wallet, req.method, signedPathFor(req))
+      checkStoryRateLimit(wallet)
       const story = store.data.stories.find((s) => s.id === req.params.id)
       if (!story) {
         res.status(404).json({ error: 'Story not found' })
@@ -595,8 +614,8 @@ function mountLocalApi(app: express.Express): void {
       const signed = parseSignedRequest(req as RawBodyRequest)
       const wallet = getHeaderWallet(req)
       if (!wallet) throw new AuthError(401, 'x-wallet required to update an export')
-      checkStoryRateLimit(wallet)
       verifyWallet(signed, wallet, req.method, signedPathFor(req))
+      checkStoryRateLimit(wallet)
       const row = store.data.storyExports.find((e) => e.id === req.params.exportId)
       if (!row) {
         res.status(404).json({ error: 'Export not found' })
@@ -615,30 +634,60 @@ function mountLocalApi(app: express.Express): void {
     })
   })
 
-  // Disputes
-  api.get('/disputes', (_req, res) => res.json(store.data.disputes))
+  // Disputes (authority-only validator list; party wallets redacted for anonymous callers)
+  const redactDispute = (
+    d: (typeof store.data.disputes)[number],
+    caller: ReturnType<typeof optionalCallerAuth>,
+  ) => {
+    const isParty = caller.authority || callerOwns(caller, d.filed_by)
+    return {
+      ...d,
+      filed_by: isParty ? d.filed_by : null,
+      new_owner: isParty ? d.new_owner : null,
+      validators: caller.authority ? d.validators : [],
+    }
+  }
+  api.get('/disputes', (req, res) => {
+    const caller = optionalCallerAuth(req as RawBodyRequest)
+    res.json(store.data.disputes.map((d) => redactDispute(d, caller)))
+  })
   api.get('/disputes/:id', (req, res) => {
     const d = store.data.disputes.find((item) => item.id === req.params.id)
     if (!d) {
       res.status(404).json({ error: 'Dispute not found' })
       return
     }
-    res.json(d)
+    const caller = optionalCallerAuth(req as RawBodyRequest)
+    res.json(redactDispute(d, caller))
   })
   api.post('/parcels/:parcelId/disputes', (req, res) => {
     withAuth(res, () => {
       const signed = parseSignedRequest(req as RawBodyRequest)
       const filer = asString(req.body?.filer, '', 128)
-      verifyAuthorityOrWallet(signed, filer || null, req.method, signedPathFor(req))
-      const now = new Date().toISOString()
-      const validators = Array.isArray(req.body?.validators)
-        ? req.body.validators.filter((v: unknown): v is string => typeof v === 'string')
+      if (filer) decodeWalletPubkey(filer)
+      const auth = verifyAuthorityOrWallet(signed, filer || null, req.method, signedPathFor(req))
+      const rawValidators = Array.isArray(req.body?.validators)
+        ? req.body.validators.filter((v: unknown): v is string => typeof v === 'string' && v.trim().length > 0)
         : []
+      if (rawValidators.length > 20) {
+        res.status(400).json({ error: 'at most 20 validators allowed' })
+        return
+      }
+      const validators = rawValidators.map((v) => v.trim())
+      for (const v of validators) {
+        decodeWalletPubkey(v)
+      }
+      const now = new Date().toISOString()
+      const requestedCaseHash = asString(req.body?.case_hash, '', 128).toLowerCase()
+      if (requestedCaseHash && !isValidHexString(requestedCaseHash, 8, 128)) {
+        res.status(400).json({ error: 'case_hash must be hexadecimal' })
+        return
+      }
       const dispute = {
         id: newId(),
         parcel_id: req.params.parcelId,
-        filed_by: filer || 'authority',
-        case_hash: asString(req.body?.case_hash, sha256Hex(`${req.params.parcelId}:${now}`), 128),
+        filed_by: filer || (auth.authority ? 'authority' : auth.wallet ?? ''),
+        case_hash: requestedCaseHash || sha256Hex(`${req.params.parcelId}:${now}`),
         status: 'filed',
         required: clampInt(req.body?.required, 2, 1, 20),
         count: 0,
@@ -654,7 +703,7 @@ function mountLocalApi(app: express.Express): void {
       store.data.disputes.unshift(dispute)
       store.recordActivity('dispute.filed', `Dispute filed on parcel ${dispute.parcel_id.slice(0, 8)}`, 'dispute')
       store.save()
-      res.status(201).json(dispute)
+      res.status(201).json(auth.authority ? dispute : { ...dispute, validators: [] })
     })
   })
   api.post('/disputes/:id/freeze', (req, res) => {
@@ -664,6 +713,10 @@ function mountLocalApi(app: express.Express): void {
       const d = store.data.disputes.find((item) => item.id === req.params.id)
       if (!d) {
         res.status(404).json({ error: 'Dispute not found' })
+        return
+      }
+      if (d.status !== 'filed') {
+        res.status(409).json({ error: `cannot freeze dispute in status '${d.status}'` })
         return
       }
       const now = new Date().toISOString()
@@ -683,11 +736,23 @@ function mountLocalApi(app: express.Express): void {
         res.status(404).json({ error: 'Dispute not found' })
         return
       }
+      if (d.status !== 'filed' && d.status !== 'frozen') {
+        res.status(409).json({ error: `cannot adjudicate dispute in status '${d.status}'` })
+        return
+      }
+      const outcome = asString(req.body?.outcome, 'owner_wins', 32)
+      const allowedOutcomes = new Set(['owner_wins', 'owner_loses', 'challenger_wins', 'dismissed'])
+      if (!allowedOutcomes.has(outcome)) {
+        res.status(400).json({ error: 'invalid dispute outcome' })
+        return
+      }
+      const newOwner = asString(req.body?.new_owner, '', 128)
+      if (newOwner) decodeWalletPubkey(newOwner)
       const now = new Date().toISOString()
       d.status = 'adjudicated'
       d.adjudicated_at = now
-      d.outcome = asString(req.body?.outcome, 'owner_wins', 32)
-      d.new_owner = asString(req.body?.new_owner, '', 128) || null
+      d.outcome = outcome
+      d.new_owner = newOwner || null
       d.updated_at = now
       store.save()
       res.json(d)
@@ -702,6 +767,10 @@ function mountLocalApi(app: express.Express): void {
         return
       }
       verifyAuthorityOrWallet(signed, d.filed_by, req.method, signedPathFor(req))
+      if (d.status !== 'adjudicated') {
+        res.status(409).json({ error: `cannot execute dispute in status '${d.status}' — must be adjudicated first` })
+        return
+      }
       d.status = 'executed'
       d.updated_at = new Date().toISOString()
       store.save()
@@ -723,29 +792,53 @@ function mountLocalApi(app: express.Express): void {
     })
   })
 
-  // Escrows
-  api.get('/escrows', (_req, res) => res.json(store.data.escrows))
+  // Escrows (party wallets and vault disclosed only to buyer, seller, or authority)
+  const redactEscrow = (
+    e: (typeof store.data.escrows)[number],
+    caller: ReturnType<typeof optionalCallerAuth>,
+  ) => {
+    const isParty = caller.authority || callerOwns(caller, e.buyer) || callerOwns(caller, e.seller)
+    if (isParty) return e
+    return {
+      ...e,
+      buyer: null,
+      seller: null,
+      vault: null,
+    }
+  }
+  api.get('/escrows', (req, res) => {
+    const caller = optionalCallerAuth(req as RawBodyRequest)
+    res.json(store.data.escrows.map((e) => redactEscrow(e, caller)))
+  })
   api.get('/escrows/:id', (req, res) => {
     const e = store.data.escrows.find((item) => item.id === req.params.id)
     if (!e) {
       res.status(404).json({ error: 'Escrow not found' })
       return
     }
-    res.json(e)
+    const caller = optionalCallerAuth(req as RawBodyRequest)
+    res.json(redactEscrow(e, caller))
   })
   api.post('/escrows', (req, res) => {
     withAuth(res, () => {
       const signed = parseSignedRequest(req as RawBodyRequest)
       const buyer = asString(req.body?.buyer, '', 128)
       const seller = asString(req.body?.seller, '', 128)
+      if (buyer) decodeWalletPubkey(buyer)
+      if (seller) decodeWalletPubkey(seller)
       verifyAuthorityOrAnyWallet(signed, [buyer, seller], req.method, signedPathFor(req))
+      const amount = Number(req.body?.amount)
+      if (!Number.isFinite(amount) || amount <= 0) {
+        res.status(400).json({ error: 'amount must be a positive finite number' })
+        return
+      }
       const now = new Date()
       const escrow = {
         id: newId(),
         parcel_id: asString(req.body?.parcel_id, '', 128),
         seller,
         buyer,
-        amount: asNumber(req.body?.amount, 0),
+        amount,
         deposit_amount: 0,
         vault: `local-vault-${newId().slice(0, 8)}`,
         status: 'created' as const,
@@ -768,7 +861,16 @@ function mountLocalApi(app: express.Express): void {
       const e = store.data.escrows.find((item) => item.id === req.params.id)
       if (!e) return void res.status(404).json({ error: 'Escrow not found' })
       verifyAuthorityOrWallet(signed, e.buyer, req.method, signedPathFor(req))
-      e.deposit_amount = asNumber(req.body?.deposit_amount, e.amount)
+      if (e.status !== 'created') {
+        res.status(409).json({ error: `cannot deposit escrow in status '${e.status}'` })
+        return
+      }
+      const depositAmount = req.body?.deposit_amount !== undefined ? Number(req.body.deposit_amount) : e.amount
+      if (!Number.isFinite(depositAmount) || depositAmount <= 0) {
+        res.status(400).json({ error: 'deposit_amount must be a positive finite number' })
+        return
+      }
+      e.deposit_amount = depositAmount
       e.deposited_at = new Date().toISOString()
       e.status = 'deposited'
       store.save()
@@ -781,6 +883,10 @@ function mountLocalApi(app: express.Express): void {
       const e = store.data.escrows.find((item) => item.id === req.params.id)
       if (!e) return void res.status(404).json({ error: 'Escrow not found' })
       verifyAuthorityOrWallet(signed, e.seller, req.method, signedPathFor(req))
+      if (e.status !== 'deposited') {
+        res.status(409).json({ error: `cannot accept escrow in status '${e.status}'` })
+        return
+      }
       e.accepted_at = new Date().toISOString()
       e.settle_deadline = new Date(Date.now() + 3 * 86_400_000).toISOString()
       e.status = 'accepted'
@@ -794,6 +900,10 @@ function mountLocalApi(app: express.Express): void {
       const e = store.data.escrows.find((item) => item.id === req.params.id)
       if (!e) return void res.status(404).json({ error: 'Escrow not found' })
       verifyAuthorityOrAnyWallet(signed, [e.buyer, e.seller], req.method, signedPathFor(req))
+      if (e.status !== 'accepted') {
+        res.status(409).json({ error: `cannot settle escrow in status '${e.status}' — must be accepted first` })
+        return
+      }
       e.status = 'settled'
       store.save()
       res.json(e)
@@ -805,6 +915,10 @@ function mountLocalApi(app: express.Express): void {
       const e = store.data.escrows.find((item) => item.id === req.params.id)
       if (!e) return void res.status(404).json({ error: 'Escrow not found' })
       verifyAuthorityOrAnyWallet(signed, [e.buyer, e.seller], req.method, signedPathFor(req))
+      if (e.status === 'settled' || e.status === 'cancelled') {
+        res.status(409).json({ error: `cannot cancel escrow in status '${e.status}'` })
+        return
+      }
       e.status = 'cancelled'
       store.save()
       res.json(e)
@@ -816,6 +930,10 @@ function mountLocalApi(app: express.Express): void {
       const e = store.data.escrows.find((item) => item.id === req.params.id)
       if (!e) return void res.status(404).json({ error: 'Escrow not found' })
       verifyAuthorityOrAnyWallet(signed, [e.buyer, e.seller], req.method, signedPathFor(req))
+      if (e.status !== 'deposited' && e.status !== 'accepted') {
+        res.status(409).json({ error: `cannot dispute escrow in status '${e.status}'` })
+        return
+      }
       e.status = 'disputed'
       e.dispute_case_hash = asString(req.body?.case_hash, sha256Hex(e.id), 128)
       store.save()
@@ -828,6 +946,10 @@ function mountLocalApi(app: express.Express): void {
       const e = store.data.escrows.find((item) => item.id === req.params.id)
       if (!e) return void res.status(404).json({ error: 'Escrow not found' })
       verifyAuthorityOrAnyWallet(signed, [e.buyer, e.seller], req.method, signedPathFor(req))
+      if (e.status === 'settled' || e.status === 'cancelled') {
+        res.status(409).json({ error: `cannot expire escrow in status '${e.status}'` })
+        return
+      }
       e.status = 'cancelled'
       store.save()
       res.json(e)
@@ -876,9 +998,14 @@ function mountLocalApi(app: express.Express): void {
         national_id: asString(req.body?.national_id, '', 64) || null,
         phone: asString(req.body?.phone, '', 40) || null,
       }
-      const idx = store.data.identities.findIndex(
-        (i) => i.identity_hash === identityHash || i.primary_admin === primaryAdmin,
-      )
+      const existingByAdmin = store.data.identities.find((i) => i.primary_admin === primaryAdmin)
+      if (existingByAdmin && existingByAdmin.identity_hash !== identityHash) {
+        res.status(409).json({
+          error: 'primary_admin is already bound to a different identity hash',
+        })
+        return
+      }
+      const idx = store.data.identities.findIndex((i) => i.identity_hash === identityHash)
       if (idx >= 0) store.data.identities[idx] = row
       else store.data.identities.unshift(row)
       store.save()
@@ -947,7 +1074,13 @@ function mountLocalApi(app: express.Express): void {
     })
   })
   api.get('/offline/sync/:wallet', (req, res) => {
-    res.json(store.data.offlineSync.filter((item) => item.wallet === req.params.wallet))
+    withAuth(res, () => {
+      const signed = parseSignedRequest(req as RawBodyRequest)
+      const wallet = req.params.wallet
+      decodeWalletPubkey(wallet)
+      verifyAuthorityOrWallet(signed, wallet, req.method, signedPathFor(req))
+      res.json(store.data.offlineSync.filter((item) => item.wallet === wallet))
+    })
   })
   api.post('/offline/sync', (req, res) => {
     withAuth(res, () => {
@@ -966,14 +1099,14 @@ function mountLocalApi(app: express.Express): void {
       const accepted: Record<string, unknown>[] = []
       const conflicts: Record<string, unknown>[] = []
       for (const raw of items) {
-        const nonceHex = asString(raw?.nonceHex, '', 128)
+        const nonceHex = asString(raw?.nonceHex, '', 128).toLowerCase()
         const kind = asString(raw?.kind, 'evidence', 32)
         if (!['personhood', 'evidence', 'endorsement'].includes(kind)) {
           res.status(400).json({ error: 'unsupported offline sync kind' })
           return
         }
-        if (nonceHex.length < 8 || nonceHex.length > 128) {
-          res.status(400).json({ error: 'invalid offline nonce' })
+        if (!isValidHexString(nonceHex, 8, 128)) {
+          res.status(400).json({ error: 'invalid offline nonce (must be 8-128 hex chars)' })
           return
         }
         const deviceCounter = clampInt(raw?.deviceCounter, 0, 0, Number.MAX_SAFE_INTEGER)
@@ -1024,6 +1157,10 @@ function mountLocalApi(app: express.Express): void {
   api.get('/pq/root/checkpoints/latest', (_req, res) => res.json(null))
   api.post('/pq/root/keyset', (req, res) => {
     const entries = Array.isArray(req.body) ? req.body : []
+    if (entries.length > 1024) {
+      res.status(400).json({ error: 'at most 1024 keyset entries allowed' })
+      return
+    }
     res.json({
       keyset_root: sha256Hex(JSON.stringify(entries)),
       leaf_count: entries.length,
@@ -1165,6 +1302,12 @@ function mountLocalApi(app: express.Express): void {
     })
   })
 
+  api.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+    if (sendAuthError(res, err)) return
+    console.error('Local API error:', err instanceof Error ? err.message : 'unknown error')
+    res.status(500).json({ error: 'Internal server error' })
+  })
+
   app.use('/api/v1', api)
 }
 
@@ -1173,10 +1316,13 @@ async function start(): Promise<void> {
   app.disable('x-powered-by')
 
   // Baseline security headers (keep iframe embeddable for AI Studio preview)
-  app.use((_req, res, next) => {
+  app.use((req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff')
     res.setHeader('Referrer-Policy', 'no-referrer')
     res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(self)')
+    if (req.secure || req.get('x-forwarded-proto')?.split(',')[0].trim() === 'https') {
+      res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains')
+    }
     next()
   })
 
@@ -1229,7 +1375,9 @@ async function start(): Promise<void> {
   }
 
   app.listen(PORT, HOST, () => {
-    const mode = EXTERNAL_API_TARGET ? `proxying API to ${EXTERNAL_API_TARGET}` : 'local-preview API enabled'
+    const mode = EXTERNAL_API_TARGET
+      ? `proxying API to ${redactUrlForLog(EXTERNAL_API_TARGET)}`
+      : 'local-preview API enabled'
     console.log(`Terra server listening on http://${HOST}:${PORT} (${mode})`)
   })
 }

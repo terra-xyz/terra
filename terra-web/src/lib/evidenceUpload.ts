@@ -64,17 +64,36 @@ export function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`
 }
 
+const SAFE_IPFS_CID_RE = /^[A-Za-z0-9]+(?:\/[A-Za-z0-9._-]+)*$/
+const SAFE_ARWEAVE_ID_RE = /^[A-Za-z0-9_-]{1,100}$/
+
+function safeHttpUrl(value: string): string | null {
+  try {
+    const parsed = new URL(value)
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null
+    return parsed.toString()
+  } catch {
+    return null
+  }
+}
+
 export function resolveEvidenceUrl(storageReference: string): string | null {
   const ref = storageReference.trim()
   if (!ref) return null
   if (ref.startsWith('ipfs://')) {
+    const cid = ref.slice('ipfs://'.length)
+    if (!cid || !SAFE_IPFS_CID_RE.test(cid) || cid.includes('..')) return null
     const gateway = (envValue('VITE_IPFS_GATEWAY') || 'https://ipfs.io').replace(/\/+$/, '')
-    return `${gateway}/ipfs/${ref.slice('ipfs://'.length)}`
+    return safeHttpUrl(`${gateway}/ipfs/${cid}`)
   }
-  if (ref.startsWith('ar://')) return `https://arweave.net/${ref.slice('ar://'.length)}`
+  if (ref.startsWith('ar://')) {
+    const id = ref.slice('ar://'.length)
+    if (!SAFE_ARWEAVE_ID_RE.test(id)) return null
+    return `https://arweave.net/${id}`
+  }
   if (ref.startsWith('local://')) return localBlobs.get(ref)?.url ?? null
-  if (/^https?:\/\//i.test(ref)) return ref
-  if (ref.startsWith('/')) return `${window.location.origin}${ref}`
+  if (/^https?:\/\//i.test(ref)) return safeHttpUrl(ref)
+  if (ref.startsWith('/') && !ref.startsWith('//')) return `${window.location.origin}${ref}`
   return null
 }
 
@@ -90,12 +109,17 @@ async function uploadToIpfs(bytes: Uint8Array, file: File): Promise<{ storageRef
     throw new Error(`IPFS upload failed (${res.status})${detail ? `: ${detail.slice(0, 180)}` : ''}`)
   }
   const body = (await res.json()) as { Hash?: string; hash?: string; cid?: string }
-  const cid = body.Hash ?? body.hash ?? body.cid
+  const cid = (body.Hash ?? body.hash ?? body.cid ?? '').trim()
   if (!cid) throw new Error('IPFS endpoint returned no CID.')
+  if (!SAFE_IPFS_CID_RE.test(cid) || cid.includes('..')) {
+    throw new Error('IPFS endpoint returned an invalid CID.')
+  }
   const gateway = (envValue('VITE_IPFS_GATEWAY') || 'https://ipfs.io').replace(/\/+$/, '')
+  const url = safeHttpUrl(`${gateway}/ipfs/${cid}`)
+  if (!url) throw new Error('IPFS gateway URL must use http or https.')
   return {
     storageReference: `ipfs://${cid}`,
-    url: `${gateway}/ipfs/${cid}`,
+    url,
   }
 }
 
@@ -119,7 +143,7 @@ async function uploadToArweave(bytes: Uint8Array, file: File): Promise<{ storage
   } catch {
     /* plain-text transaction id */
   }
-  if (!id || id.length > 100) throw new Error('Arweave endpoint returned no transaction id.')
+  if (!SAFE_ARWEAVE_ID_RE.test(id)) throw new Error('Arweave endpoint returned an invalid transaction id.')
   return {
     storageReference: `ar://${id}`,
     url: `https://arweave.net/${id}`,
@@ -140,9 +164,11 @@ async function uploadToConfiguredEndpoint(
     throw new Error(`Evidence upload failed (${res.status})${detail ? `: ${detail.slice(0, 180)}` : ''}`)
   }
   const body = (await res.json()) as { storage_ref?: string; storageReference?: string; url?: string; cid?: string }
-  const ref = body.storageReference ?? body.storage_ref ?? (body.url ? body.url : body.cid ? `ipfs://${body.cid}` : '')
+  const ref = (body.storageReference ?? body.storage_ref ?? (body.url ? body.url : body.cid ? `ipfs://${body.cid}` : '')).trim()
   if (!ref) throw new Error('Upload endpoint returned no storage reference.')
-  const url = body.url ?? resolveEvidenceUrl(ref) ?? ref
+  const validatedUrl = body.url ? safeHttpUrl(body.url) : null
+  const url = validatedUrl ?? resolveEvidenceUrl(ref)
+  if (!url) throw new Error('Upload endpoint returned an unsafe or invalid URL.')
   return { storageReference: ref, url }
 }
 

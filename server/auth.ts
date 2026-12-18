@@ -30,6 +30,7 @@ for (let i = 0; i < BASE58_ALPHABET.length; i++) {
 const ED25519_SPKI_PREFIX = Buffer.from('302a300506032b6570032100', 'hex')
 
 const HEX32_RE = /^[0-9a-f]{64}$/i
+const HEX_RE = /^[0-9a-f]+$/i
 const INT_RE = /^-?\d+$/
 const CANONICAL_B64_RE = /^[A-Za-z0-9+/]+={0,2}$/
 
@@ -61,16 +62,31 @@ export interface RawBodyRequest extends Request {
 }
 
 const replayCache = new Map<string, number>()
+let lastReplayPruneSecs = 0
+const REPLAY_PRUNE_INTERVAL_SECS = 5
+
 const storyRateLimits = new Map<string, number[]>()
+let lastRatePruneSecs = 0
 const STORY_RATE_LIMIT_MAX = 30
 const STORY_RATE_LIMIT_WINDOW_SECS = 60
+const STORY_RATE_LIMIT_MAX_WALLETS = 10_000
 
 export function resetReplayCache(): void {
   replayCache.clear()
+  lastReplayPruneSecs = 0
 }
 
 export function resetRateLimits(): void {
   storyRateLimits.clear()
+  lastRatePruneSecs = 0
+}
+
+export function getReplayCacheSize(): number {
+  return replayCache.size
+}
+
+export function getStoryRateLimitWalletCount(): number {
+  return storyRateLimits.size
 }
 
 export function sha256HexBuffer(bytes: Buffer): string {
@@ -124,6 +140,23 @@ export function decodeWalletPubkey(walletB58: string): Buffer {
 
 export function isValidHex32(value: string): boolean {
   return HEX32_RE.test(value)
+}
+
+export function isValidHexString(value: string, minLen: number, maxLen: number): boolean {
+  return value.length >= minLen && value.length <= maxLen && HEX_RE.test(value)
+}
+
+export function redactUrlForLog(rawUrl: string): string {
+  try {
+    const parsed = new URL(rawUrl)
+    parsed.username = ''
+    parsed.password = ''
+    parsed.search = parsed.search ? '?[redacted]' : ''
+    parsed.hash = ''
+    return parsed.toString()
+  } catch {
+    return '[invalid-url]'
+  }
 }
 
 function loadApiAuthorityFromEnv(): { b58: string; bytes: Buffer } | null {
@@ -257,18 +290,29 @@ export function signedPathFor(req: Request): string {
   return qIdx >= 0 ? full.slice(0, qIdx) : full
 }
 
-function registerReplay(signed: SignedRequest, nowSecs = Math.floor(Date.now() / 1000)): void {
+function pruneReplayCache(nowSecs: number): void {
   for (const [k, ts] of replayCache) {
     if (nowSecs - ts >= REPLAY_RETENTION_SECS) {
       replayCache.delete(k)
     }
   }
-  if (replayCache.size >= REPLAY_CACHE_CAP) {
-    throw new AuthError(429, 'replay cache full')
+  lastReplayPruneSecs = nowSecs
+}
+
+function registerReplay(signed: SignedRequest, nowSecs = Math.floor(Date.now() / 1000)): void {
+  if (
+    replayCache.size >= REPLAY_CACHE_CAP ||
+    nowSecs < lastReplayPruneSecs ||
+    nowSecs - lastReplayPruneSecs >= REPLAY_PRUNE_INTERVAL_SECS
+  ) {
+    pruneReplayCache(nowSecs)
   }
   const key = `${signed.signatureB64}:${signed.timestamp}`
   if (replayCache.has(key)) {
     throw new AuthError(401, 'replay: signature already used')
+  }
+  if (replayCache.size >= REPLAY_CACHE_CAP) {
+    throw new AuthError(429, 'replay cache full')
   }
   replayCache.set(key, signed.timestamp)
 }
@@ -398,10 +442,33 @@ export function callerOwns(caller: CallerAuth, wallet: string | null | undefined
   return caller.wallet === wallet
 }
 
+function pruneStoryRateLimits(nowSecs: number): void {
+  for (const [key, timestamps] of storyRateLimits) {
+    const active = timestamps.filter((t) => nowSecs - t < STORY_RATE_LIMIT_WINDOW_SECS)
+    if (active.length === 0) {
+      storyRateLimits.delete(key)
+    } else if (active.length !== timestamps.length) {
+      storyRateLimits.set(key, active)
+    }
+  }
+  lastRatePruneSecs = nowSecs
+}
+
 export function checkStoryRateLimit(wallet: string, nowSecs = Math.floor(Date.now() / 1000)): void {
+  if (
+    storyRateLimits.size >= STORY_RATE_LIMIT_MAX_WALLETS ||
+    nowSecs < lastRatePruneSecs ||
+    nowSecs - lastRatePruneSecs >= STORY_RATE_LIMIT_WINDOW_SECS
+  ) {
+    pruneStoryRateLimits(nowSecs)
+  }
+  if (!storyRateLimits.has(wallet) && storyRateLimits.size >= STORY_RATE_LIMIT_MAX_WALLETS) {
+    throw new AuthError(429, 'rate limiter capacity reached')
+  }
   const list = storyRateLimits.get(wallet) ?? []
   const recent = list.filter((t) => nowSecs - t < STORY_RATE_LIMIT_WINDOW_SECS)
   if (recent.length >= STORY_RATE_LIMIT_MAX) {
+    storyRateLimits.set(wallet, recent)
     throw new AuthError(429, 'story rate limit exceeded')
   }
   recent.push(nowSecs)

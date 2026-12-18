@@ -60,7 +60,8 @@ function randomCaseHash(): string {
   return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')
 }
 
-function shortAddr(addr: string): string {
+function shortAddr(addr: string | null | undefined): string {
+  if (!addr) return '—'
   return addr.length > 16 ? `${addr.slice(0, 4)}…${addr.slice(-4)}` : addr
 }
 
@@ -431,7 +432,7 @@ export default function SettlementCenter() {
                     <span className="stl-meta">{fmtAmount(e.amount)} SOL</span>
                   </div>
                   <div className="stl-meta">
-                    <span title={e.seller}>
+                    <span title={e.seller ?? undefined}>
                       {shortAddr(e.seller)} → {shortAddr(e.buyer)}
                     </span>
                     <span>{t('stlDepositedOf', { a: fmtAmount(e.deposit_amount), b: fmtAmount(e.amount) })}</span>
@@ -627,7 +628,7 @@ export default function SettlementCenter() {
                   <span className="stl-meta">{t('stlEndorse', { c: d.count, r: d.required })}</span>
                 </div>
                 <div className="stl-meta">
-                  <span title={d.filed_by}>{shortAddr(d.filed_by)}</span>
+                  <span title={d.filed_by ?? undefined}>{shortAddr(d.filed_by)}</span>
                   <span title={d.case_hash}>#{d.case_hash.slice(0, 8)}</span>
                   <span>{fmtIso(d.filed_at)}</span>
                   {d.outcome && (

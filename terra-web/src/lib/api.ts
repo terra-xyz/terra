@@ -1342,8 +1342,8 @@ export const api = {
     input: OfflineSyncBatchRequest,
     signMessage: (message: Uint8Array) => Promise<Uint8Array>,
   ) => signedOfflineSyncRequest(input, signMessage),
-  offlineSyncQueue: (wallet: string) =>
-    request<OfflineSyncRow[]>(`/offline/sync/${encodeURIComponent(wallet)}`),
+  offlineSyncQueue: (wallet: string, signer?: WalletRequestSigner) =>
+    maybeSignedRequest<OfflineSyncRow[]>('GET', `/offline/sync/${encodeURIComponent(wallet)}`, undefined, signer),
 
   // identities + wallet passation (person->wallet binding, recovery, succession)
   bindIdentity: (input: BindIdentityInput, signMessage: (message: Uint8Array) => Promise<Uint8Array>) =>

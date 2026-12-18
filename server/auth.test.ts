@@ -3,10 +3,16 @@ import { generateKeyPairSync, sign as cryptoSign } from 'node:crypto'
 import { beforeEach, describe, it } from 'node:test'
 import {
   AuthError,
+  checkStoryRateLimit,
   decodeBase58,
   decodeWalletPubkey,
+  getReplayCacheSize,
+  getStoryRateLimitWalletCount,
+  isValidHexString,
   optionalCallerAuth,
   parseSignedRequest,
+  redactUrlForLog,
+  resetRateLimits,
   resetReplayCache,
   sha256HexBuffer,
   verifyAuthority,
@@ -98,6 +104,7 @@ function signReq(opts: {
 
 beforeEach(() => {
   resetReplayCache()
+  resetRateLimits()
   delete process.env.API_AUTHORITY_PUBKEY
 })
 
@@ -275,5 +282,57 @@ describe('server/auth — base58 & Ed25519 request authentication', () => {
     const denied = optionalCallerAuth(spoofedWithHeader, now)
     assert.equal(denied.authenticated, false)
     assert.equal(denied.wallet, null)
+  })
+
+  it('prunes expired replay cache entries while keeping active signatures blocked', () => {
+    const alice = makeWallet()
+    const now = 1_800_000_000
+    const req1 = signReq({
+      wallet: alice,
+      method: 'POST',
+      path: '/api/v1/stories',
+      body: '{"id":"r1"}',
+      timestamp: now,
+    })
+    const parsed1 = parseSignedRequest(req1, now)
+    verifyWallet(parsed1, alice.b58, 'POST', '/api/v1/stories', now)
+    assert.equal(getReplayCacheSize(), 1)
+
+    // Within 60s window: replay still rejected
+    assert.throws(
+      () => verifyWallet(parsed1, alice.b58, 'POST', '/api/v1/stories', now + 30),
+      (err: unknown) => err instanceof AuthError && err.status === 401 && /replay/i.test(err.message),
+    )
+
+    // After 70s retention: next valid write prunes expired entry
+    const req2 = signReq({
+      wallet: alice,
+      method: 'POST',
+      path: '/api/v1/stories',
+      body: '{"id":"r2"}',
+      timestamp: now + 75,
+    })
+    const parsed2 = parseSignedRequest(req2, now + 75)
+    verifyWallet(parsed2, alice.b58, 'POST', '/api/v1/stories', now + 75)
+    assert.equal(getReplayCacheSize(), 1)
+  })
+
+  it('evicts expired story rate-limit buckets and validates hex and URL redaction', () => {
+    const base = 1_800_000_000
+    checkStoryRateLimit('walletA', base)
+    assert.equal(getStoryRateLimitWalletCount(), 1)
+    checkStoryRateLimit('walletB', base + 65)
+    // walletA expired (>60s) and was evicted during prune
+    assert.equal(getStoryRateLimitWalletCount(), 1)
+
+    assert.equal(isValidHexString('deadbeef', 8, 128), true)
+    assert.equal(isValidHexString('deadbeef;drop', 8, 128), false)
+    assert.equal(isValidHexString('abcd', 8, 128), false)
+
+    assert.equal(
+      redactUrlForLog('https://user:secret@rpc.example.com/path?api-key=supersecret#frag'),
+      'https://rpc.example.com/path?[redacted]',
+    )
+    assert.equal(redactUrlForLog('not a url'), '[invalid-url]')
   })
 })

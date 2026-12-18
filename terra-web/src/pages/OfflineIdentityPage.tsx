@@ -189,13 +189,16 @@ export default function OfflineIdentityPage() {
       setSyncError(t('offlineSyncDemoDisabled'))
       return
     }
-    if (!publicKey) {
+    if (!publicKey || !signMessage) {
       setSyncError(t('offlineSyncConnectWallet'))
       return
     }
     setSyncBusy(true)
     try {
-      const rows = await api.offlineSyncQueue(publicKey.toBase58())
+      const rows = await api.offlineSyncQueue(publicKey.toBase58(), {
+        wallet: publicKey.toBase58(),
+        signMessage,
+      })
       setServerQueue(rows)
       const mapped = offlineSyncRowsToItems(rows)
       setRemoteQueue(JSON.stringify(mapped, null, 2))
@@ -487,7 +490,7 @@ export default function OfflineIdentityPage() {
             className="btn btn-ghost"
             type="button"
             onClick={() => void fetchServerQueue()}
-            disabled={syncBusy || demoMode || !publicKey}
+            disabled={syncBusy || demoMode || !publicKey || !signMessage}
           >
             <RefreshCw size={13} /> {t('offlineSyncFetch')}
           </button>

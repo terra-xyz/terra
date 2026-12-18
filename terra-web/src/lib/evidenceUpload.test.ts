@@ -146,4 +146,26 @@ describe('evidence upload adapters', () => {
       fetchedHash: null,
     })
   })
+
+  it('rejects unsafe URL schemes and malformed storage references', async () => {
+    expect(resolveEvidenceUrl('javascript:alert(1)')).toBeNull()
+    expect(resolveEvidenceUrl('data:text/html,<script>alert(1)</script>')).toBeNull()
+    expect(resolveEvidenceUrl('//evil.example/payload')).toBeNull()
+    expect(resolveEvidenceUrl('ipfs://../secret')).toBeNull()
+    expect(resolveEvidenceUrl('ar://../../etc/passwd')).toBeNull()
+
+    vi.stubEnv('VITE_EVIDENCE_UPLOAD_URL', 'http://upload.test/evidence')
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        new Response(JSON.stringify({ url: 'javascript:alert(1)' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      ),
+    )
+    await expect(uploadEvidenceBlob(makeFile('x.png', 'bytes', 'image/png'))).rejects.toThrow(
+      /unsafe or invalid URL/i,
+    )
+  })
 })

@@ -63,7 +63,7 @@ export interface EvidenceVerification {
 }
 
 export function evidenceFileUrl(id: string): string {
-  return `${API_BASE}/evidence/${id}/file`
+  return `${API_BASE}/evidence/${encodeURIComponent(id)}/file`
 }
 
 export async function listEvidence(
@@ -104,7 +104,10 @@ export async function uploadEvidence(
     signMessage: (message: Uint8Array) => Promise<Uint8Array>
   },
 ): Promise<EvidenceUploadResult> {
-  const boundary = `----TerraUpload${Math.random().toString(36).slice(2)}`
+  const randomBytes = new Uint8Array(12)
+  crypto.getRandomValues(randomBytes)
+  const boundarySuffix = Array.from(randomBytes, (b) => b.toString(16).padStart(2, '0')).join('')
+  const boundary = `----TerraUpload${boundarySuffix}`
   const enc = new TextEncoder()
   const parts: Uint8Array[] = []
 
@@ -114,8 +117,10 @@ export async function uploadEvidence(
     parts.push(enc.encode('\r\n'))
   }
 
+  const safeFilename = file.name.replace(/["\r\n]/g, '')
+  const safeContentType = (file.type || 'application/octet-stream').replace(/[\r\n]/g, '')
   pushPart(
-    `Content-Disposition: form-data; name="file"; filename="${file.name.replace(/"/g, '')}"\r\nContent-Type: ${file.type || 'application/octet-stream'}`,
+    `Content-Disposition: form-data; name="file"; filename="${safeFilename}"\r\nContent-Type: ${safeContentType}`,
     new Uint8Array(await file.arrayBuffer()),
   )
   if (opts.parcelId) {

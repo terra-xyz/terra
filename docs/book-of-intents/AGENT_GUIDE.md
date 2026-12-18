@@ -92,25 +92,30 @@ Gates (run before claiming green; machine is resource-constrained — sequential
 builds only, `CARGO_INCREMENTAL=0` for cargo):
 
 ```
+npm run test --workspace=terra-web    # 236 baseline (31 files)
+npm run lint --workspace=terra-web    # ESLint 0 errors/0 warnings
+./node_modules/.bin/tsx --test server/auth.test.ts   # 7 baseline (local preview auth)
 cd terra-web && ./node_modules/.bin/tsc -b --noEmit && ./node_modules/.bin/eslint . && ./node_modules/.bin/vitest run && ./node_modules/.bin/tsc -b && ./node_modules/.bin/vite build && node scripts/postbuild.mjs && node scripts/check-bundle.mjs
-CARGO_INCREMENTAL=0 cargo test -p terra-api          # 344 baseline; DB cases need DATABASE_URL
-cargo test -p terra-registry --lib                    # 170 baseline
+CARGO_INCREMENTAL=0 cargo test -p terra-api          # 366 baseline; DB cases need DATABASE_URL
+cargo test -p terra-registry --lib                    # 172 baseline
 cargo fmt --all -- --check && cargo clippy -- -D warnings   # Rust 1.100.1; keep local stable updated
 anchor build --skip-lint            # BPF suites load target/deploy/*.so and
                                     # fail loudly on a stale/missing build (CI Solana 3.1.14 v0)
-cargo test -p terra-registry --test integration -- --test-threads=1   # 314 baseline
-cargo test -p terra-identity --test integration                       # 30 baseline
-cargo test -p terra-geo             # 45 + 1 ignored
+cargo test -p terra-registry --test integration -- --test-threads=1   # 319 baseline
+cargo test -p terra-identity --test integration                       # 38 baseline (+ 8 lib)
+cargo test -p terra-geo             # 46 + 1 ignored
 cargo test -p terra-zk-membership   # 6 baseline
 cargo test -p terra-crypto          # 37 lib + 6 NIST ACVP KATs (+1 ignored)
 ```
 
 Local machine constraints (this dev box): limited disk headroom (check `df -h`
 before installs; prune `terra-core/target/debug/incremental` / run `make prune`
-when low; 8 GB RAM, load ~3). Never run heavy builds in parallel. Vite :5173
-and terra-api :8080 are the dev servers; Postgres is documented in the root
-README. Devnet deployment requires SBPFv3 (`./build.sh` uses `--arch v3`); CI
-still uses Solana 3.1.14 / SBPFv0 artifacts for the `solana-program-test` suites.
+when low; 8 GB RAM, load ~3). Never run heavy builds in parallel. In this workspace,
+`npm run dev` runs `tsx server.ts` on `:3000` (local Express mirror with Ed25519
+auth parity + Vite middleware); upstream `terra-api` uses `:8080` and Postgres is
+documented in the root README. Devnet deployment requires SBPFv3 (`./build.sh` uses
+`--arch v3`); CI still uses Solana 3.1.14 / SBPFv0 artifacts for the
+`solana-program-test` suites.
 
 ### Signed requests (privileged endpoints)
 

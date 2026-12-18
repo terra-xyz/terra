@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
+import { join, resolve, sep } from 'node:path'
 
 export interface LocalParcel {
   id: string
@@ -228,8 +228,16 @@ class LocalStore {
     try {
       if (!existsSync(DB_FILE)) return emptyStore()
       const raw = readFileSync(DB_FILE, 'utf8')
-      const parsed = JSON.parse(raw) as Partial<LocalStoreData>
-      return { ...emptyStore(), ...parsed }
+      const parsed = JSON.parse(raw) as Record<string, unknown>
+      const base = emptyStore()
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return base
+      for (const key of Object.keys(base) as Array<keyof LocalStoreData>) {
+        const value = parsed[key]
+        if (Array.isArray(value)) {
+          ;(base as Record<keyof LocalStoreData, unknown>)[key] = value
+        }
+      }
+      return base
     } catch {
       return emptyStore()
     }
@@ -237,11 +245,11 @@ class LocalStore {
 
   save(): void {
     try {
-      if (!existsSync(DATA_DIR)) mkdirSync(DATA_DIR, { recursive: true })
+      if (!existsSync(DATA_DIR)) mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 })
       const target = resolve(DB_FILE)
-      if (!target.startsWith(DATA_DIR + '/')) return
+      if (!target.startsWith(DATA_DIR + sep)) return
       const tmp = `${target}.tmp`
-      writeFileSync(tmp, JSON.stringify(this.data, null, 2), 'utf8')
+      writeFileSync(tmp, JSON.stringify(this.data, null, 2), { encoding: 'utf8', mode: 0o600 })
       renameSync(tmp, target)
     } catch {
       // Keep running in memory if the container filesystem is read-only.
