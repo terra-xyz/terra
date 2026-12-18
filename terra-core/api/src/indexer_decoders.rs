@@ -454,6 +454,66 @@ pub fn parse_claim(data: &[u8]) -> Option<ParsedClaim> {
     read_claim(&mut r)
 }
 
+/// Anchor discriminator from the IDL for `ClaimObservation`.
+pub const CLAIM_OBSERVATION_DISCRIMINATOR: [u8; 8] = [98, 233, 51, 188, 178, 204, 114, 68];
+
+/// IDL account `ClaimObservation` decoded from Borsh bytes.
+#[derive(Debug, Default, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct ParsedClaimObservation {
+    pub claim: [u8; 32],
+    pub validator: [u8; 32],
+    pub observed_at: i64,
+    pub location: [i64; 2],
+    pub method: u8,
+    pub findings_hash: [u8; 32],
+    pub confidence: u8,
+    pub signature_hash: [u8; 32],
+    pub created_at: i64,
+}
+
+/// Read `ClaimObservation` fields (no discriminator) from a Borsh reader.
+fn read_claim_observation(mut r: &mut Reader) -> Option<ParsedClaimObservation> {
+    Some(ParsedClaimObservation {
+        claim: r.bytes32()?,
+        validator: r.bytes32()?,
+        observed_at: r.i64()?,
+        location: {
+            let mut out: [i64; 2] = [0i64; 2];
+            for item in &mut out {
+                *item = r.i64()?;
+            }
+            out
+        },
+        method: r.u8()?,
+        findings_hash: {
+            let mut out: [u8; 32] = [0u8; 32];
+            for item in &mut out {
+                *item = r.u8()?;
+            }
+            out
+        },
+        confidence: r.u8()?,
+        signature_hash: {
+            let mut out: [u8; 32] = [0u8; 32];
+            for item in &mut out {
+                *item = r.u8()?;
+            }
+            out
+        },
+        created_at: r.i64()?,
+    })
+}
+
+/// Decode an Anchor `ClaimObservation` account buffer.
+pub fn parse_claim_observation(data: &[u8]) -> Option<ParsedClaimObservation> {
+    if !discriminator(data, &CLAIM_OBSERVATION_DISCRIMINATOR) {
+        return None;
+    }
+    let mut r = Reader::new(data);
+    r.take(8)?;
+    read_claim_observation(&mut r)
+}
+
 /// Anchor discriminator from the IDL for `ClaimReview`.
 pub const CLAIM_REVIEW_DISCRIMINATOR: [u8; 8] = [37, 153, 189, 154, 207, 41, 139, 232];
 
@@ -1741,55 +1801,7 @@ pub fn parse_nullifier_record(data: &[u8]) -> Option<ParsedNullifierRecord> {
     read_nullifier_record(&mut r)
 }
 
-/// Anchor discriminator from the IDL for legacy claim-bound `ClaimObservation`.
-pub const CLAIM_OBSERVATION_DISCRIMINATOR: [u8; 8] = [98, 233, 51, 188, 178, 204, 114, 68];
-
-/// IDL account `ClaimObservation` (legacy claim pipeline) decoded from Borsh bytes.
-#[derive(Debug, Default, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct ParsedClaimObservation {
-    pub claim: [u8; 32],
-    pub validator: [u8; 32],
-    pub observed_at: i64,
-    pub location: [i64; 2],
-    pub method: u8,
-    pub findings_hash: [u8; 32],
-    pub confidence: u8,
-    pub signature_hash: [u8; 32],
-    pub created_at: i64,
-}
-
-/// Read `ClaimObservation` fields (no discriminator) from a Borsh reader.
-fn read_claim_observation(mut r: &mut Reader) -> Option<ParsedClaimObservation> {
-    Some(ParsedClaimObservation {
-        claim: r.bytes32()?,
-        validator: r.bytes32()?,
-        observed_at: r.i64()?,
-        location: {
-            let mut out: [i64; 2] = [0i64; 2];
-            for item in &mut out {
-                *item = r.i64()?;
-            }
-            out
-        },
-        method: r.u8()?,
-        findings_hash: r.bytes32()?,
-        confidence: r.u8()?,
-        signature_hash: r.bytes32()?,
-        created_at: r.i64()?,
-    })
-}
-
-/// Decode an Anchor `ClaimObservation` account buffer.
-pub fn parse_claim_observation(data: &[u8]) -> Option<ParsedClaimObservation> {
-    if !discriminator(data, &CLAIM_OBSERVATION_DISCRIMINATOR) {
-        return None;
-    }
-    let mut r = Reader::new(data);
-    r.take(8)?;
-    read_claim_observation(&mut r)
-}
-
-/// Anchor discriminator from the IDL for the canonical `Observation`.
+/// Anchor discriminator from the IDL for `Observation`.
 pub const OBSERVATION_DISCRIMINATOR: [u8; 8] = [109, 190, 190, 95, 28, 172, 243, 74];
 
 /// IDL account `Observation` decoded from Borsh bytes.
@@ -1814,7 +1826,13 @@ pub struct ParsedObservation {
 /// Read `Observation` fields (no discriminator) from a Borsh reader.
 fn read_observation(mut r: &mut Reader) -> Option<ParsedObservation> {
     Some(ParsedObservation {
-        task_id: r.bytes32()?,
+        task_id: {
+            let mut out: [u8; 32] = [0u8; 32];
+            for item in &mut out {
+                *item = r.u8()?;
+            }
+            out
+        },
         observer: r.bytes32()?,
         nonce: r.u16()?,
         subject: r.bytes32()?,
@@ -1829,10 +1847,28 @@ fn read_observation(mut r: &mut Reader) -> Option<ParsedObservation> {
             out
         },
         observed_at: r.i64()?,
-        findings_hash: r.bytes32()?,
-        evidence_hash: r.bytes32()?,
+        findings_hash: {
+            let mut out: [u8; 32] = [0u8; 32];
+            for item in &mut out {
+                *item = r.u8()?;
+            }
+            out
+        },
+        evidence_hash: {
+            let mut out: [u8; 32] = [0u8; 32];
+            for item in &mut out {
+                *item = r.u8()?;
+            }
+            out
+        },
         confidence: r.u8()?,
-        signature_hash: r.bytes32()?,
+        signature_hash: {
+            let mut out: [u8; 32] = [0u8; 32];
+            for item in &mut out {
+                *item = r.u8()?;
+            }
+            out
+        },
         created_at: r.i64()?,
     })
 }
@@ -4533,6 +4569,9 @@ pub fn mirrored_account_name(data: &[u8]) -> Option<&'static str> {
     if discriminator(data, &CLAIM_DISCRIMINATOR) {
         return Some("Claim");
     }
+    if discriminator(data, &CLAIM_OBSERVATION_DISCRIMINATOR) {
+        return Some("ClaimObservation");
+    }
     if discriminator(data, &CLAIM_REVIEW_DISCRIMINATOR) {
         return Some("ClaimReview");
     }
@@ -4610,9 +4649,6 @@ pub fn mirrored_account_name(data: &[u8]) -> Option<&'static str> {
     }
     if discriminator(data, &NULLIFIER_RECORD_DISCRIMINATOR) {
         return Some("NullifierRecord");
-    }
-    if discriminator(data, &CLAIM_OBSERVATION_DISCRIMINATOR) {
-        return Some("ClaimObservation");
     }
     if discriminator(data, &OBSERVATION_DISCRIMINATOR) {
         return Some("Observation");
@@ -4806,6 +4842,11 @@ pub fn decode_any(data: &[u8]) -> Option<(&'static str, serde_json::Value)> {
             .and_then(|value| serde_json::to_value(value).ok())
             .map(|json| ("Claim", json));
     }
+    if discriminator(data, &CLAIM_OBSERVATION_DISCRIMINATOR) {
+        return parse_claim_observation(data)
+            .and_then(|value| serde_json::to_value(value).ok())
+            .map(|json| ("ClaimObservation", json));
+    }
     if discriminator(data, &CLAIM_REVIEW_DISCRIMINATOR) {
         return parse_claim_review(data)
             .and_then(|value| serde_json::to_value(value).ok())
@@ -4935,11 +4976,6 @@ pub fn decode_any(data: &[u8]) -> Option<(&'static str, serde_json::Value)> {
         return parse_nullifier_record(data)
             .and_then(|value| serde_json::to_value(value).ok())
             .map(|json| ("NullifierRecord", json));
-    }
-    if discriminator(data, &CLAIM_OBSERVATION_DISCRIMINATOR) {
-        return parse_claim_observation(data)
-            .and_then(|value| serde_json::to_value(value).ok())
-            .map(|json| ("ClaimObservation", json));
     }
     if discriminator(data, &OBSERVATION_DISCRIMINATOR) {
         return parse_observation(data)
@@ -5423,6 +5459,40 @@ mod idl_acceptance_tests {
             "required_attestations",
             "created_at",
             "updated_at",
+        ] {
+            assert!(object.contains_key(field), "missing field {field}");
+        }
+    }
+
+    #[test]
+    fn accepts_claim_observation() {
+        let mut data = vec![98, 233, 51, 188, 178, 204, 114, 68];
+        data.extend_from_slice(&[
+            7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7,
+            7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7,
+            7, 7, 7, 7, 7, 7, 7, 0, 0, 0, 0, 0, 0, 0, 7, 0, 0, 0, 0, 0, 0, 0, 7, 0, 0, 0, 0, 0, 0,
+            0, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7,
+            7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7,
+            7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 0, 0, 0, 0, 0, 0, 0,
+        ]);
+        let parsed =
+            parse_claim_observation(&data).expect("ClaimObservation IDL fixture must decode");
+        let _ = parsed;
+        let (decoded_name, json) =
+            decode_any(&data).expect("decode_any must classify ClaimObservation");
+        assert_eq!(decoded_name, "ClaimObservation");
+        let object = json.as_object().expect("JSON object");
+        assert_eq!(object.len(), 9);
+        for field in [
+            "claim",
+            "validator",
+            "observed_at",
+            "location",
+            "method",
+            "findings_hash",
+            "confidence",
+            "signature_hash",
+            "created_at",
         ] {
             assert!(object.contains_key(field), "missing field {field}");
         }
@@ -6267,40 +6337,6 @@ mod idl_acceptance_tests {
             "disclosure_type",
             "block_time",
             "proof_hash",
-        ] {
-            assert!(object.contains_key(field), "missing field {field}");
-        }
-    }
-
-    #[test]
-    fn accepts_claim_observation() {
-        let mut data = vec![98, 233, 51, 188, 178, 204, 114, 68];
-        data.extend_from_slice(&[
-            7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7,
-            7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7,
-            7, 7, 7, 7, 7, 7, 7, 0, 0, 0, 0, 0, 0, 0, 7, 0, 0, 0, 0, 0, 0, 0, 7, 0, 0, 0, 0, 0, 0,
-            0, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7,
-            7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7,
-            7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 0, 0, 0, 0, 0, 0, 0,
-        ]);
-        let parsed =
-            parse_claim_observation(&data).expect("ClaimObservation IDL fixture must decode");
-        let _ = parsed;
-        let (decoded_name, json) =
-            decode_any(&data).expect("decode_any must classify ClaimObservation");
-        assert_eq!(decoded_name, "ClaimObservation");
-        let object = json.as_object().expect("JSON object");
-        assert_eq!(object.len(), 9);
-        for field in [
-            "claim",
-            "validator",
-            "observed_at",
-            "location",
-            "method",
-            "findings_hash",
-            "confidence",
-            "signature_hash",
-            "created_at",
         ] {
             assert!(object.contains_key(field), "missing field {field}");
         }

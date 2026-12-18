@@ -76,7 +76,7 @@ at create ✓).
 Contract: every slot must be a signer, appear in the declared set, deduped;
 count ≥ threshold.
 
-### Pattern 3 — route_task stride (`routing.rs` `route_task`) — F1 + F2 FIXED
+### Pattern 3 — route_task / route_task_discovered stride (`routing.rs`) — F1 + F2 FIXED
 
 Stride = `3 + geo + 2×need_cap + juris` per candidate:
 profile, availability, reputation, [presence], [capability, restriction],
@@ -93,6 +93,12 @@ Contract now enforced per slot:
   *Client note (tx-prep / IDL consumers): when the requirement scopes a
   capability code, derive and pass that PDA for every candidate slot.*
 * binding: `binding_slot_ok` already checked owner + PDA before this pass.
+* `route_task_discovered` derives candidates from `ValidatorRegistry.validators`
+  (`select_discovered_pool`), requires canonical profile/availability/
+  reputation/presence/capability/restriction keys, treats missing onboarding
+  accounts as ineligible (not fatal), requires ≥2 eligible validators and
+  `InsufficientCategoryCoverage` when a capability is requested, and requires
+  `chosen` to equal the protocol-computed winner.
 
 ### Pattern 4 — fraud committee pool (`fraud_governance.rs`) — F1 + F3 FIXED
 

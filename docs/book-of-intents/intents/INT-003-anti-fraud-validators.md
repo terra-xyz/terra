@@ -1,8 +1,9 @@
 # INT-003 — Anti-fraud validator network
 
-**Status:** `IMPLEMENTED AND VERIFIED` — with the honest caveat that a
-"guaranteed requested category" premium flow is not implemented (see
-[IMPLEMENTATION_STATUS.md](../IMPLEMENTATION_STATUS.md) A8–A11)
+**Status:** `IMPLEMENTED AND VERIFIED (local)` — on-chain requested-category
+coverage and protocol-side candidate discovery are implemented and tested
+as of 2026-12-18 (see [IMPLEMENTATION_STATUS.md](../IMPLEMENTATION_STATUS.md)
+A11/D35); devnet upgrade for `route_task_discovered` remains pending.
 **Chapter:** [4 — Validator Routing](../chapters/04-validator-routing.md)
 
 ## Desired outcome
@@ -25,8 +26,9 @@ can be bribed or Sybil'd, destroying the integrity of attestations.
 
 ## Evidence
 
-- `routing.rs` (nine-factor selection, `MAX_ROUTE_CANDIDATES = 8`, seed from
-  `(task_id, recent_blockhash, slot)`)
+- `routing.rs` (nine-factor selection, `MAX_ROUTE_CANDIDATES = 8`, VRF seed from
+  `(task_id, vrf_randomness, slot)`, `route_task`, protocol-side
+  `route_task_discovered` + `select_discovered_pool`, `InsufficientCategoryCoverage`; BPF tests `phase6_route_discovered_*`)
 - `staking.rs` (pattern-based slashing tiers 10% / 100%, reporter bond 1%,
   24-hour review window), `verification/reputation.rs`
 - `docs/rfc-005-validator-staking-slashing-protocol.md`

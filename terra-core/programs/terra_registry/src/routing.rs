@@ -360,6 +360,42 @@ pub fn discover_candidates(
     chosen
 }
 
+/// Deterministic protocol-selected candidate pool from the validator registry.
+///
+/// The caller cannot supply or trim this list: the program derives it from
+/// `ValidatorRegistry.validators` and the route seed. When the registry fits
+/// in `max_candidates` the whole registered set is used; otherwise a
+/// seed-ordered deterministic subset is chosen. The result is sorted by
+/// pubkey so account bundles have a canonical, order-independent layout.
+pub fn select_discovered_pool(
+    seed: &[u8; 32],
+    validators: &[Pubkey],
+    max_candidates: usize,
+) -> Vec<Pubkey> {
+    let mut sorted = validators.to_vec();
+    sorted.sort();
+    sorted.dedup();
+    let max_candidates = max_candidates.clamp(1, MAX_ROUTE_CANDIDATES);
+    if sorted.len() <= max_candidates {
+        return sorted;
+    }
+    let mut scored: Vec<([u8; 32], Pubkey)> = sorted
+        .into_iter()
+        .map(|wallet| {
+            let h = hashv(&[b"terra:discover", seed.as_ref(), wallet.as_ref()]);
+            (h.to_bytes(), wallet)
+        })
+        .collect();
+    scored.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.cmp(&b.1)));
+    let mut chosen: Vec<Pubkey> = scored
+        .into_iter()
+        .take(max_candidates)
+        .map(|(_, wallet)| wallet)
+        .collect();
+    chosen.sort();
+    chosen
+}
+
 /// Random admission: accept when `draw_bps < 10_000 / competitor_count`.
 /// `competitor_count = 1` always accepts (deterministic tests / sole candidate).
 pub fn passes_random_gate(draw_bps: u16, competitor_count: u16) -> bool {
@@ -390,6 +426,41 @@ fn deser<T: anchor_lang::AccountDeserialize>(ai: &AccountInfo) -> Result<T> {
     let data = ai.try_borrow_data()?;
     let mut slice: &[u8] = data.as_ref();
     T::try_deserialize(&mut slice)
+}
+
+/// Non-fatal deserialization for protocol-discovered candidates: missing or
+/// foreign accounts simply make that candidate ineligible.
+fn try_deser<T: anchor_lang::AccountDeserialize>(ai: &AccountInfo) -> Option<T> {
+    if ai.owner != &crate::ID {
+        return None;
+    }
+    let data = ai.try_borrow_data().ok()?;
+    let mut slice: &[u8] = data.as_ref();
+    T::try_deserialize(&mut slice).ok()
+}
+
+fn canonical_profile_address(wallet: &Pubkey) -> Pubkey {
+    Pubkey::find_program_address(&[b"validator_profile", wallet.as_ref()], &crate::ID).0
+}
+
+fn canonical_availability_address(wallet: &Pubkey) -> Pubkey {
+    Pubkey::find_program_address(&[b"validator_availability", wallet.as_ref()], &crate::ID).0
+}
+
+fn canonical_presence_address(wallet: &Pubkey) -> Pubkey {
+    Pubkey::find_program_address(&[b"validator_presence", wallet.as_ref()], &crate::ID).0
+}
+
+fn canonical_capability_address(wallet: &Pubkey, capability_code: u8) -> Pubkey {
+    Pubkey::find_program_address(
+        &[b"validator_capability", wallet.as_ref(), &[capability_code]],
+        &crate::ID,
+    )
+    .0
+}
+
+fn canonical_reputation_address(wallet: &Pubkey) -> Pubkey {
+    Pubkey::find_program_address(&[b"validator_reputation", wallet.as_ref()], &crate::ID).0
 }
 
 /// Validate the per-candidate `CrossBorderBinding` slot (RFC-012 Phase 10).
@@ -720,6 +791,292 @@ pub fn route_task(
     Ok(())
 }
 
+/// Protocol-discovered routing: the candidate list comes from the on-chain
+/// validator registry (bounded deterministic sample, seed-ordered) rather than
+/// a requester-supplied list. `chosen` is only an account anchor; the handler
+/// requires it to equal the protocol-computed winner.
+#[allow(clippy::too_many_arguments)]
+pub fn route_task_discovered(
+    ctx: Context<crate::RouteTaskDiscovered>,
+    task_id: [u8; 32],
+    req_index: u8,
+    competitor_count: u16,
+    vrf_randomness: [u8; 32],
+    oracle_signature: [u8; 64],
+) -> Result<()> {
+    require!(
+        (1..=MAX_COMPETITOR_COUNT).contains(&competitor_count),
+        TerraError::TooManyRouteCandidates
+    );
+
+    let registry = &ctx.accounts.validator_registry;
+    require!(
+        registry.validators.len() >= 2,
+        TerraError::InsufficientRouteCandidates
+    );
+
+    // Oracle independence and allowlisted authority (same rules as route_task).
+    let oracle_key = ctx.accounts.oracle.key();
+    require!(
+        !registry.validators.contains(&oracle_key),
+        TerraError::CandidateCannotBeOracle
+    );
+    require!(
+        oracle_key != ctx.accounts.chosen.key(),
+        TerraError::CandidateCannotBeOracle
+    );
+    require!(
+        oracle_key != ctx.accounts.requester.key(),
+        TerraError::RequesterCannotBeOracle
+    );
+    require_keys_eq!(
+        oracle_key,
+        ctx.accounts.vrf_authority.authority,
+        TerraError::VrfAuthorityMismatch
+    );
+    let vrf_msg = vrf_message(&task_id);
+    if crate::zk::verify_precompiled_ed25519(
+        &ctx.accounts.instructions,
+        &oracle_key,
+        &vrf_msg,
+        &oracle_signature,
+    )
+    .is_err()
+    {
+        return err!(TerraError::InvalidVrfRandomness);
+    }
+    require!(
+        vrf_randomness == vrf_output(&oracle_key, &task_id, &oracle_signature),
+        TerraError::InvalidVrfRandomness
+    );
+
+    let clock = Clock::get()?;
+    let now = clock.unix_timestamp;
+    let t = &ctx.accounts.task;
+    require!(t.task_id == task_id, TerraError::InvalidTaskRequirement);
+    require!(
+        can_assign(now, t.status, t.deadline),
+        if task_is_past_deadline(now, t.deadline) {
+            TerraError::TaskDeadlinePassed
+        } else if task_is_terminal(t.status) {
+            TerraError::TaskAlreadyFinalized
+        } else {
+            TerraError::TaskNotOpen
+        }
+    );
+    require!(
+        req_index < t.requirement_count,
+        TerraError::InvalidTaskRequirement
+    );
+    let req = &ctx.accounts.requirement;
+    require!(
+        req.task_id == task_id && req.req_index == req_index,
+        TerraError::InvalidTaskRequirement
+    );
+    require!(
+        t.assigned_count < t.required_validators,
+        TerraError::TaskAlreadyAssigned
+    );
+
+    // Protocol-side candidate discovery: derive the pool from the registry and
+    // route seed; never read a requester candidate list.
+    let seed = route_seed(&task_id, &vrf_randomness, clock.slot);
+    let pool = select_discovered_pool(&seed, &registry.validators, MAX_ROUTE_CANDIDATES);
+    require!(pool.len() >= 2, TerraError::InsufficientRouteCandidates);
+
+    let need_geo = req.radius_m > 0;
+    let need_cap = req.capability_code != CAPABILITY_ANY;
+    let need_juris = req.jurisdiction != [0, 0];
+    let stride = 3 + need_geo as usize + 2 * need_cap as usize + need_juris as usize;
+    require!(
+        ctx.remaining_accounts.len() == stride * pool.len(),
+        TerraError::RouteAccountMismatch
+    );
+
+    let mut eligible: Vec<(Pubkey, Option<u8>)> = Vec::with_capacity(pool.len());
+    for (i, cand) in pool.iter().enumerate() {
+        let base = i * stride;
+        let profile_ai = &ctx.remaining_accounts[base];
+        let availability_ai = &ctx.remaining_accounts[base + 1];
+        let reputation_ai = &ctx.remaining_accounts[base + 2];
+        require!(
+            *profile_ai.key == canonical_profile_address(cand),
+            TerraError::RouteAccountMismatch
+        );
+        require!(
+            *availability_ai.key == canonical_availability_address(cand),
+            TerraError::RouteAccountMismatch
+        );
+        require!(
+            *reputation_ai.key == canonical_reputation_address(cand),
+            TerraError::RouteAccountMismatch
+        );
+
+        // Missing profile/availability means the registered validator has not
+        // onboarded yet — ineligible, not a fatal bundle error.
+        let profile: ValidatorProfile = match try_deser(profile_ai) {
+            Some(p) => p,
+            None => continue,
+        };
+        require!(profile.wallet == *cand, TerraError::RouteAccountMismatch);
+        let availability: ValidatorAvailability = match try_deser(availability_ai) {
+            Some(a) => a,
+            None => continue,
+        };
+        require!(
+            availability.wallet == *cand,
+            TerraError::RouteAccountMismatch
+        );
+        let reputation_score: u16 = match try_deser::<ValidatorReputation>(reputation_ai) {
+            Some(r) => {
+                require!(r.validator == *cand, TerraError::RouteAccountMismatch);
+                r.reputation_score
+            }
+            None => 0,
+        };
+
+        let mut cursor = base + 3;
+        let presence_ref: Option<ValidatorPresence> = if need_geo {
+            let ai = &ctx.remaining_accounts[cursor];
+            cursor += 1;
+            require!(
+                *ai.key == canonical_presence_address(cand),
+                TerraError::RouteAccountMismatch
+            );
+            let p: ValidatorPresence = match try_deser(ai) {
+                Some(p) => p,
+                None => continue,
+            };
+            require!(p.wallet == *cand, TerraError::RouteAccountMismatch);
+            Some(p)
+        } else {
+            None
+        };
+
+        let candidate_level: Option<u8> = if need_cap {
+            let ai = &ctx.remaining_accounts[cursor];
+            cursor += 1;
+            require!(
+                *ai.key == canonical_capability_address(cand, req.capability_code),
+                TerraError::RouteAccountMismatch
+            );
+            let c: ValidatorCapability = match try_deser(ai) {
+                Some(c) => c,
+                None => continue,
+            };
+            require!(
+                c.wallet == *cand && c.capability_code == req.capability_code,
+                TerraError::RouteAccountMismatch
+            );
+            Some(c.level)
+        } else {
+            None
+        };
+
+        if need_cap {
+            let ai = &ctx.remaining_accounts[cursor];
+            let expected_restriction = Pubkey::find_program_address(
+                &[
+                    b"capability_restriction",
+                    cand.as_ref(),
+                    &[req.capability_code],
+                ],
+                &crate::ID,
+            )
+            .0;
+            require!(
+                *ai.key == expected_restriction,
+                TerraError::RouteAccountMismatch
+            );
+            let restriction: Option<crate::fraud_governance::CapabilityRestriction> = try_deser(ai);
+            if crate::fraud_governance::blocks_capability(
+                restriction.as_ref(),
+                cand,
+                req.capability_code,
+            ) {
+                continue;
+            }
+            cursor += 1;
+        }
+
+        let binding_ok = if need_juris {
+            let ai = &ctx.remaining_accounts[cursor];
+            if profile.jurisdiction == req.jurisdiction {
+                true
+            } else {
+                binding_slot_ok(ai, req.jurisdiction, profile.jurisdiction, now)
+            }
+        } else {
+            true
+        };
+
+        let ok = is_eligible(
+            req,
+            &profile,
+            &availability,
+            reputation_score,
+            candidate_level,
+            presence_ref.as_ref(),
+            binding_ok,
+            now,
+        );
+        if ok {
+            eligible.push((*cand, candidate_level));
+        }
+    }
+
+    if need_cap {
+        let cap_count = eligible.iter().filter(|(_, level)| level.is_some()).count();
+        require!(cap_count >= 2, TerraError::InsufficientCategoryCoverage);
+    }
+    require!(eligible.len() >= 2, TerraError::InsufficientRouteCandidates);
+
+    let eligible_pubkeys: Vec<Pubkey> = eligible.iter().map(|(pk, _)| *pk).collect();
+    let winner = select_winner(&seed, &eligible_pubkeys);
+    require!(
+        winner != ctx.accounts.requester.key(),
+        TerraError::SelfTaskAssignment
+    );
+    require!(
+        ctx.accounts.chosen.key() == winner,
+        TerraError::NotRouteWinner
+    );
+
+    let bps = draw_bps(&seed, &winner);
+    require!(
+        passes_random_gate(bps, competitor_count),
+        TerraError::NotRouteWinner
+    );
+
+    let task = &mut ctx.accounts.task;
+    task.assigned_count = task.assigned_count.saturating_add(1);
+    if task.assigned_count == 1 {
+        task.status = crate::verification_task::task_status::ASSIGNED;
+    }
+    task.updated_at = now;
+
+    let a = &mut ctx.accounts.assignment;
+    a.task_id = task.task_id;
+    a.validator = winner;
+    a.requester = task.requester;
+    a.assigned_by = task.requester;
+    a.status = crate::verification_task::assignment_status::ASSIGNED;
+    a.assigned_at = now;
+    a.submitted_at = 0;
+    a.updated_at = now;
+
+    emit!(crate::TaskRouted {
+        task: task.key(),
+        task_id: task.task_id,
+        validator: winner,
+        req_index,
+        eligible_count: eligible.len() as u16,
+        competitor_count,
+        draw_bps: bps,
+    });
+    Ok(())
+}
+
 // ---------------------------------------------------------------------------
 // Unit tests
 // ---------------------------------------------------------------------------
@@ -872,5 +1229,37 @@ mod tests {
         // Scoped requirement + foreign candidate → needs a valid binding.
         assert!(passes_jurisdiction(*b"CM", *b"KE", true));
         assert!(!passes_jurisdiction(*b"CM", *b"KE", false));
+    }
+    #[test]
+    fn discovered_pool_is_deterministic_bounded_and_order_independent() {
+        let vals: Vec<Pubkey> = (1u8..=12)
+            .map(|i| Pubkey::new_from_array([i; 32]))
+            .collect();
+        let mut reversed = vals.clone();
+        reversed.reverse();
+        let seed = [5u8; 32];
+        let a = select_discovered_pool(&seed, &vals, MAX_ROUTE_CANDIDATES);
+        let b = select_discovered_pool(&seed, &reversed, MAX_ROUTE_CANDIDATES);
+        assert_eq!(a, b);
+        assert_eq!(a.len(), MAX_ROUTE_CANDIDATES);
+        assert!(a.windows(2).all(|w| w[0] < w[1]), "pool must be sorted");
+
+        // Small registry uses every validator.
+        let small = select_discovered_pool(&seed, &vals[..4], MAX_ROUTE_CANDIDATES);
+        let mut expected = vals[..4].to_vec();
+        expected.sort();
+        assert_eq!(small, expected);
+
+        // Duplicate registry entries are collapsed.
+        let mut dup = vals[..2].to_vec();
+        dup.push(vals[0]);
+        assert_eq!(
+            select_discovered_pool(&seed, &dup, MAX_ROUTE_CANDIDATES).len(),
+            2
+        );
+
+        // A different seed changes the sampled subset when the registry is larger.
+        let c = select_discovered_pool(&[6u8; 32], &vals, MAX_ROUTE_CANDIDATES);
+        assert_ne!(a, c);
     }
 }

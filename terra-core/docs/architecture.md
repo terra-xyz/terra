@@ -169,7 +169,7 @@ terra_identity/
 | `CrossBorderBinding` | `["cross_border_binding", country_min, country_max]` | Canonical ordered country pair; both authorities sign; ACTIVE/SUSPENDED/REVOKED (terminal), optional expiry |
 | `CrossBorderSpanRecord` | `["cross_border_verification", task_id, validator]` | Permissionless auditable cross-jurisdiction span (3 seeds — distinct from the bridge's 2-seed PDA); RFC-012 §5 entity `CrossBorderVerification` |
 
-`ValidatorProfile.jurisdiction: [u8; 2]` (self-declared, `[0,0]`=undeclared) gates `route_task` when a requirement scopes a country (trailing binding slot, stride `3 + need_geo + 2*need_cap + need_juris`).
+`ValidatorProfile.jurisdiction: [u8; 2]` (self-declared, `[0,0]`=undeclared) gates `route_task` and `route_task_discovered` when a requirement scopes a country (trailing binding slot, stride `3 + need_geo + 2*need_cap + need_juris`). `route_task_discovered` derives its bounded candidate pool on-chain from `ValidatorRegistry.validators` + route seed and validates canonical candidate PDAs.
 
 ### Vision Stage 3 Phase A — Spatial Assets (RFC-013)
 

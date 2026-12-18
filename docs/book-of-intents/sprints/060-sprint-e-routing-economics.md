@@ -42,3 +42,8 @@ discovery. The requested-category guarantee noted in A11 is still missing.
 
 Nothing for the on-chain pieces; Q-022 fixes bond sizing. Q-005 still forbids
 token/yield work.
+
+
+## 2026-12-18 completion note — on-chain candidate discovery + premium category
+
+The on-chain pieces left open in November are now implemented locally: `route_task_discovered` derives its candidate pool from `ValidatorRegistry.validators` (no requester candidate list), validates canonical candidate PDAs, computes the winner, and enforces `InsufficientCategoryCoverage`; tests and IDL updates are recorded in `sprints/090-onchain-routing-discovery.md`. Staging-bond sizing (Q-022) and devnet upgrade remain.

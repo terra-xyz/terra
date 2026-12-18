@@ -13284,6 +13284,210 @@
       ]
     },
     {
+      "name": "route_task_discovered",
+      "docs": [
+        "Route a task using protocol-selected candidates from the on-chain",
+        "validator registry (no requester candidate list)."
+      ],
+      "discriminator": [
+        155,
+        250,
+        252,
+        110,
+        41,
+        21,
+        166,
+        219
+      ],
+      "accounts": [
+        {
+          "name": "chosen",
+          "docs": [
+            "to equal the winner computed from the registry pool and VRF seed."
+          ]
+        },
+        {
+          "name": "assignment",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  116,
+                  97,
+                  115,
+                  107,
+                  95,
+                  97,
+                  115,
+                  115,
+                  105,
+                  103,
+                  110,
+                  109,
+                  101,
+                  110,
+                  116
+                ]
+              },
+              {
+                "kind": "arg",
+                "path": "task_id"
+              },
+              {
+                "kind": "account",
+                "path": "chosen"
+              }
+            ]
+          }
+        },
+        {
+          "name": "task",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  116,
+                  97,
+                  115,
+                  107
+                ]
+              },
+              {
+                "kind": "arg",
+                "path": "task_id"
+              }
+            ]
+          }
+        },
+        {
+          "name": "requirement"
+        },
+        {
+          "name": "requester",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        },
+        {
+          "name": "oracle"
+        },
+        {
+          "name": "vrf_authority",
+          "docs": [
+            "Admin-allowlisted VRF authority. `route_task_discovered` requires",
+            "`oracle` to match this account's `authority` field."
+          ],
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  118,
+                  114,
+                  102,
+                  95,
+                  97,
+                  117,
+                  116,
+                  104,
+                  111,
+                  114,
+                  105,
+                  116,
+                  121
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "instructions",
+          "docs": [
+            "(must be the Instructions sysvar holding this transaction's",
+            "Ed25519 precompile attestation of the VRF randomness)."
+          ]
+        },
+        {
+          "name": "validator_registry",
+          "docs": [
+            "On-chain validator registry: the protocol derives the candidate pool",
+            "from this account rather than trusting an instruction argument."
+          ],
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  118,
+                  97,
+                  108,
+                  105,
+                  100,
+                  97,
+                  116,
+                  111,
+                  114,
+                  95,
+                  114,
+                  101,
+                  103,
+                  105,
+                  115,
+                  116,
+                  114,
+                  121
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "args": [
+        {
+          "name": "task_id",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        },
+        {
+          "name": "req_index",
+          "type": "u8"
+        },
+        {
+          "name": "competitor_count",
+          "type": "u16"
+        },
+        {
+          "name": "vrf_randomness",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        },
+        {
+          "name": "oracle_signature",
+          "type": {
+            "array": [
+              "u8",
+              64
+            ]
+          }
+        }
+      ]
+    },
+    {
       "name": "set_coverage_incentive",
       "discriminator": [
         240,
@@ -22697,6 +22901,11 @@
       "code": 6280,
       "name": "ReviewReasonTooLong",
       "msg": "Review reason exceeds the maximum length of 128"
+    },
+    {
+      "code": 6281,
+      "name": "InsufficientRouteCandidates",
+      "msg": "Protocol candidate discovery produced fewer than 2 eligible validators"
     }
   ],
   "types": [

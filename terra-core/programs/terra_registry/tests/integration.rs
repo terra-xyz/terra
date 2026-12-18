@@ -26802,6 +26802,618 @@ async fn process_route(
     process_multi(ctx, payer, &[ed25519_ix(oracle, &vrf_message(task_id)), ix]).await
 }
 
+fn route_task_discovered_data(
+    task_id: &[u8; 32],
+    req_index: u8,
+    competitor_count: u16,
+    vrf_randomness: &[u8; 32],
+    oracle: &Keypair,
+) -> Vec<u8> {
+    let mut data = discriminator("global", "route_task_discovered").to_vec();
+    data.extend_from_slice(task_id);
+    data.push(req_index);
+    data.extend_from_slice(&competitor_count.to_le_bytes());
+    data.extend_from_slice(vrf_randomness);
+    data.extend_from_slice(&vrf_sign(oracle, task_id));
+    data
+}
+
+/// `route_task_discovered` fixed accounts: chosen, assignment, task,
+/// requirement, requester, system_program, oracle, vrf_authority,
+/// instructions sysvar, validator_registry (+ remaining candidate bundles).
+fn route_discovered_accounts(
+    chosen: &Pubkey,
+    assignment: Pubkey,
+    task: Pubkey,
+    requirement: Pubkey,
+    payer: &Keypair,
+    oracle: &Pubkey,
+    remaining: Vec<AccountMeta>,
+) -> Vec<AccountMeta> {
+    let mut accounts = vec![
+        AccountMeta::new_readonly(*chosen, false),
+        AccountMeta::new(assignment, false),
+        AccountMeta::new(task, false),
+        AccountMeta::new_readonly(requirement, false),
+        AccountMeta::new(payer.pubkey(), true),
+        AccountMeta::new_readonly(system_program_id(), false),
+        AccountMeta::new_readonly(*oracle, false),
+        AccountMeta::new_readonly(vrf_authority_pda().0, false),
+        instructions_meta(),
+        AccountMeta::new_readonly(registry_pda().0, false),
+    ];
+    accounts.extend(remaining);
+    accounts
+}
+
+async fn setup_discovered_validator(
+    ctx: &mut ProgramTestContext,
+    payer: &Keypair,
+    validator: &Keypair,
+) {
+    use terra_registry::validator_profile;
+    process(
+        ctx,
+        payer,
+        fund_ix(&payer.pubkey(), &validator.pubkey(), 1_000_000_000),
+    )
+    .await
+    .expect("fund validator");
+    let (profile_pk, _) = validator_profile_pda(&validator.pubkey());
+    let mut data = discriminator("global", "init_validator_profile").to_vec();
+    data.extend_from_slice(&[0u8; 32]);
+    data.extend_from_slice(&borsh_ser(&String::new()));
+    process(
+        ctx,
+        validator,
+        Instruction {
+            program_id: PROGRAM_ID,
+            accounts: vec![
+                AccountMeta::new(profile_pk, false),
+                AccountMeta::new(validator.pubkey(), true),
+                AccountMeta::new_readonly(system_program_id(), false),
+            ],
+            data,
+        },
+    )
+    .await
+    .expect("init discovered validator profile");
+    let (avail_pk, _) = validator_availability_pda(&validator.pubkey());
+    let mut data = discriminator("global", "set_validator_availability").to_vec();
+    data.push(validator_profile::availability_status::AVAILABLE);
+    process(
+        ctx,
+        validator,
+        Instruction {
+            program_id: PROGRAM_ID,
+            accounts: vec![
+                AccountMeta::new(avail_pk, false),
+                AccountMeta::new_readonly(profile_pk, false),
+                AccountMeta::new(validator.pubkey(), true),
+                AccountMeta::new_readonly(system_program_id(), false),
+            ],
+            data,
+        },
+    )
+    .await
+    .expect("set discovered validator availability");
+}
+
+async fn setup_discovered_task(
+    ctx: &mut ProgramTestContext,
+    payer: &Keypair,
+    task_id: &[u8; 32],
+    capability_code: u8,
+) -> (Pubkey, Pubkey, i64) {
+    use terra_registry::verification_task;
+    let task_pk = task_pda(task_id).0;
+    let req_pk = task_requirement_pda(task_id, 0).0;
+    let clock = ctx
+        .banks_client
+        .get_sysvar::<solana_sdk::sysvar::clock::Clock>()
+        .await
+        .unwrap();
+    let deadline = clock.unix_timestamp + 3600;
+    let data = create_task_data(
+        task_id,
+        &Pubkey::new_unique(),
+        verification_task::task_class::PHYSICAL,
+        0,
+        deadline,
+        &[3u8; 32],
+        4,
+    );
+    process(
+        ctx,
+        payer,
+        Instruction {
+            program_id: PROGRAM_ID,
+            accounts: vec![
+                AccountMeta::new(task_pk, false),
+                AccountMeta::new(payer.pubkey(), true),
+                AccountMeta::new_readonly(system_program_id(), false),
+            ],
+            data,
+        },
+    )
+    .await
+    .expect("create discovered task");
+    let mut data = discriminator("global", "add_task_requirement").to_vec();
+    data.push(0);
+    data.push(capability_code);
+    data.extend_from_slice(&0u16.to_le_bytes());
+    data.push(0);
+    data.extend_from_slice(&[0u8; 2]);
+    data.extend_from_slice(&0u32.to_le_bytes());
+    data.extend_from_slice(&0i32.to_le_bytes());
+    data.extend_from_slice(&0i32.to_le_bytes());
+    data.extend_from_slice(&0u16.to_le_bytes());
+    data.extend_from_slice(&8000u16.to_le_bytes());
+    process(
+        ctx,
+        payer,
+        Instruction {
+            program_id: PROGRAM_ID,
+            accounts: vec![
+                AccountMeta::new(req_pk, false),
+                AccountMeta::new(task_pk, false),
+                AccountMeta::new(payer.pubkey(), true),
+                AccountMeta::new_readonly(system_program_id(), false),
+            ],
+            data,
+        },
+    )
+    .await
+    .expect("add discovered requirement");
+    (task_pk, req_pk, clock.unix_timestamp)
+}
+
+async fn verify_discovered_capability(
+    ctx: &mut ProgramTestContext,
+    payer: &Keypair,
+    validator: &Keypair,
+    code: u8,
+) {
+    use terra_registry::validator_profile;
+    let (profile_pk, _) = validator_profile_pda(&validator.pubkey());
+    let (cap_pk, _) = validator_capability_pda(&validator.pubkey(), code);
+    let mut data = discriminator("global", "declare_validator_capability").to_vec();
+    data.push(code);
+    data.push(validator_profile::capability_level::DECLARED);
+    data.extend_from_slice(&[0u8; 32]);
+    process(
+        ctx,
+        validator,
+        Instruction {
+            program_id: PROGRAM_ID,
+            accounts: vec![
+                AccountMeta::new(cap_pk, false),
+                AccountMeta::new_readonly(profile_pk, false),
+                AccountMeta::new(validator.pubkey(), true),
+                AccountMeta::new_readonly(system_program_id(), false),
+            ],
+            data,
+        },
+    )
+    .await
+    .expect("declare capability");
+    let mut data = discriminator("global", "admin_verify_validator_capability").to_vec();
+    data.push(code);
+    data.push(validator_profile::capability_level::VERIFIED);
+    data.extend_from_slice(&[7u8; 32]);
+    process(
+        ctx,
+        payer,
+        Instruction {
+            program_id: PROGRAM_ID,
+            accounts: vec![
+                AccountMeta::new(cap_pk, false),
+                AccountMeta::new_readonly(profile_pk, false),
+                AccountMeta::new_readonly(registry_pda().0, false),
+                AccountMeta::new(payer.pubkey(), true),
+            ],
+            data,
+        },
+    )
+    .await
+    .expect("admin verify capability");
+}
+
+/// Freeze the bank clock slot so the protocol-selected pool/winner is
+/// predictable in the test.
+async fn freeze_discovered_slot(ctx: &mut ProgramTestContext) -> u64 {
+    let clock = ctx
+        .banks_client
+        .get_sysvar::<solana_sdk::sysvar::clock::Clock>()
+        .await
+        .unwrap();
+    let slot = clock.slot + 50_000;
+    ctx.set_sysvar(&solana_sdk::sysvar::clock::Clock {
+        slot,
+        epoch_start_timestamp: clock.epoch_start_timestamp,
+        epoch: clock.epoch,
+        leader_schedule_epoch: clock.leader_schedule_epoch,
+        unix_timestamp: clock.unix_timestamp,
+    });
+    ctx.last_blockhash = ctx.banks_client.get_latest_blockhash().await.unwrap();
+    slot
+}
+
+fn discovered_candidate_remaining(pool: &[Pubkey], capability_code: u8) -> Vec<AccountMeta> {
+    use terra_registry::verification_task::CAPABILITY_ANY;
+    let need_cap = capability_code != CAPABILITY_ANY;
+    let mut remaining = Vec::new();
+    for wallet in pool {
+        remaining.push(AccountMeta::new_readonly(
+            validator_profile_pda(wallet).0,
+            false,
+        ));
+        remaining.push(AccountMeta::new_readonly(
+            validator_availability_pda(wallet).0,
+            false,
+        ));
+        remaining.push(AccountMeta::new_readonly(
+            validator_reputation_pda(wallet).0,
+            false,
+        ));
+        if need_cap {
+            remaining.push(AccountMeta::new_readonly(
+                validator_capability_pda(wallet, capability_code).0,
+                false,
+            ));
+            remaining.push(AccountMeta::new_readonly(
+                Pubkey::find_program_address(
+                    &[
+                        b"capability_restriction",
+                        wallet.as_ref(),
+                        &[capability_code],
+                    ],
+                    &PROGRAM_ID,
+                )
+                .0,
+                false,
+            ));
+        }
+    }
+    remaining
+}
+
+#[tokio::test]
+async fn phase6_route_discovered_requires_registered_pool() {
+    use terra_registry::verification_task;
+
+    let (mut ctx, payer) = setup().await;
+    create_registry_ok(&mut ctx, &payer).await;
+    let validator = Keypair::new();
+    add_validator_ok(&mut ctx, &payer, &validator.pubkey()).await;
+    let task_id = [60u8; 32];
+    let (task_pk, req_pk, _) = setup_discovered_task(
+        &mut ctx,
+        &payer,
+        &task_id,
+        verification_task::CAPABILITY_ANY,
+    )
+    .await;
+    let oracle = Keypair::new();
+    let randomness = vrf_randomness(&oracle, &task_id);
+    let (assign_pk, _) = task_assignment_pda(&task_id, &validator.pubkey());
+    let data = route_task_discovered_data(&task_id, 0, 1, &randomness, &oracle);
+    let res = process_route(
+        &mut ctx,
+        &payer,
+        &oracle,
+        &task_id,
+        &randomness,
+        Instruction {
+            program_id: PROGRAM_ID,
+            accounts: route_discovered_accounts(
+                &validator.pubkey(),
+                assign_pk,
+                task_pk,
+                req_pk,
+                &payer,
+                &oracle.pubkey(),
+                vec![],
+            ),
+            data,
+        },
+    )
+    .await;
+    assert_terra_error(
+        res,
+        TerraError::InsufficientRouteCandidates,
+        "a registry with fewer than 2 validators cannot discover a route pool",
+    );
+}
+
+#[tokio::test]
+async fn phase6_route_discovered_selects_protocol_winner_and_creates_assignment() {
+    use terra_registry::routing::{
+        MAX_ROUTE_CANDIDATES, route_seed, select_discovered_pool, select_winner,
+    };
+    use terra_registry::verification_task::{self, TaskAssignment};
+
+    let (mut ctx, payer) = setup().await;
+    create_registry_ok(&mut ctx, &payer).await;
+    let validator_a = Keypair::new();
+    let validator_b = Keypair::new();
+    add_validator_ok(&mut ctx, &payer, &validator_a.pubkey()).await;
+    add_validator_ok(&mut ctx, &payer, &validator_b.pubkey()).await;
+    setup_discovered_validator(&mut ctx, &payer, &validator_a).await;
+    setup_discovered_validator(&mut ctx, &payer, &validator_b).await;
+
+    let task_id = [61u8; 32];
+    let (task_pk, req_pk, _) = setup_discovered_task(
+        &mut ctx,
+        &payer,
+        &task_id,
+        verification_task::CAPABILITY_ANY,
+    )
+    .await;
+    let oracle = Keypair::new();
+    let randomness = vrf_randomness(&oracle, &task_id);
+    let slot = freeze_discovered_slot(&mut ctx).await;
+    let seed = route_seed(&task_id, &randomness, slot);
+    let pool = select_discovered_pool(
+        &seed,
+        &[validator_a.pubkey(), validator_b.pubkey()],
+        MAX_ROUTE_CANDIDATES,
+    );
+    assert_eq!(pool.len(), 2);
+    let winner = select_winner(&seed, &pool);
+    let (assign_pk, _) = task_assignment_pda(&task_id, &winner);
+
+    let data = route_task_discovered_data(&task_id, 0, 1, &randomness, &oracle);
+    process_route(
+        &mut ctx,
+        &payer,
+        &oracle,
+        &task_id,
+        &randomness,
+        Instruction {
+            program_id: PROGRAM_ID,
+            accounts: route_discovered_accounts(
+                &winner,
+                assign_pk,
+                task_pk,
+                req_pk,
+                &payer,
+                &oracle.pubkey(),
+                discovered_candidate_remaining(&pool, verification_task::CAPABILITY_ANY),
+            ),
+            data,
+        },
+    )
+    .await
+    .expect("route_task_discovered failed");
+
+    let task: verification_task::VerificationTask = read_account(&ctx, task_pk).await;
+    assert_eq!(task.assigned_count, 1);
+    assert_eq!(task.status, verification_task::task_status::ASSIGNED);
+    let assignment: TaskAssignment = read_account(&ctx, assign_pk).await;
+    assert_eq!(assignment.task_id, task_id);
+    assert_eq!(assignment.validator, winner);
+    assert_eq!(assignment.requester, payer.pubkey());
+    assert_eq!(
+        assignment.status,
+        verification_task::assignment_status::ASSIGNED
+    );
+
+    // Passing a different chosen account is rejected even though it is a
+    // registered validator: the protocol computes the winner, not the caller.
+    let task_id2 = [62u8; 32];
+    let (task_pk2, req_pk2, _) = setup_discovered_task(
+        &mut ctx,
+        &payer,
+        &task_id2,
+        verification_task::CAPABILITY_ANY,
+    )
+    .await;
+    let randomness2 = vrf_randomness(&oracle, &task_id2);
+    let slot2 = freeze_discovered_slot(&mut ctx).await;
+    let seed2 = route_seed(&task_id2, &randomness2, slot2);
+    let pool2 = select_discovered_pool(
+        &seed2,
+        &[validator_a.pubkey(), validator_b.pubkey()],
+        MAX_ROUTE_CANDIDATES,
+    );
+    let winner2 = select_winner(&seed2, &pool2);
+    let wrong = if winner2 == validator_a.pubkey() {
+        validator_b.pubkey()
+    } else {
+        validator_a.pubkey()
+    };
+    let (wrong_assign, _) = task_assignment_pda(&task_id2, &wrong);
+    let data2 = route_task_discovered_data(&task_id2, 0, 1, &randomness2, &oracle);
+    let res = process_route(
+        &mut ctx,
+        &payer,
+        &oracle,
+        &task_id2,
+        &randomness2,
+        Instruction {
+            program_id: PROGRAM_ID,
+            accounts: route_discovered_accounts(
+                &wrong,
+                wrong_assign,
+                task_pk2,
+                req_pk2,
+                &payer,
+                &oracle.pubkey(),
+                discovered_candidate_remaining(&pool2, verification_task::CAPABILITY_ANY),
+            ),
+            data: data2,
+        },
+    )
+    .await;
+    assert_terra_error(
+        res,
+        TerraError::NotRouteWinner,
+        "requested account must equal protocol-computed winner",
+    );
+}
+
+#[tokio::test]
+async fn phase6_route_discovered_enforces_category_coverage_and_accounts() {
+    use terra_registry::routing::{
+        MAX_ROUTE_CANDIDATES, route_seed, select_discovered_pool, select_winner,
+    };
+    use terra_registry::validator_profile;
+    use terra_registry::verification_task;
+
+    let (mut ctx, payer) = setup().await;
+    create_registry_ok(&mut ctx, &payer).await;
+    let validator_a = Keypair::new();
+    let validator_b = Keypair::new();
+    add_validator_ok(&mut ctx, &payer, &validator_a.pubkey()).await;
+    add_validator_ok(&mut ctx, &payer, &validator_b.pubkey()).await;
+    setup_discovered_validator(&mut ctx, &payer, &validator_a).await;
+    setup_discovered_validator(&mut ctx, &payer, &validator_b).await;
+    let code = validator_profile::capability_code::SURVEY;
+    verify_discovered_capability(&mut ctx, &payer, &validator_a, code).await;
+    // Only validator_a has the capability → category coverage must fail.
+    let task_id = [63u8; 32];
+    let (task_pk, req_pk, _) = setup_discovered_task(&mut ctx, &payer, &task_id, code).await;
+    let oracle = Keypair::new();
+    let randomness = vrf_randomness(&oracle, &task_id);
+    let slot = freeze_discovered_slot(&mut ctx).await;
+    let seed = route_seed(&task_id, &randomness, slot);
+    let pool = select_discovered_pool(
+        &seed,
+        &[validator_a.pubkey(), validator_b.pubkey()],
+        MAX_ROUTE_CANDIDATES,
+    );
+    let winner = select_winner(&seed, &pool);
+    let (assign_pk, _) = task_assignment_pda(&task_id, &winner);
+    let data = route_task_discovered_data(&task_id, 0, 1, &randomness, &oracle);
+    let res = process_route(
+        &mut ctx,
+        &payer,
+        &oracle,
+        &task_id,
+        &randomness,
+        Instruction {
+            program_id: PROGRAM_ID,
+            accounts: route_discovered_accounts(
+                &winner,
+                assign_pk,
+                task_pk,
+                req_pk,
+                &payer,
+                &oracle.pubkey(),
+                discovered_candidate_remaining(&pool, code),
+            ),
+            data: data.clone(),
+        },
+    )
+    .await;
+    assert_terra_error(
+        res,
+        TerraError::InsufficientCategoryCoverage,
+        "one capability holder must not satisfy premium category",
+    );
+
+    // Wrong bundle key → RouteAccountMismatch.
+    let mut wrong_remaining = discovered_candidate_remaining(&pool, code);
+    let other_wallet = if pool[0] == validator_a.pubkey() {
+        validator_b.pubkey()
+    } else {
+        validator_a.pubkey()
+    };
+    wrong_remaining[0] = AccountMeta::new_readonly(validator_profile_pda(&other_wallet).0, false);
+    let res = process_route(
+        &mut ctx,
+        &payer,
+        &oracle,
+        &task_id,
+        &randomness,
+        Instruction {
+            program_id: PROGRAM_ID,
+            accounts: route_discovered_accounts(
+                &winner,
+                assign_pk,
+                task_pk,
+                req_pk,
+                &payer,
+                &oracle.pubkey(),
+                wrong_remaining,
+            ),
+            data: data.clone(),
+        },
+    )
+    .await;
+    assert_terra_error(
+        res,
+        TerraError::RouteAccountMismatch,
+        "substituted candidate bundle must fail",
+    );
+
+    // Wrong remaining account count → RouteAccountMismatch.
+    let res = process_route(
+        &mut ctx,
+        &payer,
+        &oracle,
+        &task_id,
+        &randomness,
+        Instruction {
+            program_id: PROGRAM_ID,
+            accounts: route_discovered_accounts(
+                &winner,
+                assign_pk,
+                task_pk,
+                req_pk,
+                &payer,
+                &oracle.pubkey(),
+                vec![],
+            ),
+            data,
+        },
+    )
+    .await;
+    assert_terra_error(
+        res,
+        TerraError::RouteAccountMismatch,
+        "missing candidate bundles must fail",
+    );
+
+    // Add the second capability holder → routing succeeds.
+    verify_discovered_capability(&mut ctx, &payer, &validator_b, code).await;
+    let slot = freeze_discovered_slot(&mut ctx).await;
+    let seed = route_seed(&task_id, &randomness, slot);
+    let pool = select_discovered_pool(
+        &seed,
+        &[validator_a.pubkey(), validator_b.pubkey()],
+        MAX_ROUTE_CANDIDATES,
+    );
+    let winner = select_winner(&seed, &pool);
+    let (assign_pk, _) = task_assignment_pda(&task_id, &winner);
+    let data = route_task_discovered_data(&task_id, 0, 1, &randomness, &oracle);
+    process_route(
+        &mut ctx,
+        &payer,
+        &oracle,
+        &task_id,
+        &randomness,
+        Instruction {
+            program_id: PROGRAM_ID,
+            accounts: route_discovered_accounts(
+                &winner,
+                assign_pk,
+                task_pk,
+                req_pk,
+                &payer,
+                &oracle.pubkey(),
+                discovered_candidate_remaining(&pool, code),
+            ),
+            data,
+        },
+    )
+    .await
+    .expect("two capability holders must route");
+    let task: verification_task::VerificationTask = read_account(&ctx, task_pk).await;
+    assert_eq!(task.assigned_count, 1);
+}
+
 #[tokio::test]
 async fn phase6_route_single_candidate_assigns() {
     use terra_registry::validator_profile::{self, ValidatorAvailability, ValidatorProfile};

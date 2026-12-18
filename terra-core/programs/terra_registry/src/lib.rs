@@ -2613,6 +2613,27 @@ pub mod terra_registry {
         )
     }
 
+    /// Route a task using protocol-selected candidates from the on-chain
+    /// validator registry (no requester candidate list).
+    #[allow(clippy::too_many_arguments)]
+    pub fn route_task_discovered(
+        ctx: Context<RouteTaskDiscovered>,
+        task_id: [u8; 32],
+        req_index: u8,
+        competitor_count: u16,
+        vrf_randomness: [u8; 32],
+        oracle_signature: [u8; 64],
+    ) -> Result<()> {
+        routing::route_task_discovered(
+            ctx,
+            task_id,
+            req_index,
+            competitor_count,
+            vrf_randomness,
+            oracle_signature,
+        )
+    }
+
     // -----------------------------------------------------------------------
     // Reputation governance — fraud / demotion (RFC-012 Phase 7, no jail)
     // -----------------------------------------------------------------------
@@ -5803,6 +5824,64 @@ pub struct RouteTask<'info> {
     pub instructions: UncheckedAccount<'info>,
 }
 
+#[derive(Accounts)]
+#[instruction(task_id: [u8; 32], req_index: u8, _competitor_count: u16, _vrf_randomness: [u8; 32], _oracle_signature: [u8; 64])]
+pub struct RouteTaskDiscovered<'info> {
+    /// CHECK: protocol-selected winner wallet; handler requires this account
+    /// to equal the winner computed from the registry pool and VRF seed.
+    pub chosen: UncheckedAccount<'info>,
+    #[account(
+        init,
+        payer = requester,
+        space = 8 + verification_task::TaskAssignment::INIT_SPACE,
+        seeds = [
+            b"task_assignment",
+            task_id.as_ref(),
+            chosen.key().as_ref(),
+        ],
+        bump,
+    )]
+    pub assignment: Account<'info, verification_task::TaskAssignment>,
+    #[account(
+        mut,
+        seeds = [b"task", task_id.as_ref()],
+        bump,
+        constraint = task.task_id == task_id @ TerraError::InvalidTaskRequirement,
+    )]
+    pub task: Account<'info, verification_task::VerificationTask>,
+    #[account(
+        seeds = [
+            b"task_requirement",
+            task_id.as_ref(),
+            &[req_index],
+        ],
+        bump,
+        constraint = requirement.task_id == task_id @ TerraError::InvalidTaskRequirement,
+        constraint = requirement.req_index == req_index @ TerraError::InvalidTaskRequirement,
+    )]
+    pub requirement: Account<'info, verification_task::TaskRequirement>,
+    #[account(mut)]
+    pub requester: Signer<'info>,
+    pub system_program: Program<'info, System>,
+    /// CHECK: Oracle authority providing the VRF randomness attestation.
+    pub oracle: UncheckedAccount<'info>,
+    /// Admin-allowlisted VRF authority. `route_task_discovered` requires
+    /// `oracle` to match this account's `authority` field.
+    #[account(
+        seeds = [b"vrf_authority"],
+        bump = vrf_authority.bump,
+    )]
+    pub vrf_authority: Account<'info, routing::VrfAuthority>,
+    /// CHECK: Address validated in `zk::verify_precompiled_ed25519`
+    /// (must be the Instructions sysvar holding this transaction's
+    /// Ed25519 precompile attestation of the VRF randomness).
+    pub instructions: UncheckedAccount<'info>,
+    /// On-chain validator registry: the protocol derives the candidate pool
+    /// from this account rather than trusting an instruction argument.
+    #[account(seeds = [b"validator_registry"], bump)]
+    pub validator_registry: Account<'info, validator_registry::ValidatorRegistry>,
+}
+
 // ---------------------------------------------------------------------------
 // Reputation governance contexts (RFC-012 Phase 7 — no jail)
 // ---------------------------------------------------------------------------
@@ -8474,6 +8553,8 @@ pub enum TerraError {
     EmptyReviewReason,
     #[msg("Review reason exceeds the maximum length of 128")]
     ReviewReasonTooLong,
+    #[msg("Protocol candidate discovery produced fewer than 2 eligible validators")]
+    InsufficientRouteCandidates,
 }
 
 #[cfg(test)]
