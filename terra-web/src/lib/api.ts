@@ -1005,6 +1005,72 @@ async function signedPqManifestStoreRequest(
   })
 }
 
+// ---- Offline-first sync queue (RFC-006 Rev. B) ---------------------------
+
+export interface OfflineSyncItemInput {
+  kind: 'personhood' | 'evidence' | 'endorsement'
+  nonceHex: string
+  deviceCounter: number
+  timestamp: number
+  payload: Record<string, unknown>
+}
+
+export interface OfflineSyncBatchRequest {
+  wallet: string
+  items: OfflineSyncItemInput[]
+}
+
+export interface OfflineSyncItemResult {
+  nonceHex: string
+  kind: string
+  status: string
+  conflictReason: string | null
+  bundleHash: string
+}
+
+export interface OfflineSyncBatchResponse {
+  accepted: OfflineSyncItemResult[]
+  conflicts: OfflineSyncItemResult[]
+}
+
+export interface OfflineSyncRow {
+  id: string
+  wallet: string
+  kind: string
+  nonceHex: string
+  deviceCounter: number
+  timestamp: number
+  status: string
+  conflictReason: string | null
+  bundleHash: string
+}
+
+async function signedOfflineSyncRequest(
+  input: OfflineSyncBatchRequest,
+  signMessage: (message: Uint8Array) => Promise<Uint8Array>,
+): Promise<OfflineSyncBatchResponse> {
+  const body = JSON.stringify(input)
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(body))
+  const bodyHash = Array.from(new Uint8Array(digest), (byte) =>
+    byte.toString(16).padStart(2, '0'),
+  ).join('')
+  const timestamp = Math.floor(Date.now() / 1000)
+  const payload = `POST\n${canonicalSignedPath('/offline/sync')}\n${bodyHash}\n${timestamp}`
+  const signature = await signMessage(new TextEncoder().encode(payload))
+  const signatureBase64 = btoa(String.fromCharCode(...signature))
+
+  return request<OfflineSyncBatchResponse>('/offline/sync', {
+    method: 'POST',
+    body,
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Signature ${signatureBase64}`,
+      'x-timestamp': String(timestamp),
+      'x-body-hash': bodyHash,
+    },
+  })
+}
+
 // ---- Demo scenario engine (B5/B6): deterministic, seeded, demo-labelled ----
 
 export interface DemoScenarioInfo {
@@ -1219,6 +1285,13 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(input),
     }),
+
+  offlineSync: (
+    input: OfflineSyncBatchRequest,
+    signMessage: (message: Uint8Array) => Promise<Uint8Array>,
+  ) => signedOfflineSyncRequest(input, signMessage),
+  offlineSyncQueue: (wallet: string) =>
+    request<OfflineSyncRow[]>(`/offline/sync/${encodeURIComponent(wallet)}`),
 
   // identities + wallet passation (person->wallet binding, recovery, succession)
   bindIdentity: (input: BindIdentityInput, signMessage: (message: Uint8Array) => Promise<Uint8Array>) =>

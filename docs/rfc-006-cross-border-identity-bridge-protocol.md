@@ -4,7 +4,7 @@
 
 ## 1. Status
 
-- **Status:** Rev. B upgraded — Partially implemented: Sprint 088 personhood MVP + Sprint 089 (RFC-006 Rev. B P0/P1) scoped nullifiers, issuer lifecycle, MHE endorsements, recovery continuity, timelocked governance, API mirror/offline sync queue + local `/offline` presentation/queue workspace UI + local `/passkey` PWA passkey custody workspace (2026-12-18), identity↔wallet bindings (`IdentityWalletBinding`, PWA-first `primary_admin` model), PRF-encrypted wallet seed custody, and TDUN federated/threshold modes. **Audits are advisory only** (AI-run internally, never a coding prerequisite or feature gate); TDUN threshold mode is a reference implementation and one-human-one-identity is not claimed at Aadhaar-level guarantees until it is piloted. Cross-border bridge (`cross_border.rs`) remains implemented from Rev. A.
+- **Status:** Rev. B upgraded — Partially implemented: Sprint 088 personhood MVP + Sprint 089 (RFC-006 Rev. B P0/P1) scoped nullifiers, issuer lifecycle, MHE endorsements, recovery continuity, timelocked governance, API mirror/offline sync queue + local `/offline` presentation/queue workspace UI with live signed sync push/fetch + local `/passkey` PWA passkey custody workspace wired to the in-memory signer flow (2026-12-18), identity↔wallet bindings (`IdentityWalletBinding`, PWA-first `primary_admin` model), PRF-encrypted wallet seed custody, and TDUN federated/threshold modes. **Audits are advisory only** (AI-run internally, never a coding prerequisite or feature gate); TDUN threshold mode is a reference implementation and one-human-one-identity is not claimed at Aadhaar-level guarantees until it is piloted. Cross-border bridge (`cross_border.rs`) remains implemented from Rev. A.
 - **Revision:** Rev. B (2026-12-17, amended 2026-12-18) — merged identity core + TIP/MHE/TVCP/TDUN modules inside `terra_identity` (no new program; no RFC-017). Supersedes Rev. A guidance for personhood, credentials, recovery and offline use; §5–§14 cross-border bridge sections remain valid. 2026-12-18 amendments: identity≠wallet decoupling (`primary_admin` + `IdentityWalletBinding`, PWA-first), deterministic non-biometric TDUN preimage + threat model, PRF-encrypted seed custody, de-versioned TDUN mode names, advisory-only audit wording.
 - **Created:** 2026-09-03 (Rev. A); Rev. B 2026-12-17; amended 2026-12-18
 - **Target Phase:** 7 (Regional Expansion) at earliest; personhood pilot-ready on devnet
@@ -298,10 +298,12 @@ ability to recover credentials/nullifiers.
 - `terra-web/src/lib/personhood.ts`: scoped nullifier/PDA helpers, RPC status
   lookup (legacy domain d0 fallback), on-chain `bind_identity`, no nullifier display.
 - `terra-web/src/lib/walletKey.ts` + `custodyWorkspace.ts` + tests and
-  `PasskeyWalletPage.tsx` (`/passkey` workspace): random Ed25519 seed, WebAuthn PRF
-  HKDF-SHA-256 → AES-256-GCM envelope, independent PBKDF2 recovery envelope,
-  capability detection, user-verification create/unlock flow, encrypted bundle
-  import/export and recovery-only fallback.
+  `PasskeyWalletPage.tsx` (`/passkey` workspace) + `wallet.tsx` in-memory
+  passkey signer: random Ed25519 seed, WebAuthn PRF HKDF-SHA-256 → AES-256-GCM
+  envelope, independent PBKDF2 recovery envelope, capability detection,
+  user-verification create/unlock flow, encrypted bundle import/export,
+  recovery-only fallback, and active `useWallet()` signing/sending after unlock
+  (seed never persisted/displayed).
 - `terra-web/src/lib/assurance.ts`, `tdun.ts`, `offlineBundle.ts`, `offlineWorkspace.ts` + tests:
   assurance matrix, MHE scorer, TDUN federated/threshold reference, offline
   presentation/sync conflict detection, and the local `/offline` workspace

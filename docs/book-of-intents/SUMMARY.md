@@ -142,3 +142,4 @@ Stage 3.
 - [sprints/090-onchain-routing-discovery.md](sprints/090-onchain-routing-discovery.md) — on-chain protocol-side candidate discovery + requested-category coverage
 - [sprints/091-offline-identity-workspace.md](sprints/091-offline-identity-workspace.md) — offline identity workspace UI (`/offline`) + local presentation/verification + queue merge
 - [sprints/092-passkey-wallet-custody-ui.md](sprints/092-passkey-wallet-custody-ui.md) — PWA passkey wallet custody workspace (`/passkey`) + PRF/PBKDF2 envelopes
+- [sprints/093-pwa-signer-offline-sync-privacy-hardening.md](sprints/093-pwa-signer-offline-sync-privacy-hardening.md) — PWA signer activation, offline sync live wiring, privacy notification/cache hardening (A35/A36)

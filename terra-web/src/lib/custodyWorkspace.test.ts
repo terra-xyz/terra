@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { Keypair } from '@solana/web3.js'
 import {
   createRecoveryOnlyWallet,
   parsePrfWalletBundleJson,
@@ -6,6 +7,8 @@ import {
   recoverWalletPublicKeyFromJson,
   randomHex,
 } from './custodyWorkspace'
+import { bytesToHex } from './tdun'
+import { generateWalletSeed, walletPublicKeyHex } from './walletKey'
 
 describe('wallet custody workspace helpers', () => {
   it('creates a recovery-only wallet envelope and recovers the same public key', async () => {
@@ -42,6 +45,13 @@ describe('wallet custody workspace helpers', () => {
         JSON.stringify({ ...bundle, envelope: { ...bundle.envelope, scheme: 'bad' } }),
       ).ok,
     ).toBe(false)
+  })
+
+  it('maps wallet seeds to the same Solana Keypair public key used by the local signer', () => {
+    const seed = generateWalletSeed()
+    const keypair = Keypair.fromSeed(seed)
+    expect(bytesToHex(keypair.publicKey.toBytes())).toBe(walletPublicKeyHex(seed))
+    expect(keypair.secretKey.slice(0, 32)).toEqual(seed)
   })
 
   it('rejects malformed recovery envelopes', () => {

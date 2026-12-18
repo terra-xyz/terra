@@ -568,6 +568,42 @@ pub async fn get_component_artifact(
         .await?
         .ok_or_else(|| AppError::not_found(format!("component {id} has no stored artifact")))?;
 
+    let public_cache = component
+        .privacy_classification
+        .eq_ignore_ascii_case("public")
+        && verdict.state.is_public();
+    let etag = format!("\"{}\"", artifact.content_address);
+    if public_cache
+        && headers
+            .get(header::IF_NONE_MATCH)
+            .and_then(|value| value.to_str().ok())
+            .is_some_and(|value| {
+                value
+                    .split(',')
+                    .any(|candidate| candidate.trim() == etag || candidate.trim() == "*")
+            })
+    {
+        let mut response = Response::new(axum::body::Body::empty());
+        let headers_mut = response.headers_mut();
+        headers_mut.insert(
+            header::ETAG,
+            etag.parse()
+                .expect("content address is a valid header value"),
+        );
+        headers_mut.insert(
+            header::CACHE_CONTROL,
+            header::HeaderValue::from_static("public, max-age=0, must-revalidate"),
+        );
+        headers_mut.insert(
+            "x-content-sha256",
+            artifact
+                .content_address
+                .parse()
+                .expect("content address is a valid header value"),
+        );
+        return Ok(response);
+    }
+
     let bytes = state
         .storage
         .load(&artifact.storage_ref)
@@ -602,14 +638,10 @@ pub async fn get_component_artifact(
             .parse()
             .expect("content address is a valid header value"),
     );
-    if component
-        .privacy_classification
-        .eq_ignore_ascii_case("public")
-        && verdict.state.is_public()
-    {
+    if public_cache {
         headers_mut.insert(
             header::CACHE_CONTROL,
-            header::HeaderValue::from_static("public, max-age=31536000, immutable"),
+            header::HeaderValue::from_static("public, max-age=0, must-revalidate"),
         );
     } else {
         headers_mut.insert(

@@ -4,6 +4,7 @@ import {
   createOfflineDemoPresentation,
   mergeOfflineQueueJson,
   offlineConflictExample,
+  offlineSyncItemsToInputs,
   parseOfflinePresentationJson,
   parseOfflineSyncQueueJson,
 } from './offlineWorkspace'
@@ -57,6 +58,10 @@ describe('offline identity workspace helpers', () => {
       const wallets = new Set(result.value.merged.map((item) => item.id))
       expect(wallets.has('local-1')).toBe(true)
       expect(wallets.has('remote-2')).toBe(true)
+      const inputs = offlineSyncItemsToInputs(result.value.merged)
+      expect(inputs).toHaveLength(result.value.merged.length)
+      expect(inputs[0]).not.toHaveProperty('id')
+      expect(inputs[0]).not.toHaveProperty('status')
     }
     expect(mergeOfflineQueueJson('[]', 'not-json').ok).toBe(false)
   })

@@ -613,6 +613,18 @@ async fn upsert_privacy_state(
     let chain_slot = provenance.slot.map(|slot| slot as i64);
     let chain_signature = provenance.signature.as_deref();
 
+    let previous: Option<(i64, i16)> = sqlx::query_as(
+        "SELECT version, state FROM privacy_states \
+         WHERE subject = $1 ORDER BY version DESC LIMIT 1",
+    )
+    .bind(&subject)
+    .fetch_optional(pool)
+    .await?;
+    let previous_state = previous.as_ref().map(|(_, state)| *state);
+    let changed = previous.as_ref().is_none_or(|(version, state_code)| {
+        *version != state.version as i64 || *state_code != state.state as i16
+    });
+
     sqlx::query(
         r#"
         INSERT INTO privacy_states (
@@ -647,6 +659,22 @@ async fn upsert_privacy_state(
     .execute(pool)
     .await
     .with_context(|| format!("privacy state mirror failed for {pubkey}"))?;
+    if changed {
+        crate::privacy::notify_state_change(
+            pool,
+            &subject,
+            previous_state,
+            state.state as i16,
+            "protocol_state_changed",
+            serde_json::json!({
+                "version": state.version,
+                "pda": pubkey.to_string(),
+                "chain_verified": verified,
+            }),
+        )
+        .await
+        .with_context(|| format!("privacy notification failed for {pubkey}"))?;
+    }
     Ok(())
 }
 

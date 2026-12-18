@@ -46,7 +46,7 @@ const navigation: { to: string; label: TranslationKey; icon: typeof Compass; end
 ]
 
 export default function Navbar({ theme, onToggleTheme }: Props) {
-  const { publicKey, walletName } = useWallet()
+  const { publicKey, walletName, isLocalSigner, disconnect } = useWallet()
   const refreshParcels = useAppStore((s) => s.refreshParcels)
   const dataMode = useAppStore((s) => s.dataMode)
   const setDataMode = useAppStore((s) => s.setDataMode)
@@ -167,7 +167,13 @@ export default function Navbar({ theme, onToggleTheme }: Props) {
                 {publicKey.toBase58().slice(0, 4)}…{publicKey.toBase58().slice(-4)}
               </span>
             </span>
-            <WalletDisconnectButton className="wallet-disconnect" />
+            {isLocalSigner ? (
+              <button className="wallet-disconnect" type="button" onClick={() => void disconnect()}>
+                {t('disconnectWallet')}
+              </button>
+            ) : (
+              <WalletDisconnectButton className="wallet-disconnect" />
+            )}
           </div>
         ) : (
           <WalletMultiButton className="wallet-connect">

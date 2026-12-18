@@ -1,6 +1,6 @@
 # RFC-016 Phase 3 — Off-chain privacy enforcement and PQ root of trust
 
-Status: **partially implemented** on `dev` (2026-12-10).
+Status: **partially implemented** on `dev` (updated 2026-12-18; privacy cache/provider notification hardening).
 Scope: off-chain mirror/enforcement of on-chain privacy decisions, plus an
 SLH-DSA root-of-trust checkpoint surface that keeps the expensive signature off
 the hot path.
@@ -57,9 +57,13 @@ entity id), the most restrictive verdict wins.
 
 ### Route enforcement
 
-Enforcement is integrated into routes that already resolve linked subjects; it
-is **not** a global middleware. Today `api/src/routes/components.rs` applies it
-to component get/list/artifact reads:
+Enforcement verdicts remain route-specific where linked subjects are resolved
+(today `api/src/routes/components.rs` for component get/list/artifact reads),
+while a global middleware applies a default privacy-safe `Cache-Control:
+no-store` to `/api/v1` responses unless a route sets a narrower policy. Public
+component artifacts use `public, max-age=0, must-revalidate` with conditional
+ETag 304 so a later privacy state invalidates cached copies. Component
+enforcement:
 
 - public read blocked → owner/authority gate;
 - redacted → protected fields replaced with a placeholder;
@@ -161,10 +165,22 @@ checkpoints because that is an operator/ceremony action, not a public write.
 
 ## 5. Honest residual gaps
 
-- Enforcement is route-by-route, not a global middleware, and does not yet cover
-  every API surface.
-- Storage-provider notification and automatic object deletion/cache invalidation
-  are not implemented. Redaction happens at the API response layer.
+- Enforcement verdicts are route-specific (not a universal subject-resolving
+  middleware) and do not yet cover every API surface; the global middleware
+  currently hardens cache headers.
+- Migration `0073_privacy_notifications_cache_epochs.sql` adds per-subject cache
+  epochs (`privacy_cache_epochs`) and an append-only provider notification
+  queue (`privacy_provider_notifications`). Protocol `PrivacyState` mirror
+  changes and local-measure create/lift bump the epoch and enqueue
+  `redact`/`tombstone`/`restrict`/`restore` notifications per active storage
+  provider (or a broadcast row when none exist); providers/authority list and
+  acknowledge via `GET/POST /api/v1/privacy/notifications*` and
+  `/api/v1/privacy/providers/{provider_id}/notifications*` (API authority or
+  registered provider wallet).
+- Automatic provider hard-delete and outbound webhook delivery are still not
+  implemented; redaction happens at the API response layer and providers poll
+  and acknowledge. Enforcement verdicts still need to be extended to route
+  families outside components.
 - SLH-DSA signing is publisher-side; `terra-crypto` is verify-only. The founder
   ceremony and ADR amendment are still required.
 - The keyset root is not yet published on-chain.

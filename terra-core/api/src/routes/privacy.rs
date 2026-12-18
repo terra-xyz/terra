@@ -19,6 +19,7 @@ use axum::http::HeaderMap;
 use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
+use uuid::Uuid;
 
 use crate::auth::SignedRequest;
 use crate::error::AppError;
@@ -33,6 +34,16 @@ pub fn router() -> Router<AppState> {
         .route("/audit", get(list_audit))
         .route("/local-measures", post(create_local_measure))
         .route("/local-measures/{id}", delete(lift_local_measure))
+        .route("/notifications", get(list_notifications))
+        .route("/notifications/{id}/ack", post(ack_notification))
+        .route(
+            "/providers/{provider_id}/notifications",
+            get(list_provider_notifications),
+        )
+        .route(
+            "/providers/{provider_id}/notifications/{id}/ack",
+            post(ack_provider_notification),
+        )
 }
 
 #[derive(Debug, Deserialize)]
@@ -97,6 +108,8 @@ pub struct SubjectStateResponse {
     pub versions: Vec<StateView>,
     /// True only when the state came from a finalized on-chain decision.
     pub protocol_backed: bool,
+    /// Monotonic cache epoch bumped on privacy visibility changes.
+    pub cache_epoch: i64,
 }
 
 async fn get_state(
@@ -110,10 +123,12 @@ async fn get_state(
         .map(StateView::from_row)
         .collect::<Vec<_>>();
     let protocol_backed = effective.protocol_backed;
+    let cache_epoch = privacy::cache_epoch(&state.pool, &subject).await?;
     Ok(Json(SubjectStateResponse {
         effective: effective.into(),
         versions,
         protocol_backed,
+        cache_epoch,
     }))
 }
 
@@ -228,4 +243,191 @@ async fn lift_local_measure(
     require_authority(&state, &auth, &headers, "DELETE", &path)?;
     privacy::lift_local_measure(&state.pool, id, actor(&headers)).await?;
     Ok(axum::http::StatusCode::NO_CONTENT)
+}
+
+#[derive(Debug, Deserialize)]
+pub struct NotificationParams {
+    #[serde(default = "default_limit")]
+    pub limit: i64,
+    #[serde(default = "default_pending")]
+    pub pending: bool,
+}
+
+fn default_pending() -> bool {
+    true
+}
+
+async fn list_notifications(
+    State(state): State<AppState>,
+    auth: SignedRequest,
+    headers: HeaderMap,
+    Query(params): Query<NotificationParams>,
+) -> Result<Json<Vec<privacy::PrivacyNotificationRow>>, AppError> {
+    let path = "/api/v1/privacy/notifications";
+    require_authority(&state, &auth, &headers, "GET", path)?;
+    let rows = privacy::list_notifications(&state.pool, None, params.pending, params.limit).await?;
+    Ok(Json(rows))
+}
+
+async fn ack_notification(
+    State(state): State<AppState>,
+    auth: SignedRequest,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+) -> Result<Json<privacy::PrivacyNotificationRow>, AppError> {
+    let path = format!("/api/v1/privacy/notifications/{id}/ack");
+    require_authority(&state, &auth, &headers, "POST", &path)?;
+    let row = privacy::acknowledge_notification(&state.pool, id, None, actor(&headers)).await?;
+    Ok(Json(row))
+}
+
+async fn require_provider_or_authority(
+    state: &AppState,
+    auth: &SignedRequest,
+    headers: &HeaderMap,
+    provider_id: Uuid,
+    method: &str,
+    path: &str,
+) -> Result<(), AppError> {
+    if require_authority(state, auth, headers, method, path).is_ok() {
+        return Ok(());
+    }
+    let wallet: Option<Option<String>> =
+        sqlx::query_scalar("SELECT wallet_address FROM storage_providers WHERE id = $1")
+            .bind(provider_id)
+            .fetch_optional(&state.pool)
+            .await?;
+    match wallet.flatten() {
+        Some(wallet) => auth.verify_wallet(&wallet, method, path),
+        None => Err(AppError::unauthorized(
+            "request must be signed by the API authority or the registered provider wallet",
+        )),
+    }
+}
+
+async fn list_provider_notifications(
+    State(state): State<AppState>,
+    auth: SignedRequest,
+    headers: HeaderMap,
+    Path(provider_id): Path<Uuid>,
+    Query(params): Query<NotificationParams>,
+) -> Result<Json<Vec<privacy::PrivacyNotificationRow>>, AppError> {
+    let path = format!("/api/v1/privacy/providers/{provider_id}/notifications");
+    require_provider_or_authority(&state, &auth, &headers, provider_id, "GET", &path).await?;
+    let rows =
+        privacy::list_notifications(&state.pool, Some(provider_id), params.pending, params.limit)
+            .await?;
+    Ok(Json(rows))
+}
+
+async fn ack_provider_notification(
+    State(state): State<AppState>,
+    auth: SignedRequest,
+    headers: HeaderMap,
+    Path((provider_id, id)): Path<(Uuid, i64)>,
+) -> Result<Json<privacy::PrivacyNotificationRow>, AppError> {
+    let path = format!("/api/v1/privacy/providers/{provider_id}/notifications/{id}/ack");
+    require_provider_or_authority(&state, &auth, &headers, provider_id, "POST", &path).await?;
+    let row =
+        privacy::acknowledge_notification(&state.pool, id, Some(provider_id), actor(&headers))
+            .await?;
+    Ok(Json(row))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::privacy::{CreateLocalMeasure, PrivacyState};
+
+    #[tokio::test]
+    async fn local_measure_emits_notifications_cache_epochs_and_ack() {
+        let Ok(database_url) = std::env::var("DATABASE_URL") else {
+            eprintln!("skipping DB-backed privacy notification test: DATABASE_URL is not set");
+            return;
+        };
+        let pool = sqlx::PgPool::connect(&database_url)
+            .await
+            .expect("connect test database");
+        let subject = format!("privacy-notify-{}", Uuid::new_v4());
+        let subject_hash = privacy::sha256_hex(subject.as_bytes());
+
+        let created = privacy::create_local_measure(
+            &pool,
+            &CreateLocalMeasure {
+                subject: subject.clone(),
+                ttl_seconds: 120,
+                reason_code: "pilot_safety".into(),
+                reason: Some("test measure".into()),
+            },
+            Some("test-authority"),
+        )
+        .await
+        .expect("create local measure");
+        assert_eq!(created.subject, subject);
+
+        let epoch_after_create = privacy::cache_epoch(&pool, &subject)
+            .await
+            .expect("read cache epoch");
+        assert!(epoch_after_create >= 1);
+
+        let pending = privacy::list_notifications(&pool, None, true, 500)
+            .await
+            .expect("list pending notifications");
+        let notification = pending
+            .iter()
+            .find(|row| row.subject == subject)
+            .expect("local measure notification");
+        assert_eq!(notification.action, "restrict");
+        assert_eq!(notification.event_kind, "local_measure_created");
+        assert_eq!(notification.state, PrivacyState::Restricted.code());
+        assert_eq!(notification.cache_epoch, epoch_after_create);
+
+        let acked = privacy::acknowledge_notification(
+            &pool,
+            notification.id,
+            None,
+            Some("provider-wallet"),
+        )
+        .await
+        .expect("acknowledge notification");
+        assert!(acked.acknowledged_at.is_some());
+
+        privacy::lift_local_measure(&pool, created.id, Some("test-authority"))
+            .await
+            .expect("lift local measure");
+        let epoch_after_lift = privacy::cache_epoch(&pool, &subject)
+            .await
+            .expect("read cache epoch");
+        assert!(epoch_after_lift > epoch_after_create);
+
+        let notifications = privacy::list_notifications(&pool, None, false, 500)
+            .await
+            .expect("list notifications");
+        assert!(notifications.iter().any(|row| {
+            row.subject == subject
+                && row.event_kind == "local_measure_lifted"
+                && row.action == "restore"
+        }));
+
+        sqlx::query("DELETE FROM privacy_provider_notifications WHERE subject = $1")
+            .bind(&subject)
+            .execute(&pool)
+            .await
+            .expect("cleanup notifications");
+        sqlx::query("DELETE FROM privacy_cache_epochs WHERE subject = $1")
+            .bind(&subject)
+            .execute(&pool)
+            .await
+            .expect("cleanup cache epochs");
+        sqlx::query("DELETE FROM privacy_local_measures WHERE subject = $1")
+            .bind(&subject)
+            .execute(&pool)
+            .await
+            .expect("cleanup local measures");
+        sqlx::query("DELETE FROM privacy_audit_log WHERE subject_hash = $1")
+            .bind(&subject_hash)
+            .execute(&pool)
+            .await
+            .expect("cleanup audit log");
+    }
 }

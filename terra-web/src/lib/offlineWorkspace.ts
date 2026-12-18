@@ -1,6 +1,7 @@
 // Client-side helpers for the offline identity workspace (RFC-006 §1.B.8).
 // All operations stay in the browser; no API/chain calls are made here.
 import { ed25519 } from '@noble/curves/ed25519'
+import type { OfflineSyncItemInput } from './api'
 import { bytesToHex } from './tdun'
 import {
   createOfflinePresentation,
@@ -182,6 +183,16 @@ export function mergeOfflineQueueJson(
   const remote = parseOfflineSyncQueueJson(remoteText)
   if (!remote.ok) return { ok: false, error: `Remote queue: ${remote.error}` }
   return { ok: true, value: mergeOfflineSyncQueues(local.value, remote.value) }
+}
+
+export function offlineSyncItemsToInputs(items: OfflineSyncItem[]): OfflineSyncItemInput[] {
+  return items.map((item) => ({
+    kind: item.kind,
+    nonceHex: item.nonceHex,
+    deviceCounter: item.deviceCounter,
+    timestamp: item.timestamp,
+    payload: item.payload,
+  }))
 }
 
 export interface OfflineConflictExample {

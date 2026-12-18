@@ -1,10 +1,11 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { CheckCircle2, Copy, Download, Fingerprint, KeyRound, RefreshCw, ShieldAlert, XCircle } from 'lucide-react'
 import { useLocale } from '../lib/locale'
+import { activatePasskeySigner, clearPasskeySigner, useWallet } from '../lib/wallet'
 import {
   createRecoveryOnlyWallet,
   parsePrfWalletBundleJson,
-  recoverWalletPublicKeyFromJson,
+  recoverWalletSeedFromJson,
   type RecoveryOnlyWallet,
 } from '../lib/custodyWorkspace'
 import {
@@ -57,6 +58,7 @@ function BundleTools({ content, filename }: { content: string; filename: string 
 
 export default function PasskeyWalletPage() {
   const { t } = useLocale()
+  const { publicKey: activePublicKey, isLocalSigner } = useWallet()
   const [caps, setCaps] = useState<WebAuthnPrfCapabilities | null>(null)
 
   const [passkeyName, setPasskeyName] = useState('terra-passkey')
@@ -119,6 +121,7 @@ export default function PasskeyWalletPage() {
         recoverySecret,
       })
       setPrfWallet(wallet)
+      activatePasskeySigner(wallet.seed)
       const bundle = {
         credentialIdHex: wallet.credentialIdHex,
         publicKeyHex: wallet.publicKeyHex,
@@ -152,6 +155,7 @@ export default function PasskeyWalletPage() {
       if (publicKeyHex !== parsed.value.publicKeyHex) {
         throw new Error(t('custodyUnlockMismatch'))
       }
+      activatePasskeySigner(seed)
       setUnlockedPublicKey(publicKeyHex)
     } catch (err) {
       setUnlockError(err instanceof Error ? err.message : String(err))
@@ -193,7 +197,9 @@ export default function PasskeyWalletPage() {
     }
     setRecoverBusy(true)
     try {
-      setRecoveredKey(await recoverWalletPublicKeyFromJson(recoverEnvelopeJson, recoverSecret))
+      const seed = await recoverWalletSeedFromJson(recoverEnvelopeJson, recoverSecret)
+      activatePasskeySigner(seed)
+      setRecoveredKey(walletPublicKeyHex(seed))
     } catch (err) {
       setRecoverError(err instanceof Error ? err.message : String(err))
     } finally {
@@ -220,6 +226,17 @@ export default function PasskeyWalletPage() {
       <div className="pq-alert">
         <ShieldAlert size={14} /> {t('custodyDemoNote')}
       </div>
+
+      {isLocalSigner && activePublicKey ? (
+        <div className="pq-alert ok" role="status">
+          <CheckCircle2 size={14} /> {t('custodyActiveSigner')} {short(activePublicKey.toBase58(), 12, 6)}
+          <button className="btn btn-ghost" type="button" onClick={() => clearPasskeySigner()}>
+            {t('disconnectWallet')}
+          </button>
+        </div>
+      ) : (
+        <p className="pq-note">{t('custodyConnectHint')}</p>
+      )}
 
       <section className="pq-section">
         <div className="pq-subhead">{t('custodyCapabilitiesHeading')}</div>

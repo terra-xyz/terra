@@ -1,5 +1,5 @@
 /* eslint-disable react-refresh/only-export-components */
-import { createContext, useContext, useEffect, useMemo } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useSyncExternalStore } from 'react'
 import { Connection, Keypair, PublicKey, Transaction } from '@solana/web3.js'
 import {
   WalletProvider as AdapterWalletProvider,
@@ -42,6 +42,44 @@ function parseE2EKeypair(): Keypair | null {
 }
 
 const e2eKeypair = parseE2EKeypair()
+
+// ---------------------------------------------------------------------------
+// In-memory PWA passkey signer.
+//
+// The unlocked seed lives only in this module while the tab is open; it is
+// never written to localStorage or displayed. A reload requires another
+// user-verified passkey assertion (or recovery secret) to restore it.
+// ---------------------------------------------------------------------------
+let passkeyKeypair: Keypair | null = null
+const passkeySignerListeners = new Set<() => void>()
+
+function notifyPasskeySigner() {
+  for (const listener of passkeySignerListeners) listener()
+}
+
+export function activatePasskeySigner(seed: Uint8Array): string {
+  if (seed.length !== 32) throw new Error('Passkey wallet seed must be 32 bytes')
+  passkeyKeypair = Keypair.fromSeed(seed)
+  notifyPasskeySigner()
+  return passkeyKeypair.publicKey.toBase58()
+}
+
+export function clearPasskeySigner(): void {
+  if (!passkeyKeypair) return
+  passkeyKeypair = null
+  notifyPasskeySigner()
+}
+
+function subscribePasskeySigner(listener: () => void): () => void {
+  passkeySignerListeners.add(listener)
+  return () => passkeySignerListeners.delete(listener)
+}
+
+function getPasskeySignerSnapshot(): Keypair | null {
+  return passkeyKeypair
+}
+
+const getPasskeySignerServerSnapshot = (): Keypair | null => null
 
 // ---------------------------------------------------------------------------
 // Hardened, per-request sign-and-send.
@@ -95,8 +133,10 @@ export interface WalletView {
   disconnected: boolean
   error: string | null
   walletName: string | null
+  isLocalSigner: boolean
   anchorWallet: AnchorWallet | undefined
   signMessage: ((message: Uint8Array) => Promise<Uint8Array>) | null
+  disconnect: () => Promise<void>
   send: (tx: Transaction) => Promise<string>
 }
 
@@ -109,40 +149,47 @@ function useWalletView(): WalletView {
     signTransaction,
     signAllTransactions,
     signMessage,
+    disconnect: adapterDisconnect,
   } = useAdapterWallet()
+  const localKeypair = useSyncExternalStore(
+    subscribePasskeySigner,
+    getPasskeySignerSnapshot,
+    getPasskeySignerServerSnapshot,
+  )
+  const activeKeypair = localKeypair ?? e2eKeypair
 
-  const effectivePublicKey = e2eKeypair?.publicKey ?? publicKey
-  const effectiveConnected = e2eKeypair ? true : connected
+  const effectivePublicKey = activeKeypair?.publicKey ?? publicKey
+  const effectiveConnected = activeKeypair ? true : connected
 
-  const e2eSignTransaction = useMemo(
+  const keypairSignTransaction = useMemo(
     () =>
-      e2eKeypair
+      activeKeypair
         ? async (tx: Transaction): Promise<Transaction> => {
-            tx.partialSign(e2eKeypair)
+            tx.partialSign(activeKeypair)
             return tx
           }
         : null,
-    [],
+    [activeKeypair],
   )
-  const e2eSignMessage = useMemo(
+  const keypairSignMessage = useMemo(
     () =>
-      e2eKeypair
+      activeKeypair
         ? async (message: Uint8Array): Promise<Uint8Array> =>
-            ed25519.sign(message, e2eKeypair.secretKey.slice(0, 32))
+            ed25519.sign(message, activeKeypair.secretKey.slice(0, 32))
         : null,
-    [],
+    [activeKeypair],
   )
 
-  const activeSignTransaction = e2eSignTransaction ?? signTransaction
+  const activeSignTransaction = keypairSignTransaction ?? signTransaction
   const activeSignAllTransactions = useMemo(
     () =>
-      e2eKeypair
+      activeKeypair
         ? async (txs: Transaction[]): Promise<Transaction[]> => {
-            for (const tx of txs) tx.partialSign(e2eKeypair)
+            for (const tx of txs) tx.partialSign(activeKeypair)
             return txs
           }
         : signAllTransactions,
-    [signAllTransactions],
+    [activeKeypair, signAllTransactions],
   )
 
   const anchorWallet = useMemo<AnchorWallet | undefined>(() => {
@@ -169,15 +216,33 @@ function useWalletView(): WalletView {
     [effectivePublicKey, activeSignTransaction],
   )
 
+  const disconnect = useCallback(async () => {
+    const hadLocalSigner = localKeypair !== null
+    clearPasskeySigner()
+    if (!hadLocalSigner && connected) {
+      try {
+        await adapterDisconnect()
+      } catch {
+        /* adapter disconnect fails soft */
+      }
+    }
+  }, [adapterDisconnect, connected, localKeypair])
+
   return {
     publicKey: effectivePublicKey,
     connected: effectiveConnected,
-    connecting: e2eKeypair ? false : connecting,
+    connecting: activeKeypair ? false : connecting,
     disconnected: !effectiveConnected,
     error: null,
-    walletName: e2eKeypair ? 'Terra local E2E signer' : wallet?.adapter.name ?? null,
+    walletName: localKeypair
+      ? 'Terra passkey wallet'
+      : e2eKeypair
+        ? 'Terra local E2E signer'
+        : wallet?.adapter.name ?? null,
+    isLocalSigner: localKeypair !== null,
     anchorWallet,
-    signMessage: e2eSignMessage ?? signMessage ?? null,
+    signMessage: keypairSignMessage ?? signMessage ?? null,
+    disconnect,
     send,
   }
 }

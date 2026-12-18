@@ -105,13 +105,20 @@ export async function createRecoveryOnlyWallet(
   }
 }
 
+export async function recoverWalletSeedFromJson(
+  envelopeJson: string,
+  recoverySecret: string | Uint8Array,
+): Promise<Uint8Array> {
+  const parsed = parseRecoveryEnvelopeJson(envelopeJson)
+  if (!parsed.ok) throw new Error(parsed.error)
+  return decryptSeedFromRecovery(parsed.value, recoverySecret)
+}
+
 export async function recoverWalletPublicKeyFromJson(
   envelopeJson: string,
   recoverySecret: string | Uint8Array,
 ): Promise<string> {
-  const parsed = parseRecoveryEnvelopeJson(envelopeJson)
-  if (!parsed.ok) throw new Error(parsed.error)
-  const seed = await decryptSeedFromRecovery(parsed.value, recoverySecret)
+  const seed = await recoverWalletSeedFromJson(envelopeJson, recoverySecret)
   return walletPublicKeyHex(seed)
 }
 

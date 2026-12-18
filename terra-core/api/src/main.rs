@@ -110,6 +110,7 @@ async fn main() -> Result<()> {
         .nest("/api/v1", routes::router())
         .layer(cors)
         .layer(middleware::from_fn(body_hash_guard))
+        .layer(middleware::from_fn(privacy::enforce_privacy_cache_headers))
         .layer(TraceLayer::new_for_http())
         .layer(middleware::from_fn(security_headers))
         .layer(RequestBodyLimitLayer::new(config.max_body_bytes))

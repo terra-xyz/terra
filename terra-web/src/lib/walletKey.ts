@@ -398,6 +398,8 @@ export interface CreatePrfWalletWithRecoveryOptions extends CreatePrfWalletOptio
 
 export interface PrfProtectedWalletWithRecovery extends PrfProtectedWallet {
   recoveryEnvelope: RecoveryEncryptedSeedEnvelope
+  /** Session-only seed for the live signer; never display or serialize. */
+  seed: Uint8Array
 }
 
 /**
@@ -418,6 +420,7 @@ export async function createPrfProtectedWalletWithRecovery(
     publicKeyHex: walletPublicKeyHex(seed),
     envelope,
     recoveryEnvelope,
+    seed,
   }
 }
 

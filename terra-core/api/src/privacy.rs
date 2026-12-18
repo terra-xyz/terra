@@ -16,11 +16,15 @@
 //! exists. A record is never simulated locally: enforcement is based on data
 //! mirrored from the chain or an explicitly recorded local measure.
 
+use axum::http::{HeaderMap, HeaderValue, header};
+use axum::response::Response;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use sqlx::PgPool;
 use std::collections::HashMap;
+use uuid::Uuid;
 
 use crate::error::AppError;
 
@@ -456,6 +460,15 @@ pub async fn create_local_measure(
         serde_json::json!({ "measure_id": row.id, "ttl_seconds": input.ttl_seconds }),
     )
     .await?;
+    notify_state_change(
+        pool,
+        &subject,
+        None,
+        row.state,
+        "local_measure_created",
+        json!({ "measure_id": row.id, "ttl_seconds": input.ttl_seconds }),
+    )
+    .await?;
     Ok(row)
 }
 
@@ -464,14 +477,14 @@ pub async fn lift_local_measure(
     id: i64,
     actor: Option<&str>,
 ) -> Result<(), AppError> {
-    let subject: Option<String> = sqlx::query_scalar(
+    let row: Option<(String, i16)> = sqlx::query_as(
         "UPDATE privacy_local_measures SET lifted_at = now() \
-         WHERE id = $1 AND lifted_at IS NULL RETURNING subject",
+         WHERE id = $1 AND lifted_at IS NULL RETURNING subject, state",
     )
     .bind(id)
     .fetch_optional(pool)
     .await?;
-    let Some(subject) = subject else {
+    let Some((subject, previous_state)) = row else {
         return Err(AppError::not_found("active local measure not found"));
     };
     record_audit(
@@ -484,7 +497,18 @@ pub async fn lift_local_measure(
         None,
         serde_json::json!({ "measure_id": id }),
     )
-    .await
+    .await?;
+    let effective = effective(pool, &subject).await?;
+    notify_state_change(
+        pool,
+        &subject,
+        Some(previous_state),
+        effective.state.code(),
+        "local_measure_lifted",
+        json!({ "measure_id": id }),
+    )
+    .await?;
+    Ok(())
 }
 
 /// Append a privacy audit event. Raw labels are hashed; only the short reason
@@ -602,6 +626,228 @@ pub async fn list_audit(
     Ok(rows)
 }
 
+// ---------------------------------------------------------------------------
+// Privacy cache invalidation + provider notification queue (RFC-016 A35/A36)
+// ---------------------------------------------------------------------------
+
+/// Default privacy-safe cache policy: API responses are `no-store` unless a
+/// route explicitly chose a narrower policy (for example a public immutable
+/// content-addressed artifact). This is applied globally in `main.rs`.
+pub fn apply_default_privacy_cache_headers(path: &str, headers: &mut HeaderMap) {
+    if path.starts_with("/api/v1") && !headers.contains_key(header::CACHE_CONTROL) {
+        headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+        headers.insert(
+            "x-privacy-cache-policy",
+            HeaderValue::from_static("default-no-store"),
+        );
+    }
+}
+
+/// Axum middleware wrapper around `apply_default_privacy_cache_headers`.
+pub async fn enforce_privacy_cache_headers(
+    request: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> Response {
+    let path = request.uri().path().to_string();
+    let mut response = next.run(request).await;
+    apply_default_privacy_cache_headers(&path, response.headers_mut());
+    response
+}
+
+/// Map a privacy state transition to the provider action to enqueue.
+pub fn notification_action(
+    previous: Option<PrivacyState>,
+    current: PrivacyState,
+) -> Option<&'static str> {
+    match current {
+        PrivacyState::Redacted => Some("redact"),
+        PrivacyState::Tombstoned => Some("tombstone"),
+        state if state.hides_from_public() => Some("restrict"),
+        state if state.is_public() => match previous {
+            Some(prev) if !prev.is_public() => Some("restore"),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// Bump the subject's cache epoch, enqueue a per-provider notification (or a
+/// broadcast row with NULL provider when none are registered), and record an
+/// audit event. Returns the number of notification rows created.
+pub async fn notify_state_change(
+    pool: &PgPool,
+    subject: &str,
+    previous_code: Option<i16>,
+    state_code: i16,
+    event_kind: &str,
+    detail: Value,
+) -> Result<usize, AppError> {
+    let subject = normalize_subject(subject);
+    if subject.is_empty() {
+        return Ok(0);
+    }
+    let current = PrivacyState::from_code(state_code)
+        .ok_or_else(|| AppError::internal("invalid privacy state code"))?;
+    let previous = match previous_code {
+        Some(code) => PrivacyState::from_code(code),
+        None => None,
+    };
+    let Some(action) = notification_action(previous, current) else {
+        return Ok(0);
+    };
+    let subject_hash = sha256_hex(subject.as_bytes());
+    let epoch: i64 = sqlx::query_scalar(
+        "INSERT INTO privacy_cache_epochs (subject, epoch, updated_at) \
+         VALUES ($1, 1, now()) \
+         ON CONFLICT (subject) DO UPDATE \
+             SET epoch = privacy_cache_epochs.epoch + 1, updated_at = now() \
+         RETURNING epoch",
+    )
+    .bind(&subject)
+    .fetch_one(pool)
+    .await?;
+
+    let providers: Vec<Uuid> =
+        sqlx::query_scalar("SELECT id FROM storage_providers WHERE is_active = TRUE")
+            .fetch_all(pool)
+            .await?;
+    let targets: Vec<Option<Uuid>> = if providers.is_empty() {
+        vec![None]
+    } else {
+        providers.into_iter().map(Some).collect()
+    };
+    let mut created = 0usize;
+    for provider_id in targets {
+        sqlx::query(
+            "INSERT INTO privacy_provider_notifications \
+                (provider_id, subject, subject_hash, event_kind, action, state, \
+                 previous_state, cache_epoch, detail) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+        )
+        .bind(provider_id)
+        .bind(&subject)
+        .bind(&subject_hash)
+        .bind(event_kind)
+        .bind(action)
+        .bind(state_code)
+        .bind(previous_code)
+        .bind(epoch)
+        .bind(&detail)
+        .execute(pool)
+        .await?;
+        created += 1;
+    }
+    record_audit(
+        pool,
+        &subject,
+        "provider_notifications_enqueued",
+        "system",
+        None,
+        Some(event_kind),
+        None,
+        json!({
+            "action": action,
+            "state": current.as_str(),
+            "cache_epoch": epoch,
+            "notifications": created,
+        }),
+    )
+    .await?;
+    Ok(created)
+}
+
+/// Current cache epoch for an opaque subject (0 when never changed).
+pub async fn cache_epoch(pool: &PgPool, subject: &str) -> Result<i64, AppError> {
+    let subject = normalize_subject(subject);
+    let epoch: Option<i64> =
+        sqlx::query_scalar("SELECT epoch FROM privacy_cache_epochs WHERE subject = $1")
+            .bind(&subject)
+            .fetch_optional(pool)
+            .await?;
+    Ok(epoch.unwrap_or(0))
+}
+
+#[derive(Debug, Serialize, sqlx::FromRow)]
+pub struct PrivacyNotificationRow {
+    pub id: i64,
+    pub provider_id: Option<Uuid>,
+    pub subject: String,
+    pub subject_hash: String,
+    pub event_kind: String,
+    pub action: String,
+    pub state: i16,
+    pub previous_state: Option<i16>,
+    pub cache_epoch: i64,
+    pub detail: Value,
+    pub created_at: DateTime<Utc>,
+    pub acknowledged_at: Option<DateTime<Utc>>,
+}
+
+/// List provider notification rows (newest last). `provider_id = None` lists
+/// all rows for authority/operator inspection.
+pub async fn list_notifications(
+    pool: &PgPool,
+    provider_id: Option<Uuid>,
+    pending_only: bool,
+    limit: i64,
+) -> Result<Vec<PrivacyNotificationRow>, AppError> {
+    let rows = sqlx::query_as::<_, PrivacyNotificationRow>(
+        "SELECT id, provider_id, subject, subject_hash, event_kind, action, state, \
+                previous_state, cache_epoch, detail, created_at, acknowledged_at \
+         FROM privacy_provider_notifications \
+         WHERE ($1::uuid IS NULL OR provider_id = $1) \
+           AND ($2 = FALSE OR acknowledged_at IS NULL) \
+         ORDER BY created_at ASC, id ASC LIMIT $3",
+    )
+    .bind(provider_id)
+    .bind(pending_only)
+    .bind(limit.clamp(1, 500))
+    .fetch_all(pool)
+    .await?;
+    Ok(rows)
+}
+
+/// Acknowledge one pending notification. `provider_id = Some(id)` constrains
+/// the update to that provider (provider-facing route); `None` lets the API
+/// authority acknowledge any row.
+pub async fn acknowledge_notification(
+    pool: &PgPool,
+    id: i64,
+    provider_id: Option<Uuid>,
+    actor: Option<&str>,
+) -> Result<PrivacyNotificationRow, AppError> {
+    let row = sqlx::query_as::<_, PrivacyNotificationRow>(
+        "UPDATE privacy_provider_notifications \
+         SET acknowledged_at = now(), acknowledged_by_hash = $3 \
+         WHERE id = $1 AND ($2::uuid IS NULL OR provider_id = $2) \
+           AND acknowledged_at IS NULL \
+         RETURNING id, provider_id, subject, subject_hash, event_kind, action, state, \
+                   previous_state, cache_epoch, detail, created_at, acknowledged_at",
+    )
+    .bind(id)
+    .bind(provider_id)
+    .bind(actor_hash(actor))
+    .fetch_optional(pool)
+    .await?;
+    let Some(row) = row else {
+        return Err(AppError::not_found(
+            "pending privacy notification not found",
+        ));
+    };
+    record_audit(
+        pool,
+        &row.subject,
+        "provider_notification_acknowledged",
+        "provider_or_authority",
+        actor,
+        None,
+        None,
+        json!({ "notification_id": row.id, "provider_id": row.provider_id }),
+    )
+    .await?;
+    Ok(row)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -663,5 +909,67 @@ mod tests {
         assert!(verdict.allowed);
         assert!(!verdict.redacted);
         assert_eq!(verdict.state_code, 0);
+    }
+    #[test]
+    fn notification_action_maps_state_transitions() {
+        assert_eq!(
+            notification_action(None, PrivacyState::Redacted),
+            Some("redact")
+        );
+        assert_eq!(
+            notification_action(Some(PrivacyState::Public), PrivacyState::Tombstoned),
+            Some("tombstone")
+        );
+        assert_eq!(
+            notification_action(Some(PrivacyState::Public), PrivacyState::Private),
+            Some("restrict")
+        );
+        assert_eq!(
+            notification_action(Some(PrivacyState::Private), PrivacyState::Public),
+            Some("restore")
+        );
+        assert_eq!(
+            notification_action(Some(PrivacyState::Public), PrivacyState::Public),
+            None
+        );
+        assert_eq!(
+            notification_action(Some(PrivacyState::Restricted), PrivacyState::Restricted),
+            Some("restrict")
+        );
+    }
+
+    #[test]
+    fn default_privacy_cache_headers_cover_api_paths_without_overriding_explicit_policy() {
+        let mut headers = HeaderMap::new();
+        apply_default_privacy_cache_headers("/api/v1/components/abc", &mut headers);
+        assert_eq!(
+            headers
+                .get(header::CACHE_CONTROL)
+                .and_then(|v| v.to_str().ok()),
+            Some("no-store")
+        );
+        assert_eq!(
+            headers
+                .get("x-privacy-cache-policy")
+                .and_then(|v| v.to_str().ok()),
+            Some("default-no-store")
+        );
+
+        let mut explicit = HeaderMap::new();
+        explicit.insert(
+            header::CACHE_CONTROL,
+            HeaderValue::from_static("public, max-age=0, must-revalidate"),
+        );
+        apply_default_privacy_cache_headers("/api/v1/components/abc/artifact", &mut explicit);
+        assert_eq!(
+            explicit
+                .get(header::CACHE_CONTROL)
+                .and_then(|v| v.to_str().ok()),
+            Some("public, max-age=0, must-revalidate")
+        );
+
+        let mut health = HeaderMap::new();
+        apply_default_privacy_cache_headers("/health", &mut health);
+        assert!(!health.contains_key(header::CACHE_CONTROL));
     }
 }

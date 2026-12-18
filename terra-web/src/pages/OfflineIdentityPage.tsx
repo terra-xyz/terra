@@ -8,12 +8,17 @@ import {
   type OfflineSyncMergeResult,
   type OfflineVerifyResult,
 } from '../lib/offlineBundle'
+import { api, type OfflineSyncBatchResponse, type OfflineSyncRow } from '../lib/api'
 import { useLocale } from '../lib/locale'
+import { useWallet } from '../lib/wallet'
+import { useAppStore } from '../store/appStore'
 import {
   createOfflineDemoPresentation,
   mergeOfflineQueueJson,
   offlineConflictExample,
+  offlineSyncItemsToInputs,
   parseOfflinePresentationJson,
+  parseOfflineSyncQueueJson,
 } from '../lib/offlineWorkspace'
 
 function short(value: string, head = 14, tail = 8): string {
@@ -23,6 +28,9 @@ function short(value: string, head = 14, tail = 8): string {
 
 export default function OfflineIdentityPage() {
   const { t } = useLocale()
+  const { publicKey, signMessage } = useWallet()
+  const dataMode = useAppStore((state) => state.dataMode)
+  const demoMode = dataMode === 'demo'
   const [issuer, setIssuer] = useState('Pilot University')
   const [domain, setDomain] = useState('pilot-campus')
   const [jurisdiction, setJurisdiction] = useState('CM')
@@ -49,6 +57,11 @@ export default function OfflineIdentityPage() {
   const [remoteQueue, setRemoteQueue] = useState(() => offlineConflictExample().remoteJson)
   const [mergeResult, setMergeResult] = useState<OfflineSyncMergeResult | null>(null)
   const [mergeError, setMergeError] = useState<string | null>(null)
+
+  const [syncBusy, setSyncBusy] = useState(false)
+  const [syncError, setSyncError] = useState<string | null>(null)
+  const [syncResult, setSyncResult] = useState<OfflineSyncBatchResponse | null>(null)
+  const [serverQueue, setServerQueue] = useState<OfflineSyncRow[] | null>(null)
 
   useEffect(() => {
     let cancelled = false
@@ -132,6 +145,60 @@ export default function OfflineIdentityPage() {
       return
     }
     setMergeResult(result.value)
+  }
+
+  async function pushLocalQueue() {
+    setSyncError(null)
+    setSyncResult(null)
+    if (demoMode) {
+      setSyncError(t('offlineSyncDemoDisabled'))
+      return
+    }
+    if (!publicKey || !signMessage) {
+      setSyncError(t('offlineSyncConnectWallet'))
+      return
+    }
+    const parsed = parseOfflineSyncQueueJson(localQueue)
+    if (!parsed.ok) {
+      setSyncError(parsed.error)
+      return
+    }
+    const items = offlineSyncItemsToInputs(parsed.value)
+    if (items.length === 0) {
+      setSyncError(t('offlineSyncEmpty'))
+      return
+    }
+    setSyncBusy(true)
+    try {
+      setSyncResult(
+        await api.offlineSync({ wallet: publicKey.toBase58(), items }, signMessage),
+      )
+    } catch (err) {
+      setSyncError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setSyncBusy(false)
+    }
+  }
+
+  async function fetchServerQueue() {
+    setSyncError(null)
+    setServerQueue(null)
+    if (demoMode) {
+      setSyncError(t('offlineSyncDemoDisabled'))
+      return
+    }
+    if (!publicKey) {
+      setSyncError(t('offlineSyncConnectWallet'))
+      return
+    }
+    setSyncBusy(true)
+    try {
+      setServerQueue(await api.offlineSyncQueue(publicKey.toBase58()))
+    } catch (err) {
+      setSyncError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setSyncBusy(false)
+    }
   }
 
   async function copyPresentation() {
@@ -387,6 +454,62 @@ export default function OfflineIdentityPage() {
               {mergeResult.conflictsDetected} {t('offlineConflicts')}
             </div>
             <pre className="offline-pre">{JSON.stringify(mergeResult.merged, null, 2)}</pre>
+          </>
+        )}
+      </section>
+
+      <section className="pq-section">
+        <div className="pq-subhead">{t('offlineLiveSyncHeading')}</div>
+        <p className="pq-note">{t('offlineLiveSyncNote')}</p>
+        {demoMode && <p className="pq-note">{t('offlineSyncDemoDisabled')}</p>}
+        {!demoMode && !publicKey && <p className="pq-note">{t('offlineSyncConnectWallet')}</p>}
+        <div className="pq-actions">
+          <button
+            className="btn btn-primary"
+            type="button"
+            onClick={() => void pushLocalQueue()}
+            disabled={syncBusy || demoMode || !publicKey || !signMessage}
+          >
+            {syncBusy ? <RefreshCw size={13} /> : <CheckCircle2 size={13} />}{' '}
+            {t('offlineSyncPush')}
+          </button>
+          <button
+            className="btn btn-ghost"
+            type="button"
+            onClick={() => void fetchServerQueue()}
+            disabled={syncBusy || demoMode || !publicKey}
+          >
+            <RefreshCw size={13} /> {t('offlineSyncFetch')}
+          </button>
+        </div>
+        {syncError && (
+          <div className="pq-alert err" role="alert">
+            <XCircle size={14} /> {syncError}
+          </div>
+        )}
+        {syncResult && (
+          <>
+            <div
+              className={`pq-alert ${syncResult.conflicts.length > 0 ? 'err' : 'ok'}`}
+              role="status"
+            >
+              {syncResult.conflicts.length > 0 ? (
+                <ShieldAlert size={14} />
+              ) : (
+                <CheckCircle2 size={14} />
+              )}{' '}
+              {syncResult.accepted.length} {t('offlineSyncAccepted')} ·{' '}
+              {syncResult.conflicts.length} {t('offlineSyncServerConflicts')}
+            </div>
+            <pre className="offline-pre">{JSON.stringify(syncResult, null, 2)}</pre>
+          </>
+        )}
+        {serverQueue && (
+          <>
+            <div className="pq-alert">
+              <CheckCircle2 size={14} /> {serverQueue.length} {t('offlineSyncServerRows')}
+            </div>
+            <pre className="offline-pre">{JSON.stringify(serverQueue, null, 2)}</pre>
           </>
         )}
       </section>
