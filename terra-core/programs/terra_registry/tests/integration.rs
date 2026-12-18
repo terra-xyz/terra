@@ -20,10 +20,10 @@ use terra_registry::{
     validator_registry::{self, ValidatorRegistry},
     verification,
     verification::{
-        AuditEntry, Challenge, Claim, Evidence, GuardianClaim, Observation, Observer, QuorumConfig,
-        QuorumTally, ValidatorReputation, VerificationAttestation, VerificationSession,
-        audit_trail::audit_action, challenge_status, claim::claim_status, claim::claim_type,
-        evidence::evidence_type, guardian_claim::guardian_claim_status,
+        AuditEntry, Challenge, Claim, ClaimObservation, Evidence, GuardianClaim, Observer,
+        QuorumConfig, QuorumTally, ValidatorReputation, VerificationAttestation,
+        VerificationSession, audit_trail::audit_action, challenge_status, claim::claim_status,
+        claim::claim_type, evidence::evidence_type, guardian_claim::guardian_claim_status,
         guardian_claim::guardian_type, observer::observer_status,
         quorum_voting::quorum_vote_choice, session::session_status, validator_status,
     },
@@ -70,6 +70,17 @@ fn validator_stake_pda(pool: &Pubkey, validator: &Pubkey) -> (Pubkey, u8) {
     Pubkey::find_program_address(
         &[b"validator_stake", pool.as_ref(), validator.as_ref()],
         &PROGRAM_ID,
+    )
+}
+
+fn identity_wallet_binding_pda(identity: &Pubkey, wallet: &Pubkey) -> (Pubkey, u8) {
+    Pubkey::find_program_address(
+        &[
+            b"identity_wallet_binding",
+            identity.as_ref(),
+            wallet.as_ref(),
+        ],
+        &IDENTITY_PROGRAM_ID,
     )
 }
 
@@ -229,9 +240,9 @@ fn evidence_pda(claim: &Pubkey, nonce: u8) -> (Pubkey, u8) {
     Pubkey::find_program_address(&[b"evidence", claim.as_ref(), &[nonce]], &PROGRAM_ID)
 }
 
-fn observation_pda(claim: &Pubkey, validator: &Pubkey) -> (Pubkey, u8) {
+fn claim_observation_pda(claim: &Pubkey, validator: &Pubkey) -> (Pubkey, u8) {
     Pubkey::find_program_address(
-        &[b"observation", claim.as_ref(), validator.as_ref()],
+        &[b"claim_observation", claim.as_ref(), validator.as_ref()],
         &PROGRAM_ID,
     )
 }
@@ -1132,6 +1143,10 @@ async fn guardianship_guards_and_revocation() {
             program_id: IDENTITY_PROGRAM_ID,
             accounts: vec![
                 AccountMeta::new(identity, false),
+                AccountMeta::new(
+                    identity_wallet_binding_pda(&identity, &payer.pubkey()).0,
+                    false,
+                ),
                 AccountMeta::new(payer.pubkey(), true),
                 AccountMeta::new_readonly(system_program_id(), false),
             ],
@@ -1212,7 +1227,7 @@ async fn guardianship_guards_and_revocation() {
     let ident: Identity = read_account(&ctx, identity).await;
     assert!(ident.pending_revocation, "revocation should be pending");
     assert_ne!(
-        ident.owner, new_owner,
+        ident.primary_admin, new_owner,
         "owner must not change before timelock"
     );
 }
@@ -2219,6 +2234,10 @@ async fn cross_border_register_and_bind() {
             program_id: IDENTITY_PROGRAM_ID,
             accounts: vec![
                 AccountMeta::new(identity, false),
+                AccountMeta::new(
+                    identity_wallet_binding_pda(&identity, &payer.pubkey()).0,
+                    false,
+                ),
                 AccountMeta::new(payer.pubkey(), true),
                 AccountMeta::new_readonly(system_program_id(), false),
             ],
@@ -4782,6 +4801,10 @@ async fn request_court_guardianship_creates_succession() {
             program_id: IDENTITY_PROGRAM_ID,
             accounts: vec![
                 AccountMeta::new(id_pda, false),
+                AccountMeta::new(
+                    identity_wallet_binding_pda(&id_pda, &payer.pubkey()).0,
+                    false,
+                ),
                 AccountMeta::new(payer.pubkey(), true),
                 AccountMeta::new_readonly(system_program_id(), false),
             ],
@@ -4870,6 +4893,10 @@ async fn attach_parcel_increments_count() {
             program_id: IDENTITY_PROGRAM_ID,
             accounts: vec![
                 AccountMeta::new(id_pda, false),
+                AccountMeta::new(
+                    identity_wallet_binding_pda(&id_pda, &payer.pubkey()).0,
+                    false,
+                ),
                 AccountMeta::new(payer.pubkey(), true),
                 AccountMeta::new_readonly(system_program_id(), false),
             ],
@@ -5622,6 +5649,10 @@ async fn create_vault_happy_path() {
             program_id: IDENTITY_PROGRAM_ID,
             accounts: vec![
                 AccountMeta::new(identity, false),
+                AccountMeta::new(
+                    identity_wallet_binding_pda(&identity, &payer.pubkey()).0,
+                    false,
+                ),
                 AccountMeta::new(payer.pubkey(), true),
                 AccountMeta::new_readonly(system_program_id(), false),
             ],
@@ -5688,6 +5719,10 @@ async fn cancel_shard_rotation_by_initiator() {
             program_id: IDENTITY_PROGRAM_ID,
             accounts: vec![
                 AccountMeta::new(identity, false),
+                AccountMeta::new(
+                    identity_wallet_binding_pda(&identity, &payer.pubkey()).0,
+                    false,
+                ),
                 AccountMeta::new(payer.pubkey(), true),
                 AccountMeta::new_readonly(system_program_id(), false),
             ],
@@ -5795,6 +5830,10 @@ async fn ping_shard_updates_last_ping() {
             program_id: IDENTITY_PROGRAM_ID,
             accounts: vec![
                 AccountMeta::new(identity, false),
+                AccountMeta::new(
+                    identity_wallet_binding_pda(&identity, &payer.pubkey()).0,
+                    false,
+                ),
                 AccountMeta::new(payer.pubkey(), true),
                 AccountMeta::new_readonly(system_program_id(), false),
             ],
@@ -6439,6 +6478,10 @@ async fn endorse_shard_rotation_happy_path() {
             program_id: IDENTITY_PROGRAM_ID,
             accounts: vec![
                 AccountMeta::new(identity, false),
+                AccountMeta::new(
+                    identity_wallet_binding_pda(&identity, &payer.pubkey()).0,
+                    false,
+                ),
                 AccountMeta::new(payer.pubkey(), true),
                 AccountMeta::new_readonly(system_program_id(), false),
             ],
@@ -6555,6 +6598,10 @@ async fn execute_shard_rotation_upgrades_vault_algorithm() {
             program_id: IDENTITY_PROGRAM_ID,
             accounts: vec![
                 AccountMeta::new(identity, false),
+                AccountMeta::new(
+                    identity_wallet_binding_pda(&identity, &payer.pubkey()).0,
+                    false,
+                ),
                 AccountMeta::new(payer.pubkey(), true),
                 AccountMeta::new_readonly(system_program_id(), false),
             ],
@@ -6858,6 +6905,10 @@ async fn rebind_cross_border_identity_happy_path() {
             program_id: IDENTITY_PROGRAM_ID,
             accounts: vec![
                 AccountMeta::new(identity, false),
+                AccountMeta::new(
+                    identity_wallet_binding_pda(&identity, &payer.pubkey()).0,
+                    false,
+                ),
                 AccountMeta::new(payer.pubkey(), true),
                 AccountMeta::new_readonly(system_program_id(), false),
             ],
@@ -6967,6 +7018,10 @@ async fn revoke_jurisdictional_identity_happy_path() {
             program_id: IDENTITY_PROGRAM_ID,
             accounts: vec![
                 AccountMeta::new(identity, false),
+                AccountMeta::new(
+                    identity_wallet_binding_pda(&identity, &payer.pubkey()).0,
+                    false,
+                ),
                 AccountMeta::new(payer.pubkey(), true),
                 AccountMeta::new_readonly(system_program_id(), false),
             ],
@@ -7047,6 +7102,10 @@ async fn authorize_vault_access_happy_path() {
             program_id: IDENTITY_PROGRAM_ID,
             accounts: vec![
                 AccountMeta::new(identity, false),
+                AccountMeta::new(
+                    identity_wallet_binding_pda(&identity, &payer.pubkey()).0,
+                    false,
+                ),
                 AccountMeta::new(payer.pubkey(), true),
                 AccountMeta::new_readonly(system_program_id(), false),
             ],
@@ -7446,7 +7505,7 @@ async fn verification_full_e2e() {
     )
     .await
     .unwrap();
-    let (obs_a, _) = observation_pda(&claim_pk, &validator_a.pubkey());
+    let (obs_a, _) = claim_observation_pda(&claim_pk, &validator_a.pubkey());
     process(
         &mut ctx,
         &validator_a,
@@ -7459,7 +7518,7 @@ async fn verification_full_e2e() {
                 AccountMeta::new_readonly(system_program_id(), false),
             ],
             data: {
-                let mut d = discriminator("global", "submit_observation").to_vec();
+                let mut d = discriminator("global", "submit_claim_observation").to_vec();
                 d.extend_from_slice(&0_i64.to_le_bytes()); // lat
                 d.extend_from_slice(&0_i64.to_le_bytes()); // lon
                 d.push(1); // method = GPS
@@ -7471,7 +7530,7 @@ async fn verification_full_e2e() {
         },
     )
     .await
-    .expect("submit_observation (a) failed");
+    .expect("submit_claim_observation (a) failed");
 
     let claim_after_obs: Claim = read_account(&ctx, claim_pk).await;
     assert_eq!(claim_after_obs.status, claim_status::UNDER_VERIFICATION);
@@ -7486,7 +7545,7 @@ async fn verification_full_e2e() {
     )
     .await
     .unwrap();
-    let (obs_b, _) = observation_pda(&claim_pk, &validator_b.pubkey());
+    let (obs_b, _) = claim_observation_pda(&claim_pk, &validator_b.pubkey());
     process(
         &mut ctx,
         &validator_b,
@@ -7499,7 +7558,7 @@ async fn verification_full_e2e() {
                 AccountMeta::new_readonly(system_program_id(), false),
             ],
             data: {
-                let mut d = discriminator("global", "submit_observation").to_vec();
+                let mut d = discriminator("global", "submit_claim_observation").to_vec();
                 d.extend_from_slice(&1_i64.to_le_bytes());
                 d.extend_from_slice(&1_i64.to_le_bytes());
                 d.push(2); // method = survey
@@ -7511,7 +7570,7 @@ async fn verification_full_e2e() {
         },
     )
     .await
-    .expect("submit_observation (b) failed");
+    .expect("submit_claim_observation (b) failed");
 
     let rep_a = init_reputation_ok(&mut ctx, &payer, &validator_a.pubkey()).await;
 
@@ -7771,11 +7830,11 @@ async fn add_claim_evidence_dual_writes_manifest_and_artifact() {
     );
     assert_eq!(
         artifact.source,
-        terra_registry::observation_v2::observation_source::PHONE
+        terra_registry::observation::observation_source::PHONE
     );
     assert_eq!(
         artifact.provenance,
-        terra_registry::observation_v2::observation_provenance::SELF_REPORTED
+        terra_registry::observation::observation_provenance::SELF_REPORTED
     );
     assert_eq!(artifact.content_hash, content_hash);
     assert_eq!(artifact.storage_reference, storage_reference);
@@ -7823,7 +7882,7 @@ async fn add_claim_evidence_dual_writes_manifest_and_artifact() {
     );
     assert_eq!(
         artifact_2.source,
-        terra_registry::observation_v2::observation_source::DOCUMENT
+        terra_registry::observation::observation_source::DOCUMENT
     );
 }
 
@@ -8079,7 +8138,7 @@ async fn verify_claim_quorum_not_reached() {
     .unwrap();
 
     // Submit observation.
-    let (obs, _) = observation_pda(&claim_pk, &validator.pubkey());
+    let (obs, _) = claim_observation_pda(&claim_pk, &validator.pubkey());
     process(
         &mut ctx,
         &validator,
@@ -8092,7 +8151,7 @@ async fn verify_claim_quorum_not_reached() {
                 AccountMeta::new_readonly(system_program_id(), false),
             ],
             data: {
-                let mut d = discriminator("global", "submit_observation").to_vec();
+                let mut d = discriminator("global", "submit_claim_observation").to_vec();
                 d.extend_from_slice(&0_i64.to_le_bytes());
                 d.extend_from_slice(&0_i64.to_le_bytes());
                 d.push(0);
@@ -8104,7 +8163,7 @@ async fn verify_claim_quorum_not_reached() {
         },
     )
     .await
-    .expect("submit_observation failed");
+    .expect("submit_claim_observation failed");
 
     let rep_pk = init_reputation_ok(&mut ctx, &payer, &validator.pubkey()).await;
 
@@ -8282,7 +8341,7 @@ async fn duplicate_observation_same_validator_fails() {
     .await
     .unwrap();
 
-    let (obs, _) = observation_pda(&claim_pk, &validator.pubkey());
+    let (obs, _) = claim_observation_pda(&claim_pk, &validator.pubkey());
     process(
         &mut ctx,
         &validator,
@@ -8295,7 +8354,7 @@ async fn duplicate_observation_same_validator_fails() {
                 AccountMeta::new_readonly(system_program_id(), false),
             ],
             data: {
-                let mut d = discriminator("global", "submit_observation").to_vec();
+                let mut d = discriminator("global", "submit_claim_observation").to_vec();
                 d.extend_from_slice(&0_i64.to_le_bytes());
                 d.extend_from_slice(&0_i64.to_le_bytes());
                 d.push(0);
@@ -8322,7 +8381,7 @@ async fn duplicate_observation_same_validator_fails() {
                 AccountMeta::new_readonly(system_program_id(), false),
             ],
             data: {
-                let mut d = discriminator("global", "submit_observation").to_vec();
+                let mut d = discriminator("global", "submit_claim_observation").to_vec();
                 d.extend_from_slice(&0_i64.to_le_bytes());
                 d.extend_from_slice(&0_i64.to_le_bytes());
                 d.push(0);
@@ -8529,7 +8588,7 @@ async fn verified_claim_ok(
         )
         .await
         .unwrap();
-        let (obs_pk, _) = observation_pda(&claim_pk, &validator.pubkey());
+        let (obs_pk, _) = claim_observation_pda(&claim_pk, &validator.pubkey());
         process(
             ctx,
             &validator,
@@ -8542,7 +8601,7 @@ async fn verified_claim_ok(
                     AccountMeta::new_readonly(system_program_id(), false),
                 ],
                 data: {
-                    let mut d = discriminator("global", "submit_observation").to_vec();
+                    let mut d = discriminator("global", "submit_claim_observation").to_vec();
                     d.extend_from_slice(&lat.to_le_bytes());
                     d.extend_from_slice(&lon.to_le_bytes());
                     d.push(method);
@@ -8554,7 +8613,7 @@ async fn verified_claim_ok(
             },
         )
         .await
-        .expect("verified_claim_ok: submit_observation failed");
+        .expect("verified_claim_ok: submit_claim_observation failed");
 
         let rep_pk = init_reputation_ok(ctx, payer, &validator.pubkey()).await;
         let (att_pk, _) = verification_attestation_pda(&claim_pk, &validator.pubkey());
@@ -8757,7 +8816,7 @@ async fn challenge_file_and_vote() {
     .expect("create_claim failed");
 
     // Submit observation from v1 (transitions to UNDER_VERIFICATION).
-    let (obs_v1, _) = observation_pda(&claim_pk, &v1.pubkey());
+    let (obs_v1, _) = claim_observation_pda(&claim_pk, &v1.pubkey());
     process_with(
         &mut ctx,
         &payer,
@@ -8771,7 +8830,7 @@ async fn challenge_file_and_vote() {
                 AccountMeta::new_readonly(system_program_id(), false),
             ],
             data: {
-                let mut d = discriminator("global", "submit_observation").to_vec();
+                let mut d = discriminator("global", "submit_claim_observation").to_vec();
                 d.extend_from_slice(&0_i64.to_le_bytes());
                 d.extend_from_slice(&0_i64.to_le_bytes());
                 d.push(1);
@@ -8783,7 +8842,7 @@ async fn challenge_file_and_vote() {
         },
     )
     .await
-    .expect("submit_observation failed");
+    .expect("submit_claim_observation failed");
 
     let rep_v1 = init_reputation_ok(&mut ctx, &payer, &v1.pubkey()).await;
 
@@ -9279,7 +9338,7 @@ async fn jailed_validator_cannot_attest() {
     .unwrap();
 
     // Submit observation.
-    let (obs, _) = observation_pda(&claim_pk, &validator.pubkey());
+    let (obs, _) = claim_observation_pda(&claim_pk, &validator.pubkey());
     process_with(
         &mut ctx,
         &payer,
@@ -9293,7 +9352,7 @@ async fn jailed_validator_cannot_attest() {
                 AccountMeta::new_readonly(system_program_id(), false),
             ],
             data: {
-                let mut d = discriminator("global", "submit_observation").to_vec();
+                let mut d = discriminator("global", "submit_claim_observation").to_vec();
                 d.extend_from_slice(&0_i64.to_le_bytes());
                 d.extend_from_slice(&0_i64.to_le_bytes());
                 d.push(0);
@@ -9395,7 +9454,7 @@ async fn p0_5_attestation_requires_reputation_account() {
     .await
     .unwrap();
 
-    let (obs, _) = observation_pda(&claim_pk, &validator.pubkey());
+    let (obs, _) = claim_observation_pda(&claim_pk, &validator.pubkey());
     process(
         &mut ctx,
         &validator,
@@ -9408,7 +9467,7 @@ async fn p0_5_attestation_requires_reputation_account() {
                 AccountMeta::new_readonly(system_program_id(), false),
             ],
             data: {
-                let mut d = discriminator("global", "submit_observation").to_vec();
+                let mut d = discriminator("global", "submit_claim_observation").to_vec();
                 d.extend_from_slice(&0_i64.to_le_bytes());
                 d.extend_from_slice(&0_i64.to_le_bytes());
                 d.push(0);
@@ -9503,7 +9562,7 @@ async fn p0_5_attestation_with_active_reputation_succeeds() {
     .await
     .unwrap();
 
-    let (obs, _) = observation_pda(&claim_pk, &validator.pubkey());
+    let (obs, _) = claim_observation_pda(&claim_pk, &validator.pubkey());
     process(
         &mut ctx,
         &validator,
@@ -9516,7 +9575,7 @@ async fn p0_5_attestation_with_active_reputation_succeeds() {
                 AccountMeta::new_readonly(system_program_id(), false),
             ],
             data: {
-                let mut d = discriminator("global", "submit_observation").to_vec();
+                let mut d = discriminator("global", "submit_claim_observation").to_vec();
                 d.extend_from_slice(&0_i64.to_le_bytes());
                 d.extend_from_slice(&0_i64.to_le_bytes());
                 d.push(0);
@@ -9638,7 +9697,7 @@ async fn p0_5_attestation_rejects_jailed_validator() {
     .await
     .unwrap();
 
-    let (obs, _) = observation_pda(&claim_pk, &validator.pubkey());
+    let (obs, _) = claim_observation_pda(&claim_pk, &validator.pubkey());
     process(
         &mut ctx,
         &validator,
@@ -9651,7 +9710,7 @@ async fn p0_5_attestation_rejects_jailed_validator() {
                 AccountMeta::new_readonly(system_program_id(), false),
             ],
             data: {
-                let mut d = discriminator("global", "submit_observation").to_vec();
+                let mut d = discriminator("global", "submit_claim_observation").to_vec();
                 d.extend_from_slice(&0_i64.to_le_bytes());
                 d.extend_from_slice(&0_i64.to_le_bytes());
                 d.push(0);
@@ -9750,7 +9809,7 @@ async fn p0_6_attestation_rejects_non_canonical_digest() {
     .await
     .unwrap();
 
-    let (obs, _) = observation_pda(&claim_pk, &validator.pubkey());
+    let (obs, _) = claim_observation_pda(&claim_pk, &validator.pubkey());
     process(
         &mut ctx,
         &validator,
@@ -9763,7 +9822,7 @@ async fn p0_6_attestation_rejects_non_canonical_digest() {
                 AccountMeta::new_readonly(system_program_id(), false),
             ],
             data: {
-                let mut d = discriminator("global", "submit_observation").to_vec();
+                let mut d = discriminator("global", "submit_claim_observation").to_vec();
                 d.extend_from_slice(&0_i64.to_le_bytes());
                 d.extend_from_slice(&0_i64.to_le_bytes());
                 d.push(0);
@@ -9893,7 +9952,7 @@ async fn observer_register_and_observe() {
     .unwrap();
 
     // Submit observation from observer.
-    let (obs_pk, _) = observation_pda(&claim_pk, &observer.pubkey());
+    let (obs_pk, _) = claim_observation_pda(&claim_pk, &observer.pubkey());
     process_with(
         &mut ctx,
         &payer,
@@ -9908,7 +9967,7 @@ async fn observer_register_and_observe() {
                 AccountMeta::new_readonly(obs_acc_pk, false), // remaining: observer
             ],
             data: {
-                let mut d = discriminator("global", "submit_observation").to_vec();
+                let mut d = discriminator("global", "submit_claim_observation").to_vec();
                 d.extend_from_slice(&0_i64.to_le_bytes());
                 d.extend_from_slice(&0_i64.to_le_bytes());
                 d.push(0);
@@ -9922,7 +9981,7 @@ async fn observer_register_and_observe() {
     .await
     .unwrap();
 
-    let observation: Observation = read_account(&ctx, obs_pk).await;
+    let observation: ClaimObservation = read_account(&ctx, obs_pk).await;
     assert_eq!(observation.validator, observer.pubkey());
     assert_eq!(observation.method, 0);
 }
@@ -10031,7 +10090,7 @@ async fn suspended_observer_cannot_observe() {
     .unwrap();
 
     // Attempt to observe from suspended observer — should fail.
-    let (obs_pk, _) = observation_pda(&claim_pk, &observer.pubkey());
+    let (obs_pk, _) = claim_observation_pda(&claim_pk, &observer.pubkey());
     let result = process_with(
         &mut ctx,
         &payer,
@@ -10046,7 +10105,7 @@ async fn suspended_observer_cannot_observe() {
                 AccountMeta::new_readonly(obs_acc_pk, false), // remaining: observer (suspended)
             ],
             data: {
-                let mut d = discriminator("global", "submit_observation").to_vec();
+                let mut d = discriminator("global", "submit_claim_observation").to_vec();
                 d.extend_from_slice(&0_i64.to_le_bytes());
                 d.extend_from_slice(&0_i64.to_le_bytes());
                 d.push(0);
@@ -10515,6 +10574,10 @@ async fn identity_rights_grant_and_revoke() {
             program_id: IDENTITY_PROGRAM_ID,
             accounts: vec![
                 AccountMeta::new(identity_pk, false),
+                AccountMeta::new(
+                    identity_wallet_binding_pda(&identity_pk, &payer.pubkey()).0,
+                    false,
+                ),
                 AccountMeta::new(payer.pubkey(), true),
                 AccountMeta::new_readonly(system_program_id(), false),
             ],
@@ -10611,6 +10674,10 @@ async fn identity_based_update_status() {
             program_id: IDENTITY_PROGRAM_ID,
             accounts: vec![
                 AccountMeta::new(identity_pk, false),
+                AccountMeta::new(
+                    identity_wallet_binding_pda(&identity_pk, &payer.pubkey()).0,
+                    false,
+                ),
                 AccountMeta::new(payer.pubkey(), true),
                 AccountMeta::new_readonly(system_program_id(), false),
             ],
@@ -10700,6 +10767,10 @@ async fn grant_identity_right_via_identity_path() {
             program_id: IDENTITY_PROGRAM_ID,
             accounts: vec![
                 AccountMeta::new(alice_id_pk, false),
+                AccountMeta::new(
+                    identity_wallet_binding_pda(&alice_id_pk, &payer.pubkey()).0,
+                    false,
+                ),
                 AccountMeta::new(payer.pubkey(), true),
                 AccountMeta::new_readonly(system_program_id(), false),
             ],
@@ -10756,6 +10827,10 @@ async fn grant_identity_right_via_identity_path() {
             program_id: IDENTITY_PROGRAM_ID,
             accounts: vec![
                 AccountMeta::new(bob_id_pk, false),
+                AccountMeta::new(
+                    identity_wallet_binding_pda(&bob_id_pk, &bob.pubkey()).0,
+                    false,
+                ),
                 AccountMeta::new(bob.pubkey(), true),
                 AccountMeta::new_readonly(system_program_id(), false),
             ],
@@ -10849,7 +10924,7 @@ async fn duplicate_attestation_same_validator_fails() {
     .unwrap();
 
     // Submit observation.
-    let (obs, _) = observation_pda(&claim_pk, &validator.pubkey());
+    let (obs, _) = claim_observation_pda(&claim_pk, &validator.pubkey());
     process(
         &mut ctx,
         &validator,
@@ -10862,7 +10937,7 @@ async fn duplicate_attestation_same_validator_fails() {
                 AccountMeta::new_readonly(system_program_id(), false),
             ],
             data: {
-                let mut d = discriminator("global", "submit_observation").to_vec();
+                let mut d = discriminator("global", "submit_claim_observation").to_vec();
                 d.extend_from_slice(&0_i64.to_le_bytes());
                 d.extend_from_slice(&0_i64.to_le_bytes());
                 d.push(0);
@@ -11059,7 +11134,7 @@ async fn observation_after_closed_session_fails() {
     )
     .await
     .unwrap();
-    let (obs, _) = observation_pda(&claim_pk, &validator.pubkey());
+    let (obs, _) = claim_observation_pda(&claim_pk, &validator.pubkey());
     process(
         &mut ctx,
         &validator,
@@ -11072,7 +11147,7 @@ async fn observation_after_closed_session_fails() {
                 AccountMeta::new_readonly(system_program_id(), false),
             ],
             data: {
-                let mut d = discriminator("global", "submit_observation").to_vec();
+                let mut d = discriminator("global", "submit_claim_observation").to_vec();
                 d.extend_from_slice(&0_i64.to_le_bytes());
                 d.extend_from_slice(&0_i64.to_le_bytes());
                 d.push(0);
@@ -11421,7 +11496,7 @@ async fn evidence_immutable_after_claim_verification() {
     )
     .await
     .unwrap();
-    let (obs, _) = observation_pda(&claim_pk, &validator.pubkey());
+    let (obs, _) = claim_observation_pda(&claim_pk, &validator.pubkey());
     process(
         &mut ctx,
         &validator,
@@ -11434,7 +11509,7 @@ async fn evidence_immutable_after_claim_verification() {
                 AccountMeta::new_readonly(system_program_id(), false),
             ],
             data: {
-                let mut d = discriminator("global", "submit_observation").to_vec();
+                let mut d = discriminator("global", "submit_claim_observation").to_vec();
                 d.extend_from_slice(&0_i64.to_le_bytes());
                 d.extend_from_slice(&0_i64.to_le_bytes());
                 d.push(0);
@@ -11497,7 +11572,7 @@ async fn evidence_immutable_after_claim_verification() {
     assert_eq!(ev_before.evidence_type, evidence_type::PHOTO);
 
     // Read the observation — should exist and be intact.
-    let obs_record: Observation = read_account(&ctx, obs).await;
+    let obs_record: ClaimObservation = read_account(&ctx, obs).await;
     assert_eq!(obs_record.validator, validator.pubkey());
 
     // Read the attestation — should exist and be intact.
@@ -11513,7 +11588,7 @@ async fn evidence_immutable_after_claim_verification() {
     assert_eq!(ev_after.content_hash, ev_hash, "evidence must be immutable");
     assert_eq!(ev_after.storage_reference, "ipfs://evidence_immutable");
 
-    let obs_after: Observation = read_account(&ctx, obs).await;
+    let obs_after: ClaimObservation = read_account(&ctx, obs).await;
     assert_eq!(
         obs_after.findings_hash, [233u8; 32],
         "observation must be immutable"
@@ -11951,6 +12026,10 @@ async fn revoked_identity_right_cannot_authorize() {
             program_id: IDENTITY_PROGRAM_ID,
             accounts: vec![
                 AccountMeta::new(identity_pk, false),
+                AccountMeta::new(
+                    identity_wallet_binding_pda(&identity_pk, &payer.pubkey()).0,
+                    false,
+                ),
                 AccountMeta::new(payer.pubkey(), true),
                 AccountMeta::new_readonly(system_program_id(), false),
             ],
@@ -12256,7 +12335,7 @@ async fn challenge_filing_and_vote_outcome() {
     .unwrap();
 
     // Submit observation + attestation to verify the claim.
-    let (obs_pk, _) = observation_pda(&claim_pk, &v1.pubkey());
+    let (obs_pk, _) = claim_observation_pda(&claim_pk, &v1.pubkey());
     process_with(
         &mut ctx,
         &payer,
@@ -12270,7 +12349,7 @@ async fn challenge_filing_and_vote_outcome() {
                 AccountMeta::new_readonly(system_program_id(), false),
             ],
             data: {
-                let mut d = discriminator("global", "submit_observation").to_vec();
+                let mut d = discriminator("global", "submit_claim_observation").to_vec();
                 d.extend_from_slice(&0_i64.to_le_bytes());
                 d.extend_from_slice(&0_i64.to_le_bytes());
                 d.push(1);
@@ -15460,6 +15539,10 @@ async fn bind_cross_border_rejects_zero_commitment() {
             program_id: IDENTITY_PROGRAM_ID,
             accounts: vec![
                 AccountMeta::new(identity, false),
+                AccountMeta::new(
+                    identity_wallet_binding_pda(&identity, &payer.pubkey()).0,
+                    false,
+                ),
                 AccountMeta::new(payer.pubkey(), true),
                 AccountMeta::new_readonly(system_program_id(), false),
             ],
@@ -15538,6 +15621,10 @@ async fn bind_cross_border_rejects_zero_nullifier_nonce() {
             program_id: IDENTITY_PROGRAM_ID,
             accounts: vec![
                 AccountMeta::new(identity, false),
+                AccountMeta::new(
+                    identity_wallet_binding_pda(&identity, &payer.pubkey()).0,
+                    false,
+                ),
                 AccountMeta::new(payer.pubkey(), true),
                 AccountMeta::new_readonly(system_program_id(), false),
             ],
@@ -15616,6 +15703,10 @@ async fn verify_membership_rejects_revoked_binding() {
             program_id: IDENTITY_PROGRAM_ID,
             accounts: vec![
                 AccountMeta::new(identity, false),
+                AccountMeta::new(
+                    identity_wallet_binding_pda(&identity, &payer.pubkey()).0,
+                    false,
+                ),
                 AccountMeta::new(payer.pubkey(), true),
                 AccountMeta::new_readonly(system_program_id(), false),
             ],
@@ -15740,6 +15831,10 @@ async fn revoke_rejects_already_revoked() {
             program_id: IDENTITY_PROGRAM_ID,
             accounts: vec![
                 AccountMeta::new(identity, false),
+                AccountMeta::new(
+                    identity_wallet_binding_pda(&identity, &payer.pubkey()).0,
+                    false,
+                ),
                 AccountMeta::new(payer.pubkey(), true),
                 AccountMeta::new_readonly(system_program_id(), false),
             ],
@@ -15860,6 +15955,10 @@ async fn revoke_rejects_reason_too_long() {
             program_id: IDENTITY_PROGRAM_ID,
             accounts: vec![
                 AccountMeta::new(identity, false),
+                AccountMeta::new(
+                    identity_wallet_binding_pda(&identity, &payer.pubkey()).0,
+                    false,
+                ),
                 AccountMeta::new(payer.pubkey(), true),
                 AccountMeta::new_readonly(system_program_id(), false),
             ],
@@ -17932,6 +18031,10 @@ async fn verify_cross_border_rejects_not_pending() {
             program_id: IDENTITY_PROGRAM_ID,
             accounts: vec![
                 AccountMeta::new(identity_pk, false),
+                AccountMeta::new(
+                    identity_wallet_binding_pda(&identity_pk, &payer.pubkey()).0,
+                    false,
+                ),
                 AccountMeta::new(payer.pubkey(), true),
                 AccountMeta::new_readonly(system_program_id(), false),
             ],
@@ -18125,6 +18228,10 @@ async fn revoke_cross_border_rejects_already_revoked() {
             program_id: IDENTITY_PROGRAM_ID,
             accounts: vec![
                 AccountMeta::new(identity_pk, false),
+                AccountMeta::new(
+                    identity_wallet_binding_pda(&identity_pk, &payer.pubkey()).0,
+                    false,
+                ),
                 AccountMeta::new(payer.pubkey(), true),
                 AccountMeta::new_readonly(system_program_id(), false),
             ],
@@ -18977,6 +19084,10 @@ async fn vault_ping_rejects_interval_not_elapsed() {
             program_id: IDENTITY_PROGRAM_ID,
             accounts: vec![
                 AccountMeta::new(identity, false),
+                AccountMeta::new(
+                    identity_wallet_binding_pda(&identity, &payer.pubkey()).0,
+                    false,
+                ),
                 AccountMeta::new(payer.pubkey(), true),
                 AccountMeta::new_readonly(system_program_id(), false),
             ],
@@ -19093,6 +19204,10 @@ async fn vault_rotate_rejects_self_endorsement() {
             program_id: IDENTITY_PROGRAM_ID,
             accounts: vec![
                 AccountMeta::new(identity, false),
+                AccountMeta::new(
+                    identity_wallet_binding_pda(&identity, &payer.pubkey()).0,
+                    false,
+                ),
                 AccountMeta::new(payer.pubkey(), true),
                 AccountMeta::new_readonly(system_program_id(), false),
             ],
@@ -19212,6 +19327,10 @@ async fn vault_rotate_rejects_already_endorsed() {
             program_id: IDENTITY_PROGRAM_ID,
             accounts: vec![
                 AccountMeta::new(identity, false),
+                AccountMeta::new(
+                    identity_wallet_binding_pda(&identity, &payer.pubkey()).0,
+                    false,
+                ),
                 AccountMeta::new(payer.pubkey(), true),
                 AccountMeta::new_readonly(system_program_id(), false),
             ],
@@ -19560,6 +19679,10 @@ async fn setup_identity_owner(
             program_id: IDENTITY_PROGRAM_ID,
             accounts: vec![
                 AccountMeta::new(identity_pk, false),
+                AccountMeta::new(
+                    identity_wallet_binding_pda(&identity_pk, &payer.pubkey()).0,
+                    false,
+                ),
                 AccountMeta::new(payer.pubkey(), true),
                 AccountMeta::new_readonly(system_program_id(), false),
             ],
@@ -19988,6 +20111,10 @@ async fn ownership_invariant_o6_wrong_wallet_identity_rejected() {
             program_id: IDENTITY_PROGRAM_ID,
             accounts: vec![
                 AccountMeta::new(bob_id_pk, false),
+                AccountMeta::new(
+                    identity_wallet_binding_pda(&bob_id_pk, &bob.pubkey()).0,
+                    false,
+                ),
                 AccountMeta::new(bob.pubkey(), true),
                 AccountMeta::new_readonly(system_program_id(), false),
             ],
@@ -21003,6 +21130,10 @@ async fn authority_path_b1_usage_right_cannot_authorize() {
             program_id: IDENTITY_PROGRAM_ID,
             accounts: vec![
                 AccountMeta::new(identity_pk, false),
+                AccountMeta::new(
+                    identity_wallet_binding_pda(&identity_pk, &payer.pubkey()).0,
+                    false,
+                ),
                 AccountMeta::new(payer.pubkey(), true),
                 AccountMeta::new_readonly(system_program_id(), false),
             ],
@@ -21132,6 +21263,10 @@ async fn authority_path_b2_servitude_right_cannot_authorize() {
             program_id: IDENTITY_PROGRAM_ID,
             accounts: vec![
                 AccountMeta::new(identity_pk, false),
+                AccountMeta::new(
+                    identity_wallet_binding_pda(&identity_pk, &payer.pubkey()).0,
+                    false,
+                ),
                 AccountMeta::new(payer.pubkey(), true),
                 AccountMeta::new_readonly(system_program_id(), false),
             ],
@@ -21257,6 +21392,10 @@ async fn authority_path_b3_easement_right_cannot_authorize() {
             program_id: IDENTITY_PROGRAM_ID,
             accounts: vec![
                 AccountMeta::new(identity_pk, false),
+                AccountMeta::new(
+                    identity_wallet_binding_pda(&identity_pk, &payer.pubkey()).0,
+                    false,
+                ),
                 AccountMeta::new(payer.pubkey(), true),
                 AccountMeta::new_readonly(system_program_id(), false),
             ],
@@ -21382,6 +21521,10 @@ async fn authority_path_b4_lien_right_cannot_authorize() {
             program_id: IDENTITY_PROGRAM_ID,
             accounts: vec![
                 AccountMeta::new(identity_pk, false),
+                AccountMeta::new(
+                    identity_wallet_binding_pda(&identity_pk, &payer.pubkey()).0,
+                    false,
+                ),
                 AccountMeta::new(payer.pubkey(), true),
                 AccountMeta::new_readonly(system_program_id(), false),
             ],
@@ -21543,6 +21686,10 @@ async fn authority_path_b5_wrong_parcel_rejected() {
             program_id: IDENTITY_PROGRAM_ID,
             accounts: vec![
                 AccountMeta::new(identity_pk, false),
+                AccountMeta::new(
+                    identity_wallet_binding_pda(&identity_pk, &payer.pubkey()).0,
+                    false,
+                ),
                 AccountMeta::new(payer.pubkey(), true),
                 AccountMeta::new_readonly(system_program_id(), false),
             ],
@@ -21651,6 +21798,10 @@ async fn authority_path_b6_revoked_identity_rights_rejected() {
             program_id: IDENTITY_PROGRAM_ID,
             accounts: vec![
                 AccountMeta::new(identity_pk, false),
+                AccountMeta::new(
+                    identity_wallet_binding_pda(&identity_pk, &payer.pubkey()).0,
+                    false,
+                ),
                 AccountMeta::new(payer.pubkey(), true),
                 AccountMeta::new_readonly(system_program_id(), false),
             ],
@@ -22251,6 +22402,10 @@ async fn edge_case_c5_grant_identity_right_past_expiry_rejected() {
             program_id: IDENTITY_PROGRAM_ID,
             accounts: vec![
                 AccountMeta::new(identity_pk, false),
+                AccountMeta::new(
+                    identity_wallet_binding_pda(&identity_pk, &payer.pubkey()).0,
+                    false,
+                ),
                 AccountMeta::new(payer.pubkey(), true),
                 AccountMeta::new_readonly(system_program_id(), false),
             ],
@@ -22577,6 +22732,10 @@ async fn cross_module_d2_right_lifecycle_grant_revoke() {
             program_id: IDENTITY_PROGRAM_ID,
             accounts: vec![
                 AccountMeta::new(identity_pk, false),
+                AccountMeta::new(
+                    identity_wallet_binding_pda(&identity_pk, &payer.pubkey()).0,
+                    false,
+                ),
                 AccountMeta::new(payer.pubkey(), true),
                 AccountMeta::new_readonly(system_program_id(), false),
             ],
@@ -23654,6 +23813,10 @@ async fn e2e_f2_identity_migration_lifecycle() {
             program_id: IDENTITY_PROGRAM_ID,
             accounts: vec![
                 AccountMeta::new(identity_pk, false),
+                AccountMeta::new(
+                    identity_wallet_binding_pda(&identity_pk, &payer.pubkey()).0,
+                    false,
+                ),
                 AccountMeta::new(payer.pubkey(), true),
                 AccountMeta::new_readonly(system_program_id(), false),
             ],
@@ -24002,6 +24165,10 @@ async fn setup_succession(
             program_id: IDENTITY_PROGRAM_ID,
             accounts: vec![
                 AccountMeta::new(id_pda, false),
+                AccountMeta::new(
+                    identity_wallet_binding_pda(&id_pda, &payer.pubkey()).0,
+                    false,
+                ),
                 AccountMeta::new(payer.pubkey(), true),
                 AccountMeta::new_readonly(system_program_id(), false),
             ],
@@ -25462,13 +25629,13 @@ async fn phase3_claim_then_submit_and_cancel_guards() {
 }
 
 // ---------------------------------------------------------------------------
-// RFC-012 Phase 4 — multi-source observations (ObservationV2)
+// RFC-012 Phase 4 — multi-source observations (Observation)
 // ---------------------------------------------------------------------------
 
-fn observation_v2_pda(task_id: &[u8; 32], observer: &Pubkey, nonce: u16) -> (Pubkey, u8) {
+fn observation_pda(task_id: &[u8; 32], observer: &Pubkey, nonce: u16) -> (Pubkey, u8) {
     Pubkey::find_program_address(
         &[
-            b"observation_v2",
+            b"observation",
             task_id.as_ref(),
             observer.as_ref(),
             &nonce.to_le_bytes(),
@@ -25496,7 +25663,7 @@ fn create_task_data_simple(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn observation_v2_data(
+fn observation_data(
     task_id: &[u8; 32],
     nonce: u16,
     subject: &Pubkey,
@@ -25510,7 +25677,7 @@ fn observation_v2_data(
     confidence: u8,
     signature_hash: &[u8; 32],
 ) -> Vec<u8> {
-    let mut data = discriminator("global", "submit_observation_v2").to_vec();
+    let mut data = discriminator("global", "submit_observation").to_vec();
     data.extend_from_slice(task_id);
     data.extend_from_slice(&nonce.to_le_bytes());
     data.extend_from_slice(subject.as_ref());
@@ -25529,7 +25696,7 @@ fn observation_v2_data(
 
 #[tokio::test]
 async fn phase4_submit_multi_source_observations_and_read_back() {
-    use terra_registry::observation_v2::{self, ObservationV2};
+    use terra_registry::observation::{self, Observation};
     use terra_registry::verification_task::{self};
 
     let (mut ctx, payer) = setup().await;
@@ -25581,15 +25748,15 @@ async fn phase4_submit_multi_source_observations_and_read_back() {
     let subject_role = Pubkey::new_unique(); // e.g. Alice's document/parcel key
     let capture_device = Pubkey::new_unique(); // Bob's phone device key
     let nonce0: u16 = 0;
-    let (obs0_pk, _) = observation_v2_pda(&task_id, &observer.pubkey(), nonce0);
+    let (obs0_pk, _) = observation_pda(&task_id, &observer.pubkey(), nonce0);
     let observed_at = clock.unix_timestamp;
-    let data = observation_v2_data(
+    let data = observation_data(
         &task_id,
         nonce0,
         &subject_role,
         &capture_device,
-        observation_v2::observation_source::PHONE,
-        observation_v2::observation_provenance::DEVICE_GNSS,
+        observation::observation_source::PHONE,
+        observation::observation_provenance::DEVICE_GNSS,
         [387_500_000, 121_500_000],
         observed_at,
         &[10u8; 32],
@@ -25612,9 +25779,9 @@ async fn phase4_submit_multi_source_observations_and_read_back() {
         },
     )
     .await
-    .expect("submit_observation_v2 PHONE failed");
+    .expect("submit_observation PHONE failed");
 
-    let obs: ObservationV2 = read_account(&ctx, obs0_pk).await;
+    let obs: Observation = read_account(&ctx, obs0_pk).await;
     assert_eq!(obs.task_id, task_id);
     assert_eq!(obs.observer, observer.pubkey());
     assert_eq!(obs.nonce, nonce0);
@@ -25623,10 +25790,10 @@ async fn phase4_submit_multi_source_observations_and_read_back() {
     assert_ne!(obs.subject, obs.capture_device);
     assert_ne!(obs.capture_device, obs.observer);
     assert_ne!(obs.subject, obs.observer);
-    assert_eq!(obs.source, observation_v2::observation_source::PHONE);
+    assert_eq!(obs.source, observation::observation_source::PHONE);
     assert_eq!(
         obs.provenance,
-        observation_v2::observation_provenance::DEVICE_GNSS
+        observation::observation_provenance::DEVICE_GNSS
     );
     assert_eq!(obs.location, [387_500_000, 121_500_000]);
     assert_eq!(obs.observed_at, observed_at);
@@ -25639,14 +25806,14 @@ async fn phase4_submit_multi_source_observations_and_read_back() {
     // Submit DOCUMENT observation (nonce 1) — no location [0,0].
     let doc_subject = Pubkey::new_unique();
     let nonce1: u16 = 1;
-    let (obs1_pk, _) = observation_v2_pda(&task_id, &observer.pubkey(), nonce1);
-    let data = observation_v2_data(
+    let (obs1_pk, _) = observation_pda(&task_id, &observer.pubkey(), nonce1);
+    let data = observation_data(
         &task_id,
         nonce1,
         &doc_subject,
         &observer.pubkey(), // document on observer's device
-        observation_v2::observation_source::DOCUMENT,
-        observation_v2::observation_provenance::SELF_REPORTED,
+        observation::observation_source::DOCUMENT,
+        observation::observation_provenance::SELF_REPORTED,
         [0, 0],
         observed_at,
         &[20u8; 32],
@@ -25669,10 +25836,10 @@ async fn phase4_submit_multi_source_observations_and_read_back() {
         },
     )
     .await
-    .expect("submit_observation_v2 DOCUMENT failed");
+    .expect("submit_observation DOCUMENT failed");
 
-    let obs1: ObservationV2 = read_account(&ctx, obs1_pk).await;
-    assert_eq!(obs1.source, observation_v2::observation_source::DOCUMENT);
+    let obs1: Observation = read_account(&ctx, obs1_pk).await;
+    assert_eq!(obs1.source, observation::observation_source::DOCUMENT);
     assert_eq!(obs1.location, [0, 0]);
     assert_eq!(obs1.confidence, 50);
     assert_eq!(obs1.nonce, nonce1);
@@ -25689,14 +25856,14 @@ async fn phase4_submit_multi_source_observations_and_read_back() {
 
     let drone_device = Pubkey::new_unique();
     let nonce_a: u16 = 0;
-    let (obs_a_pk, _) = observation_v2_pda(&task_id, &observer2.pubkey(), nonce_a);
-    let data = observation_v2_data(
+    let (obs_a_pk, _) = observation_pda(&task_id, &observer2.pubkey(), nonce_a);
+    let data = observation_data(
         &task_id,
         nonce_a,
         &subject_role,
         &drone_device,
-        observation_v2::observation_source::DRONE,
-        observation_v2::observation_provenance::MULTI_DEVICE,
+        observation::observation_source::DRONE,
+        observation::observation_provenance::MULTI_DEVICE,
         [387_500_001, 121_500_001],
         observed_at,
         &[30u8; 32],
@@ -25719,22 +25886,22 @@ async fn phase4_submit_multi_source_observations_and_read_back() {
         },
     )
     .await
-    .expect("submit_observation_v2 DRONE failed");
+    .expect("submit_observation DRONE failed");
 
-    let obs_a: ObservationV2 = read_account(&ctx, obs_a_pk).await;
-    assert_eq!(obs_a.source, observation_v2::observation_source::DRONE);
+    let obs_a: Observation = read_account(&ctx, obs_a_pk).await;
+    assert_eq!(obs_a.source, observation::observation_source::DRONE);
     assert_eq!(obs_a.observer, observer2.pubkey());
     assert_eq!(obs_a.subject, subject_role);
     assert_eq!(obs_a.capture_device, drone_device);
     assert_eq!(
         obs_a.provenance,
-        observation_v2::observation_provenance::MULTI_DEVICE
+        observation::observation_provenance::MULTI_DEVICE
     );
 }
 
 #[tokio::test]
 async fn phase4_observation_guards() {
-    use terra_registry::observation_v2::{self, ObservationV2};
+    use terra_registry::observation::{self, Observation};
     use terra_registry::verification_task::{self, VerificationTask};
 
     let (mut ctx, payer) = setup().await;
@@ -25786,14 +25953,14 @@ async fn phase4_observation_guards() {
 
     // Invalid source (99) → 6182.
     let nonce = 0u16;
-    let (obs_pk, _) = observation_v2_pda(&task_id, &observer.pubkey(), nonce);
-    let data = observation_v2_data(
+    let (obs_pk, _) = observation_pda(&task_id, &observer.pubkey(), nonce);
+    let data = observation_data(
         &task_id,
         nonce,
         &subject_role,
         &capture_device,
         99, // invalid source
-        observation_v2::observation_provenance::SELF_REPORTED,
+        observation::observation_provenance::SELF_REPORTED,
         [0, 0],
         observed_at,
         &[1u8; 32],
@@ -25824,13 +25991,13 @@ async fn phase4_observation_guards() {
 
     // Invalid provenance (99). Fresh nonce (init may not have happened).
     let nonce = 1u16;
-    let (obs_pk, _) = observation_v2_pda(&task_id, &observer.pubkey(), nonce);
-    let data = observation_v2_data(
+    let (obs_pk, _) = observation_pda(&task_id, &observer.pubkey(), nonce);
+    let data = observation_data(
         &task_id,
         nonce,
         &subject_role,
         &capture_device,
-        observation_v2::observation_source::GNSS,
+        observation::observation_source::GNSS,
         99, // invalid provenance
         [0, 0],
         observed_at,
@@ -25862,14 +26029,14 @@ async fn phase4_observation_guards() {
 
     // Confidence 101 → 6135 InvalidConfidence.
     let nonce = 2u16;
-    let (obs_pk, _) = observation_v2_pda(&task_id, &observer.pubkey(), nonce);
-    let data = observation_v2_data(
+    let (obs_pk, _) = observation_pda(&task_id, &observer.pubkey(), nonce);
+    let data = observation_data(
         &task_id,
         nonce,
         &subject_role,
         &capture_device,
-        observation_v2::observation_source::HUMAN,
-        observation_v2::observation_provenance::SELF_REPORTED,
+        observation::observation_source::HUMAN,
+        observation::observation_provenance::SELF_REPORTED,
         [0, 0],
         observed_at,
         &[1u8; 32],
@@ -25900,14 +26067,14 @@ async fn phase4_observation_guards() {
 
     // Bad location → 6163 InvalidPresenceFix.
     let nonce = 3u16;
-    let (obs_pk, _) = observation_v2_pda(&task_id, &observer.pubkey(), nonce);
-    let data = observation_v2_data(
+    let (obs_pk, _) = observation_pda(&task_id, &observer.pubkey(), nonce);
+    let data = observation_data(
         &task_id,
         nonce,
         &subject_role,
         &capture_device,
-        observation_v2::observation_source::GNSS,
-        observation_v2::observation_provenance::DEVICE_GNSS,
+        observation::observation_source::GNSS,
+        observation::observation_provenance::DEVICE_GNSS,
         [900_000_001, 0],
         observed_at,
         &[1u8; 32],
@@ -25938,14 +26105,14 @@ async fn phase4_observation_guards() {
 
     // Happy path: valid observation succeeds.
     let nonce = 4u16;
-    let (obs_pk, _) = observation_v2_pda(&task_id, &observer.pubkey(), nonce);
-    let data = observation_v2_data(
+    let (obs_pk, _) = observation_pda(&task_id, &observer.pubkey(), nonce);
+    let data = observation_data(
         &task_id,
         nonce,
         &subject_role,
         &capture_device,
-        observation_v2::observation_source::SATELLITE,
-        observation_v2::observation_provenance::SATELLITE_CONFIRMED,
+        observation::observation_source::SATELLITE,
+        observation::observation_provenance::SATELLITE_CONFIRMED,
         [387_500_000, 121_500_000],
         observed_at,
         &[1u8; 32],
@@ -25970,8 +26137,8 @@ async fn phase4_observation_guards() {
     .await
     .expect("valid satellite observation failed");
 
-    let obs: ObservationV2 = read_account(&ctx, obs_pk).await;
-    assert_eq!(obs.source, observation_v2::observation_source::SATELLITE);
+    let obs: Observation = read_account(&ctx, obs_pk).await;
+    assert_eq!(obs.source, observation::observation_source::SATELLITE);
     assert_eq!(obs.nonce, nonce);
 
     // Cancel the task, then observation → 6174 TaskAlreadyFinalized.
@@ -25996,14 +26163,14 @@ async fn phase4_observation_guards() {
     assert_eq!(task.status, verification_task::task_status::CANCELLED);
 
     let nonce = 5u16;
-    let (obs_pk, _) = observation_v2_pda(&task_id, &observer.pubkey(), nonce);
-    let data = observation_v2_data(
+    let (obs_pk, _) = observation_pda(&task_id, &observer.pubkey(), nonce);
+    let data = observation_data(
         &task_id,
         nonce,
         &subject_role,
         &capture_device,
-        observation_v2::observation_source::HUMAN,
-        observation_v2::observation_provenance::SELF_REPORTED,
+        observation::observation_source::HUMAN,
+        observation::observation_provenance::SELF_REPORTED,
         [0, 0],
         observed_at,
         &[1u8; 32],
@@ -26183,8 +26350,8 @@ async fn phase5_manifest_and_artifacts_read_back() {
     let data = evidence_artifact_data(
         0,
         evidence_manifest::artifact_kind::PHOTO,
-        terra_registry::observation_v2::observation_source::CAMERA,
-        terra_registry::observation_v2::observation_provenance::DEVICE_GNSS,
+        terra_registry::observation::observation_source::CAMERA,
+        terra_registry::observation::observation_provenance::DEVICE_GNSS,
         &[10u8; 32],
         "ipfs://bafyphoto",
     );
@@ -26211,8 +26378,8 @@ async fn phase5_manifest_and_artifacts_read_back() {
     let data = evidence_artifact_data(
         1,
         evidence_manifest::artifact_kind::DOCUMENT,
-        terra_registry::observation_v2::observation_source::DOCUMENT,
-        terra_registry::observation_v2::observation_provenance::SURVEY_GRADE,
+        terra_registry::observation::observation_source::DOCUMENT,
+        terra_registry::observation::observation_provenance::SURVEY_GRADE,
         &[11u8; 32],
         "ipfs://bafydeed",
     );
@@ -26243,11 +26410,11 @@ async fn phase5_manifest_and_artifacts_read_back() {
     assert_eq!(art0.kind, evidence_manifest::artifact_kind::PHOTO);
     assert_eq!(
         art0.source,
-        terra_registry::observation_v2::observation_source::CAMERA
+        terra_registry::observation::observation_source::CAMERA
     );
     assert_eq!(
         art0.provenance,
-        terra_registry::observation_v2::observation_provenance::DEVICE_GNSS
+        terra_registry::observation::observation_provenance::DEVICE_GNSS
     );
     assert_eq!(art0.content_hash, [10u8; 32]);
     assert_eq!(art0.storage_reference, "ipfs://bafyphoto");
@@ -26337,8 +26504,8 @@ async fn phase5_evidence_guards() {
     let data = evidence_artifact_data(
         0,
         99, // invalid kind
-        terra_registry::observation_v2::observation_source::CAMERA,
-        terra_registry::observation_v2::observation_provenance::SELF_REPORTED,
+        terra_registry::observation::observation_source::CAMERA,
+        terra_registry::observation::observation_provenance::SELF_REPORTED,
         &[1u8; 32],
         "ipfs://x",
     );
@@ -26370,8 +26537,8 @@ async fn phase5_evidence_guards() {
     let data = evidence_artifact_data(
         5,
         evidence_manifest::artifact_kind::PHOTO,
-        terra_registry::observation_v2::observation_source::CAMERA,
-        terra_registry::observation_v2::observation_provenance::SELF_REPORTED,
+        terra_registry::observation::observation_source::CAMERA,
+        terra_registry::observation::observation_provenance::SELF_REPORTED,
         &[2u8; 32],
         "ipfs://y",
     );
@@ -26402,8 +26569,8 @@ async fn phase5_evidence_guards() {
     let data = evidence_artifact_data(
         0,
         evidence_manifest::artifact_kind::PHOTO,
-        terra_registry::observation_v2::observation_source::CAMERA,
-        terra_registry::observation_v2::observation_provenance::SELF_REPORTED,
+        terra_registry::observation::observation_source::CAMERA,
+        terra_registry::observation::observation_provenance::SELF_REPORTED,
         &[0u8; 32],
         "ipfs://z",
     );
@@ -26434,8 +26601,8 @@ async fn phase5_evidence_guards() {
     let data = evidence_artifact_data(
         0,
         evidence_manifest::artifact_kind::PHOTO,
-        terra_registry::observation_v2::observation_source::CAMERA,
-        terra_registry::observation_v2::observation_provenance::SELF_REPORTED,
+        terra_registry::observation::observation_source::CAMERA,
+        terra_registry::observation::observation_provenance::SELF_REPORTED,
         &[3u8; 32],
         "",
     );
@@ -26486,8 +26653,8 @@ async fn phase5_evidence_guards() {
     let data = evidence_artifact_data(
         0,
         evidence_manifest::artifact_kind::PHOTO,
-        terra_registry::observation_v2::observation_source::CAMERA,
-        terra_registry::observation_v2::observation_provenance::SELF_REPORTED,
+        terra_registry::observation::observation_source::CAMERA,
+        terra_registry::observation::observation_provenance::SELF_REPORTED,
         &[4u8; 32],
         "ipfs://after-cancel",
     );
@@ -29025,7 +29192,7 @@ async fn phase9_register_update_calibrate_verify_lifecycle() {
     assert_eq!(dev.device_key, device_key);
     assert_eq!(
         dev.source,
-        terra_registry::observation_v2::observation_source::CAMERA
+        terra_registry::observation::observation_source::CAMERA
     );
     assert_eq!(dev.capabilities, caps);
     assert_eq!(dev.metadata_ref, "ipfs://device-meta-1");
@@ -29520,7 +29687,7 @@ async fn b6_composite_claim_moves_identity_and_parcel_atomically() {
 
     // identity moved to the successor (identity program's own write, via CPI).
     let id_after: Identity = read_account(&ctx, id_pda).await;
-    assert_eq!(id_after.owner, successor.pubkey());
+    assert_eq!(id_after.primary_admin, successor.pubkey());
     assert_eq!(id_after.recovery, Pubkey::default());
     // Succession PDA closed by the callee (rent paid to the successor).
     assert!(
@@ -29592,7 +29759,7 @@ async fn b6_composite_claim_rejects_stranger_holder_and_rolls_back_identity() {
     // transaction — a failed rights write undoes it.
     let id_after: Identity = read_account(&ctx, id_pda).await;
     assert_eq!(
-        id_after.owner,
+        id_after.primary_admin,
         payer.pubkey(),
         "identity claim must roll back"
     );
@@ -29635,6 +29802,10 @@ async fn b6_composite_claim_rejects_not_yet_effective_without_side_effects() {
             program_id: IDENTITY_PROGRAM_ID,
             accounts: vec![
                 AccountMeta::new(id_pda, false),
+                AccountMeta::new(
+                    identity_wallet_binding_pda(&id_pda, &payer.pubkey()).0,
+                    false,
+                ),
                 AccountMeta::new(payer.pubkey(), true),
                 AccountMeta::new_readonly(system_program_id(), false),
             ],
@@ -29698,7 +29869,7 @@ async fn b6_composite_claim_rejects_not_yet_effective_without_side_effects() {
     let res = process_with(&mut ctx, &payer, &[&payer, &successor], ix).await;
     assert_custom_error(res, 6011, "claim before grace must fail");
     let id_after: Identity = read_account(&ctx, id_pda).await;
-    assert_eq!(id_after.owner, payer.pubkey());
+    assert_eq!(id_after.primary_admin, payer.pubkey());
     assert!(
         ctx.banks_client
             .get_account(succ_pda)
@@ -29786,7 +29957,7 @@ async fn b6_composite_claim_rejects_non_ownership_right() {
     assert_custom_error(res, 6005, "non-ownership right must be rejected");
     // Rolled back: identity untouched, succession still open.
     let id_after: Identity = read_account(&ctx, id_pda).await;
-    assert_eq!(id_after.owner, payer.pubkey());
+    assert_eq!(id_after.primary_admin, payer.pubkey());
     assert!(
         ctx.banks_client
             .get_account(succ_pda)
@@ -31331,8 +31502,8 @@ async fn stage3_evidence_linked_geometry() {
             data: evidence_artifact_data(
                 0,
                 evidence_manifest::artifact_kind::GEOMETRY,
-                terra_registry::observation_v2::observation_source::DRONE,
-                terra_registry::observation_v2::observation_provenance::MULTI_DEVICE,
+                terra_registry::observation::observation_source::DRONE,
+                terra_registry::observation::observation_provenance::MULTI_DEVICE,
                 &[9u8; 32],
                 "ipfs://geo-art",
             ),
@@ -32661,6 +32832,10 @@ async fn create_vault_foreign_identity_rejected() {
             program_id: IDENTITY_PROGRAM_ID,
             accounts: vec![
                 AccountMeta::new(identity, false),
+                AccountMeta::new(
+                    identity_wallet_binding_pda(&identity, &payer.pubkey()).0,
+                    false,
+                ),
                 AccountMeta::new(payer.pubkey(), true),
                 AccountMeta::new_readonly(system_program_id(), false),
             ],
@@ -32753,6 +32928,10 @@ async fn attach_and_grant_foreign_identity_rejected() {
             program_id: IDENTITY_PROGRAM_ID,
             accounts: vec![
                 AccountMeta::new(identity_pk, false),
+                AccountMeta::new(
+                    identity_wallet_binding_pda(&identity_pk, &payer.pubkey()).0,
+                    false,
+                ),
                 AccountMeta::new(payer.pubkey(), true),
                 AccountMeta::new_readonly(system_program_id(), false),
             ],
@@ -32973,6 +33152,10 @@ async fn cross_module_d1_identity_lifecycle_bind_grant_transfer() {
             program_id: IDENTITY_PROGRAM_ID,
             accounts: vec![
                 AccountMeta::new(identity_pk, false),
+                AccountMeta::new(
+                    identity_wallet_binding_pda(&identity_pk, &payer.pubkey()).0,
+                    false,
+                ),
                 AccountMeta::new(payer.pubkey(), true),
                 AccountMeta::new_readonly(system_program_id(), false),
             ],

@@ -21,7 +21,7 @@ local suites; not yet exercised against a live cluster (B6 devnet funding).
 | Code area | Change | Evidence |
 |---|---|---|
 | `docs/rfc-015-spatial-component-package.md` | Schema already specified | — |
-| `terra-core/geo-engine/src/component_package.rs` | RFC-015 conformance validator (`validate`, `ComponentPackage`) + `terra-geom-v2` 3D digest | geo-engine 33 (+2 ignored) |
+| `terra-core/geo-engine/src/component_package.rs` | RFC-015 conformance validator (`validate`, `ComponentPackage`) + `terra-geom` 3D digest | geo-engine 33 (+2 ignored) |
 | `terra-core/api/migrations/0035_component_packages.sql` | `component_packages` table | — |
 | `terra-core/api/migrations/0041_component_version.sql` | `component_version` table (anchors to SpatialAsset/GeometryVersion) | — |
 | `terra-core/api/src/routes/components.rs` | `POST /components` (submit + conformance-validate), `GET /components/{id}`, `GET /components` (list) | API 133/133 |
@@ -146,7 +146,7 @@ Per ROADMAP Stage 3–4 and Chapter 47:
    recognition) — unblock REQ-020/021/022 specs.
 2. **Component package:** RFC-015 conformance validator + `component_packages` +
    `component_version` migrations + `components` router — **done** (2026-11-02).
-3. **3D digest:** Integrate-or-deprecate `terra-geom-v2` (ADR-016 decision) —
+3. **3D digest:** Integrate-or-deprecate `terra-geom` (ADR-016 decision) —
    **done** (`geo-engine/src/canonical3d.rs`).
 4. **Manifest:** `world_manifests` migration + `manifests` router + frontend
    runtime client — **done** (2026-11-02).
@@ -196,7 +196,7 @@ items are:
 | Derived compute | `routes/derived.rs` (processing_key dedup, recursive-CTE invalidation) | IMPLEMENTED AND VERIFIED | Yes — dedup pattern for component packages; now with lease/claim (0042) |
 | Task economics | `task_economics.rs` (FeePolicy, CoverageIncentive, TaskEscrow, RewardAllocation) | IMPLEMENTED AND VERIFIED | Partial — verification tasks only; needs reconstruction task types |
 | Routing | `routing.rs` (nine-factor, seeded randomness) | IMPLEMENTED AND VERIFIED | Partial — needs reconstruction-task routing |
-| Geo-engine | `canonical3d.rs` (terra-geom-v2, 3D), `reach.rs`, `graph.rs`, `osm.rs`, `component_package.rs` | IMPLEMENTED / PARTIAL | Yes — canonical 3D digest (v1 removed Sprint 053); component package validator |
+| Geo-engine | `canonical3d.rs` (terra-geom, 3D), `reach.rs`, `graph.rs`, `osm.rs`, `component_package.rs` | IMPLEMENTED / PARTIAL | Yes — canonical 3D digest (v1 removed Sprint 053); component package validator |
 | Frontend | `lod.ts` (LOD_LEVELS, lodFromHeight, TIER_SETTINGS, selectBuildingsForTier), `cesiumTerrain.ts`, `runtime.ts` (manifest resolver, scene graph, LOD 0–4, provider fallback), story engine | IMPLEMENTED AND VERIFIED | Partial — LOD defined + progressive tier loading implemented; no spatial tiling/3D Tiles/frustum culling |
 | API routers | 37 routers in `routes/mod.rs` | IMPLEMENTED AND VERIFIED | Yes — add new routers as needed |
 | Migrations | 0001–0043 chain | IMPLEMENTED AND VERIFIED | Yes — add component/manifest/provider/runtime/worker migrations |
@@ -210,6 +210,6 @@ items are:
 | Reconstruction marketplace (offers/bids/settlement for reconstruction tasks) | `task_economics` applies to verification tasks only; new task types needed first |
 | Speculative Terra token | Explicitly not a prerequisite (directive §41) |
 | Mainnet deployment | Founder decision only (Q-006), after devnet soak + adversarial slashing simulation + external security review |
-| `terra-geom-v2` in production | **Resolved 2026-11-02** — integrated (not deprecated): `geo-engine/src/canonical3d.rs` is the production 3D digest path, used by the RFC-015 conformance validator in `component_package.rs`; ADR-016 integrate-or-deprecate decision recorded |
+| `terra-geom` in production | **Resolved 2026-11-02** — integrated (not deprecated): `geo-engine/src/canonical3d.rs` is the production 3D digest path, used by the RFC-015 conformance validator in `component_package.rs`; ADR-016 integrate-or-deprecate decision recorded |
 | Fractional investment (REQ-023) | Hard-gated on Q-005 securities research |
 | Institutional identity / residency / liens implementation | Founder review flags pending (Q-003/Q-004) |

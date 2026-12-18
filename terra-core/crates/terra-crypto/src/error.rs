@@ -81,7 +81,7 @@ pub enum CryptoError {
     #[error("payload digest mismatch (SHA3-384 of the canonical payload changed)")]
     PayloadDigestMismatch,
 
-    #[error("unsupported envelope schema `{0}` (expected `terra.manifest.pq.v2`)")]
+    #[error("unsupported envelope schema `{0}` (expected `terra.manifest.pq`)")]
     UnsupportedSchema(String),
 
     #[error("signature verification failed")]

@@ -12,9 +12,10 @@ use terra_identity::{
     constants::*,
     helpers::*,
     state::{
-        Identity, InstitutionalIdentity, InstitutionalSignature, PersonhoodAdminTransfer,
-        PersonhoodIssuer, PersonhoodParameters, PersonhoodRegistry, RelationshipBudget,
-        RelationshipEdge, ScopedNullifier, ScopedPersonhoodAttestation, Succession,
+        Identity, IdentityWalletBinding, InstitutionalIdentity, InstitutionalSignature,
+        PersonhoodAdminTransfer, PersonhoodIssuer, PersonhoodParameters, PersonhoodRegistry,
+        RelationshipBudget, RelationshipEdge, ScopedNullifier, ScopedPersonhoodAttestation,
+        Succession,
     },
 };
 
@@ -24,6 +25,17 @@ use terra_identity::{
 
 fn identity_pda(identity_hash: &[u8; 32]) -> (Pubkey, u8) {
     Pubkey::find_program_address(&[b"identity".as_ref(), identity_hash.as_ref()], &PROGRAM_ID)
+}
+
+fn wallet_binding_pda(identity: &Pubkey, wallet: &Pubkey) -> (Pubkey, u8) {
+    Pubkey::find_program_address(
+        &[
+            b"identity_wallet_binding".as_ref(),
+            identity.as_ref(),
+            wallet.as_ref(),
+        ],
+        &PROGRAM_ID,
+    )
 }
 
 fn succession_pda(identity: &Pubkey, successor: &Pubkey) -> (Pubkey, u8) {
@@ -230,6 +242,7 @@ async fn read_account<T: AccountDeserialize>(ctx: &ProgramTestContext, key: Pubk
 
 fn bind_identity_ix(identity_hash: &[u8; 32], recovery: &Pubkey, owner: &Pubkey) -> Instruction {
     let (pk, _) = identity_pda(identity_hash);
+    let (binding_pk, _) = wallet_binding_pda(&pk, owner);
     let mut data = discriminator("global", "bind_identity").to_vec();
     data.extend_from_slice(identity_hash);
     data.extend_from_slice(&recovery.to_bytes());
@@ -237,8 +250,52 @@ fn bind_identity_ix(identity_hash: &[u8; 32], recovery: &Pubkey, owner: &Pubkey)
         program_id: PROGRAM_ID,
         accounts: vec![
             AccountMeta::new(pk, false),
+            AccountMeta::new(binding_pk, false),
             AccountMeta::new(*owner, true),
             AccountMeta::new_readonly(system_program_id(), false),
+        ],
+        data,
+    }
+}
+
+fn add_identity_wallet_ix(
+    identity: &Pubkey,
+    wallet: &Pubkey,
+    role: u8,
+    expires_at: i64,
+    authority: &Pubkey,
+) -> Instruction {
+    let (binding_pk, _) = wallet_binding_pda(identity, wallet);
+    let mut data = discriminator("global", "add_identity_wallet").to_vec();
+    data.extend_from_slice(&wallet.to_bytes());
+    data.push(role);
+    data.extend_from_slice(&expires_at.to_le_bytes());
+    Instruction {
+        program_id: PROGRAM_ID,
+        accounts: vec![
+            AccountMeta::new(*identity, false),
+            AccountMeta::new(binding_pk, false),
+            AccountMeta::new(*authority, true),
+            AccountMeta::new_readonly(system_program_id(), false),
+        ],
+        data,
+    }
+}
+
+fn revoke_identity_wallet_ix(
+    identity: &Pubkey,
+    wallet: &Pubkey,
+    authority: &Pubkey,
+) -> Instruction {
+    let (binding_pk, _) = wallet_binding_pda(identity, wallet);
+    let mut data = discriminator("global", "revoke_identity_wallet").to_vec();
+    data.extend_from_slice(&wallet.to_bytes());
+    Instruction {
+        program_id: PROGRAM_ID,
+        accounts: vec![
+            AccountMeta::new(*identity, false),
+            AccountMeta::new(binding_pk, false),
+            AccountMeta::new(*authority, true),
         ],
         data,
     }
@@ -381,29 +438,29 @@ fn request_court_guardianship_ix(
 fn revoke_guardianship_ix(
     identity: &Pubkey,
     _identity_hash: &[u8; 32],
-    new_owner: &Pubkey,
+    new_admin: &Pubkey,
     revoker: &Pubkey,
 ) -> Instruction {
     let mut data = discriminator("global", "revoke_guardianship").to_vec();
-    data.extend_from_slice(&new_owner.to_bytes());
+    data.extend_from_slice(&new_admin.to_bytes());
     Instruction {
         program_id: PROGRAM_ID,
         accounts: vec![
             AccountMeta::new(*identity, false),
             AccountMeta::new(*revoker, true),
-            AccountMeta::new(*new_owner, false),
+            AccountMeta::new(*new_admin, false),
         ],
         data,
     }
 }
 
-fn execute_revoke_guardianship_ix(identity: &Pubkey, new_owner: &Keypair) -> Instruction {
+fn execute_revoke_guardianship_ix(identity: &Pubkey, new_admin: &Keypair) -> Instruction {
     let data = discriminator("global", "execute_revoke_guardianship").to_vec();
     Instruction {
         program_id: PROGRAM_ID,
         accounts: vec![
             AccountMeta::new(*identity, false),
-            AccountMeta::new(new_owner.pubkey(), true),
+            AccountMeta::new(new_admin.pubkey(), true),
         ],
         data,
     }
@@ -490,7 +547,7 @@ async fn bind_identity_ok() {
 
     let id: Identity = read_account(&ctx, pk).await;
     assert_eq!(id.identity_hash, hash);
-    assert_eq!(id.owner, payer.pubkey());
+    assert_eq!(id.primary_admin, payer.pubkey());
     assert_eq!(id.recovery, recovery.pubkey());
     assert_eq!(id.parcel_count, 0);
 }
@@ -509,6 +566,610 @@ async fn bind_identity_empty_hash_fails() {
     .await;
 
     assert!(result.is_err());
+}
+
+// ===========================================================================
+// Integration tests — identity wallet bindings (one person, many wallets)
+// ===========================================================================
+
+#[tokio::test]
+async fn wallet_binding_lifecycle_roles_and_cap() {
+    let (mut ctx, payer) = setup().await;
+    let hash: [u8; 32] = [101u8; 32];
+    let recovery = Keypair::new();
+    let (identity_pk, _) = identity_pda(&hash);
+
+    process(
+        &mut ctx,
+        &payer,
+        bind_identity_ix(&hash, &recovery.pubkey(), &payer.pubkey()),
+    )
+    .await
+    .expect("bind identity");
+
+    // bind_identity creates the primary admin binding and counts it.
+    let (primary_binding_pk, _) = wallet_binding_pda(&identity_pk, &payer.pubkey());
+    let primary_binding: IdentityWalletBinding = read_account(&ctx, primary_binding_pk).await;
+    assert_eq!(primary_binding.identity, identity_pk);
+    assert_eq!(primary_binding.admin, payer.pubkey());
+    assert_eq!(primary_binding.wallet, payer.pubkey());
+    assert_eq!(primary_binding.role, wallet_role::PRIMARY_ADMIN);
+    assert_eq!(primary_binding.expires_at, 0);
+    assert_eq!(primary_binding.revoked_at, 0);
+    let identity: Identity = read_account(&ctx, identity_pk).await;
+    assert_eq!(identity.wallet_count, 1);
+
+    let operator = Keypair::new();
+    let read_only = Keypair::new();
+    process(
+        &mut ctx,
+        &payer,
+        fund_ix(&payer.pubkey(), &operator.pubkey(), 20_000_000),
+    )
+    .await
+    .unwrap();
+
+    // Primary admin adds an operator and a read-only wallet.
+    process(
+        &mut ctx,
+        &payer,
+        add_identity_wallet_ix(
+            &identity_pk,
+            &operator.pubkey(),
+            wallet_role::OPERATOR,
+            0,
+            &payer.pubkey(),
+        ),
+    )
+    .await
+    .expect("add operator wallet");
+    let (operator_binding_pk, _) = wallet_binding_pda(&identity_pk, &operator.pubkey());
+    let operator_binding: IdentityWalletBinding = read_account(&ctx, operator_binding_pk).await;
+    assert_eq!(operator_binding.admin, payer.pubkey());
+    assert_eq!(operator_binding.role, wallet_role::OPERATOR);
+    assert_eq!(operator_binding.revoked_at, 0);
+
+    process(
+        &mut ctx,
+        &payer,
+        add_identity_wallet_ix(
+            &identity_pk,
+            &read_only.pubkey(),
+            wallet_role::READ_ONLY,
+            0,
+            &payer.pubkey(),
+        ),
+    )
+    .await
+    .expect("add read-only wallet");
+    let identity: Identity = read_account(&ctx, identity_pk).await;
+    assert_eq!(identity.wallet_count, 3);
+
+    // Duplicate active binding is rejected.
+    let duplicate = process(
+        &mut ctx,
+        &payer,
+        add_identity_wallet_ix(
+            &identity_pk,
+            &operator.pubkey(),
+            wallet_role::OPERATOR,
+            0,
+            &payer.pubkey(),
+        ),
+    )
+    .await;
+    assert_custom_error(duplicate, 6071, "duplicate active binding rejected");
+
+    // Delegated wallets cannot add bindings; only the primary admin can.
+    let unauthorized = process(
+        &mut ctx,
+        &operator,
+        add_identity_wallet_ix(
+            &identity_pk,
+            &read_only.pubkey(),
+            wallet_role::READ_ONLY,
+            0,
+            &operator.pubkey(),
+        ),
+    )
+    .await;
+    assert_custom_error(unauthorized, 6005, "non-admin cannot add wallets");
+
+    // Bindings cannot mint a second primary-admin role.
+    let invalid_role = process(
+        &mut ctx,
+        &payer,
+        add_identity_wallet_ix(
+            &identity_pk,
+            &Keypair::new().pubkey(),
+            wallet_role::PRIMARY_ADMIN,
+            0,
+            &payer.pubkey(),
+        ),
+    )
+    .await;
+    assert_custom_error(invalid_role, 6067, "primary role cannot be added");
+
+    // Expiry must be zero or in the future.
+    let expired_add = process(
+        &mut ctx,
+        &payer,
+        add_identity_wallet_ix(
+            &identity_pk,
+            &Keypair::new().pubkey(),
+            wallet_role::OPERATOR,
+            -1,
+            &payer.pubkey(),
+        ),
+    )
+    .await;
+    assert_custom_error(expired_add, 6068, "already-expired binding rejected");
+
+    // The primary admin binding cannot be revoked directly.
+    let cannot_revoke_primary = process(
+        &mut ctx,
+        &payer,
+        revoke_identity_wallet_ix(&identity_pk, &payer.pubkey(), &payer.pubkey()),
+    )
+    .await;
+    assert_custom_error(
+        cannot_revoke_primary,
+        6070,
+        "primary admin binding cannot be revoked directly",
+    );
+
+    // Non-admin cannot revoke.
+    let unauthorized_revoke = process(
+        &mut ctx,
+        &operator,
+        revoke_identity_wallet_ix(&identity_pk, &read_only.pubkey(), &operator.pubkey()),
+    )
+    .await;
+    assert_custom_error(unauthorized_revoke, 6005, "non-admin cannot revoke");
+
+    // Primary admin revokes the operator; count drops, then reactivation
+    // restores it without allowing active-binding duplication.
+    process(
+        &mut ctx,
+        &payer,
+        revoke_identity_wallet_ix(&identity_pk, &operator.pubkey(), &payer.pubkey()),
+    )
+    .await
+    .expect("revoke operator wallet");
+    let revoked_binding: IdentityWalletBinding = read_account(&ctx, operator_binding_pk).await;
+    assert_ne!(revoked_binding.revoked_at, 0);
+    let identity: Identity = read_account(&ctx, identity_pk).await;
+    assert_eq!(identity.wallet_count, 2);
+
+    let double_revoke = process(
+        &mut ctx,
+        &payer,
+        revoke_identity_wallet_ix(&identity_pk, &operator.pubkey(), &payer.pubkey()),
+    )
+    .await;
+    assert_custom_error(double_revoke, 6069, "double revoke rejected");
+
+    process(
+        &mut ctx,
+        &payer,
+        add_identity_wallet_ix(
+            &identity_pk,
+            &operator.pubkey(),
+            wallet_role::OPERATOR,
+            0,
+            &payer.pubkey(),
+        ),
+    )
+    .await
+    .expect("reactivate revoked binding");
+    let reactivated: IdentityWalletBinding = read_account(&ctx, operator_binding_pk).await;
+    assert_eq!(reactivated.revoked_at, 0);
+    assert_eq!(reactivated.role, wallet_role::OPERATOR);
+    let identity: Identity = read_account(&ctx, identity_pk).await;
+    assert_eq!(identity.wallet_count, 3);
+
+    // Fill to MAX_IDENTITY_WALLETS, then reject one more.
+    for i in 0..(MAX_IDENTITY_WALLETS - 3) {
+        let wallet = Keypair::new().pubkey();
+        process(
+            &mut ctx,
+            &payer,
+            add_identity_wallet_ix(
+                &identity_pk,
+                &wallet,
+                wallet_role::READ_ONLY,
+                0,
+                &payer.pubkey(),
+            ),
+        )
+        .await
+        .unwrap_or_else(|e| panic!("fill slot {i} failed: {e:?}"));
+    }
+    let identity: Identity = read_account(&ctx, identity_pk).await;
+    assert_eq!(identity.wallet_count, MAX_IDENTITY_WALLETS);
+
+    let full = process(
+        &mut ctx,
+        &payer,
+        add_identity_wallet_ix(
+            &identity_pk,
+            &Keypair::new().pubkey(),
+            wallet_role::READ_ONLY,
+            0,
+            &payer.pubkey(),
+        ),
+    )
+    .await;
+    assert_custom_error(full, 6073, "wallet cap enforced");
+
+    // Revoking a wallet frees one slot.
+    process(
+        &mut ctx,
+        &payer,
+        revoke_identity_wallet_ix(&identity_pk, &read_only.pubkey(), &payer.pubkey()),
+    )
+    .await
+    .expect("revoke read-only wallet");
+    let identity: Identity = read_account(&ctx, identity_pk).await;
+    assert_eq!(identity.wallet_count, MAX_IDENTITY_WALLETS - 1);
+    process(
+        &mut ctx,
+        &payer,
+        add_identity_wallet_ix(
+            &identity_pk,
+            &Keypair::new().pubkey(),
+            wallet_role::READ_ONLY,
+            0,
+            &payer.pubkey(),
+        ),
+    )
+    .await
+    .expect("freed slot allows a new wallet");
+}
+
+#[tokio::test]
+async fn wallet_binding_delegates_operator_authority_and_checks_role_expiry_revocation() {
+    let (mut ctx, payer) = setup().await;
+    init_personhood_stack(&mut ctx, &payer).await;
+
+    let hash_a: [u8; 32] = [102u8; 32];
+    let (identity_a, _) = identity_pda(&hash_a);
+    let recovery_a = Keypair::new();
+    process(
+        &mut ctx,
+        &payer,
+        bind_identity_ix(&hash_a, &recovery_a.pubkey(), &payer.pubkey()),
+    )
+    .await
+    .expect("bind A");
+
+    let owner_b = Keypair::new();
+    let hash_b: [u8; 32] = [103u8; 32];
+    let (identity_b, _) = identity_pda(&hash_b);
+    let recovery_b = Keypair::new();
+    process(
+        &mut ctx,
+        &payer,
+        fund_ix(&payer.pubkey(), &owner_b.pubkey(), 50_000_000),
+    )
+    .await
+    .unwrap();
+    process(
+        &mut ctx,
+        &owner_b,
+        bind_identity_ix(&hash_b, &recovery_b.pubkey(), &owner_b.pubkey()),
+    )
+    .await
+    .expect("bind B");
+
+    let operator = Keypair::new();
+    let read_only = Keypair::new();
+    let expiring = Keypair::new();
+    for signer in [&operator, &read_only, &expiring] {
+        process(
+            &mut ctx,
+            &payer,
+            fund_ix(&payer.pubkey(), &signer.pubkey(), 50_000_000),
+        )
+        .await
+        .unwrap();
+    }
+
+    process(
+        &mut ctx,
+        &payer,
+        add_identity_wallet_ix(
+            &identity_a,
+            &operator.pubkey(),
+            wallet_role::OPERATOR,
+            0,
+            &payer.pubkey(),
+        ),
+    )
+    .await
+    .expect("add operator");
+    process(
+        &mut ctx,
+        &payer,
+        add_identity_wallet_ix(
+            &identity_a,
+            &read_only.pubkey(),
+            wallet_role::READ_ONLY,
+            0,
+            &payer.pubkey(),
+        ),
+    )
+    .await
+    .expect("add read-only");
+
+    let (operator_binding, _) = wallet_binding_pda(&identity_a, &operator.pubkey());
+    let (read_only_binding, _) = wallet_binding_pda(&identity_a, &read_only.pubkey());
+
+    // Operator binding in remaining_accounts authorizes a state-changing edge.
+    let mut ix = introduce_ix(&identity_a, &identity_b, &operator.pubkey(), [71u8; 32], 0);
+    ix.accounts
+        .push(AccountMeta::new_readonly(operator_binding, false));
+    process_with(&mut ctx, &payer, &[&operator], ix)
+        .await
+        .expect("operator binding authorizes introduce");
+
+    // Read-only wallet cannot sign state changes.
+    let mut ix = introduce_ix(&identity_a, &identity_b, &read_only.pubkey(), [72u8; 32], 0);
+    ix.accounts
+        .push(AccountMeta::new_readonly(read_only_binding, false));
+    let read_only_res = process_with(&mut ctx, &payer, &[&read_only], ix).await;
+    assert_custom_error(read_only_res, 6005, "read-only wallet cannot act");
+
+    // Operator without presenting its binding is not authorized.
+    let missing_binding = process_with(
+        &mut ctx,
+        &payer,
+        &[&operator],
+        introduce_ix(&identity_a, &identity_b, &operator.pubkey(), [73u8; 32], 0),
+    )
+    .await;
+    assert_custom_error(missing_binding, 6005, "binding must be presented");
+
+    // Expired operator binding is rejected once the clock passes expires_at.
+    let clock = ctx
+        .banks_client
+        .get_sysvar::<solana_sdk::sysvar::clock::Clock>()
+        .await
+        .unwrap();
+    let expires_at = clock.unix_timestamp + 100;
+    process(
+        &mut ctx,
+        &payer,
+        add_identity_wallet_ix(
+            &identity_a,
+            &expiring.pubkey(),
+            wallet_role::OPERATOR,
+            expires_at,
+            &payer.pubkey(),
+        ),
+    )
+    .await
+    .expect("add expiring operator");
+    let (expiring_binding, _) = wallet_binding_pda(&identity_a, &expiring.pubkey());
+    ctx.set_sysvar(&solana_sdk::sysvar::clock::Clock {
+        slot: clock.slot + 1_000_000,
+        epoch_start_timestamp: clock.epoch_start_timestamp,
+        epoch: clock.epoch,
+        leader_schedule_epoch: clock.leader_schedule_epoch,
+        unix_timestamp: expires_at + 1,
+    });
+    let mut ix = introduce_ix(&identity_a, &identity_b, &expiring.pubkey(), [74u8; 32], 0);
+    ix.accounts
+        .push(AccountMeta::new_readonly(expiring_binding, false));
+    let expired_res = process_with(&mut ctx, &payer, &[&expiring], ix).await;
+    assert_custom_error(expired_res, 6005, "expired binding rejected");
+
+    // Revoked operator binding is rejected even when presented.
+    process(
+        &mut ctx,
+        &payer,
+        revoke_identity_wallet_ix(&identity_a, &operator.pubkey(), &payer.pubkey()),
+    )
+    .await
+    .expect("revoke operator");
+    let mut ix = introduce_ix(&identity_a, &identity_b, &operator.pubkey(), [75u8; 32], 0);
+    ix.accounts
+        .push(AccountMeta::new_readonly(operator_binding, false));
+    let revoked_res = process_with(&mut ctx, &payer, &[&operator], ix).await;
+    assert_custom_error(revoked_res, 6005, "revoked binding rejected");
+}
+
+#[tokio::test]
+async fn wallet_binding_is_stale_after_primary_admin_succession() {
+    let (mut ctx, payer) = setup().await;
+    init_personhood_stack(&mut ctx, &payer).await;
+
+    let hash_a: [u8; 32] = [104u8; 32];
+    let (identity_a, _) = identity_pda(&hash_a);
+    let recovery_a = Keypair::new();
+    process(
+        &mut ctx,
+        &payer,
+        bind_identity_ix(&hash_a, &recovery_a.pubkey(), &payer.pubkey()),
+    )
+    .await
+    .expect("bind A");
+
+    let owner_b = Keypair::new();
+    let hash_b: [u8; 32] = [105u8; 32];
+    let (identity_b, _) = identity_pda(&hash_b);
+    let recovery_b = Keypair::new();
+    process(
+        &mut ctx,
+        &payer,
+        fund_ix(&payer.pubkey(), &owner_b.pubkey(), 50_000_000),
+    )
+    .await
+    .unwrap();
+    process(
+        &mut ctx,
+        &owner_b,
+        bind_identity_ix(&hash_b, &recovery_b.pubkey(), &owner_b.pubkey()),
+    )
+    .await
+    .expect("bind B");
+
+    let operator = Keypair::new();
+    let successor = Keypair::new();
+    let validator = Keypair::new();
+    let new_operator = Keypair::new();
+    for signer in [&operator, &successor, &validator, &new_operator] {
+        process(
+            &mut ctx,
+            &payer,
+            fund_ix(&payer.pubkey(), &signer.pubkey(), 50_000_000),
+        )
+        .await
+        .unwrap();
+    }
+
+    process(
+        &mut ctx,
+        &payer,
+        add_identity_wallet_ix(
+            &identity_a,
+            &operator.pubkey(),
+            wallet_role::OPERATOR,
+            0,
+            &payer.pubkey(),
+        ),
+    )
+    .await
+    .expect("add operator");
+    let (operator_binding, _) = wallet_binding_pda(&identity_a, &operator.pubkey());
+    let (primary_binding, _) = wallet_binding_pda(&identity_a, &payer.pubkey());
+
+    // Operator works before succession.
+    let mut ix = introduce_ix(&identity_a, &identity_b, &operator.pubkey(), [81u8; 32], 0);
+    ix.accounts
+        .push(AccountMeta::new_readonly(operator_binding, false));
+    process_with(&mut ctx, &payer, &[&operator], ix)
+        .await
+        .expect("operator works before succession");
+
+    // Transfer primary admin via succession.
+    process(
+        &mut ctx,
+        &payer,
+        request_succession_ix(
+            &identity_a,
+            &hash_a,
+            &successor.pubkey(),
+            succession_kind::TRANSFER,
+            MIN_SUCCESSION_GRACE_SECS,
+            1,
+            &[validator.pubkey()],
+            &payer.pubkey(),
+        ),
+    )
+    .await
+    .expect("request succession");
+    process_with(
+        &mut ctx,
+        &payer,
+        &[&validator],
+        endorse_succession_ix(&identity_a, &hash_a, &successor.pubkey(), &validator),
+    )
+    .await
+    .expect("endorse succession");
+    let clock = ctx
+        .banks_client
+        .get_sysvar::<solana_sdk::sysvar::clock::Clock>()
+        .await
+        .unwrap();
+    ctx.set_sysvar(&solana_sdk::sysvar::clock::Clock {
+        slot: clock.slot + 1_000_000,
+        epoch_start_timestamp: clock.unix_timestamp + MIN_SUCCESSION_GRACE_SECS + 1,
+        epoch: clock.epoch,
+        leader_schedule_epoch: clock.leader_schedule_epoch,
+        unix_timestamp: clock.unix_timestamp + MIN_SUCCESSION_GRACE_SECS + 1,
+    });
+    process_with(
+        &mut ctx,
+        &payer,
+        &[&successor],
+        claim_succession_ix(&identity_a, &hash_a, &successor),
+    )
+    .await
+    .expect("claim succession");
+
+    let identity: Identity = read_account(&ctx, identity_a).await;
+    assert_eq!(identity.primary_admin, successor.pubkey());
+
+    // Old primary admin's binding is stale after succession.
+    let mut ix = introduce_ix(&identity_a, &identity_b, &payer.pubkey(), [82u8; 32], 0);
+    ix.accounts
+        .push(AccountMeta::new_readonly(primary_binding, false));
+    let old_admin_res = process(&mut ctx, &payer, ix).await;
+    assert_custom_error(old_admin_res, 6005, "old admin rejected after succession");
+
+    // Delegated bindings granted by the old admin are stale too.
+    let mut ix = introduce_ix(&identity_a, &identity_b, &operator.pubkey(), [83u8; 32], 0);
+    ix.accounts
+        .push(AccountMeta::new_readonly(operator_binding, false));
+    let stale_res = process_with(&mut ctx, &payer, &[&operator], ix).await;
+    assert_custom_error(stale_res, 6005, "stale delegate binding rejected");
+
+    // New primary admin acts through the fast path without a binding account.
+    process_with(
+        &mut ctx,
+        &payer,
+        &[&successor],
+        introduce_ix(&identity_a, &identity_b, &successor.pubkey(), [84u8; 32], 0),
+    )
+    .await
+    .expect("new primary admin introduces");
+
+    // Old admin can no longer manage bindings; new admin can.
+    let old_add = process(
+        &mut ctx,
+        &payer,
+        add_identity_wallet_ix(
+            &identity_a,
+            &new_operator.pubkey(),
+            wallet_role::OPERATOR,
+            0,
+            &payer.pubkey(),
+        ),
+    )
+    .await;
+    assert_custom_error(old_add, 6005, "old admin cannot add wallets");
+
+    process_with(
+        &mut ctx,
+        &payer,
+        &[&successor],
+        add_identity_wallet_ix(
+            &identity_a,
+            &new_operator.pubkey(),
+            wallet_role::OPERATOR,
+            0,
+            &successor.pubkey(),
+        ),
+    )
+    .await
+    .expect("new admin adds operator");
+    let (new_operator_binding, _) = wallet_binding_pda(&identity_a, &new_operator.pubkey());
+    let new_binding: IdentityWalletBinding = read_account(&ctx, new_operator_binding).await;
+    assert_eq!(new_binding.admin, successor.pubkey());
+
+    let mut ix = introduce_ix(
+        &identity_a,
+        &identity_b,
+        &new_operator.pubkey(),
+        [85u8; 32],
+        0,
+    );
+    ix.accounts
+        .push(AccountMeta::new_readonly(new_operator_binding, false));
+    process_with(&mut ctx, &payer, &[&new_operator], ix)
+        .await
+        .expect("new admin's delegate works");
 }
 
 // ===========================================================================
@@ -625,7 +1286,7 @@ async fn succession_request_endorse_claim_ok() {
     .expect("claim_succession failed");
 
     let id_after: Identity = read_account(&ctx, identity_pk).await;
-    assert_eq!(id_after.owner, successor.pubkey());
+    assert_eq!(id_after.primary_admin, successor.pubkey());
     assert_eq!(id_after.recovery, Pubkey::default());
 }
 
@@ -896,11 +1557,11 @@ async fn guardianship_revoke_and_execute_ok() {
     .expect("bind_identity failed");
 
     // Recovery requests revocation.
-    let new_owner = Keypair::new();
+    let new_admin = Keypair::new();
     process(
         &mut ctx,
         &payer,
-        fund_ix(&payer.pubkey(), &new_owner.pubkey(), 10_000_000),
+        fund_ix(&payer.pubkey(), &new_admin.pubkey(), 10_000_000),
     )
     .await
     .unwrap();
@@ -913,7 +1574,7 @@ async fn guardianship_revoke_and_execute_ok() {
         revoke_guardianship_ix(
             &identity_pk,
             &id_hash,
-            &new_owner.pubkey(),
+            &new_admin.pubkey(),
             &recovery.pubkey(),
         ),
     )
@@ -922,14 +1583,14 @@ async fn guardianship_revoke_and_execute_ok() {
 
     let id_after_revoke: Identity = read_account(&ctx, identity_pk).await;
     assert!(id_after_revoke.pending_revocation);
-    assert_eq!(id_after_revoke.pending_new_owner, new_owner.pubkey());
+    assert_eq!(id_after_revoke.pending_new_admin, new_admin.pubkey());
 
     // Execute before timelock — should fail.
     let result = process_with(
         &mut ctx,
         &payer,
-        &[&new_owner],
-        execute_revoke_guardianship_ix(&identity_pk, &new_owner),
+        &[&new_admin],
+        execute_revoke_guardianship_ix(&identity_pk, &new_admin),
     )
     .await;
     assert!(result.is_err(), "execute before timelock should fail");
@@ -952,14 +1613,14 @@ async fn guardianship_revoke_and_execute_ok() {
     process_with(
         &mut ctx,
         &payer,
-        &[&new_owner],
-        execute_revoke_guardianship_ix(&identity_pk, &new_owner),
+        &[&new_admin],
+        execute_revoke_guardianship_ix(&identity_pk, &new_admin),
     )
     .await
     .expect("execute_revoke_guardianship failed");
 
     let id_final: Identity = read_account(&ctx, identity_pk).await;
-    assert_eq!(id_final.owner, new_owner.pubkey());
+    assert_eq!(id_final.primary_admin, new_admin.pubkey());
     assert_eq!(id_final.recovery, Pubkey::default());
     assert!(!id_final.pending_revocation);
 }
@@ -1284,26 +1945,13 @@ async fn succession_endorse_and_cancel() {
     process(
         &mut ctx,
         &payer,
-        Instruction {
-            program_id: PROGRAM_ID,
-            accounts: vec![
-                AccountMeta::new(id_pda, false),
-                AccountMeta::new(payer.pubkey(), true),
-                AccountMeta::new_readonly(system_program_id(), false),
-            ],
-            data: {
-                let mut d = discriminator("global", "bind_identity").to_vec();
-                d.extend_from_slice(&identity_hash);
-                d.extend_from_slice(&recovery.pubkey().to_bytes());
-                d
-            },
-        },
+        bind_identity_ix(&identity_hash, &recovery.pubkey(), &payer.pubkey()),
     )
     .await
     .expect("bind_identity failed");
 
     let id: Identity = read_account(&ctx, id_pda).await;
-    assert_eq!(id.owner, payer.pubkey());
+    assert_eq!(id.primary_admin, payer.pubkey());
     assert_eq!(id.recovery, recovery.pubkey());
 
     // Request succession: owner transfers to successor.
@@ -1420,20 +2068,7 @@ async fn claim_succession_not_yet_effective() {
     process(
         &mut ctx,
         &payer,
-        Instruction {
-            program_id: PROGRAM_ID,
-            accounts: vec![
-                AccountMeta::new(id_pda, false),
-                AccountMeta::new(payer.pubkey(), true),
-                AccountMeta::new_readonly(system_program_id(), false),
-            ],
-            data: {
-                let mut d = discriminator("global", "bind_identity").to_vec();
-                d.extend_from_slice(&identity_hash);
-                d.extend_from_slice(&recovery.pubkey().to_bytes());
-                d
-            },
-        },
+        bind_identity_ix(&identity_hash, &recovery.pubkey(), &payer.pubkey()),
     )
     .await
     .expect("bind_identity failed");
@@ -1543,20 +2178,7 @@ async fn setup_succession(
     process(
         ctx,
         payer,
-        Instruction {
-            program_id: PROGRAM_ID,
-            accounts: vec![
-                AccountMeta::new(id_pda, false),
-                AccountMeta::new(payer.pubkey(), true),
-                AccountMeta::new_readonly(system_program_id(), false),
-            ],
-            data: {
-                let mut d = discriminator("global", "bind_identity").to_vec();
-                d.extend_from_slice(&identity_hash);
-                d.extend_from_slice(&recovery.pubkey().to_bytes());
-                d
-            },
-        },
+        bind_identity_ix(&identity_hash, &recovery.pubkey(), &payer.pubkey()),
     )
     .await
     .expect("bind_identity");
@@ -2032,7 +2654,7 @@ async fn migrate_identity_pq_legacy_account_ok() {
     legacy.extend_from_slice(&1_700_000_000i64.to_le_bytes()); // created_at
     legacy.extend_from_slice(&1_700_000_100i64.to_le_bytes()); // updated_at
     legacy.push(0u8); // pending_revocation
-    legacy.extend_from_slice(&Pubkey::default().to_bytes()); // pending_new_owner
+    legacy.extend_from_slice(&Pubkey::default().to_bytes()); // pending_new_admin
     legacy.extend_from_slice(&0i64.to_le_bytes()); // revoke_after
     assert_eq!(legacy.len(), 163);
 
@@ -2059,10 +2681,10 @@ async fn migrate_identity_pq_legacy_account_ok() {
         .await
         .unwrap()
         .expect("identity account missing");
-    assert_eq!(raw.data.len(), 203);
+    assert_eq!(raw.data.len(), 204);
     assert_eq!(&raw.data[8..40], &id_hash);
     assert_eq!(&raw.data[40..72], &payer.pubkey().to_bytes());
-    assert_eq!(&raw.data[163..203], &[0u8; 40]);
+    assert_eq!(&raw.data[163..204], &[0u8; 41]);
 
     let migrated: Identity = read_account(&ctx, identity_pk).await;
     assert_eq!(migrated.pq_keyset_epoch, 0);
@@ -3579,7 +4201,7 @@ async fn personhood_survives_owner_recovery_rotation() {
     .expect("claim succession");
 
     let identity_after: Identity = read_account(&ctx, identity_pk).await;
-    assert_eq!(identity_after.owner, successor.pubkey());
+    assert_eq!(identity_after.primary_admin, successor.pubkey());
 
     // Personhood attestation still resolves under the same identity/nullifier.
     process(

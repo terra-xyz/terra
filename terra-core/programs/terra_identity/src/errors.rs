@@ -14,7 +14,7 @@ pub enum IdentityError {
     EmptySuccessor,
     #[msg("Invalid succession kind")]
     InvalidSuccessionKind,
-    #[msg("Successor must differ from the current owner")]
+    #[msg("Successor must differ from the current primary admin")]
     SuccessorIsOwner,
     #[msg("Not authorized to perform this action")]
     NotAuthorized,
@@ -36,7 +36,7 @@ pub enum IdentityError {
     AttestationMismatch,
     #[msg("Identity owner does not match the parcel owner")]
     IdentityMismatch,
-    #[msg("Only the current owner can perform this action")]
+    #[msg("Only the current authority can perform this action")]
     NotOwner,
     #[msg("Required threshold exceeds the number of validators")]
     InvalidThreshold,
@@ -84,7 +84,7 @@ pub enum IdentityError {
     InvalidInstitutionalThreshold,
     /// The supplied PQ keyset root is all zeros or otherwise invalid.
     PqKeysetRootInvalid,
-    #[msg("Recovery wallet cannot assign ownership to itself")]
+    #[msg("Recovery wallet cannot assign the primary admin role to itself")]
     RecoveryCannotSelfAssign,
     #[msg("PQ keyset rotation timelock has not elapsed")]
     PqRotationNotReady,
@@ -143,4 +143,19 @@ pub enum IdentityError {
     RelationshipCapReached,
     /// Signer is not a party to the relationship edge.
     NotRelationshipParty,
+    /// Wallet binding role is not one of PRIMARY_ADMIN / OPERATOR / READ_ONLY.
+    InvalidWalletRole,
+    /// Wallet binding has expired.
+    WalletBindingExpired,
+    /// Wallet binding has been revoked.
+    WalletBindingRevoked,
+    /// The primary admin binding cannot be revoked directly; rotate the
+    /// identity's primary admin through succession/guardianship instead.
+    CannotRevokePrimaryAdmin,
+    /// This wallet already has a binding for the identity.
+    WalletAlreadyBound,
+    /// No binding exists for this identity and wallet.
+    WalletNotBound,
+    /// The identity has reached the maximum number of active wallets.
+    TooManyIdentityWallets,
 }

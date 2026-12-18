@@ -2,7 +2,7 @@
 name = "terra-crypto"
 version = "0.1.0"
 edition = "2024"
-description = "Candidate post-quantum crypto-agility surface and terra.manifest.pq.v2 envelope (ADR-030)."
+description = "Candidate post-quantum crypto-agility surface and terra.manifest.pq envelope (ADR-030)."
 license = "Apache-2.0"
 
 [dependencies]

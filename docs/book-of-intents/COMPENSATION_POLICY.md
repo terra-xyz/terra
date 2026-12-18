@@ -75,7 +75,7 @@
 | Gate | Condition | What activates |
 |---|---|---|
 | **Q-005** | Securities-law memo + counsel sign-off | Fractional investment (SAFE/token) may begin; but **no passive yield** from protocol fees until P2 |
-| **Q-006** | All mainnet gates (≥30-day devnet soak, external audit, etc.) | Mainnet-beta with capped value |
+| **Q-006** | All mainnet gates (≥30-day devnet soak, etc.; audits are advisory, never a gate) | Mainnet-beta with capped value |
 | **RFC-014 P2** | Q-019 council seated + Q-005/Q-006 passed | Guild compensation activates from allocatable; reward epochs begin |
 | **P3** | Adapter royalties + retro‑grants parameters set | Dynamic governance-capped % of allocatable distributed |
 | **P4** | Optional token (post-Q-005) | If/when introduced, equity upside stays in company cap table only |

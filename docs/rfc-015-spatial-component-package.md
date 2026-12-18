@@ -6,11 +6,11 @@
   (`api/src/routes/components.rs` + migrations 0035/0041). Not yet exercised
   against a live cluster — B6 devnet funding blocks that.
 - **Depends on:** RFC-012 (architecture contract), RFC-013 (spatial intelligence
-  pipeline, `terra-geom-v2` digest), Chapter 11 (distributed reconstruction &
+  pipeline, `terra-geom` digest), Chapter 11 (distributed reconstruction &
   assembly), Chapter 12 (world runtime & synchronized rendering),
   Chapter 13 (global spatial data delivery & progressive visualization).
 - **Implements:** REQ-026 (distributed spatial component package & assembly).
-- **Related:** `docs/canonical-geometry-digest.md` (`terra-geom-v2`; v1 removed),
+- **Related:** `docs/canonical-geometry-digest.md` (`terra-geom`; v1 removed),
   `docs/book-of-intents/chapters/11-distributed-spatial-reconstruction-and-assembly.md`,
   `docs/book-of-intents/chapters/12-world-runtime-and-synchronized-rendering.md`.
 
@@ -90,8 +90,8 @@ package. The package is a JSON document with the following fields:
 | `geometry_artifact` | string (URI) | yes | Off-chain model file URI (mesh, point cloud, BIM footprint) |
 | `format` | string | yes | MIME/type + version, e.g. `model/gltf-binary;version=2.0`, `application/vnd.cesium+json;version=1.0` |
 | `format_version` | string | yes | Format schema version |
-| `geometry_digest` | string (hex-64) | yes | `terra-geom-v2` (3D) canonical digest; v1 values are historical only |
-| `digest_algorithm_version` | string | yes | `terra-geom-v2` (v1 removed Sprint 053) |
+| `geometry_digest` | string (hex-64) | yes | `terra-geom` (3D) canonical digest; v1 values are historical only |
+| `digest_algorithm_version` | string | yes | `terra-geom` (v1 removed Sprint 053) |
 | `crs` | string | yes | Horizontal CRS, normalized to `EPSG:4326` (RFC 7946 / CRS 84 aliases accepted) |
 | `elevation_ref` | string | yes | `EGM2008` (geoid MSL), `WGS84-ELLIPSOID` (GNSS ellipsoid height), `local` (site-relative), `unknown` |
 | `vertical_units` | string | yes | `m` (metres) or `ft` (feet) |
@@ -127,7 +127,7 @@ An engine is **not** Terra-compatible merely because it exports a GLB or
 GeoJSON file. A package passes conformance only if:
 
 1. **Digest integrity:** `geometry_digest` equals the canonical digest
-   (`terra-geom-v2`; v1 was removed) computed over the geometry in
+   (`terra-geom`; v1 was removed) computed over the geometry in
    `geometry_artifact`, using the declared `digest_algorithm_version`.
 2. **CRS validity:** `crs` normalizes to `EPSG:4326`; other horizontal CRSes are
    rejected.
@@ -158,7 +158,7 @@ Component Registry (Chapter 11 §11.3).
 | `GeometryVersion` (`spatial_asset.rs`, `append_geometry_version`) | On-chain version anchor for `geometry_digest` | No off-chain package submission or conformance check |
 | `routes/reconstruction.rs` (`jobs`, `complete → draft → anchor`) | Single-worker reconstruction flow baseline | No multi-worker package submission, no engine negotiation, no assembly |
 | `task_economics.rs` (`FeePolicy`, `CoverageIncentive`, `TaskEscrow`, `RewardAllocation`) | Payment/subsidy primitives | Applies to verification tasks, not reconstruction tasks; needs new task types |
-| `geo-engine/src/canonical3d.rs` (`terra-geom-v2`, SDK `terra-geo` v0.1.0) | 3D geometry digest canonicalization, conformance input | Production (merged); `geo-engine` exports `geometry_digest_v2` / `geometry_digest_hex_v2` |
+| `geo-engine/src/canonical3d.rs` (`terra-geom`, SDK `terra-geo` v0.1.0) | 3D geometry digest canonicalization, conformance input | Production (merged); `geo-engine` exports `geometry_digest_v2` / `geometry_digest_hex` |
 | `geo-engine/src/component_package.rs` (`terra-geo` SDK v0.1.0) | RFC-015 Spatial Component Package + conformance validator (`validate`, `validate_with_geometry`) | None — SDK is the canonical implementation |
 | `routes/reconstruction.rs` (`jobs`, `complete → draft → anchor`) | Single-worker reconstruction flow baseline | No multi-worker package submission, no engine negotiation, no assembly |
 | `task_economics.rs` (`FeePolicy`, `CoverageIncentive`, `TaskEscrow`, `RewardAllocation`) | Payment/subsidy primitives | Applies to verification tasks, not reconstruction tasks; needs new task types |
@@ -170,8 +170,8 @@ Component Registry (Chapter 11 §11.3).
 The canonical implementation of RFC-015 is the **Terra Geo SDK** (`terra-geo` crate, version `0.1.0`, located at `terra-core/geo-engine/`). The SDK declares itself per directive §3 / §12:
 
 - SDK name: `terra-geo`, version `0.1.0`
-- Capabilities: geometry canonicalization + digest (terra-geom-v2 (3D)); RFC-015 Spatial Component Package conformance validator (`validate`, `validate_with_geometry`); content-addressed signed manifests (`ContentAddress`, `ManifestPayload`, `SignedManifest`); quadtree global-discovery partitions (ADR-020); spatial access, road graph, OSM data, POIs, reachability
-- Schema versions implemented: RFC-015 (1.0), terra-geom-v2 (2), terra.manifest/v1 (1)
+- Capabilities: geometry canonicalization + digest (terra-geom (3D)); RFC-015 Spatial Component Package conformance validator (`validate`, `validate_with_geometry`); content-addressed signed manifests (`ContentAddress`, `ManifestPayload`, `SignedManifest`); quadtree global-discovery partitions (ADR-020); spatial access, road graph, OSM data, POIs, reachability
+- Schema versions implemented: RFC-015 (1.0), terra-geom (2), terra.manifest/v1 (1)
 - Security assumptions: content-addressed artifact storage (SHA-256); Ed25519 domain-separated signatures; digest integrity verified before trust
 - Upgrade/migration: schema versions are additive; digest algorithm versions are declared per-artifact (`digest_algorithm_version`) and never silently changed
 
@@ -181,6 +181,6 @@ The conformance validator (`validate` / `validate_with_geometry`) in `geo-engine
 
 ## 6. Open decisions (founder review)
 
-- ~~Whether `terra-geom-v2` is promoted to production digest (integrate-or-deprecate; ADR-016).~~ **Resolved:** `terra-geom-v2` is implemented in `geo-engine/src/canonical3d.rs` and exported by the `terra-geo` SDK v0.1.0; `canonical3d.rs` / `terra-geom-v2` is production.
+- ~~Whether `terra-geom` is promoted to production digest (integrate-or-deprecate; ADR-016).~~ **Resolved:** `terra-geom` is implemented in `geo-engine/src/canonical3d.rs` and exported by the `terra-geo` SDK v0.1.0; `canonical3d.rs` / `terra-geom` is production.
 - ~~Whether the conformance validator lives in `terra-core/geo-engine` or as a standalone service.~~ **Resolved:** the validator lives in `geo-engine/src/component_package.rs` as part of the `terra-geo` SDK v0.1.0.
 - Whether `component_id` is a content-addressed hash (derived from package bytes) or a separately assigned UUID.

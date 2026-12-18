@@ -4,13 +4,13 @@ use crate::TerraError;
 use crate::verification_task::{VerificationTask, task_is_terminal};
 
 // ---------------------------------------------------------------------------
-// RFC-012 Phase 4 — multi-source observations (ObservationV2)
+// RFC-012 Phase 4 — multi-source observations
 //
 // Goal: multi-source observations (phone, GNSS, drone, satellite, document,
 // human) with Subject ≠ Capture Device ≠ Submitter (Design Rule 7).
-// PDA seeds per RFC-012 §10: `["observation_v2", task_id, observer, nonce]`.
-// Migration map (§9): legacy claim-bound `Observation` remains; new
-// `ObservationV2` attaches to `VerificationTask` and records full role
+// PDA seeds per RFC-012 §10: `["observation", task_id, observer, nonce]`.
+// Migration map (§9): legacy claim-bound `ClaimObservation` remains; canonical
+// `Observation` attaches to `VerificationTask` and records full role
 // separation + provenance. EvidenceManifest/EvidenceArtifact = Phase 5.
 // ---------------------------------------------------------------------------
 
@@ -61,14 +61,14 @@ pub mod observation_provenance {
 
 /// Multi-source observation of a task subject.
 ///
-/// PDA: `["observation_v2", task_id, observer, nonce]`
+/// PDA: `["observation", task_id, observer, nonce]`
 ///
 /// Roles (Design Rule 7): `subject` ≠ `capture_device` ≠ `observer`
 /// (submitter). A document owned by Alice (`subject`), photographed on
 /// Bob's phone (`capture_device`), submitted by Charlie (`observer`).
 #[account]
 #[derive(InitSpace)]
-pub struct ObservationV2 {
+pub struct Observation {
     /// Task this observation supports.
     pub task_id: [u8; 32],
     /// Submitting wallet (PDA seed). May differ from `capture_device`.
@@ -139,8 +139,8 @@ pub fn can_observe(status: u8) -> bool {
 /// Requires task not terminal; validates source / provenance / confidence /
 /// location. Subject / capture_device / observer are independent roles.
 #[allow(clippy::too_many_arguments)]
-pub fn submit_observation_v2(
-    ctx: Context<crate::SubmitObservationV2>,
+pub fn submit_observation(
+    ctx: Context<crate::SubmitObservation>,
     task_id: [u8; 32],
     nonce: u16,
     subject: Pubkey,
@@ -194,7 +194,7 @@ pub fn submit_observation_v2(
     o.signature_hash = signature_hash;
     o.created_at = now;
 
-    emit!(crate::ObservationV2Submitted {
+    emit!(crate::ObservationSubmitted {
         observation: o.key(),
         task_id,
         observer,

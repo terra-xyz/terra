@@ -172,7 +172,7 @@ pub fn add_claim_evidence(
     let nonce = u16::from(nonce_u8);
     let kind = crate::evidence_manifest::artifact_kind_for_evidence_type(evidence_type);
     let source = crate::evidence_manifest::artifact_source_for_evidence_type(evidence_type);
-    let provenance = crate::observation_v2::observation_provenance::SELF_REPORTED;
+    let provenance = crate::observation::observation_provenance::SELF_REPORTED;
     let evidence_key = ctx.accounts.evidence.key();
     let manifest_key = ctx.accounts.manifest.key();
     let artifact_key = ctx.accounts.artifact.key();

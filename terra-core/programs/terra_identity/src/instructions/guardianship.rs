@@ -31,10 +31,13 @@ pub fn request_court_guardianship(
     let identity = &ctx.accounts.identity;
     let signer = ctx.accounts.signer.key();
     require!(
-        signer == identity.owner || signer == identity.recovery,
+        signer == identity.primary_admin || signer == identity.recovery,
         IdentityError::NotAuthorized
     );
-    require!(successor != identity.owner, IdentityError::SuccessorIsOwner);
+    require!(
+        successor != identity.primary_admin,
+        IdentityError::SuccessorIsOwner
+    );
 
     // Reject duplicate validators — same rationale as request_succession.
     let unique_count = count_unique_validators(&validators)
@@ -42,12 +45,15 @@ pub fn request_court_guardianship(
     require!(unique_count > 0, IdentityError::NotValidator);
     let count = unique_count as u8;
 
-    // Self-dealing: no declared validator may be the identity owner.
+    // Self-dealing: no declared validator may be the identity primary admin.
     for &v in validators.iter() {
         if v == Pubkey::default() {
             continue;
         }
-        require!(v != identity.owner, IdentityError::ValidatorOwnsAsset);
+        require!(
+            v != identity.primary_admin,
+            IdentityError::ValidatorOwnsAsset
+        );
     }
     require!(
         validate_guardianship_threshold(required_validations, count as usize),
@@ -94,22 +100,22 @@ pub fn request_court_guardianship(
 /// Request revocation of an active guardianship (RFC-010 §6.5).
 pub fn revoke_guardianship(
     ctx: Context<crate::RevokeGuardianship>,
-    new_owner: Pubkey,
+    new_admin: Pubkey,
 ) -> Result<()> {
     require!(
-        new_owner != Pubkey::default(),
+        new_admin != Pubkey::default(),
         IdentityError::EmptySuccessor
     );
 
     let revoker = ctx.accounts.revoker.key();
     let identity = &ctx.accounts.identity;
-    let previous = identity.owner;
-    require!(new_owner != previous, IdentityError::SuccessorIsOwner);
+    let previous = identity.primary_admin;
+    require!(new_admin != previous, IdentityError::SuccessorIsOwner);
 
     let is_recovery = revoker == identity.recovery;
     require!(is_recovery, IdentityError::NotAuthorized);
     require!(
-        new_owner != revoker,
+        new_admin != revoker,
         IdentityError::RecoveryCannotSelfAssign
     );
 
@@ -120,14 +126,14 @@ pub fn revoke_guardianship(
         IdentityError::GuardianshipAlreadyActive
     );
     identity.pending_revocation = true;
-    identity.pending_new_owner = new_owner;
+    identity.pending_new_admin = new_admin;
     identity.revoke_after = now.saturating_add(GUARDIANSHIP_REVOKE_TIMELOCK_SECS);
     identity.updated_at = now;
 
     emit!(GuardianshipRevocationRequested {
         identity: identity.key(),
         previous_guardian: previous,
-        new_owner,
+        new_admin,
         requested_by: revoker,
         revoke_after: identity.revoke_after,
         block_time: now,
@@ -145,33 +151,36 @@ pub fn execute_revoke_guardianship(ctx: Context<crate::ExecuteRevokeGuardianship
         IdentityError::SettlementNotYetEffective
     );
 
-    let new_owner = ctx.accounts.new_owner.key();
+    let new_admin = ctx.accounts.new_admin.key();
     require!(
-        new_owner != Pubkey::default(),
+        new_admin != Pubkey::default(),
         IdentityError::EmptySuccessor
     );
-    require!(new_owner != identity.owner, IdentityError::SuccessorIsOwner);
     require!(
-        new_owner == identity.pending_new_owner,
+        new_admin != identity.primary_admin,
+        IdentityError::SuccessorIsOwner
+    );
+    require!(
+        new_admin == identity.pending_new_admin,
         IdentityError::NotAuthorized
     );
 
     let identity_key = identity.key();
-    let previous_guardian = identity.owner;
+    let previous_guardian = identity.primary_admin;
 
     let identity = &mut ctx.accounts.identity;
-    identity.owner = new_owner;
+    identity.primary_admin = new_admin;
     identity.recovery = Pubkey::default();
     identity.pending_revocation = false;
-    identity.pending_new_owner = Pubkey::default();
+    identity.pending_new_admin = Pubkey::default();
     identity.revoke_after = 0;
     identity.updated_at = now;
 
     emit!(GuardianshipRevoked {
         identity: identity_key,
         previous_guardian,
-        new_owner,
-        revoked_by: new_owner,
+        new_admin,
+        revoked_by: new_admin,
         block_time: now,
     });
     Ok(())

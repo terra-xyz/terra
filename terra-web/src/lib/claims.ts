@@ -2,7 +2,7 @@
 // read/write helpers over the deployed terra_registry program (devnet).
 //
 // The helpers here are intentionally explicit about what the current program
-// stores on-chain: Claim, Evidence, Observation, VerificationAttestation,
+// stores on-chain: Claim, Evidence, ClaimObservation, VerificationAttestation,
 // ClaimReview, and claim-bound EvidenceManifest/EvidenceArtifact accounts.
 // New claim evidence uploads dual-write Evidence + EvidenceManifest +
 // EvidenceArtifact in one `add_claim_evidence` instruction.
@@ -323,8 +323,8 @@ export function evidenceArtifactPda(manifest: PublicKey, artifactIndex = 0): Pub
   return pda(['evidence_artifact', manifest.toBuffer(), le])
 }
 
-export function observationPda(claim: PublicKey, validator: PublicKey): PublicKey {
-  return pda(['observation', claim.toBuffer(), validator.toBuffer()])
+export function claimObservationPda(claim: PublicKey, validator: PublicKey): PublicKey {
+  return pda(['claim_observation', claim.toBuffer(), validator.toBuffer()])
 }
 
 export function attestationPda(claim: PublicKey, validator: PublicKey): PublicKey {
@@ -528,7 +528,7 @@ function decodeEvidenceArtifact(raw: RawAccount): EvidenceArtifactAccount {
 }
 
 function decodeObservation(raw: RawAccount): ObservationAccount {
-  const a = coder.accounts.decode('Observation', raw.account.data as never) as Record<string, unknown>
+  const a = coder.accounts.decode('ClaimObservation', raw.account.data as never) as Record<string, unknown>
   const locationRaw = asBytes(a.location)
   return {
     address: raw.publicKey.toBase58(),

@@ -1,7 +1,7 @@
 use anchor_lang::prelude::*;
 
 use crate::TerraError;
-use crate::observation_v2;
+use crate::observation;
 
 // ---------------------------------------------------------------------------
 // RFC-012 Phase 9 — physical infrastructure (device identities)
@@ -12,7 +12,7 @@ use crate::observation_v2;
 // Design rules honored here:
 //   - Design Rule 7 (Subject ≠ Capture Device ≠ Submitter): the device is its
 //     own account, distinct from the observing wallet. Observations
-//     (Phase 4 `ObservationV2.capture_device`) may point at a registered
+//     (Phase 4 `Observation.capture_device`) may point at a registered
 //     device key; evidence artifacts (Phase 5) reuse the same source codes.
 //   - Reuses Phase 4 `observation_source` codes — a device registers under
 //     the capture class it produces (PHONE/GNSS/CAMERA/DRONE/…).
@@ -130,7 +130,7 @@ pub fn register_device(
         TerraError::InvalidDeviceKey
     );
     require!(
-        observation_v2::is_valid_observation_source(source),
+        observation::is_valid_observation_source(source),
         TerraError::InvalidObservationSource
     );
     require!(
@@ -370,7 +370,7 @@ mod tests {
 
     #[test]
     fn source_reuses_phase4_validation() {
-        use crate::observation_v2::observation_source;
+        use crate::observation::observation_source;
         for src in [
             observation_source::PHONE,
             observation_source::GNSS,
@@ -381,12 +381,9 @@ mod tests {
             observation_source::DOCUMENT,
             observation_source::API,
         ] {
-            assert!(
-                observation_v2::is_valid_observation_source(src),
-                "src {src}"
-            );
+            assert!(observation::is_valid_observation_source(src), "src {src}");
         }
-        assert!(!observation_v2::is_valid_observation_source(
+        assert!(!observation::is_valid_observation_source(
             observation_source::MAX + 1
         ));
     }

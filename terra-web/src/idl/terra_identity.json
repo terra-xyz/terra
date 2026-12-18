@@ -4,7 +4,7 @@
     "name": "terra_identity_program",
     "version": "0.1.0",
     "spec": "0.1.0",
-    "description": "Terra Identity program \u2014 PEOPLE domain (identity, succession, guardianship)"
+    "description": "Terra Identity program — PEOPLE domain (identity, succession, guardianship)"
   },
   "instructions": [
     {
@@ -97,6 +97,119 @@
         }
       ],
       "args": []
+    },
+    {
+      "name": "add_identity_wallet",
+      "docs": [
+        "Add a delegated wallet to an identity (primary admin only). One person",
+        "can hold many wallets without fragmenting identity, credentials or",
+        "parcel history."
+      ],
+      "discriminator": [
+        153,
+        4,
+        12,
+        241,
+        159,
+        119,
+        205,
+        123
+      ],
+      "accounts": [
+        {
+          "name": "identity",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  105,
+                  100,
+                  101,
+                  110,
+                  116,
+                  105,
+                  116,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "identity.identity_hash",
+                "account": "Identity"
+              }
+            ]
+          }
+        },
+        {
+          "name": "binding",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  105,
+                  100,
+                  101,
+                  110,
+                  116,
+                  105,
+                  116,
+                  121,
+                  95,
+                  119,
+                  97,
+                  108,
+                  108,
+                  101,
+                  116,
+                  95,
+                  98,
+                  105,
+                  110,
+                  100,
+                  105,
+                  110,
+                  103
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "identity"
+              },
+              {
+                "kind": "arg",
+                "path": "wallet"
+              }
+            ]
+          }
+        },
+        {
+          "name": "authority",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "wallet",
+          "type": "pubkey"
+        },
+        {
+          "name": "role",
+          "type": "u8"
+        },
+        {
+          "name": "expires_at",
+          "type": "i64"
+        }
+      ]
     },
     {
       "name": "add_institutional_member",
@@ -322,7 +435,11 @@
           }
         },
         {
-          "name": "owner",
+          "name": "authority",
+          "docs": [
+            "Primary admin or a delegated operator wallet. Delegated wallets pass",
+            "their `IdentityWalletBinding` in `remaining_accounts`."
+          ],
           "writable": true,
           "signer": true
         },
@@ -494,7 +611,55 @@
           }
         },
         {
-          "name": "owner",
+          "name": "primary_binding",
+          "docs": [
+            "The signer's own binding; makes the primary admin an ordinary binding",
+            "so every authorization path is uniform."
+          ],
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  105,
+                  100,
+                  101,
+                  110,
+                  116,
+                  105,
+                  116,
+                  121,
+                  95,
+                  119,
+                  97,
+                  108,
+                  108,
+                  101,
+                  116,
+                  95,
+                  98,
+                  105,
+                  110,
+                  100,
+                  105,
+                  110,
+                  103
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "identity"
+              },
+              {
+                "kind": "account",
+                "path": "primary_admin"
+              }
+            ]
+          }
+        },
+        {
+          "name": "primary_admin",
           "writable": true,
           "signer": true
         },
@@ -1074,51 +1239,7 @@
         },
         {
           "name": "edge",
-          "writable": true,
-          "pda": {
-            "seeds": [
-              {
-                "kind": "const",
-                "value": [
-                  114,
-                  101,
-                  108,
-                  97,
-                  116,
-                  105,
-                  111,
-                  110,
-                  115,
-                  104,
-                  105,
-                  112,
-                  95,
-                  101,
-                  100,
-                  103,
-                  101
-                ]
-              },
-              {
-                "kind": "account",
-                "path": "from_identity"
-              },
-              {
-                "kind": "account",
-                "path": "to_identity"
-              },
-              {
-                "kind": "const",
-                "value": [
-                  1
-                ]
-              },
-              {
-                "kind": "arg",
-                "path": "scope"
-              }
-            ]
-          }
+          "writable": true
         },
         {
           "name": "system_program",
@@ -1268,7 +1389,7 @@
           }
         },
         {
-          "name": "new_owner",
+          "name": "new_admin",
           "signer": true
         }
       ],
@@ -1678,51 +1799,7 @@
         },
         {
           "name": "edge",
-          "writable": true,
-          "pda": {
-            "seeds": [
-              {
-                "kind": "const",
-                "value": [
-                  114,
-                  101,
-                  108,
-                  97,
-                  116,
-                  105,
-                  111,
-                  110,
-                  115,
-                  104,
-                  105,
-                  112,
-                  95,
-                  101,
-                  100,
-                  103,
-                  101
-                ]
-              },
-              {
-                "kind": "account",
-                "path": "from_identity"
-              },
-              {
-                "kind": "account",
-                "path": "to_identity"
-              },
-              {
-                "kind": "const",
-                "value": [
-                  0
-                ]
-              },
-              {
-                "kind": "arg",
-                "path": "scope"
-              }
-            ]
-          }
+          "writable": true
         },
         {
           "name": "system_program",
@@ -1763,7 +1840,7 @@
           "docs": [
             "Loaded unchecked: legacy accounts are shorter than the current",
             "`Identity` layout and would fail Anchor deserialization. The",
-            "handler validates discriminator + owner against the raw prefix",
+            "handler validates discriminator + primary admin against the raw prefix",
             "(layout is append-only) before reallocating."
           ],
           "writable": true,
@@ -1790,9 +1867,9 @@
           }
         },
         {
-          "name": "owner",
+          "name": "primary_admin",
           "docs": [
-            "Identity owner; pays the rent top-up for the appended 40 B."
+            "Identity primary admin; pays the rent top-up for the appended bytes."
           ],
           "writable": true,
           "signer": true
@@ -1988,51 +2065,7 @@
         },
         {
           "name": "edge",
-          "writable": true,
-          "pda": {
-            "seeds": [
-              {
-                "kind": "const",
-                "value": [
-                  114,
-                  101,
-                  108,
-                  97,
-                  116,
-                  105,
-                  111,
-                  110,
-                  115,
-                  104,
-                  105,
-                  112,
-                  95,
-                  101,
-                  100,
-                  103,
-                  101
-                ]
-              },
-              {
-                "kind": "account",
-                "path": "from_identity"
-              },
-              {
-                "kind": "account",
-                "path": "to_identity"
-              },
-              {
-                "kind": "const",
-                "value": [
-                  0
-                ]
-              },
-              {
-                "kind": "arg",
-                "path": "scope"
-              }
-            ]
-          }
+          "writable": true
         },
         {
           "name": "signer",
@@ -2438,7 +2471,7 @@
           }
         },
         {
-          "name": "owner",
+          "name": "primary_admin",
           "writable": true,
           "signer": true
         },
@@ -2615,12 +2648,111 @@
           "signer": true
         },
         {
-          "name": "new_owner"
+          "name": "new_admin"
         }
       ],
       "args": [
         {
-          "name": "new_owner",
+          "name": "new_admin",
+          "type": "pubkey"
+        }
+      ]
+    },
+    {
+      "name": "revoke_identity_wallet",
+      "docs": [
+        "Revoke a delegated wallet (primary admin only). The primary admin",
+        "binding itself cannot be revoked here; use succession/guardianship."
+      ],
+      "discriminator": [
+        36,
+        41,
+        171,
+        190,
+        43,
+        19,
+        97,
+        213
+      ],
+      "accounts": [
+        {
+          "name": "identity",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  105,
+                  100,
+                  101,
+                  110,
+                  116,
+                  105,
+                  116,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "identity.identity_hash",
+                "account": "Identity"
+              }
+            ]
+          }
+        },
+        {
+          "name": "binding",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  105,
+                  100,
+                  101,
+                  110,
+                  116,
+                  105,
+                  116,
+                  121,
+                  95,
+                  119,
+                  97,
+                  108,
+                  108,
+                  101,
+                  116,
+                  95,
+                  98,
+                  105,
+                  110,
+                  100,
+                  105,
+                  110,
+                  103
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "identity"
+              },
+              {
+                "kind": "arg",
+                "path": "wallet"
+              }
+            ]
+          }
+        },
+        {
+          "name": "authority",
+          "signer": true
+        }
+      ],
+      "args": [
+        {
+          "name": "wallet",
           "type": "pubkey"
         }
       ]
@@ -2861,49 +2993,7 @@
         },
         {
           "name": "edge",
-          "writable": true,
-          "pda": {
-            "seeds": [
-              {
-                "kind": "const",
-                "value": [
-                  114,
-                  101,
-                  108,
-                  97,
-                  116,
-                  105,
-                  111,
-                  110,
-                  115,
-                  104,
-                  105,
-                  112,
-                  95,
-                  101,
-                  100,
-                  103,
-                  101
-                ]
-              },
-              {
-                "kind": "account",
-                "path": "from_identity"
-              },
-              {
-                "kind": "account",
-                "path": "to_identity"
-              },
-              {
-                "kind": "arg",
-                "path": "action"
-              },
-              {
-                "kind": "arg",
-                "path": "scope"
-              }
-            ]
-          }
+          "writable": true
         },
         {
           "name": "authority",
@@ -3499,51 +3589,7 @@
         },
         {
           "name": "edge",
-          "writable": true,
-          "pda": {
-            "seeds": [
-              {
-                "kind": "const",
-                "value": [
-                  114,
-                  101,
-                  108,
-                  97,
-                  116,
-                  105,
-                  111,
-                  110,
-                  115,
-                  104,
-                  105,
-                  112,
-                  95,
-                  101,
-                  100,
-                  103,
-                  101
-                ]
-              },
-              {
-                "kind": "account",
-                "path": "from_identity"
-              },
-              {
-                "kind": "account",
-                "path": "to_identity"
-              },
-              {
-                "kind": "const",
-                "value": [
-                  2
-                ]
-              },
-              {
-                "kind": "arg",
-                "path": "scope"
-              }
-            ]
-          }
+          "writable": true
         },
         {
           "name": "system_program",
@@ -4022,6 +4068,19 @@
       ]
     },
     {
+      "name": "IdentityWalletBinding",
+      "discriminator": [
+        183,
+        225,
+        137,
+        107,
+        29,
+        102,
+        250,
+        111
+      ]
+    },
+    {
       "name": "InstitutionalIdentity",
       "discriminator": [
         16,
@@ -4281,6 +4340,32 @@
         67,
         103,
         46
+      ]
+    },
+    {
+      "name": "IdentityWalletAdded",
+      "discriminator": [
+        227,
+        62,
+        223,
+        165,
+        46,
+        248,
+        62,
+        86
+      ]
+    },
+    {
+      "name": "IdentityWalletRevoked",
+      "discriminator": [
+        34,
+        34,
+        194,
+        170,
+        134,
+        221,
+        124,
+        148
       ]
     },
     {
@@ -4659,7 +4744,7 @@
     {
       "code": 6004,
       "name": "SuccessorIsOwner",
-      "msg": "Successor must differ from the current owner"
+      "msg": "Successor must differ from the current primary admin"
     },
     {
       "code": 6005,
@@ -4714,7 +4799,7 @@
     {
       "code": 6015,
       "name": "NotOwner",
-      "msg": "Only the current owner can perform this action"
+      "msg": "Only the current authority can perform this action"
     },
     {
       "code": 6016,
@@ -4820,7 +4905,7 @@
     {
       "code": 6038,
       "name": "RecoveryCannotSelfAssign",
-      "msg": "Recovery wallet cannot assign ownership to itself"
+      "msg": "Recovery wallet cannot assign the primary admin role to itself"
     },
     {
       "code": 6039,
@@ -4843,123 +4928,127 @@
     },
     {
       "code": 6043,
-      "name": "EmptyPersonhoodIssuerName",
-      "msg": "Personhood issuer name is required"
+      "name": "EmptyPersonhoodIssuerName"
     },
     {
       "code": 6044,
-      "name": "InvalidPersonhoodIssuerStatus",
-      "msg": "Invalid personhood issuer status code"
+      "name": "InvalidPersonhoodIssuerStatus"
     },
     {
       "code": 6045,
-      "name": "PersonhoodIssuerNotActive",
-      "msg": "Personhood issuer is suspended or otherwise not active"
+      "name": "PersonhoodIssuerNotActive"
     },
     {
       "code": 6046,
-      "name": "PersonhoodIssuerRevoked",
-      "msg": "Personhood issuer is revoked and cannot be reactivated or used"
+      "name": "PersonhoodIssuerRevoked"
     },
     {
       "code": 6047,
-      "name": "EmptyPersonhoodNullifier",
-      "msg": "Personhood nullifier must be non-zero"
+      "name": "EmptyPersonhoodNullifier"
     },
     {
       "code": 6048,
-      "name": "EmptyPersonhoodCredentialHash",
-      "msg": "Personhood credential hash must be non-zero"
+      "name": "EmptyPersonhoodCredentialHash"
     },
     {
       "code": 6049,
-      "name": "PersonhoodNullifierAlreadyUsed",
-      "msg": "This nullifier is already bound to another identity"
+      "name": "PersonhoodNullifierAlreadyUsed"
     },
     {
       "code": 6050,
-      "name": "PersonhoodNullifierMismatch",
-      "msg": "Re-attestation must reuse the identity's existing nullifier"
+      "name": "PersonhoodNullifierMismatch"
     },
     {
       "code": 6051,
-      "name": "PersonhoodAlreadyAttested",
-      "msg": "This identity already has an active personhood attestation"
+      "name": "PersonhoodAlreadyAttested"
     },
     {
       "code": 6052,
-      "name": "PersonhoodAttestationRevoked",
-      "msg": "Personhood attestation is revoked"
+      "name": "PersonhoodAttestationRevoked"
     },
     {
       "code": 6053,
-      "name": "InvalidPersonhoodExpiry",
-      "msg": "Personhood attestation expiry must be zero or in the future"
+      "name": "InvalidPersonhoodExpiry"
     },
     {
       "code": 6054,
-      "name": "PersonhoodAttestationExpired",
-      "msg": "Personhood attestation has expired"
+      "name": "PersonhoodAttestationExpired"
     },
     {
       "code": 6055,
-      "name": "EmptyPersonhoodScope",
-      "msg": "Personhood nullifier scope/domain must be non-zero"
+      "name": "EmptyPersonhoodScope"
     },
     {
       "code": 6056,
-      "name": "PersonhoodTransferNotReady",
-      "msg": "Timelocked admin transfer has not matured yet"
+      "name": "PersonhoodTransferNotReady"
     },
     {
       "code": 6057,
-      "name": "InvalidPersonhoodParameters",
-      "msg": "Invalid personhood parameters"
+      "name": "InvalidPersonhoodParameters"
     },
     {
       "code": 6058,
-      "name": "InvalidRelationshipAction",
-      "msg": "Invalid MHE relationship action"
+      "name": "InvalidRelationshipAction"
     },
     {
       "code": 6059,
-      "name": "SelfRelationshipEdge",
-      "msg": "A relationship edge cannot target the same identity"
+      "name": "SelfRelationshipEdge"
     },
     {
       "code": 6060,
-      "name": "InvalidRelationshipClaim",
-      "msg": "Relationship claim reference is required"
+      "name": "InvalidRelationshipClaim"
     },
     {
       "code": 6061,
-      "name": "InvalidRelationshipEvidence",
-      "msg": "Relationship evidence manifest reference is required"
+      "name": "InvalidRelationshipEvidence"
     },
     {
       "code": 6062,
-      "name": "InvalidRelationshipExpiry",
-      "msg": "Relationship expiry must be zero (default) or within bounds/future"
+      "name": "InvalidRelationshipExpiry"
     },
     {
       "code": 6063,
-      "name": "RelationshipExpired",
-      "msg": "Relationship edge has expired"
+      "name": "RelationshipExpired"
     },
     {
       "code": 6064,
-      "name": "RelationshipRevoked",
-      "msg": "Relationship edge has already been revoked/rejected"
+      "name": "RelationshipRevoked"
     },
     {
       "code": 6065,
-      "name": "RelationshipCapReached",
-      "msg": "Per-epoch relationship issuance cap reached"
+      "name": "RelationshipCapReached"
     },
     {
       "code": 6066,
-      "name": "NotRelationshipParty",
-      "msg": "Signer is not a party to the relationship edge"
+      "name": "NotRelationshipParty"
+    },
+    {
+      "code": 6067,
+      "name": "InvalidWalletRole"
+    },
+    {
+      "code": 6068,
+      "name": "WalletBindingExpired"
+    },
+    {
+      "code": 6069,
+      "name": "WalletBindingRevoked"
+    },
+    {
+      "code": 6070,
+      "name": "CannotRevokePrimaryAdmin"
+    },
+    {
+      "code": 6071,
+      "name": "WalletAlreadyBound"
+    },
+    {
+      "code": 6072,
+      "name": "WalletNotBound"
+    },
+    {
+      "code": 6073,
+      "name": "TooManyIdentityWallets"
     }
   ],
   "types": [
@@ -5100,7 +5189,7 @@
             "type": "pubkey"
           },
           {
-            "name": "new_owner",
+            "name": "new_admin",
             "type": "pubkey"
           },
           {
@@ -5132,7 +5221,7 @@
             "type": "pubkey"
           },
           {
-            "name": "new_owner",
+            "name": "new_admin",
             "type": "pubkey"
           },
           {
@@ -5161,7 +5250,12 @@
             }
           },
           {
-            "name": "owner",
+            "name": "primary_admin",
+            "docs": [
+              "The root authority wallet. Additional wallets act through",
+              "`IdentityWalletBinding`; this wallet is the one that can add or revoke",
+              "bindings and rotate the root authority (succession/guardianship)."
+            ],
             "type": "pubkey"
           },
           {
@@ -5185,7 +5279,7 @@
             "type": "bool"
           },
           {
-            "name": "pending_new_owner",
+            "name": "pending_new_admin",
             "type": "pubkey"
           },
           {
@@ -5211,6 +5305,14 @@
               "Monotonic rotation counter for the PQ keyset."
             ],
             "type": "u64"
+          },
+          {
+            "name": "wallet_count",
+            "docs": [
+              "Number of active `IdentityWalletBinding` accounts (the primary admin",
+              "binding counts as one). Bounded by `MAX_IDENTITY_WALLETS`."
+            ],
+            "type": "u8"
           }
         ]
       }
@@ -5234,7 +5336,7 @@
             }
           },
           {
-            "name": "owner",
+            "name": "primary_admin",
             "type": "pubkey"
           },
           {
@@ -5245,9 +5347,125 @@
       }
     },
     {
+      "name": "IdentityWalletAdded",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "identity",
+            "type": "pubkey"
+          },
+          {
+            "name": "wallet",
+            "type": "pubkey"
+          },
+          {
+            "name": "role",
+            "type": "u8"
+          },
+          {
+            "name": "expires_at",
+            "type": "i64"
+          },
+          {
+            "name": "added_by",
+            "type": "pubkey"
+          }
+        ]
+      }
+    },
+    {
+      "name": "IdentityWalletBinding",
+      "docs": [
+        "Authorization record linking a wallet to an identity. One person can hold",
+        "many wallets without fragmenting identity, credentials, reputation or",
+        "parcel history.",
+        "",
+        "PDA: `[\"identity_wallet_binding\", identity, wallet]`."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "identity",
+            "docs": [
+              "Canonical `Identity` PDA this wallet acts for."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "admin",
+            "docs": [
+              "Primary admin in force when this binding was granted. Rotating the",
+              "primary admin (succession/guardianship) invalidates every older",
+              "delegated binding; the new admin re-grants them explicitly."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "wallet",
+            "docs": [
+              "Authorized wallet."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "role",
+            "docs": [
+              "0 = primary admin, 1 = operator (may sign protocol actions),",
+              "2 = read-only (presentation/verification only)."
+            ],
+            "type": "u8"
+          },
+          {
+            "name": "added_at",
+            "type": "i64"
+          },
+          {
+            "name": "expires_at",
+            "docs": [
+              "0 = no expiry; otherwise a session-key expiry (unix seconds)."
+            ],
+            "type": "i64"
+          },
+          {
+            "name": "revoked_at",
+            "docs": [
+              "0 = active; non-zero = revoked unix timestamp."
+            ],
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "IdentityWalletRevoked",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "identity",
+            "type": "pubkey"
+          },
+          {
+            "name": "wallet",
+            "type": "pubkey"
+          },
+          {
+            "name": "revoked_by",
+            "type": "pubkey"
+          },
+          {
+            "name": "revoked_at",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
       "name": "InstitutionalIdentity",
       "docs": [
-        "Institutional identity \u2014 represents a government agency, company, or",
+        "Institutional identity — represents a government agency, company, or",
         "other organisation that interacts with the protocol through an",
         "authorized member set rather than a single individual wallet.",
         "",
@@ -5278,7 +5496,7 @@
           {
             "name": "authority_wallet",
             "docs": [
-              "Primary authority wallet \u2014 can add/remove members and rotate status."
+              "Primary authority wallet — can add/remove members and rotate status."
             ],
             "type": "pubkey"
           },
@@ -5569,6 +5787,10 @@
     },
     {
       "name": "PersonhoodAdminTransfer",
+      "docs": [
+        "Pending timelocked personhood admin transfer (72 h).",
+        "PDA: `[\"personhood_admin_transfer\"]`."
+      ],
       "type": {
         "kind": "struct",
         "fields": [
@@ -5653,6 +5875,12 @@
     },
     {
       "name": "PersonhoodAttestation",
+      "docs": [
+        "One active (or revoked) personhood credential per identity.",
+        "",
+        "PDA: `[\"personhood_attestation\", identity]`.",
+        "Stores only hashes and the pseudonymous nullifier — no PII or biometrics."
+      ],
       "type": {
         "kind": "struct",
         "fields": [
@@ -5688,10 +5916,16 @@
           },
           {
             "name": "expires_at",
+            "docs": [
+              "0 = no expiry."
+            ],
             "type": "i64"
           },
           {
             "name": "revoked_at",
+            "docs": [
+              "0 = active; non-zero = revoked unix timestamp."
+            ],
             "type": "i64"
           },
           {
@@ -5833,19 +6067,33 @@
     },
     {
       "name": "PersonhoodIssuer",
+      "docs": [
+        "Trusted personhood issuer authority (wallet allowed to attest).",
+        "",
+        "PDA: `[\"personhood_issuer\", issuer]`."
+      ],
       "type": {
         "kind": "struct",
         "fields": [
           {
             "name": "issuer",
+            "docs": [
+              "Issuer signing wallet."
+            ],
             "type": "pubkey"
           },
           {
             "name": "name",
+            "docs": [
+              "Human-readable institution / issuer name."
+            ],
             "type": "string"
           },
           {
             "name": "jurisdiction",
+            "docs": [
+              "ISO 3166-1 alpha-2 jurisdiction or `[0,0]` for global."
+            ],
             "type": {
               "array": [
                 "u8",
@@ -5855,10 +6103,16 @@
           },
           {
             "name": "status",
+            "docs": [
+              "0 = active, 1 = suspended, 2 = revoked."
+            ],
             "type": "u8"
           },
           {
             "name": "attestation_count",
+            "docs": [
+              "Number of identities this issuer has attested."
+            ],
             "type": "u32"
           },
           {
@@ -5927,6 +6181,13 @@
     },
     {
       "name": "PersonhoodNullifier",
+      "docs": [
+        "Global nullifier binding: one personhood credential per nullifier.",
+        "",
+        "PDA: `[\"personhood_nullifier\", nullifier]`.",
+        "Remains bound to its identity after revocation to prevent re-registering",
+        "the same person under a second identity with the same nullifier."
+      ],
       "type": {
         "kind": "struct",
         "fields": [
@@ -5956,6 +6217,10 @@
     },
     {
       "name": "PersonhoodParameters",
+      "docs": [
+        "Admin-configurable MHE parameters (bounded; never identity freezing).",
+        "PDA: `[\"personhood_parameters\"]`."
+      ],
       "type": {
         "kind": "struct",
         "fields": [
@@ -6024,6 +6289,14 @@
     },
     {
       "name": "PersonhoodRegistry",
+      "docs": [
+        "Allowlist registry for personhood credential issuers (MVP).",
+        "",
+        "PDA: `[\"personhood_registry\"]`.",
+        "The admin bootstraps pilot issuers (e.g. universities/notaries). The",
+        "registry is intentionally separate from `Identity` so existing identity",
+        "accounts need no migration."
+      ],
       "type": {
         "kind": "struct",
         "fields": [
@@ -6200,6 +6473,10 @@
     },
     {
       "name": "RelationshipBudget",
+      "docs": [
+        "Per-identity epoch issuance counters for MHE edges.",
+        "PDA: `[\"relationship_budget\", identity]`."
+      ],
       "type": {
         "kind": "struct",
         "fields": [
@@ -6232,6 +6509,10 @@
     },
     {
       "name": "RelationshipEdge",
+      "docs": [
+        "MHE signed relationship action (Introduction / Endorsement / Verification).",
+        "PDA: `[\"relationship_edge\", from_identity, to_identity, action, scope]`."
+      ],
       "type": {
         "kind": "struct",
         "fields": [
@@ -6245,6 +6526,9 @@
           },
           {
             "name": "action",
+            "docs": [
+              "0 = Introduction, 1 = Endorsement, 2 = Verification."
+            ],
             "type": "u8"
           },
           {
@@ -6258,10 +6542,16 @@
           },
           {
             "name": "claim",
+            "docs": [
+              "Claim referenced by Endorsement/Verification (default for Introduction)."
+            ],
             "type": "pubkey"
           },
           {
             "name": "evidence_manifest",
+            "docs": [
+              "EvidenceManifest referenced by Verification (default for others)."
+            ],
             "type": "pubkey"
           },
           {
@@ -6346,6 +6636,10 @@
     },
     {
       "name": "ScopedNullifier",
+      "docs": [
+        "Scoped nullifier first-use PDA: `[\"nullifier\", domain, scope, nullifier]`.",
+        "Correlation-resistant: no single global public identifier."
+      ],
       "type": {
         "kind": "struct",
         "fields": [
@@ -6393,6 +6687,11 @@
     },
     {
       "name": "ScopedPersonhoodAttestation",
+      "docs": [
+        "Sprint 088 legacy personhood accounts (global nullifier) remain readable",
+        "on-chain as legacy domain `d0`; new attestations use",
+        "`ScopedPersonhoodAttestation` + `ScopedNullifier` below."
+      ],
       "type": {
         "kind": "struct",
         "fields": [

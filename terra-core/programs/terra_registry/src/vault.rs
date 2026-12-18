@@ -133,14 +133,19 @@ pub fn create_vault(
         super::TerraError::ThresholdExceedsHolders
     );
 
+    let clock = Clock::get()?;
     let authority_key = ctx.accounts.authority.key();
     let subject_identity = deserialize_identity(&ctx.accounts.subject)?;
-    require!(
-        authority_key == subject_identity.owner || authority_key == subject_identity.recovery,
-        super::TerraError::NotAuthorizedToCreate
-    );
-
-    let clock = Clock::get()?;
+    let authorized = authority_key == subject_identity.recovery
+        || terra_identity::helpers::is_identity_authority(
+            &ctx.accounts.subject.key(),
+            &subject_identity,
+            &authority_key,
+            terra_identity::constants::wallet_role::OPERATOR,
+            ctx.remaining_accounts,
+            clock.unix_timestamp,
+        );
+    require!(authorized, super::TerraError::NotAuthorizedToCreate);
     let vault = &mut ctx.accounts.vault_record;
     vault.subject = ctx.accounts.subject.key();
     vault.ciphertext_cid = ciphertext_cid;
@@ -331,10 +336,10 @@ pub fn endorse_shard_rotation(ctx: Context<super::EndorseShardRotation>) -> Resu
         !rotation.endorsements.contains(&validator_key),
         super::TerraError::AlreadyEndorsedRotation
     );
-    // Self-dealing check: validator must not be the vault subject's owner.
+    // Self-dealing check: validator must not be the vault subject's primary admin.
     let subject_identity = deserialize_identity(&ctx.accounts.subject)?;
     require!(
-        validator_key != subject_identity.owner,
+        validator_key != subject_identity.primary_admin,
         super::TerraError::ValidatorOwnsAsset
     );
 

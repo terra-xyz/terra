@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  composeUniquenessV1,
+  composeFederatedUniqueness,
   hexToBytes,
   pairwiseCommitment,
   scalarFromSeed,
@@ -18,26 +18,26 @@ import {
 
 const hex32 = (n: number) => n.toString(16).padStart(2, '0').repeat(32)
 
-describe('TDUN v1 federated composition', () => {
+describe('TDUN federated mode', () => {
   it('composes independent domains and jurisdiction spread into levels', () => {
     expect(
-      composeUniquenessV1([
+      composeFederatedUniqueness([
         { domain: 'd1', jurisdiction: 'CM', active: true },
         { domain: 'd2', jurisdiction: 'CM', active: true },
       ]),
     ).toMatchObject({ sufficient: true, independentDomains: 2, jurisdictions: 1, level: 'A2' })
     expect(
-      composeUniquenessV1([
+      composeFederatedUniqueness([
         { domain: 'd1', jurisdiction: 'CM', active: true },
         { domain: 'd2', jurisdiction: 'FR', active: true },
         { domain: 'd2', jurisdiction: 'FR', active: true },
       ]),
     ).toMatchObject({ sufficient: true, independentDomains: 2, jurisdictions: 2, level: 'A3' })
     expect(
-      composeUniquenessV1([{ domain: 'd1', jurisdiction: 'CM', active: false }]),
+      composeFederatedUniqueness([{ domain: 'd1', jurisdiction: 'CM', active: false }]),
     ).toMatchObject({ sufficient: false, level: 'none' })
     expect(
-      composeUniquenessV1([{ domain: 'd1', jurisdiction: 'CM', active: true }]),
+      composeFederatedUniqueness([{ domain: 'd1', jurisdiction: 'CM', active: true }]),
     ).toMatchObject({ sufficient: false, level: 'A1' })
   })
 
@@ -51,7 +51,7 @@ describe('TDUN v1 federated composition', () => {
   })
 })
 
-describe('TDUN v2 threshold OPRF reference', () => {
+describe('TDUN threshold mode — OPRF', () => {
   it('evaluates the same pseudorandom output with any threshold subset and verifies DLEQ proofs', async () => {
     const secret = scalarFromSeed(hex32(7))
     const setup = splitSecret(secret, 2, 3)
@@ -72,7 +72,7 @@ describe('TDUN v2 threshold OPRF reference', () => {
   })
 })
 
-describe('TDUN v2 threshold Ed25519 reference', () => {
+describe('TDUN threshold mode — Ed25519', () => {
   it('produces a valid standard Ed25519 signature with any threshold subset', async () => {
     const secret = scalarFromSeed(hex32(11))
     const setup = splitSigningKey(secret, 2, 3)

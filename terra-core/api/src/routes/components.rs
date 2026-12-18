@@ -75,7 +75,7 @@ pub struct SubmitComponent {
     pub package: ComponentPackage,
     /// Optional GeoJSON geometry document. When provided, RFC-015 rule 1
     /// (digest integrity) is verified at submit time by recomputing the
-    /// canonical terra-geom-v2 digest and comparing it to `geometry_digest`.
+    /// canonical terra-geom digest and comparing it to `geometry_digest`.
     /// When omitted, only structural rules 2–8 are checked (previous behavior).
     #[serde(default)]
     pub geometry: Option<String>,
@@ -437,7 +437,7 @@ pub async fn upload_component_artifact(
     }
 
     // Note: `component.geometry_digest` is the canonical geometry digest
-    // (terra-geom-v2) of the geometry document, not a digest of these raw
+    // (terra-geom) of the geometry document, not a digest of these raw
     // artifact bytes (GLB, point cloud, …). RFC-015 rule 1 is therefore
     // checked where the geometry document is available
     // (`validate_with_geometry`), not here.
@@ -796,9 +796,9 @@ mod tests {
             geometry_artifact: "https://storage.example.com/roof.glb".into(),
             format: "model/gltf-binary".into(),
             format_version: "2.0".into(),
-            geometry_digest: "0e5ac8e42361d78feabaedf8aa9dbb5173285f879f40e9fb2cf93f2943146674"
+            geometry_digest: "c086375a396fbdb68d5c636c95267bf4f5a504ebe9426cadd3e4b766520737ce"
                 .into(),
-            digest_algorithm_version: "terra-geom-v2".into(),
+            digest_algorithm_version: "terra-geom".into(),
             crs: "EPSG:4326".into(),
             elevation_ref: "EGM2008".into(),
             vertical_units: "m".into(),
@@ -1240,7 +1240,7 @@ mod tests {
 
         let mut pkg = base_package();
         pkg.component_id = format!("comp-digest-match-{}", Uuid::new_v4());
-        // This GeoJSON matches pkg.geometry_digest ("0e5ac8e4…6674").
+        // This GeoJSON matches pkg.geometry_digest ("c086375a…37ce").
         pkg.geometry_artifact = "https://storage.example.com/roof.geojson".into();
         let geometry = serde_json::json!({
             "crs": "EPSG:4326",
@@ -1269,7 +1269,7 @@ mod tests {
         let (_status, Json(row)) = result.unwrap();
         assert_eq!(
             row.geometry_digest,
-            "0e5ac8e42361d78feabaedf8aa9dbb5173285f879f40e9fb2cf93f2943146674"
+            "c086375a396fbdb68d5c636c95267bf4f5a504ebe9426cadd3e4b766520737ce"
         );
 
         sqlx::query("DELETE FROM component_packages WHERE id = $1")

@@ -1,7 +1,7 @@
 -- 0062_signed_manifests_pq.sql
 --
 -- ADR-030 (Proposed, candidate) / Sprint 064 Phase 1: storage for
--- `terra.manifest.pq.v2` envelopes.
+-- `terra.manifest.pq` envelopes.
 --
 -- This migration is ADDITIVE and currently UNUSED: no application code reads or
 -- writes this table yet. It exists so the storage shape can be reviewed with
@@ -40,7 +40,7 @@ CREATE TABLE IF NOT EXISTS signed_manifests_pq (
     publisher_public_key TEXT        NOT NULL,
     signature            TEXT        NOT NULL,
     envelope             JSONB       NOT NULL
-        CHECK (envelope ->> 'schema' = 'terra.manifest.pq.v2'),
+        CHECK (envelope ->> 'schema' = 'terra.manifest.pq'),
     -- Set only after full verification; NULL means stored-but-untrusted.
     verified_at          TIMESTAMPTZ,
     created_at           TIMESTAMPTZ NOT NULL DEFAULT now(),

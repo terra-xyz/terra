@@ -150,7 +150,7 @@ Full sweep after F1–F8 to confirm no reader was missed:
 * `terra_identity`: no `remaining_accounts`; its single `UncheckedAccount`
   (`new_owner` in `RevokeGuardianship`) is never data-read (the handler
   uses the instruction argument), and `ExecuteRevokeGuardianship` demands
-  a `Signer` matching `identity.pending_new_owner`.
+  a `Signer` matching `identity.pending_new_admin`.
 
 **Result: no open findings remain in this audit class (F1–F8 all Fixed).**
 

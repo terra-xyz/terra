@@ -155,7 +155,8 @@ export const terraRegistry = {
     {
       "name": "addClaimEvidence",
       "docs": [
-        "Attach claim evidence and dual-write the claim-bound EvidenceManifest and EvidenceArtifact PDAs (hash + URL) atomically."
+        "Attach claim evidence and dual-write the claim-bound EvidenceManifest",
+        "and EvidenceArtifact PDAs (hash + storage URL) atomically."
       ],
       "discriminator": [
         143,
@@ -178,7 +179,44 @@ export const terraRegistry = {
         },
         {
           "name": "artifact",
-          "writable": true
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  101,
+                  118,
+                  105,
+                  100,
+                  101,
+                  110,
+                  99,
+                  101,
+                  95,
+                  97,
+                  114,
+                  116,
+                  105,
+                  102,
+                  97,
+                  99,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "manifest"
+              },
+              {
+                "kind": "const",
+                "value": [
+                  0,
+                  0
+                ]
+              }
+            ]
+          }
         },
         {
           "name": "claim",
@@ -2567,6 +2605,9 @@ export const terraRegistry = {
           }
         },
         {
+          "name": "registry"
+        },
+        {
           "name": "voter",
           "writable": true,
           "signer": true
@@ -2824,13 +2865,13 @@ export const terraRegistry = {
         "",
         "The identity-side claim runs as a CPI into",
         "`terra_identity::claim_succession`, which enforces its own guards,",
-        "moves `identity.owner` to the successor, closes the Succession PDA",
+        "moves `identity.primary_admin` to the successor, closes the Succession PDA",
         "(rent to the signer) and emits `SuccessionClaimed`. Only afterwards",
         "does this handler re-point the provided registry-owned ownership",
         "Rights PDAs from the previous identity owner to the successor.",
         "",
         "`remaining_accounts` = ownership Rights PDAs (`[\"ownership\", parcel]`).",
-        "Each must be held either by the previous identity-owner wallet",
+        "Each must be held either by the previous identity primary-admin wallet",
         "(re-pointed to the successor) or by the Identity PDA itself (skipped \u2014",
         "it already follows the identity). If the CPI fails, no rights are",
         "written; if a rights write fails, the CPI rolls back. Atomic."
@@ -5970,7 +6011,6 @@ export const terraRegistry = {
         {
           "name": "escrow_vault",
           "docs": [
-            "CHECK: escrow vault PDA \u2014 drained to the caller on expiry so its",
             "rent lamports are never stranded."
           ],
           "writable": true,
@@ -14696,6 +14736,133 @@ export const terraRegistry = {
       ]
     },
     {
+      "name": "submitClaimObservation",
+      "discriminator": [
+        216,
+        58,
+        249,
+        33,
+        145,
+        140,
+        224,
+        181
+      ],
+      "accounts": [
+        {
+          "name": "observation",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  108,
+                  97,
+                  105,
+                  109,
+                  95,
+                  111,
+                  98,
+                  115,
+                  101,
+                  114,
+                  118,
+                  97,
+                  116,
+                  105,
+                  111,
+                  110
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "claim"
+              },
+              {
+                "kind": "account",
+                "path": "validator"
+              }
+            ]
+          }
+        },
+        {
+          "name": "claim",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  108,
+                  97,
+                  105,
+                  109
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "claim.parcel",
+                "account": "Claim"
+              },
+              {
+                "kind": "account",
+                "path": "claim.claim_id",
+                "account": "Claim"
+              }
+            ]
+          }
+        },
+        {
+          "name": "validator",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "location",
+          "type": {
+            "array": [
+              "i64",
+              2
+            ]
+          }
+        },
+        {
+          "name": "method",
+          "type": "u8"
+        },
+        {
+          "name": "findings_hash",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        },
+        {
+          "name": "confidence",
+          "type": "u8"
+        },
+        {
+          "name": "signature_hash",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        }
+      ]
+    },
+    {
       "name": "submitClaimReview",
       "docs": [
         "Submit an approve/reject review with a short reason for the P0 Claims",
@@ -15136,130 +15303,6 @@ export const terraRegistry = {
                 ]
               },
               {
-                "kind": "account",
-                "path": "claim"
-              },
-              {
-                "kind": "account",
-                "path": "validator"
-              }
-            ]
-          }
-        },
-        {
-          "name": "claim",
-          "writable": true,
-          "pda": {
-            "seeds": [
-              {
-                "kind": "const",
-                "value": [
-                  99,
-                  108,
-                  97,
-                  105,
-                  109
-                ]
-              },
-              {
-                "kind": "account",
-                "path": "claim.parcel",
-                "account": "Claim"
-              },
-              {
-                "kind": "account",
-                "path": "claim.claim_id",
-                "account": "Claim"
-              }
-            ]
-          }
-        },
-        {
-          "name": "validator",
-          "writable": true,
-          "signer": true
-        },
-        {
-          "name": "system_program",
-          "address": "11111111111111111111111111111111"
-        }
-      ],
-      "args": [
-        {
-          "name": "location",
-          "type": {
-            "array": [
-              "i64",
-              2
-            ]
-          }
-        },
-        {
-          "name": "method",
-          "type": "u8"
-        },
-        {
-          "name": "findings_hash",
-          "type": {
-            "array": [
-              "u8",
-              32
-            ]
-          }
-        },
-        {
-          "name": "confidence",
-          "type": "u8"
-        },
-        {
-          "name": "signature_hash",
-          "type": {
-            "array": [
-              "u8",
-              32
-            ]
-          }
-        }
-      ]
-    },
-    {
-      "name": "submitObservationV2",
-      "discriminator": [
-        255,
-        214,
-        31,
-        189,
-        240,
-        91,
-        185,
-        152
-      ],
-      "accounts": [
-        {
-          "name": "observation",
-          "writable": true,
-          "pda": {
-            "seeds": [
-              {
-                "kind": "const",
-                "value": [
-                  111,
-                  98,
-                  115,
-                  101,
-                  114,
-                  118,
-                  97,
-                  116,
-                  105,
-                  111,
-                  110,
-                  95,
-                  118,
-                  50
-                ]
-              },
-              {
                 "kind": "arg",
                 "path": "task_id"
               },
@@ -15297,7 +15340,7 @@ export const terraRegistry = {
         {
           "name": "observer",
           "docs": [
-            "fields on ObservationV2 capture subject/capture_device separation."
+            "fields on Observation capture subject/capture_device separation."
           ],
           "writable": true,
           "signer": true
@@ -15772,6 +15815,12 @@ export const terraRegistry = {
               {
                 "kind": "const",
                 "value": [
+                  99,
+                  108,
+                  97,
+                  105,
+                  109,
+                  95,
                   111,
                   98,
                   115,
@@ -18007,6 +18056,19 @@ export const terraRegistry = {
       ]
     },
     {
+      "name": "ClaimObservation",
+      "discriminator": [
+        98,
+        233,
+        51,
+        188,
+        178,
+        204,
+        114,
+        68
+      ]
+    },
+    {
       "name": "ClaimReview",
       "discriminator": [
         37,
@@ -18355,19 +18417,6 @@ export const terraRegistry = {
         172,
         243,
         74
-      ]
-    },
-    {
-      "name": "ObservationV2",
-      "discriminator": [
-        194,
-        12,
-        252,
-        52,
-        247,
-        150,
-        119,
-        195
       ]
     },
     {
@@ -19189,6 +19238,19 @@ export const terraRegistry = {
         86,
         118,
         130
+      ]
+    },
+    {
+      "name": "ClaimObservationSubmitted",
+      "discriminator": [
+        42,
+        205,
+        164,
+        69,
+        103,
+        32,
+        91,
+        181
       ]
     },
     {
@@ -20073,19 +20135,6 @@ export const terraRegistry = {
         235,
         203,
         188
-      ]
-    },
-    {
-      "name": "ObservationV2Submitted",
-      "discriminator": [
-        220,
-        139,
-        72,
-        84,
-        9,
-        67,
-        34,
-        81
       ]
     },
     {
@@ -23429,6 +23478,117 @@ export const terraRegistry = {
       }
     },
     {
+      "name": "ClaimObservation",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "claim",
+            "docs": [
+              "The claim this observation is about."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "validator",
+            "docs": [
+              "Validator who made this observation."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "observed_at",
+            "docs": [
+              "When the observation was made."
+            ],
+            "type": "i64"
+          },
+          {
+            "name": "location",
+            "docs": [
+              "Location of observation (encoded as latitude/longitude i64 pair, or 0,0)."
+            ],
+            "type": {
+              "array": [
+                "i64",
+                2
+              ]
+            }
+          },
+          {
+            "name": "method",
+            "docs": [
+              "Method used for observation (e.g. 0=visual, 1=GPS, 2=survey, 3=document review)."
+            ],
+            "type": "u8"
+          },
+          {
+            "name": "findings_hash",
+            "docs": [
+              "Free-form findings hash (sha-256 of detailed findings document)."
+            ],
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "confidence",
+            "docs": [
+              "Confidence level (0-100)."
+            ],
+            "type": "u8"
+          },
+          {
+            "name": "signature_hash",
+            "docs": [
+              "sha-256 of the signed observation payload (for signature verification)."
+            ],
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "created_at",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "ClaimObservationSubmitted",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "claim",
+            "type": "pubkey"
+          },
+          {
+            "name": "observation",
+            "type": "pubkey"
+          },
+          {
+            "name": "validator",
+            "type": "pubkey"
+          },
+          {
+            "name": "method",
+            "type": "u8"
+          },
+          {
+            "name": "confidence",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
       "name": "ClaimRejected",
       "type": {
         "kind": "struct",
@@ -24837,8 +24997,10 @@ export const terraRegistry = {
           {
             "name": "bond_lamports",
             "docs": [
-              "Bond lamports posted by the filer at filing (permissionless gate).",
-              "Refunded on filer win / partial remedy; slashed on filer loss."
+              "Bond lamports recorded by the filer at filing (permissionless gate).",
+              "Recorded only \u2014 collection into on-chain custody is not yet",
+              "implemented; refunds/slashes are flag-tracked until the bond-vault",
+              "follow-up lands."
             ],
             "type": "u64"
           },
@@ -25712,7 +25874,7 @@ export const terraRegistry = {
           {
             "name": "observation",
             "docs": [
-              "Optional ObservationV2 this manifest expands (`Pubkey::default()` = none)."
+              "Optional Observation this manifest expands (`Pubkey::default()` = none)."
             ],
             "type": "pubkey"
           },
@@ -27315,121 +27477,10 @@ export const terraRegistry = {
     },
     {
       "name": "Observation",
-      "type": {
-        "kind": "struct",
-        "fields": [
-          {
-            "name": "claim",
-            "docs": [
-              "The claim this observation is about."
-            ],
-            "type": "pubkey"
-          },
-          {
-            "name": "validator",
-            "docs": [
-              "Validator who made this observation."
-            ],
-            "type": "pubkey"
-          },
-          {
-            "name": "observed_at",
-            "docs": [
-              "When the observation was made."
-            ],
-            "type": "i64"
-          },
-          {
-            "name": "location",
-            "docs": [
-              "Location of observation (encoded as latitude/longitude i64 pair, or 0,0)."
-            ],
-            "type": {
-              "array": [
-                "i64",
-                2
-              ]
-            }
-          },
-          {
-            "name": "method",
-            "docs": [
-              "Method used for observation (e.g. 0=visual, 1=GPS, 2=survey, 3=document review)."
-            ],
-            "type": "u8"
-          },
-          {
-            "name": "findings_hash",
-            "docs": [
-              "Free-form findings hash (sha-256 of detailed findings document)."
-            ],
-            "type": {
-              "array": [
-                "u8",
-                32
-              ]
-            }
-          },
-          {
-            "name": "confidence",
-            "docs": [
-              "Confidence level (0-100)."
-            ],
-            "type": "u8"
-          },
-          {
-            "name": "signature_hash",
-            "docs": [
-              "sha-256 of the signed observation payload (for signature verification)."
-            ],
-            "type": {
-              "array": [
-                "u8",
-                32
-              ]
-            }
-          },
-          {
-            "name": "created_at",
-            "type": "i64"
-          }
-        ]
-      }
-    },
-    {
-      "name": "ObservationSubmitted",
-      "type": {
-        "kind": "struct",
-        "fields": [
-          {
-            "name": "claim",
-            "type": "pubkey"
-          },
-          {
-            "name": "observation",
-            "type": "pubkey"
-          },
-          {
-            "name": "validator",
-            "type": "pubkey"
-          },
-          {
-            "name": "method",
-            "type": "u8"
-          },
-          {
-            "name": "confidence",
-            "type": "u8"
-          }
-        ]
-      }
-    },
-    {
-      "name": "ObservationV2",
       "docs": [
         "Multi-source observation of a task subject.",
         "",
-        "PDA: `[\"observation_v2\", task_id, observer, nonce]`",
+        "PDA: `[\"observation\", task_id, observer, nonce]`",
         "",
         "Roles (Design Rule 7): `subject` \u2260 `capture_device` \u2260 `observer`",
         "(submitter). A document owned by Alice (`subject`), photographed on",
@@ -27562,7 +27613,7 @@ export const terraRegistry = {
       }
     },
     {
-      "name": "ObservationV2Submitted",
+      "name": "ObservationSubmitted",
       "type": {
         "kind": "struct",
         "fields": [
@@ -27953,7 +28004,7 @@ export const terraRegistry = {
             "type": "pubkey"
           },
           {
-            "name": "owner",
+            "name": "authority",
             "type": "pubkey"
           }
         ]
@@ -28209,11 +28260,22 @@ export const terraRegistry = {
     },
     {
       "name": "PqRootAnchor",
+      "docs": [
+        "ADR-030 \u00a78 on-chain root anchor: the 48-byte commitment (32-byte PQ",
+        "keyset root + epoch) published by the `WorldRegistry` admin after the",
+        "off-chain Option B checkpoint verifies under both ML-DSA-87 and",
+        "SLH-DSA-SHA2-256s. Full signatures stay off-chain.",
+        "",
+        "PDA: `[\"pq_root_anchor\"]`."
+      ],
       "type": {
         "kind": "struct",
         "fields": [
           {
             "name": "keyset_root",
+            "docs": [
+              "SHA3-256 Merkle root over the sorted PQ keyset."
+            ],
             "type": {
               "array": [
                 "u8",
@@ -28223,6 +28285,9 @@ export const terraRegistry = {
           },
           {
             "name": "keyset_epoch",
+            "docs": [
+              "Monotonic checkpoint epoch."
+            ],
             "type": "u64"
           },
           {
@@ -32645,6 +32710,11 @@ export const terraRegistry = {
           },
           {
             "name": "new_algorithm_id",
+            "docs": [
+              "Algorithm registered when the rotation executes; `0` means keep the",
+              "vault's current algorithm. `8` upgrades an existing classical vault to",
+              "the hybrid `X25519MLKEM768` envelope (ADR-030 Phase 4)."
+            ],
             "type": "u8"
           },
           {

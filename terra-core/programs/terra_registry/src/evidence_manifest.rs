@@ -1,7 +1,7 @@
 use anchor_lang::prelude::*;
 
 use crate::TerraError;
-use crate::observation_v2::{is_valid_observation_provenance, is_valid_observation_source};
+use crate::observation::{is_valid_observation_provenance, is_valid_observation_source};
 use crate::verification_task::{VerificationTask, task_is_terminal};
 
 // ---------------------------------------------------------------------------
@@ -9,7 +9,7 @@ use crate::verification_task::{VerificationTask, task_is_terminal};
 //
 // Goal: structured list of artifacts + hashes attached to a task; richer
 // provenance flows (source + provenance on each artifact, optional link to
-// an ObservationV2). PDA seeds per RFC-012 §10:
+// an Observation). PDA seeds per RFC-012 §10:
 //   EvidenceManifest  ["evidence_manifest", task_id, nonce]
 //   EvidenceArtifact  ["evidence_artifact", manifest, artifact_index]
 // Migration map (§9): legacy claim-bound `Evidence` remains; new path is
@@ -53,7 +53,7 @@ pub struct EvidenceManifest {
     pub submitter: Pubkey,
     /// Unique nonce per (task_id, submitter). PDA seed.
     pub nonce: u16,
-    /// Optional ObservationV2 this manifest expands (`Pubkey::default()` = none).
+    /// Optional Observation this manifest expands (`Pubkey::default()` = none).
     pub observation: Pubkey,
     /// Number of artifacts appended so far (0..=MAX_MANIFEST_ARTIFACTS).
     pub artifact_count: u16,
@@ -120,7 +120,7 @@ pub fn artifact_kind_for_evidence_type(evidence_type: u8) -> u8 {
 /// Map a legacy claim `evidence_type` code to an observation source for the
 /// generated claim-bound `EvidenceArtifact`.
 pub fn artifact_source_for_evidence_type(evidence_type: u8) -> u8 {
-    use crate::observation_v2::observation_source as src;
+    use crate::observation::observation_source as src;
     use crate::verification::evidence::evidence_type as et;
     match evidence_type {
         et::PHOTO => src::PHONE,
@@ -160,7 +160,7 @@ pub fn manifest_has_room(current_count: u16) -> bool {
 
 /// Open an evidence manifest for a verification task.
 /// Permissionless (any wallet may open); submitter pays rent.
-/// Optional `observation` links an ObservationV2 (Phase 4) this expands.
+/// Optional `observation` links an Observation (Phase 4) this expands.
 #[allow(clippy::too_many_arguments)]
 pub fn submit_evidence_manifest(
     ctx: Context<crate::SubmitEvidenceManifest>,
@@ -328,7 +328,7 @@ mod tests {
 
     #[test]
     fn claim_evidence_type_mapping_to_artifact_kind_and_source() {
-        use crate::observation_v2::observation_source as src;
+        use crate::observation::observation_source as src;
         use crate::verification::evidence::evidence_type as et;
         assert_eq!(
             artifact_kind_for_evidence_type(et::PHOTO),

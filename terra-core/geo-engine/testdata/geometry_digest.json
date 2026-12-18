@@ -1,7 +1,7 @@
 {
-  "version": "terra-geom-v2",
+  "version": "terra-geom",
   "crs": "EPSG:4326",
-  "note": "Reference vectors for the terra-geom-v2 canonical 3D geometry digest. Vectors that describe the same geometry under different encodings (ring start, orientation, closure, precision padding, key order, multi-geometry ordering) MUST share a digest. Generate with: cargo test -p terra-geo -- --ignored regenerate_vectors_v2 --nocapture",
+  "note": "Reference vectors for the terra-geom canonical 3D geometry digest. Vectors that describe the same geometry under different encodings (ring start, orientation, closure, precision padding, key order, multi-geometry ordering) MUST share a digest. Generate with: cargo test -p terra-geo -- --ignored regenerate_vectors --nocapture",
   "vectors": [
     {
       "name": "point-3d",
@@ -17,7 +17,7 @@
           400
         ]
       },
-      "digest": "0e5ac8e42361d78feabaedf8aa9dbb5173285f879f40e9fb2cf93f2943146674"
+      "digest": "c086375a396fbdb68d5c636c95267bf4f5a504ebe9426cadd3e4b766520737ce"
     },
     {
       "name": "point-3d-alt-format",
@@ -33,7 +33,7 @@
         "elevation_ref": "EGM2008",
         "crs": "urn:ogc:def:crs:OGC:1.3:CRS84"
       },
-      "digest": "0e5ac8e42361d78feabaedf8aa9dbb5173285f879f40e9fb2cf93f2943146674"
+      "digest": "c086375a396fbdb68d5c636c95267bf4f5a504ebe9426cadd3e4b766520737ce"
     },
     {
       "name": "polygon-3d-ccw-closed",
@@ -73,7 +73,7 @@
           ]
         ]
       },
-      "digest": "80e3620755ef0690592fbf47935d6155e240e426d3933df51ce0d22d6e35099b"
+      "digest": "179eb9eed934c3c1a781896c404dc865886425a1709ae16bd5c85d577a9956d2"
     },
     {
       "name": "polygon-3d-cw-rotated",
@@ -113,7 +113,7 @@
           ]
         ]
       },
-      "digest": "80e3620755ef0690592fbf47935d6155e240e426d3933df51ce0d22d6e35099b"
+      "digest": "179eb9eed934c3c1a781896c404dc865886425a1709ae16bd5c85d577a9956d2"
     },
     {
       "name": "building-shell-with-roof-collection",
@@ -190,7 +190,7 @@
           }
         ]
       },
-      "digest": "42ad41d9edd83c93846a91bba8e158f94781555ad16ca94e7e0862dcabec9b74"
+      "digest": "b134dfc1c63cf9f6695d900fd9fe9da3f0d8238a09dcd66c6b216ed5e74d9d96"
     },
     {
       "name": "building-collection-reordered",
@@ -267,7 +267,7 @@
           }
         ]
       },
-      "digest": "42ad41d9edd83c93846a91bba8e158f94781555ad16ca94e7e0862dcabec9b74"
+      "digest": "b134dfc1c63cf9f6695d900fd9fe9da3f0d8238a09dcd66c6b216ed5e74d9d96"
     },
     {
       "name": "linestring-elevated-road",
@@ -290,7 +290,7 @@
           ]
         ]
       },
-      "digest": "55e4ac458fb17cb3bd42ee1578a933532877d02489601117c647138cb880b7c5"
+      "digest": "53defc0907d1f60930003f95a01eada914ddd52cb288776379ac51c1c350d1f4"
     },
     {
       "name": "point-2d-no-height",
@@ -305,7 +305,7 @@
           47.4
         ]
       },
-      "digest": "6fd54a92b1c60273379e14062aa43759aa566ab5fcc084dc28f3ec83537d3942"
+      "digest": "aa137ce0fe1f40b52834a28cda13829643c8632da8f5deea3d13034b73988645"
     }
   ]
 }

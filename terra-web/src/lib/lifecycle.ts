@@ -396,7 +396,7 @@ async function parcelStep(state: StepState): Promise<void> {
 async function claimStep(state: StepState): Promise<void> {
   const claims = reader<ClaimAccount>(state.program, 'claim')
   const evidence = reader<unknown>(state.program, 'evidence')
-  const observations = reader<unknown>(state.program, 'observation')
+  const observations = reader<unknown>(state.program, 'claimObservation')
 
   if (!(await claims.fetchNullable(state.pdas.claim))) {
     const statementHash = await digest(['terra:lifecycle:claim:boundary'])
@@ -449,7 +449,7 @@ async function claimStep(state: StepState): Promise<void> {
     const findings = await digest([`terra:lifecycle:observation:${label}`])
     const signature = await digest([`terra:lifecycle:observation-signature:${label}`])
     const ix = await state.program.methods
-      .submitObservation(
+      .submitClaimObservation(
         [new BN(-6_200_000_000), new BN(106_800_000_000)],
         0,
         Array.from(findings),
@@ -463,7 +463,7 @@ async function claimStep(state: StepState): Promise<void> {
         systemProgram: SystemProgram.programId,
       } as never)
       .instruction()
-    await tx(state, `submit_observation_${label}`, [ix], [validator])
+    await tx(state, `submit_claim_observation_${label}`, [ix], [validator])
   }
 }
 
@@ -896,11 +896,11 @@ async function proofStep(state: StepState): Promise<LifecycleProof> {
     claim: await fetch<ClaimAccount>('claim', state.pdas.claim),
     evidence: await fetch<unknown>('evidence', state.pdas.evidence),
     observationOne: await fetch<unknown>(
-      'observation',
+      'claimObservation',
       state.pdas.observation(state.operators.validatorOne.publicKey),
     ),
     observationTwo: await fetch<unknown>(
-      'observation',
+      'claimObservation',
       state.pdas.observation(state.operators.validatorTwo.publicKey),
     ),
     attestationOne: await fetch<unknown>(

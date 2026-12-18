@@ -59,7 +59,7 @@ through this pipeline. Each stage is a distinct, separately tested layer:
 
 | Stage | What it means | Where it lives |
 | --- | --- | --- |
-| `observation` | A physical-world reading is submitted (human, document, API, or 3D scan). | `observation_v2.rs`, `device_identity.rs` |
+| `observation` | A physical-world reading is submitted (human, document, API, or 3D scan). | `observation.rs`, `device_identity.rs` |
 | `evidence` | The observation is bound to artifacts whose content is hashed (SHA-256) and referenced on-chain. | `evidence_manifest.rs`, `canonical-geometry-digest.md` |
 | `validation` | Independent validators attest to the evidence under capability, jurisdiction, and reputation constraints. | `verification/` (`attestation`, `quorum_voting`, `reputation`), `routing.rs` |
 | `consensus` | A quorum of independent attestations must agree before state changes. | `quorum.rs` |
@@ -98,7 +98,7 @@ physical data to reason against, so they hallucinate and make execution errors
 about the built environment.
 
 **Terra's answer.** Physical-world observations are a first-class architectural
-layer (`observation_v2.rs`, RFC-012 Domain 2), and multi-layer 3D reconstructions
+layer (`observation.rs`, RFC-012 Domain 2), and multi-layer 3D reconstructions
 are hashed to a canonical SHA-256 geometry digest and linked to on-chain
 ownership and volumetric coordinates. This gives downstream systems a
 tamper-evident ground-truth feed instead of an unsourced raster.
@@ -148,7 +148,7 @@ pattern-based slashing severity tiers and a reporter bond. See
 This section exists so a reader can verify §1.3 against the repository rather
 than trusting prose.
 
-- **Observation → evidence.** `observation_v2.rs` captures the observation;
+- **Observation → evidence.** `observation.rs` captures the observation;
   `evidence_manifest.rs` binds it to artifacts. Artifact kinds are validated
   (`is_valid_artifact_kind`), storage references are validated
   (`is_valid_storage_reference`), and content hashes must be non-zero

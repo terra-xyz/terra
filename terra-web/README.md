@@ -197,12 +197,13 @@ the root README and `terra-core/Anchor.toml`.
 
 ## Current status
 
-- Build, lint, tsc, **204/204** vitest tests (24 files) and bundle budget are
-  green (local 2026-12-17 for Sprint 089 code commit `b8cf963` + test/comment-only
-  follow-up `9eebfc6` + API-only follow-up `80101c7` + docs `566a182`; entry 336.2 KB gz, initial 343.6 KB gz, lazy Cesium
-  1003.6 KB gz, total 1971.2 KB gz; total budget 2000; CI run `50116037579`
-  `green` for `566a182` and Pages run `50116037864` success (same bundle as `b8cf963`/`9eebfc6`); live chunks
-  verified `index-CJTmMI0w.js` + `PortfolioPage-Ck76PEEG.js` + `ClaimsBoardPage-BPNIHs4L.js` + `ClaimEvidenceList-52TalpEV.js` and no `api-key=`).
+- Build, lint, tsc, **210/210** vitest tests (25 files) and bundle budget are
+  green locally (2026-12-18 working tree; entry 336.4 KB gz, initial 343.7 KB gz,
+  lazy Cesium 1003.6 KB gz, total 1973.1 KB gz; total budget 2000; includes
+  `walletKey.test.ts` PRF/HKDF/AES-GCM + PBKDF2 recovery envelope tests and renamed
+  TDUN/personhood tests). Last committed baseline: Sprint 089 code `b8cf963` /
+  `9eebfc6` + API-only `80101c7` + docs `566a182`, vitest **204/204** (24 files),
+  bundle 1971.2 KB gz, CI run `50116037579` `green` and Pages run `50116037864` success.
 - Shared Atlas map element, rail-opened 3D-only navigation HUD, deterministic
   1 cm max zoom, full Demo/Live isolation, `/claims` claims board and public
   `/parcel/:address` readback shipped in Sprint 085.
@@ -212,7 +213,7 @@ the root README and `terra-core/Anchor.toml`.
   decisions + 128-byte reasons, non-owner enforced in the program, with
   2-approval quorum auto-verification. `./scripts/claims-e2e.sh` is the
   one-command 3-keypair E2E flow.
-- Rev. B identity modules: `lib/personhood.ts` uses scoped `ScopedPersonhoodAttestation`/`ScopedNullifier` PDAs (`["nullifier", domain, scope, N]`) with legacy domain `d0` fallback and never displays nullifiers; `lib/assurance.ts` implements A0–A3 assurance + verifier operation matrix + MHE edge scorer; `lib/tdun.ts` implements TDUN v1 federated composition and a v2 threshold OPRF (ristretto255 + DLEQ) + threshold Ed25519 reference (external crypto audit mandatory before production); `lib/offlineBundle.ts` implements signed offline presentations with cached-key/status TTLs and append-only sync conflict detection (nonce mismatch/double-enrollment flagged, never overwritten).
+- Rev. B identity modules: `lib/personhood.ts` uses scoped `ScopedPersonhoodAttestation`/`ScopedNullifier` PDAs (`["nullifier", domain, scope, N]`) with legacy domain `d0` fallback and never displays nullifiers; `lib/assurance.ts` implements A0–A3 assurance + verifier operation matrix + MHE edge scorer; `lib/tdun.ts` implements TDUN federated mode (`composeFederatedUniqueness`) and threshold-mode OPRF (ristretto255 + DLEQ) + threshold Ed25519 reference (advisory audit only; never a coding prerequisite); `lib/walletKey.ts` implements PWA-first random Ed25519 seed custody wrapped by HKDF-SHA-256(WebAuthn PRF) → AES-256-GCM with a PBKDF2 recovery envelope; `lib/offlineBundle.ts` implements signed offline presentations with cached-key/status TTLs and append-only sync conflict detection (nonce mismatch/double-enrollment flagged, never overwritten).
 - Identity/personhood UI: `lib/personhood.ts` reads `PersonhoodAttestation` /
   `PersonhoodIssuer` over RPC and derives the personhood PDAs; Portfolio binds
   the identity PDA on-chain (`bind_identity`) before the API mirror and shows
@@ -221,7 +222,7 @@ the root README and `terra-core/Anchor.toml`.
   `PersonhoodNullifier` PDA (`one identity per nullifier`), issuer + owner
   signatures, renewal/revocation/verify. Pilot caveat: registry admin is the
   bootstrap deployer key and cross-issuer shared-nullifier derivation/issuer
-  independence are not yet independently audited or piloted.
+  independence are not yet piloted; advisory review is recommended, not a gate.
 - Evidence adapters are tested (`evidenceUpload.test.ts`, 7 tests: local
   preview, IPFS, Arweave, generic endpoint, hash re-check/errors) and evidence
   cards tag providers; unconfigured local references are explicitly labelled

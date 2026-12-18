@@ -1,10 +1,10 @@
-//! The `terra.manifest.pq.v2` envelope (ADR-030 candidate).
+//! The `terra.manifest.pq` envelope (ADR-030 candidate).
 //!
 //! # Wire format
 //!
 //! ```json
 //! {
-//!   "schema": "terra.manifest.pq.v2",
+//!   "schema": "terra.manifest.pq",
 //!   "algorithm_id": 2,
 //!   "keyset_epoch": 7,
 //!   "keyset_root": "<64 hex chars>",
@@ -23,7 +23,7 @@
 //! # Signature input
 //!
 //! ```text
-//! "terra.manifest.signature.pq.v2\0"
+//! "terra.manifest.signature.pq\0"
 //!   || algorithm_id        (1 byte)
 //!   || keyset_epoch        (8 bytes, little-endian)
 //!   || keyset_root         (32 bytes)
@@ -43,10 +43,10 @@ use crate::keyset::{PqKeysetEntry, pq_keyset_root};
 use crate::signature::SignatureScheme;
 
 /// Schema tag carried by the v2 envelope.
-pub const MANIFEST_PQ_V2_SCHEMA: &str = "terra.manifest.pq.v2";
+pub const MANIFEST_PQ_SCHEMA: &str = "terra.manifest.pq";
 
 /// Domain separator for the v2 signature input.
-pub const MANIFEST_PQ_V2_SIGNATURE_DOMAIN: &[u8] = b"terra.manifest.signature.pq.v2\0";
+pub const MANIFEST_PQ_SIGNATURE_DOMAIN: &[u8] = b"terra.manifest.signature.pq\0";
 
 /// Prefix retained from the v1 content address.
 pub const MANIFEST_CONTENT_ADDRESS_PREFIX: &str = "sha256:";
@@ -78,8 +78,8 @@ pub fn manifest_signing_input_v2(
     payload_digest: &[u8; PAYLOAD_DIGEST_LEN],
 ) -> Vec<u8> {
     let mut out =
-        Vec::with_capacity(MANIFEST_PQ_V2_SIGNATURE_DOMAIN.len() + 1 + 8 + 32 + PAYLOAD_DIGEST_LEN);
-    out.extend_from_slice(MANIFEST_PQ_V2_SIGNATURE_DOMAIN);
+        Vec::with_capacity(MANIFEST_PQ_SIGNATURE_DOMAIN.len() + 1 + 8 + 32 + PAYLOAD_DIGEST_LEN);
+    out.extend_from_slice(MANIFEST_PQ_SIGNATURE_DOMAIN);
     out.push(algorithm.get());
     out.extend_from_slice(&keyset_epoch.to_le_bytes());
     out.extend_from_slice(keyset_root);
@@ -92,7 +92,7 @@ pub fn manifest_signing_input_v2(
 /// The full PQ public key travels in the envelope (off-chain); on-chain state
 /// only commits to it through `keyset_root`/`keyset_epoch`.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ManifestEnvelopeV2 {
+pub struct ManifestEnvelope {
     /// Signature algorithm used by the publisher.
     pub algorithm: AlgorithmId,
     /// Keyset rotation counter the signature was made under.
@@ -109,7 +109,7 @@ pub struct ManifestEnvelopeV2 {
     pub signature: Vec<u8>,
 }
 
-impl ManifestEnvelopeV2 {
+impl ManifestEnvelope {
     /// Assemble an envelope and compute both digests from the canonical payload.
     pub fn from_parts(
         algorithm: AlgorithmId,
@@ -202,9 +202,9 @@ impl ManifestEnvelopeV2 {
     }
 
     /// Convert to the JSON wire representation.
-    pub fn to_wire(&self) -> ManifestEnvelopeV2Wire {
-        ManifestEnvelopeV2Wire {
-            schema: MANIFEST_PQ_V2_SCHEMA.to_string(),
+    pub fn to_wire(&self) -> ManifestEnvelopeWire {
+        ManifestEnvelopeWire {
+            schema: MANIFEST_PQ_SCHEMA.to_string(),
             algorithm_id: self.algorithm.get(),
             keyset_epoch: self.keyset_epoch,
             keyset_root: hex::encode(self.keyset_root),
@@ -219,8 +219,8 @@ impl ManifestEnvelopeV2 {
     }
 
     /// Parse a wire envelope, rejecting a wrong schema or malformed hex.
-    pub fn from_wire(wire: ManifestEnvelopeV2Wire) -> Result<Self, CryptoError> {
-        if wire.schema != MANIFEST_PQ_V2_SCHEMA {
+    pub fn from_wire(wire: ManifestEnvelopeWire) -> Result<Self, CryptoError> {
+        if wire.schema != MANIFEST_PQ_SCHEMA {
             return Err(CryptoError::UnsupportedSchema(wire.schema));
         }
 
@@ -261,16 +261,16 @@ impl ManifestEnvelopeV2 {
 
     /// Parse the JSON wire form.
     pub fn from_json(json: &str) -> Result<Self, CryptoError> {
-        let wire: ManifestEnvelopeV2Wire =
+        let wire: ManifestEnvelopeWire =
             serde_json::from_str(json).map_err(|error| CryptoError::Json(error.to_string()))?;
         Self::from_wire(wire)
     }
 }
 
-/// JSON wire representation of [`ManifestEnvelopeV2`].
+/// JSON wire representation of [`ManifestEnvelope`].
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ManifestEnvelopeV2Wire {
-    /// Must equal [`MANIFEST_PQ_V2_SCHEMA`].
+pub struct ManifestEnvelopeWire {
+    /// Must equal [`MANIFEST_PQ_SCHEMA`].
     pub schema: String,
     /// Numeric [`AlgorithmId`].
     pub algorithm_id: u8,
@@ -365,7 +365,7 @@ mod tests {
         }
     }
 
-    fn signed_envelope() -> (ManifestEnvelopeV2, Vec<u8>, MockScheme) {
+    fn signed_envelope() -> (ManifestEnvelope, Vec<u8>, MockScheme) {
         let payload = b"canonical manifest payload".to_vec();
         let scheme = scheme_ml_dsa_65();
         let public_key = vec![7u8; scheme.public_key_len];
@@ -376,7 +376,7 @@ mod tests {
         };
         let keyset_root = pq_keyset_root(std::slice::from_ref(&entry)).unwrap();
 
-        let mut envelope = ManifestEnvelopeV2::from_parts(
+        let mut envelope = ManifestEnvelope::from_parts(
             scheme.id,
             7,
             keyset_root,
@@ -476,7 +476,7 @@ mod tests {
             signature_len: 64,
         };
         let public_key = vec![1u8; 32];
-        let mut envelope = ManifestEnvelopeV2::from_parts(
+        let mut envelope = ManifestEnvelope::from_parts(
             scheme.id,
             0,
             [0u8; 32],
@@ -506,7 +506,7 @@ mod tests {
             signature_len: 2420,
         };
         let public_key = vec![2u8; 1312];
-        let mut envelope = ManifestEnvelopeV2::from_parts(
+        let mut envelope = ManifestEnvelope::from_parts(
             scheme.id,
             1,
             [0u8; 32],
@@ -553,9 +553,9 @@ mod tests {
     fn wire_json_roundtrip() {
         let (envelope, _, _) = signed_envelope();
         let json = envelope.to_json().expect("serialize");
-        let parsed = ManifestEnvelopeV2::from_json(&json).expect("parse");
+        let parsed = ManifestEnvelope::from_json(&json).expect("parse");
         assert_eq!(parsed, envelope);
-        assert!(json.contains("\"schema\":\"terra.manifest.pq.v2\""));
+        assert!(json.contains("\"schema\":\"terra.manifest.pq\""));
         assert!(json.contains("\"content_address\":\"sha256:"));
     }
 
@@ -565,7 +565,7 @@ mod tests {
         let mut wire = envelope.to_wire();
         wire.schema = "terra.manifest.pq.v1".to_string();
         assert_eq!(
-            ManifestEnvelopeV2::from_wire(wire).unwrap_err(),
+            ManifestEnvelope::from_wire(wire).unwrap_err(),
             CryptoError::UnsupportedSchema("terra.manifest.pq.v1".to_string())
         );
     }
@@ -573,7 +573,7 @@ mod tests {
     #[test]
     fn signing_input_is_domain_separated_and_field_bound() {
         let base = manifest_signing_input_v2(AlgorithmId::ML_DSA_65, 1, &[1u8; 32], &[2u8; 48]);
-        assert!(base.starts_with(MANIFEST_PQ_V2_SIGNATURE_DOMAIN));
+        assert!(base.starts_with(MANIFEST_PQ_SIGNATURE_DOMAIN));
 
         let different_algorithm =
             manifest_signing_input_v2(AlgorithmId::ML_DSA_87, 1, &[1u8; 32], &[2u8; 48]);

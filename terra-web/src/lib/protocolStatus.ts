@@ -162,10 +162,10 @@ export const STATUS_MODULES: StatusModule[] = [
     name: 'Claims, observations & attestations',
     track: 'protocol',
     status: 'implemented',
-    evidence: 'verification/*.rs · observation_v2.rs (6) · session ×16',
+    evidence: 'verification/*.rs · observation.rs (6) · session ×16',
     verified: [
       'create_claim, add_evidence, submit_verification_attestation, verify_claim',
-      'V2: submit_observation_v2, submit_evidence_manifest, add_evidence_artifact',
+      'submit_observation, submit_evidence_manifest, add_evidence_artifact',
       'Session lifecycle: open/close ×16, record evidence/observation/attestation',
     ],
     gaps: [],

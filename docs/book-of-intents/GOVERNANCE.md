@@ -2,7 +2,7 @@
 
 **Status:** PROPOSED (Q-006 gated)  
 **Version:** 0.1.0 — tied to RFC-014 P2 epoch infrastructure  
-**Gate:** Q-006 mainnet thresholds (≥30-day devnet soak, external audit, capped-value beta)
+**Gate:** Q-006 mainnet thresholds (≥30-day devnet soak, capped-value beta; audits are advisory, never a gate)
 
 ---
 
@@ -59,7 +59,7 @@ The following must all be true before mainnet-beta:
 
 1. **≥30-day devnet soak** with pinned program versions and public IDs
 2. **All BPF suites green in CI** including `--test security` (added sprint 042)
-3. **External audit** (OtterSec/Neodyme/Zellic/Sec3-class) of staking/slashing, escrow, Groth16 verifier, RFC-016 privacy core — phased given 181 instructions
+3. **Recommended external audit** (advisory only; never a prerequisite for implementing, merging, or shipping code; internal AI/developer audits are allowed; no protocol-audit spend before code is complete) of staking/slashing, escrow, Groth16 verifier, RFC-016 privacy core — treat as advisory phased work given 181 instructions
 4. **Invariant/fuzz tests**; slashing + appeal dry-run against real clock time
 5. **Upgrade authority** = Squads multisig + timelock, published; no unilateral admin freeze (REQ-031)
 6. **Published ZK key ceremony** + VK pin; bug bounty live; incident-response runbook; economic-parameter and legal-disclaimer review

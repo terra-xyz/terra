@@ -65,6 +65,7 @@ deployed and upgraded to **SBPFv3** (registry slot 533475873, identity slot
 534097876 for RFC-006 Rev. B; ProgramData dumps match local `.so` with
 `e_flags=3`), Supabase `qgtstweelyankeqftepx` is migrated through **0071**
 (0071 applied 2026-12-17 14:56 UTC; 26 devnet personhood/MHE accounts mirrored),
+the repo adds migration **0072** (`identity_wallet_bindings`, locally applied/tested on a throwaway Postgres 16; not yet hosted-applied),
 Render API last directly verified 2026-12-15 (`/health` 200 DB-up,
 `/mirror/audit` 15 tables; direct HTTPS re-checks 2026-12-17 blocked by
 CDN-edge TLS reset, Supabase indexer writes at 17:47 UTC confirm API running),
@@ -116,7 +117,7 @@ without implementation code.
 **Architecture spec implemented (sprint 025, 2026-11-02/03):** Chapters 11/12/13
 and `rfc-015` moved `SPECIFIED ONLY → IMPLEMENTED, NOT FULLY VERIFIED`. Code:
 `geo-engine/src/component_package.rs` (RFC-015 conformance validator) +
-`canonical3d.rs` (`terra-geom-v2`); migrations 0035–0043; `components`/`assemblies`/
+`canonical3d.rs` (`terra-geom`); migrations 0035–0043; `components`/`assemblies`/
 `manifests`/`providers`/`runtime`/`workers` routers; frontend `runtime.ts` +
 `runtime.test.ts` + `WorkerConsolePage.tsx`. All pass local suites (API 133/133,
 geo-engine 33 (+2 ignored), vitest 83/83, tsc clean, build:check PASS). **Only

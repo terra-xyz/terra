@@ -310,7 +310,7 @@ fn build_verification(seed: &str) -> Value {
     );
     s.push(
         "OBSERVATION_RECORDED",
-        "submit_observation_v2 — device GNSS",
+        "submit_observation — device GNSS",
         &parcel,
     );
     s.push(
@@ -545,7 +545,7 @@ fn build_spatial_update(seed: &str) -> Value {
     );
     s.push(
         "OBSERVATION_RECORDED",
-        "submit_observation_v2 — LiDAR strip, +0.4 m",
+        "submit_observation — LiDAR strip, +0.4 m",
         &observation,
     );
     s.push(

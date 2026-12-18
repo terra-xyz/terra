@@ -8,10 +8,10 @@
 //! - Version: `0.1.0`
 //! - Protocol schemas implemented:
 //!   - RFC-015 (Spatial Component Package)
-//!   - terra-geom-v2 (3D geometry digest)
+//!   - terra-geom (3D geometry digest)
 //!   - `terra.manifest/v1` (signed content-addressed manifests)
 //! - Module capabilities:
-//!   - `canonical3d`: geometry canonicalization + digest (terra-geom-v2)
+//!   - `canonical3d`: geometry canonicalization + digest (terra-geom)
 //!   - `component_package`: RFC-015 Spatial Component Package + conformance
 //!     validator (`validate`, `validate_with_geometry`)
 //!   - `manifest`: content-addressed signed manifests
@@ -42,8 +42,8 @@ pub mod spatial_index;
 
 pub use access::{AccessPoint, nearest_road_access, road_access_along_boundary};
 pub use canonical3d::{
-    GEOMETRY_DIGEST_VERSION_V2, canonicalize_v2 as canonicalize_geometry_v2,
-    geometry_digest_hex_v2, geometry_digest_v2,
+    GEOMETRY_DIGEST_DOMAIN, canonicalize as canonicalize_geometry, geometry_digest,
+    geometry_digest_hex,
 };
 pub use component_package::{ComponentPackage, ConformanceError, validate, validate_with_geometry};
 pub use graph::{RoadGraph, RoadSegment, build_graph};
@@ -58,8 +58,8 @@ pub use reach::{
     access_digest, analyze, encode_metrics, is_sealed_highway, route_between,
 };
 pub use sdk_meta::{
-    sdk_capabilities, sdk_name, sdk_schema_versions, sdk_security_assumptions,
-    sdk_upgrade_migration, sdk_version,
+    sdk_capabilities, sdk_name, sdk_schemas, sdk_security_assumptions, sdk_upgrade_migration,
+    sdk_version,
 };
 pub use spatial_index::{
     GeoBounds, MAX_COVERAGE_CELLS, MAX_LEVEL, QuadCell, SpatialIndexError, covering_cells,
@@ -85,7 +85,7 @@ pub mod sdk_meta {
     /// Capabilities exposed by this SDK module.
     pub fn sdk_capabilities() -> &'static [&'static str] {
         &[
-            "geometry-digest: terra-geom-v2 (3D)",
+            "geometry-digest: terra-geom (3D)",
             "component-package-conformance: RFC-015 Spatial Component Package",
             "signed-manifest: terra.manifest/v1 (ContentAddress, ManifestPayload, SignedManifest)",
             "quadtree-discovery: ADR-020 global-discovery cells (q/level/x/y)",
@@ -93,12 +93,13 @@ pub mod sdk_meta {
         ]
     }
 
-    /// Protocol schemas implemented by this SDK, with versions.
-    pub fn sdk_schema_versions() -> &'static [(&'static str, &'static str)] {
+    /// Protocol schemas implemented by this SDK. No feature-version suffixes:
+    /// a schema is either the current one or explicitly labelled legacy.
+    pub fn sdk_schemas() -> &'static [&'static str] {
         &[
-            ("RFC-015 Spatial Component Package", "1.0"),
-            ("terra-geom-v2 geometry digest", "2"),
-            ("terra.manifest/v1 signed manifest", "1"),
+            "RFC-015 Spatial Component Package",
+            "terra-geom geometry digest",
+            "terra.manifest/v1 signed manifest",
         ]
     }
 
@@ -143,13 +144,11 @@ pub mod sdk_meta {
             assert!(!sdk_name().is_empty());
             assert!(!sdk_version().is_empty());
             assert!(!sdk_capabilities().is_empty());
-            assert!(!sdk_schema_versions().is_empty());
+            assert!(!sdk_schemas().is_empty());
             assert!(!sdk_security_assumptions().is_empty());
             assert!(!sdk_upgrade_migration().is_empty());
-            // Every schema version entry has a non-empty name and version.
-            for (name, version) in sdk_schema_versions() {
+            for name in sdk_schemas() {
                 assert!(!name.is_empty());
-                assert!(!version.is_empty());
             }
             // The component-package conformance capability is present (RFC-015).
             assert!(
@@ -157,12 +156,8 @@ pub mod sdk_meta {
                     .iter()
                     .any(|c| c.contains("component-package-conformance"))
             );
-            // terra-geom-v2 geometry digest is declared.
-            assert!(
-                sdk_schema_versions()
-                    .iter()
-                    .any(|(n, _)| *n == "terra-geom-v2 geometry digest")
-            );
+            // terra-geom geometry digest is declared.
+            assert!(sdk_schemas().contains(&"terra-geom geometry digest"));
         }
     }
 }

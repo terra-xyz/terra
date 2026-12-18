@@ -202,7 +202,7 @@ terra-core/
 ├── api/                        # REST API backend (Axum + Postgres)
 │   ├── src/routes/             # 38 route modules (incl. identity indexer/mirror, evidence intake, worker routes)
 │   ├── src/indexer.rs          # chain mirror + identity_indexer.rs + generated decoders
-│   └── migrations/             # 0001…0071 (PostGIS + mirrors)
+│   └── migrations/             # 0001…0072 (PostGIS + mirrors; hosted through 0071)
 ├── geo-engine/                 # OSM data processing engine (terra-geo)
 ├── crates/terra-crypto/        # PQ adapters + hybrid envelope (ADR-030 candidate)
 ├── zk-membership/              # Groth16 membership circuit
@@ -259,7 +259,7 @@ Immutable audit entries for tracking system events.
 | terra-identity integration | 35 | BPF happy paths + guard rails + institutional signing |
 | terra-registry integration | 316 | Full instruction matrix (~7 min, single-threaded) |
 | terra-api | 346 | Route validation, storage, indexer/identity mirrors, evidence intake/verification, workers; DB-backed cases require `DATABASE_URL` |
-| terra-geo | 45 (+1 ignored) | Reachability + `terra-geom-v2` canonical digest |
+| terra-geo | 45 (+1 ignored) | Reachability + `terra-geom` canonical digest |
 | terra-zk-membership | 6 | Membership circuit / frame tests |
 | terra-crypto | 37 lib + 6 ACVP (+1 ignored) | ML-DSA/ML-KEM/SLH-DSA adapters + hybrid envelope |
 | terra-web | 204 | Frontend vitest (see `terra-web/README.md`) |
@@ -280,7 +280,7 @@ deployed and upgraded to SBPFv3 on 2026-12-15 under authority
 `AK3LmJmQijTJbsqj1PGt1hfXtdHirhNZybhPrYeRPvs3` (45.25 SOL devnet balance);
 ProgramData dumps match local `.so` files with `e_flags=3`. Hosted API
 (`https://terra-gscx.onrender.com/health` DB up, `/mirror/audit` 15 tables)
-runs against Supabase `qgtstweelyankeqftepx` migrated through **0071**;
+runs against Supabase `qgtstweelyankeqftepx` migrated through **0071** (repo includes migration `0072` locally tested, pending hosted apply);
 `scripts/devnet-smoke-test.sh` passed **14/14** on 2026-12-15.
 
 **Implemented on-chain (RFC-003 … RFC-016 core):** parcel registry + RRR rights
@@ -291,7 +291,7 @@ geometry/3D models/snapshots, subdivision/amalgamation/succession/forfeiture,
 identity/succession/guardianship/institutional signing/PQ rotation/personhood scoped-nullifier credentials + MHE edges + timelocked governance, Groth16 ZK
 ownership proofs, RFC-016 security/privacy governance PDAs + instructions,
 PQ root anchor (`PqRootAnchor` / `publish_pq_root_anchor`), and ZK membership
-circuit. Migration `0001`–`0071` schema is applied on managed PostGIS (0071 applied 2026-12-17 14:56 UTC; hosted `identity_personhood_accounts` mirrors 26 devnet personhood/MHE accounts across all new types).
+circuit. Migration `0001`–`0071` schema is applied on managed PostGIS (0071 applied 2026-12-17 14:56 UTC; hosted `identity_personhood_accounts` mirrors 26 devnet personhood/MHE accounts across all new types). The repo also contains migration `0072` (`identity_wallet_bindings`), applied and tested only on a throwaway Postgres 16 so far. Local 2026-12-18 gates for the uncommitted de-versioning/identity↔wallet tree: identity BPF **38/38** + lib **8/8**, registry **171** lib + **316** integration + **21** rfc012, API **347/347** with Postgres `0001`–`0072`, geo **45 (+1 ignored)**, crypto **37 lib + 6 ACVP (+1 ignored)**, frontend tsc/eslint clean + vitest **210/210** (25 files) + bundle PASS (1973.1 KB gz total); identity IDL **40/16/35/74/51 types**, registry IDL **183/85/170/281/257**.
 
 **Known gaps / founder-gated:** hosted provisioning Q-032 (`osm_loaded:false`,
 no `VRF_ORACLE_PUBKEY`, durable object-store creds outstanding, free-tier sleep

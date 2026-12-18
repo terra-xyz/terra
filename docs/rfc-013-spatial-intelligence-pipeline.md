@@ -179,16 +179,16 @@ accounts are Phase E (see below).
    attestation is validator-quorum based (same flow as the fact itself).
 4. ~~Canonicalization rule for `geometry_hash` (GeoJSON ring order, precision,
    CRS — document the exact digest recipe next to the evidence-stack digest).~~
-   **Resolved (2026-10-16):** `terra-geom-v1` — SHA-256 over a version tag plus a
-   canonical GeoJSON document (fixed CRS/2D/`1e-7` quantization, ring
+   **Resolved (2026-10-16):** `terra-geom` (3D canonical digest) — SHA-256 over a domain tag plus a
+   canonical geometry document (fixed CRS/2D/`1e-7` quantization, ring
    orientation + start-vertex normalization, sorted children). Recipe and
    published vectors in
    [`docs/canonical-geometry-digest.md`](canonical-geometry-digest.md); reference
    implementation `terra-core/geo-engine/src/canonical.rs`.
-   **Removed (2026-11-14):** `terra-geom-v1` has been removed from the project;
-   `terra-geom-v2` (implemented in `geo-engine/src/canonical3d.rs` and exported by
+   **Removed (2026-11-14):** the legacy `terra-geom-v1` digest has been removed from the project;
+   the canonical `terra-geom` digest (implemented in `geo-engine/src/canonical3d.rs` and exported by
    the `terra-geo` SDK v0.1.0) is the current digest. `canonical-geometry-digest.md`
-   documents v2 only.
+   documents the canonical digest only.
 5. Snapshot semantics: does `SpatialSnapshot` copy indexes at time T, or is a
    version-range query enough?
 

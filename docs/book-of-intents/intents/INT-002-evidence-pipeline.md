@@ -22,7 +22,7 @@ is tamper-evident and portable.
 
 ## Evidence
 
-- `observation_v2.rs`, `evidence_manifest.rs` (kind/storage/hash/index guards),
+- `observation.rs`, `evidence_manifest.rs` (kind/storage/hash/index guards),
   `verification/{attestation,quorum_voting,reputation}.rs`, `quorum.rs`
 - `docs/rfc-013-spatial-intelligence-pipeline.md`, `docs/canonical-geometry-digest.md`
 - Migrations `0005`, `0023`, `0028_evidence_parcel.sql`

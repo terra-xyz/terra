@@ -20,7 +20,7 @@ use axum::http::HeaderMap;
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
-use terra_crypto::envelope::{ManifestEnvelopeV2, ManifestEnvelopeV2Wire};
+use terra_crypto::envelope::{ManifestEnvelope, ManifestEnvelopeWire};
 use terra_crypto::suites::{
     MlDsa44Verifier, MlDsa65Verifier, MlDsa87Verifier, SlhDsaSha2_256sVerifier,
 };
@@ -402,7 +402,7 @@ pub async fn get_signed_manifest(
 #[derive(Debug, Deserialize)]
 pub struct StoreSignedManifestPqRequest {
     pub payload: ManifestPayload,
-    pub envelope: ManifestEnvelopeV2Wire,
+    pub envelope: ManifestEnvelopeWire,
 }
 
 #[derive(Debug, Serialize)]
@@ -419,7 +419,7 @@ pub struct StoreSignedManifestPqResponse {
 #[derive(Debug, Serialize)]
 pub struct SignedManifestPqResponse {
     pub payload: ManifestPayload,
-    pub envelope: ManifestEnvelopeV2Wire,
+    pub envelope: ManifestEnvelopeWire,
 }
 
 /// Verify a PQ v2 envelope against the canonical payload bytes: algorithm
@@ -429,12 +429,12 @@ pub struct SignedManifestPqResponse {
 /// time (see `pq_pin_matches`); reads always re-verify cryptographically.
 fn verify_pq_manifest(
     payload: &ManifestPayload,
-    wire: &ManifestEnvelopeV2Wire,
-) -> Result<ManifestEnvelopeV2, AppError> {
+    wire: &ManifestEnvelopeWire,
+) -> Result<ManifestEnvelope, AppError> {
     let canonical = payload
         .to_bytes()
         .map_err(|e| AppError::bad_request(format!("invalid manifest payload: {e}")))?;
-    let envelope = ManifestEnvelopeV2::from_wire(wire.clone())
+    let envelope = ManifestEnvelope::from_wire(wire.clone())
         .map_err(|e| AppError::bad_request(format!("invalid pq envelope: {e}")))?;
     let verifier: &dyn SignatureScheme = if envelope.algorithm == AlgorithmId::ML_DSA_44 {
         &MlDsa44Verifier
@@ -474,7 +474,7 @@ fn pq_pin_matches(
         && mirror_epoch as u64 == envelope_epoch
 }
 
-/// Persist a verified `terra.manifest.pq.v2` envelope (migration 0062).
+/// Persist a verified `terra.manifest.pq` envelope (migration 0062).
 /// The full payload travels alongside the envelope inside the same JSONB
 /// document (the column's schema check still sees the v2 envelope fields).
 /// `verified_at` is set at first store only when the Phase 2 pin matches
@@ -653,7 +653,7 @@ pub async fn get_signed_manifest_pq(
             .ok_or_else(|| AppError::internal("stored pq envelope is missing its payload"))?,
     )
     .map_err(|e| AppError::internal(format!("stored pq payload is malformed: {e}")))?;
-    let wire: ManifestEnvelopeV2Wire = serde_json::from_value(stored)
+    let wire: ManifestEnvelopeWire = serde_json::from_value(stored)
         .map_err(|e| AppError::internal(format!("stored pq envelope is malformed: {e}")))?;
     let envelope = verify_pq_manifest(&payload, &wire)
         .map_err(|_| AppError::internal("stored pq envelope failed verification".to_string()))?;
@@ -1049,7 +1049,7 @@ mod tests {
             .expect("clean up test manifest");
     }
 
-    fn pq_envelope_for(payload: &ManifestPayload, seed: u8, epoch: u64) -> ManifestEnvelopeV2Wire {
+    fn pq_envelope_for(payload: &ManifestPayload, seed: u8, epoch: u64) -> ManifestEnvelopeWire {
         use terra_crypto::suites::ml_dsa_65_sign_from_seed;
         use terra_crypto::{AlgorithmId, PqKeysetEntry, pq_keyset_root};
 
@@ -1060,7 +1060,7 @@ mod tests {
             public_key: &public_key,
         };
         let keyset_root = pq_keyset_root(std::slice::from_ref(&entry)).expect("keyset root");
-        let mut envelope = ManifestEnvelopeV2::from_parts(
+        let mut envelope = ManifestEnvelope::from_parts(
             AlgorithmId::ML_DSA_65,
             epoch,
             keyset_root,
@@ -1133,7 +1133,7 @@ mod tests {
             public_key: &public_key,
         };
         let keyset_root = pq_keyset_root(std::slice::from_ref(&entry)).expect("keyset root");
-        let mut envelope = ManifestEnvelopeV2::from_parts(
+        let mut envelope = ManifestEnvelope::from_parts(
             AlgorithmId::ML_DSA_44,
             1,
             keyset_root,
@@ -1293,7 +1293,7 @@ mod tests {
 
         // Seed the Phase 2 mirror committing this envelope's root+epoch.
         sqlx::query(
-            "INSERT INTO identities (identity_hash, owner, recovery, pq_keyset_root, pq_keyset_epoch) \
+            "INSERT INTO identities (identity_hash, primary_admin, recovery, pq_keyset_root, pq_keyset_epoch) \
              VALUES ($1, $2, '', $3, $4) \
              ON CONFLICT (identity_hash) DO UPDATE SET \
                  pq_keyset_root = EXCLUDED.pq_keyset_root, \

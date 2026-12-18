@@ -4,9 +4,9 @@
 
 ## 1. Status
 
-- **Status:** Rev. B upgraded — Partially implemented: Sprint 088 personhood MVP + Sprint 089 (RFC-006 Rev. B P0/P1) scoped nullifiers, issuer lifecycle, MHE endorsements, recovery continuity, timelocked governance, API mirror/offline sync queue and TDUN v1/v2 reference modules. TDUN v2 and offline sync require external cryptographic/privacy audit before production. Cross-border bridge (`cross_border.rs`) remains implemented from Rev. A.
-- **Revision:** Rev. B (2026-12-17) — merged identity core + TIP/MHE/TVCP/TDUN modules inside `terra_identity` (no new program; no RFC-017). Supersedes Rev. A guidance for personhood, credentials, recovery and offline use; §5–§14 cross-border bridge sections remain valid.
-- **Created:** 2026-09-03 (Rev. A); Rev. B 2026-12-17
+- **Status:** Rev. B upgraded — Partially implemented: Sprint 088 personhood MVP + Sprint 089 (RFC-006 Rev. B P0/P1) scoped nullifiers, issuer lifecycle, MHE endorsements, recovery continuity, timelocked governance, API mirror/offline sync queue, identity↔wallet bindings (`IdentityWalletBinding`, PWA-first `primary_admin` model), PRF-encrypted wallet seed custody, and TDUN federated/threshold modes. **Audits are advisory only** (AI-run internally, never a coding prerequisite or feature gate); TDUN threshold mode is a reference implementation and one-human-one-identity is not claimed at Aadhaar-level guarantees until it is piloted. Cross-border bridge (`cross_border.rs`) remains implemented from Rev. A.
+- **Revision:** Rev. B (2026-12-17, amended 2026-12-18) — merged identity core + TIP/MHE/TVCP/TDUN modules inside `terra_identity` (no new program; no RFC-017). Supersedes Rev. A guidance for personhood, credentials, recovery and offline use; §5–§14 cross-border bridge sections remain valid. 2026-12-18 amendments: identity≠wallet decoupling (`primary_admin` + `IdentityWalletBinding`, PWA-first), deterministic non-biometric TDUN preimage + threat model, PRF-encrypted seed custody, de-versioned TDUN mode names, advisory-only audit wording.
+- **Created:** 2026-09-03 (Rev. A); Rev. B 2026-12-17; amended 2026-12-18
 - **Target Phase:** 7 (Regional Expansion) at earliest; personhood pilot-ready on devnet
 - **Supersedes:** None (upgrades this RFC in place)
 - **SDK:** `terra-identity` crate — canonical implementation of Identity account (`bind_identity`, succession, guardianship, institutional signing, PQ rotation, personhood/MHE); see `programs/terra_identity/src/lib.rs` (`sdk_meta`)
@@ -27,10 +27,34 @@
 - Self-sovereign identity document (did:pkh/did:key), hash anchored on chain.
   `identity` key ≠ `control` key ≠ `wallet` key; creation requires no issuer,
   no vouch and no document (A0).
+- **Identity ≠ wallet; one person = many wallets.** An `Identity` is long-lived
+  reputation/credential/parcel history keyed by `identity_hash`. Its root
+  authority is `Identity.primary_admin` (renamed from `owner`); `recovery` is a
+  separate backup authority. Additional wallets are linked through
+  `IdentityWalletBinding` PDAs (`["identity_wallet_binding", identity, wallet]`)
+  with roles `PRIMARY_ADMIN = 0` / `OPERATOR = 1` / `READ_ONLY = 2` (lower
+  number = higher privilege), optional `expires_at`, `revoked_at`, and a cap of
+  `MAX_IDENTITY_WALLETS = 16`. `Identity.wallet_count` tracks active bindings.
+  A wallet can never be the primary admin binding for two identities; the
+  primary admin binding is created by `bind_identity` and cannot be revoked
+  directly (`revoke_identity_wallet` rejects it; rotate `primary_admin` through
+  succession/guardianship instead). Delegated bindings are invalidated when
+  `primary_admin` rotates (bindings store the granting `admin` and
+  `terra_identity::helpers::is_identity_authority` checks `admin` is current,
+  role allows the action, binding is unrevoked and unexpired). Registry
+  handlers delegate authorization to `is_identity_authority` with bindings in
+  `remaining_accounts`.
+- **PWA-first.** The primary client is the installable PWA: WebAuthn/passkey
+  user verification with a platform authenticator is the default login and
+  wallet-unlock path; no browser extension, native app or seed phrase is
+  required to start. If the authenticator has no PRF extension, the client
+  falls back to the separate recovery path (below) instead of weakening KDF
+  assumptions.
 - Key rotation uses existing `bind_identity` + `pq_rotation` (timelocked 72 h,
   hybrid PQ envelope). Lifecycle states are derived from existing fields:
   `ACTIVE` / `ROTATING` (pending `PqRotation`) / `RECOVERY_PENDING`
-  (`pending_revocation = true`) / `SUCCESSION` (pending `Succession`).
+  (`pending_revocation = true`) / `SUCCESSION` (`pending_new_admin` set and
+  pending `Succession`).
 - Four questions stay separate: *real human?* and *same human?* belong to the
   uniqueness module; *claim trustworthy?* to credentials + evidence;
   *authorized?* to verifier policy. Never collapse them into one score.
@@ -51,6 +75,15 @@ operations, never existence.
 Formal/legalized areas bind jurisdiction credentials via §5; informal areas
 use A1–A2 community MHE + physical evidence + validator quorum. Verifiers set
 thresholds — Terra supplies signals and never confers legal title.
+
+**Wallet-binding note (2026-12-18).** Creating an identity and adding/revoking
+its own `IdentityWalletBinding` records are A0 (they are local key-management
+actions, not claims about the person). A delegated `OPERATOR` wallet may act
+with the identity's assurance only for the operations its role and binding
+expiry/revocation state permit; `READ_ONLY` can present and verify but never
+sign state-changing protocol actions. Wallet count/role never inflate assurance
+or uniqueness; one person with many wallets still maps to a single uniqueness
+subject.
 
 ### 1.B.3 MHE — Introduction / Endorsement / Verification
 Three distinct signed relationship-edge actions, never interchangeable:
@@ -78,13 +111,20 @@ W3C VC 2.0 payloads stay off-chain; on-chain records only hashes/status/expiry
   sensitivity; **not terminal** — admin may reactivate after review.
 Issuer registration is **permissionless** (issuer signs/pays); the registry
 admin curates status/labels and parameters only. An issuer controls its own
-attestations, never the holder's identity or `Identity.owner`.
+attestations, never the holder's identity or `Identity.primary_admin` (and
+never any `IdentityWalletBinding` the holder creates). An issuer cannot freeze,
+rotate, add/revoke wallets for, or take over a holder's identity; credential
+revocation only affects credential verification policy.
 
 ### 1.B.5 Scoped nullifiers (privacy first)
 ```
 N_{d,s} = H(domain_d || subject_commitment || scope_s)
 PDA seeds: ["nullifier", domain, scope, N]      // first-use anti-replay
 ```
+- `subject_commitment` is the deterministic uniqueness preimage for the domain:
+  a high-entropy holder secret/commitment (see §1.B.6), **never** raw biometrics
+  or an irrevocable biometric template. Only `N_{d,s}` and its first-use state
+  reach the chain; the preimage and the holder secret stay off-chain.
 - Public events and frontend redact nullifiers (events emit no nullifier;
   evidence cards show status/provider, not the identifier).
 - `ScopedPersonhoodAttestation` PDA:
@@ -94,42 +134,89 @@ PDA seeds: ["nullifier", domain, scope, N]      // first-use anti-replay
   readable/verifiable as legacy domain `d0` via `verify_legacy_personhood`;
   no new global nullifiers can be minted.
 
-### 1.B.6 Uniqueness — TDUN v1 (ship) and TDUN v2 (audit-gated)
-**v1 — federated composition (no new cryptography).** Holder secret `K`
-(vault-protected); per-issuer pairwise commitment `C_i = H(K || issuer_i)` so
-issuers cannot link across domains. Each issuer dedups within its domain; a
-verifier composes `k` independent domains across jurisdictions (`composeUniquenessV1`
-in `tdun.ts`). Honest limit: duplicates are costly/detectable, not impossible.
+### 1.B.6 Uniqueness — TDUN federated mode and TDUN threshold mode
+TDUN domain tag: `TDUN_DOMAIN = "terra.tdun"` (no version suffix; the single
+sender implementation lives in `terra-web/src/lib/tdun.ts`). There is no
+"v1/v2" naming: the two modes are **TDUN federated mode** (ship) and **TDUN
+threshold mode** (reference implementation).
 
-**v2 — threshold OPRF + threshold Ed25519 (reference implemented; external
-audit mandatory before production).**
+**TDUN federated mode (no new cryptography).** Holder secret `K`
+(vault-protected); per-issuer pairwise commitment
+`C_i = H("terra.tdun.pairwise" || issuer_i || K)` so issuers cannot link across
+domains. Each issuer dedups within its domain; a verifier composes `k`
+independent domains across jurisdictions with `composeFederatedUniqueness`
+(returns `FederatedUniquenessResult` from `DomainUniquenessSignal`s) in
+`tdun.ts`. Honest limit: duplicates are costly/detectable, not impossible.
+The holder secret `K` is a deterministic, high-entropy, non-biometric secret
+(e.g. derived from a document/chip secret plus holder randomness held in the
+vault) — biometrics are **never** the OPRF or commitment preimage.
+
+**TDUN threshold mode — threshold OPRF + threshold Ed25519 (reference
+implemented; advisory audit, not a ship gate).**
 1. k-of-n independent uniqueness nodes bound via cross-border treaties
    (`CrossBorderBinding`), diverse jurisdictions, hold Shamir shares of `sk`.
-2. Holder blinds `x = H(K || "terra-personhood-v1")`; nodes evaluate 2HashDH
-   OPRF shares over ristretto255 with DLEQ correctness proofs; holder verifies
-   and interpolates → `y = PRF_sk(x)`. No node learns `x` or `K`.
-3. `N_s = H(y || scope)`; federation FROST-threshold-signs (Ed25519) the
+2. **Deterministic non-biometric preimage.** The uniqueness input is a
+   deterministic, high-entropy secret `x` derived from a holder-held secret
+   (`x = H(TDUN_DOMAIN || "personhood" || K)` where `K` is the high-entropy
+   secret, never a biometric and never low-entropy PII). Scans (passport/NFC
+   chip, MRZ, document data) happen at the issuer or in secure hardware; only
+   the resulting commitment/hash is sent to nodes, and only hashes/scoped
+   nullifiers go on-chain. Public passport chip fields and the MRZ are
+   **not** automatically secret — anyone who reads or knows the document can
+   know them, so they may be used only as inputs to a high-entropy secret
+   derivation (with holder secret/salt), never alone as the uniqueness
+   preimage. The threat model must cover document duplication (same document
+   data used by another person → nullifier collision if the secret matches,
+   and fraud evidence if not), issuer compromise (a compromised issuer can
+   enroll bogus subjects but cannot learn `x`/`K`, and its historical
+   credentials remain independently revocable), and collusion (≥k nodes or
+   issuer+node collusion can link/fabricate enrollments; mitigate with
+   jurisdiction diversity, rotation, transparency logs and appeals).
+3. Nodes evaluate 2HashDH OPRF shares over ristretto255 with DLEQ correctness
+   proofs; holder verifies and interpolates → `y = PRF_sk(x)`. No node learns
+   `x` or `K`.
+4. `N_s = H(y || scope)`; federation FROST-threshold-signs (Ed25519) the
    statement `(y, commitment, scope)`.
-4. On-chain: standard Ed25519 verification (Solana precompile-ready; no
+5. On-chain: standard Ed25519 verification (Solana precompile-ready; no
    BLS12-381/new syscalls) + scoped nullifier first-use. Any duplicate
    enrollment through any issuer produces the same `y` → rejected. Recovery
    restores `K` from Shamir shards → same `y` → identity continuity.
-5. Residual risk: ≥k node collusion; mitigate with jurisdiction diversity,
-   rotation, transparency logs, appeals. `terra-web/src/lib/tdun.ts` provides a
-   reference implementation with tests; do not claim production-ready until
-   externally audited.
+6. Residual risk: ≥k node collusion; mitigate with jurisdiction diversity,
+   rotation, transparency logs, appeals. `terra-web/src/lib/tdun.ts` provides
+   the reference implementation with tests. External cryptographic/privacy
+   audit is advisory and may be run internally by AI/developers; it is **not**
+   a prerequisite for implementing or shipping the A2 MVP. Do not claim
+   one-human-one-identity at Aadhaar-level guarantees until TDUN threshold
+   mode is piloted and independently evaluated; label it honestly as a
+   reference mode.
 
 ### 1.B.7 Recovery and continuity
 RFC-003 vault shards hold `K`; RFC-010 guardianship supplies threshold ≥3,
 ≥90-day grace, court `case_hash`, revocation and appeal. Identity PDA and
 scoped nullifier/attestation remain keyed to `identity_hash`, so succession or
-guardianship owner rotation preserves credentials and nullifier base (tested in
-`personhood_survives_owner_recovery_rotation`). Guardians never gain keys/funds.
-`pq_rotation` + `terra-crypto` provide algorithm agility.
+guardianship `primary_admin` rotation preserves credentials and nullifier base
+(tested in `personhood_survives_owner_recovery_rotation`). Guardians never gain
+keys/funds. `pq_rotation` + `terra-crypto` provide algorithm agility.
+
+**Wallet seed custody (implemented in `terra-web/src/lib/walletKey.ts`).** The
+Solana wallet key is **never** derived directly from a WebAuthn PRF output or
+biometrics. Creation generates a fresh random 32-byte Ed25519 seed and wraps it
+in an AES-256-GCM envelope under a key derived with HKDF-SHA-256 from the
+authenticator's PRF output (`WALLET_SEED_INFO = "terra.wallet.seed-encryption"`).
+Unlocking requires a fresh WebAuthn assertion with user verification; the PRF
+output never leaves the device and is used only as KDF input. A separate
+recovery envelope encrypts the same seed under PBKDF2-SHA-256
+(default 600,000 iterations) for paper/offline recovery, so losing the passkey
+does not lose the seed. Authenticators without PRF capability are detected and
+routed to the recovery path rather than a weaker wrap. Rotating the passkey
+re-wraps the existing seed; rotating `primary_admin` does not change the seed's
+ability to recover credentials/nullifiers.
 
 ### 1.B.8 Offline-first layer
-- **Custody:** passkeys/secure enclave where available; encrypted software key
-  otherwise; paper-distributable vault shards work in unconnected villages.
+- **Custody:** PWA-first with passkeys/secure enclave where available (PRF
+  HKDF-SHA-256 → AES-256-GCM seed envelope above); encrypted software key with
+  PBKDF2 recovery envelope otherwise; paper-distributable vault shards work in
+  unconnected villages.
 - **Offline presentation:** holder signs a Verifiable Presentation locally;
   verifier checks cached issuer keys + cached status-list snapshots with a
   freshness TTL per sensitivity (low 7 days, medium 24 h, high 1 h; configurable).
@@ -171,8 +258,13 @@ guardianship owner rotation preserves credentials and nullifier base (tested in
 |---|---|---|
 | Sybil / voucher farms | issuance caps, expiry, independence checks, open scorers, institution-seeded MHE | probabilistic |
 | Collusion rings | k independent domains/jurisdictions, graph analysis | costly/detectable |
-| Cross-issuer duplicates | TDUN v1 composition → v2 threshold OPRF | v1 eventual detection |
-| Issuer compromise/failure | suspended ≠ revoked; credential review; identity survives | verifier policy |
+| Cross-issuer duplicates | TDUN federated composition → threshold OPRF mode | federated mode eventual detection |
+| Document duplication / shared document data | high-entropy holder secret + document/issuer commitment; same secret → same nullifier rejected; mismatch → fraud evidence | issuer verification quality |
+| Issuer compromise/failure | suspended ≠ revoked; credential review; identity survives; issuer never controls `primary_admin` | verifier policy |
+| TDUN node collusion (≥k) | jurisdiction diversity, rotation, transparency logs, appeals | social/legal layer |
+| Biometric template leak | biometrics never the preimage; high-entropy document/chip secret + holder secret; scans at issuer/secure hardware, only hashes/scoped nullifiers on-chain | issuer-side data handling |
+| PRF output leak / seed theft | random seed wrapped under HKDF(PRF) AES-256-GCM; user verification required; separate PBKDF2 recovery envelope | device security |
+| Delegated wallet abuse | `IdentityWalletBinding` roles, expiry, revocation, stale-admin check, cap 16; primary admin not revocable | operator key hygiene |
 | Governance capture | timelock, multisig diversity, appeals, bounded admin (no freeze) | social layer |
 | Recovery hijack | grace period, notification, dispute (RFC-010) | guardian selection |
 | Correlation/tracking | scoped nullifiers, event redaction, pairwise presentations | metadata analysis |
@@ -181,25 +273,43 @@ guardianship owner rotation preserves credentials and nullifier base (tested in
 | Key theft | rotation, guardians, vault shards | device security |
 | Quantum | `pq_rotation` + hybrid envelope (existing) | migration timing |
 
-### 1.B.11 Implementation map (Sprint 089 / Rev. B P0–P2)
+### 1.B.11 Implementation map (Sprint 089 / Rev. B P0–P2 + 2026-12-18 identity/wallet refactor)
 - `programs/terra_identity/src/instructions/personhood.rs`: scoped attest/renew/revoke/verify,
   legacy verify, permissionless issuer registration, issuer lifecycle fix,
   admin timelock, bounded MHE parameters.
 - `programs/terra_identity/src/instructions/endorsements.rs`: MHE
   introduce/reject_introduction/endorse_claim/verify_claim/revoke_relationship.
-- `state.rs` / `errors.rs` / `events.rs` / `constants.rs` / `lib.rs`: new
-  accounts, instruction contexts, redacted events, error codes 6055–6066,
-  SDK metadata; IDL identity `38 instructions / 15 accounts / 33 events / 67 errors / 48 types`.
+- `programs/terra_identity/src/instructions/wallet_binding.rs` +
+  `helpers.rs::is_identity_authority` / `require_identity_authority`:
+  `add_identity_wallet` / `revoke_identity_wallet`, role/expiry/revocation/stale-admin
+  checks, cap `MAX_IDENTITY_WALLETS = 16`; registry authorization delegates via
+  `remaining_accounts` bindings (recovery remains separately allowed for vault
+  creation).
+- `state.rs` / `errors.rs` / `events.rs` / `constants.rs` / `lib.rs`:
+  `Identity.primary_admin` / `pending_new_admin` / `wallet_count`,
+  `IdentityWalletBinding`, instruction contexts, redacted events, error codes,
+  SDK metadata, generated IDL.
 - `tests/integration.rs`: scoped nullifier isolation/duplicate rollback, issuer
   suspension/revocation survival + reactivation, admin timelock, parameter
-  bounds, MHE caps/reject/revoke/actions, recovery continuity.
+  bounds, MHE caps/reject/revoke/actions, recovery continuity, plus
+  `wallet_binding_lifecycle_roles_and_cap`,
+  `wallet_binding_delegates_operator_authority_and_checks_role_expiry_revocation`,
+  `wallet_binding_is_stale_after_primary_admin_succession`.
 - `terra-web/src/lib/personhood.ts`: scoped nullifier/PDA helpers, RPC status
   lookup (legacy domain d0 fallback), on-chain `bind_identity`, no nullifier display.
+- `terra-web/src/lib/walletKey.ts` + tests: random Ed25519 seed, WebAuthn PRF
+  HKDF-SHA-256 → AES-256-GCM envelope, PBKDF2 recovery envelope, capability
+  detection, user-verification create/unlock flow.
 - `terra-web/src/lib/assurance.ts`, `tdun.ts`, `offlineBundle.ts` + tests:
-  assurance matrix, MHE scorer, TDUN v1/v2 reference, offline presentation/sync
-  conflict detection.
+  assurance matrix, MHE scorer, TDUN federated/threshold reference, offline
+  presentation/sync conflict detection.
 - `api/migrations/0071_identity_personhood_mhe_offline.sql`,
-  `api/src/identity_indexer.rs` (generic provenance mirror for new accounts),
+  `api/migrations/0072_identity_wallet_bindings.sql` (identity column renames,
+  `wallet_count`, `identity_wallet_bindings` mirror + hash triggers),
+  `api/src/identity_indexer.rs` (generic provenance mirror + wallet binding
+  decoder/upsert), `api/src/routes/identities.rs` (`primary_admin`,
+  `wallet_count`, `new_admin`, `GET /chain/{identity_hash}/wallets`),
+  `api/src/routes/mirror.rs` (identity wallet binding audit/test),
   `api/src/routes/offline.rs` (signed sync queue + conflict detection, with
   DB-backed append-only/conflict regression test).
 
@@ -207,7 +317,9 @@ guardianship owner rotation preserves credentials and nullifier base (tested in
 | Scenario | Expectation | Test |
 |---|---|---|
 | Issuer unavailable/suspended/revoked | historical credential still verifies; no new mint; admin can reactivate after review | `personhood_scoped_attestation_nullifier_isolation_and_issuer_lifecycle` |
-| Device lost / recovery | owner rotation preserves identity PDA + scoped nullifier; new owner can revoke | `personhood_survives_owner_recovery_rotation` |
+| Device lost / recovery | `primary_admin` rotation preserves identity PDA + scoped nullifier; new admin can revoke | `personhood_survives_owner_recovery_rotation` |
+| Wallet bindings / many wallets | role cap 16, reactivation counts, primary admin not revocable, operator authority delegated + expiry/revocation/stale-admin checks | `wallet_binding_lifecycle_roles_and_cap`, `wallet_binding_delegates_operator_authority_and_checks_role_expiry_revocation`, `wallet_binding_is_stale_after_primary_admin_succession` |
+| PRF seed custody | random seed not derived from PRF; wrong PRF rejected; fresh user verification required; recovery envelope decrypts same seed | `walletKey.test.ts` |
 | Fake endorsements / circularity | distinct actions, dedup by identity/root, epoch caps, expiry, target rejection/revocation | `mhe_relationships_are_distinct_capped_rejectable_and_revocable`, `assurance.test.ts` |
 | No documents / no network | low-risk offline presentation verifies with cached keys/status TTL; high-risk stale status rejected | `offlineBundle.test.ts` |
 | Duplicate enrollment | same domain+scope+nullifier for second identity rejected + rolled back; offline sync flags conflict without overwrite | `personhood_scoped...`, `offlineBundle.test.ts` |
@@ -216,22 +328,31 @@ guardianship owner rotation preserves credentials and nullifier base (tested in
 | Offline sync append-only | API dedupes identical nonce, flags nonce mismatch and cross-wallet double-enrollment conflicts, preserves both versions, rejects non-wallet signatures | `offline_sync_queue_dedupes_and_flags_conflicts_without_overwrite` (DB-backed API test) |
 | Recovery continuity | same nullifier base after succession/guardianship | `personhood_survives_owner_recovery_rotation` |
 | Governance capture | non-admin/timelock/parameter bounds enforced | `personhood_admin_transfer_timelock_and_parameters_bounds` |
-| TDUN v2 reference | any k-subset produces same OPRF output; tampered DLEQ rejected; threshold Ed25519 verifies as standard Ed25519 | `tdun.test.ts` |
+| TDUN federated/threshold reference | federated composition counts distinct domains; any k-subset produces same OPRF output; tampered DLEQ rejected; threshold Ed25519 verifies as standard Ed25519 | `tdun.test.ts` |
 | Sybil ring | three introductions sharing one assurance root count as one signal and do not promote past A0 | `assurance.test.ts` Sybil-ring test |
 
-### 1.B.13 Phasing and audit gates
+### 1.B.13 Phasing (audits advisory, never a code gate)
 - **P0 (implemented Sprint 089):** scoped nullifiers, issuer lifecycle fix,
   redacted events/UI, timelocked admin + bounded parameters, permissionless issuer.
 - **P1 (implemented Sprint 089):** MHE edges, assurance scorer, recovery
   continuity tests, offline presentation/queue reference + API queue.
-- **P2 (implemented/TDUN v1 reference):** credentials/issuer lifecycle,
-  federated composition; Yaoundé formal + informal pilot still founder/orgs gated.
-- **P3 (reference implemented, audit-gated):** TDUN v2 threshold OPRF + FROST-like
-  threshold Ed25519; **external cryptographic audit mandatory before production**.
-- **P4 (planned):** OpenID4VCI/VP, cross-jurisdiction federation, privacy audit.
+- **P2 (implemented/TDUN federated mode):** credentials/issuer lifecycle,
+  federated composition; A2 MVP ships now without waiting for an audit.
+  Yaoundé formal + informal pilot still founder/orgs gated.
+- **P2.5 (implemented 2026-12-18):** identity↔wallet decoupling
+  (`IdentityWalletBinding`, `primary_admin`), PWA-first PRF-encrypted seed
+  custody, API mirror/route updates.
+- **P3 (reference implemented, advisory audit only):** TDUN threshold OPRF +
+  FROST-like threshold Ed25519. Audits are advisory recommendations that AI may
+  run internally; **no audit is a prerequisite for code implementation or A2
+  MVP shipping**, and no protocol-audit spend is committed before code is
+  complete.
+- **P4 (planned):** OpenID4VCI/VP, cross-jurisdiction federation, privacy review.
 - **Do not:** create RFC-017; require biometrics/vouching/deposit for basic A0;
   publish a global nullifier; ban users at protocol level; claim
-  one-human-one-identity before TDUN v2 is audited; build a new program/chain.
+  one-human-one-identity at Aadhaar-level guarantees before TDUN threshold mode
+  is piloted; make an audit a prerequisite for implementing code; build a new
+  program/chain.
 
 ## 2. Summary
 
@@ -316,20 +437,28 @@ This RFC specifies the **Cross-Border Identity Bridge Protocol** — a jurisdict
 
 ## 5. Data Model
 
-### 5.1 Identity Account (existing, unchanged)
+### 5.1 Identity Account (existing; extended by Rev. B)
 
 **PDA seed:** `["identity", identity_hash]`
 
 | Field | Type | Description |
 |-------|------|-------------|
 | `identity_hash` | `[u8; 32]` | SHA-256 of credential (never raw) |
-| `owner` | `Pubkey` | Active wallet acting on behalf of this identity |
+| `primary_admin` | `Pubkey` | Root authority wallet (renamed from `owner`; one person may hold many wallets via bindings) |
 | `recovery` | `Pubkey` | Backup / recovery wallet |
 | `parcel_count` | `u16` | Number of parcels currently owned |
 | `created_at` | `i64` | Creation timestamp |
 | `updated_at` | `i64` | Last update timestamp |
+| `pending_revocation` | `bool` | True while a revocation/rotation request is pending |
+| `pending_new_admin` | `Pubkey` | Timelocked successor `primary_admin` (renamed from `pending_new_owner`) |
+| `revoke_after` | `i64` | Earliest time a pending revocation may execute |
+| `pq_keyset_root` | `[u8; 32]` | Merkle root over the identity's multi-scheme PQ keyset |
+| `pq_keyset_epoch` | `u64` | Monotonic PQ keyset rotation counter |
+| `wallet_count` | `u8` | Active `IdentityWalletBinding` count including the primary admin binding (≤ `MAX_IDENTITY_WALLETS = 16`) |
 
-> **Note:** The Identity account is NOT modified by this RFC. The cross-border extension adds new PDAs that reference the existing identity_hash.
+Size: 204 B (`8 + INIT_SPACE`) — the Rev. B/wallet append is part of the layout.
+
+> **Note:** The cross-border extension adds new PDAs that reference `identity_hash`; Rev. B additionally decoupled identity authority from a single wallet as described in §5.5.
 
 ### 5.2 Jurisdiction PDA (new)
 
@@ -380,6 +509,28 @@ This is the core on-chain record that binds a person (via their identity_hash) t
 | `reason` | `String` | Human-readable reason (max 128 chars) |
 | `revoked_by` | `Pubkey` | Who performed the revocation |
 | `block_time` | `i64` | Solana block time |
+
+### 5.5 IdentityWalletBinding PDA (new in Rev. B)
+
+**PDA seed:** `["identity_wallet_binding", identity, wallet]`
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `identity` | `Pubkey` | Canonical `Identity` PDA this wallet acts for |
+| `admin` | `Pubkey` | `primary_admin` in force when the binding was granted; stale once `primary_admin` rotates |
+| `wallet` | `Pubkey` | Authorized wallet |
+| `role` | `u8` | `0 = PRIMARY_ADMIN`, `1 = OPERATOR`, `2 = READ_ONLY` (lower = more privilege) |
+| `added_at` | `i64` | Grant/activation timestamp |
+| `expires_at` | `i64` | 0 = no expiry; otherwise session-key expiry (Unix seconds) |
+| `revoked_at` | `i64` | 0 = active; non-zero = revoked Unix timestamp |
+
+Instructions: `add_identity_wallet(identity, binding, authority, system_program)`
+(primary admin only; role must be `OPERATOR`/`READ_ONLY`; reactivating a
+revoked binding still requires and consumes a free wallet slot) and
+`revoke_identity_wallet(identity, binding, authority)` (primary admin only;
+primary admin binding cannot be revoked). `bind_identity` creates the primary
+admin binding. Registry authorization checks delegated bindings passed in
+`remaining_accounts` via `terra_identity::helpers::is_identity_authority`.
 
 ## 6. Instructions
 
@@ -441,13 +592,13 @@ This is the core on-chain record that binds a person (via their identity_hash) t
 - `binding` (init, PDA `["cross_border_identity", jurisdiction_key, identity_hash]`)
 - `identity` (readonly — existing Identity account)
 - `jurisdiction` (mut — Jurisdiction PDA)
-- `prover` (signer, mut — pays rent; must be identity.owner or identity.recovery)
+- `prover` (signer, mut — pays rent; must be identity.primary_admin or identity.recovery)
 - `system_program`
 
 **Args:** `credential_commitment: [u8; 32]`, `proof_data: Vec<u8>`, `nullifier_nonce: [u8; 32]`, `expires_at: i64`
 
 **Guards:**
-- `prover.key() == identity.owner || prover.key() == identity.recovery`
+- `prover.key() == identity.primary_admin || prover.key() == identity.recovery`
 - `jurisdiction.status == Active`
 - `proof_data.len() <= 512`
 - `proof_data.len() > 0`
@@ -497,19 +648,19 @@ This is the core on-chain record that binds a person (via their identity_hash) t
 
 ### 6.5 `revoke_jurisdictional_identity`
 
-**Purpose:** Revoke a binding if the original credential has been revoked by Country A's authority. Can be called by the jurisdiction authority or by the identity owner themselves.
+**Purpose:** Revoke a binding if the original credential has been revoked by Country A's authority. Can be called by the jurisdiction authority or by the identity primary admin themselves.
 
 **Accounts:**
 - `binding` (mut — JurisdictionBinding PDA)
 - `jurisdiction` (readonly — Jurisdiction PDA)
 - `identity` (readonly — Identity account)
-- `authority` (signer — must be jurisdiction.authority or identity.owner or identity.recovery)
+- `authority` (signer — must be jurisdiction.authority or identity.primary_admin or identity.recovery)
 - `system_program`
 
 **Args:** `reason: String`
 
 **Guards:**
-- `authority.key() == jurisdiction.authority || authority.key() == identity.owner || authority.key() == identity.recovery`
+- `authority.key() == jurisdiction.authority || authority.key() == identity.primary_admin || authority.key() == identity.recovery`
 - `binding.revoked == false`
 - `reason.len() <= 128`
 
@@ -530,7 +681,7 @@ This is the core on-chain record that binds a person (via their identity_hash) t
 - `new_binding` (init, PDA `["cross_border_identity", jurisdiction_key, identity_hash]` — same seeds, closes old)
 - `identity` (readonly — Identity account)
 - `jurisdiction` (mut — Jurisdiction PDA)
-- `prover` (signer, mut — pays rent; must be identity.owner or identity.recovery)
+- `prover` (signer, mut — pays rent; must be identity.primary_admin or identity.recovery)
 - `system_program`
 
 **Args:** `credential_commitment: [u8; 32]`, `proof_data: Vec<u8>`, `nullifier_nonce: [u8; 32]`, `expires_at: i64`
@@ -538,7 +689,7 @@ This is the core on-chain record that binds a person (via their identity_hash) t
 **Guards:**
 - `old_binding.identity_hash == identity.identity_hash`
 - `old_binding.jurisdiction_key == jurisdiction.key()`
-- `prover.key() == identity.owner || prover.key() == identity.recovery`
+- `prover.key() == identity.primary_admin || prover.key() == identity.recovery`
 - `jurisdiction.status == Active`
 - `proof_data.len() <= 512`
 - `proof_data.len() > 0`
@@ -735,9 +886,11 @@ When a post-quantum algorithm is ready for use:
 
 ## 13. Operational Security
 
-### 13.1 ZK Circuit Audit
+### 13.1 ZK Circuit Review (advisory)
 
-- All ZK circuits must undergo independent security audit before deployment.
+- Circuit review/audit is **advisory** — recommended, may be run internally by
+  AI/developers, and is not a gate for implementing code or shipping pilot
+  features. No protocol-audit spend is committed before code is complete.
 - The circuit must prove: "I know a credential `c` such that `H(c)` is in the jurisdiction's registry and `commitment = g^r * h^{H(c)}`."
 - The circuit must NOT leak: credential content, name, photo, or any personally identifiable information beyond the jurisdiction membership claim.
 
@@ -817,7 +970,7 @@ When a post-quantum algorithm is ready for use:
 
 ### 14.8 Unauthorised Revocation
 
-- Revoker: wallet C (not jurisdiction authority, not identity owner)
+- Revoker: wallet C (not jurisdiction authority, not identity primary admin)
 - Expected: `NotAuthorizedToRevoke` error
 
 ### 14.9 Rebinding After Verification Key Rotation
@@ -839,6 +992,6 @@ When a post-quantum algorithm is ready for use:
 **Done:** `cross_border.rs` register/update/bind/verify/revoke/rebind; Phase 1: `VerifyCrossBorder` constrained to admin or registered validators (SECURITY.md C-7).
 
 **Next for this RFC:**
-1. ZK credential circuit still needs external audit before treating bindings as production-privacy (paired with RFC-011).
+1. Advisory: run an independent/internal ZK credential circuit review before making production-privacy claims for bindings (paired with RFC-011); not a coding gate.
 2. Keep uniqueness/ownership checks when extending binding PDAs; add cases to identity/registry BPF suites.
 3. After program edits: `make idl`.

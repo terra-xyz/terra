@@ -341,7 +341,7 @@ fn rfc012_pda_sketch_covers_phase2_entities() {
         "task_requirement",
         "task_assignment",
         "task_escrow",
-        "observation_v2",
+        "observation",
         "evidence_manifest",
     ] {
         assert!(content.contains(seed), "PDA sketch missing seed: {}", seed);

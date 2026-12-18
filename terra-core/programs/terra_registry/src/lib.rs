@@ -168,12 +168,14 @@ pub fn ownership_pda(parcel: &Pubkey) -> (Pubkey, u8) {
 ///
 /// 1. the signer's wallet (direct control), OR
 /// 2. an `Identity` PDA owned by the `terra_identity` program, in which
-///    case the Identity's human owner (`identity.owner`) may sign.
+///    case the Identity's primary admin (or a delegated wallet holding a live
+///    `IdentityWalletBinding` passed in `remaining_accounts`) may sign.
 ///
 /// Path 2 is the optional identity overlay: identity stays a separate
 /// binding/provenance layer (never embedded in the land record) and is only
 /// resolved when the holder itself *is* an Identity PDA. When case 2 applies,
-/// `remaining_accounts` must contain that Identity account.
+/// `remaining_accounts` must contain that Identity account (and, for a
+/// delegated wallet, its `IdentityWalletBinding` account).
 pub fn is_authorized_holder(
     ownership: &Rights,
     parcel_key: Pubkey,
@@ -212,7 +214,18 @@ pub fn is_authorized_holder(
         let slice = &data[8..];
         let identity: Identity = anchor_lang::AnchorDeserialize::try_from_slice(slice)
             .map_err(|_| error!(TerraError::IdentityMismatch))?;
-        require!(identity.owner == signer_key, TerraError::IdentityMismatch);
+        let now = Clock::get()?.unix_timestamp;
+        require!(
+            terra_identity::helpers::is_identity_authority(
+                &ownership.holder,
+                &identity,
+                &signer_key,
+                terra_identity::constants::wallet_role::OPERATOR,
+                remaining_accounts,
+                now,
+            ),
+            TerraError::IdentityMismatch
+        );
         return Ok(());
     }
 
@@ -270,7 +283,7 @@ pub mod dispute;
 pub mod escrow;
 pub mod evidence_manifest;
 pub mod fraud_governance;
-pub mod observation_v2;
+pub mod observation;
 pub mod parcel_geometry_artifact;
 pub mod quorum;
 pub mod recovery;
@@ -1166,8 +1179,8 @@ pub mod terra_registry {
             ctx.accounts.owner.key(),
         )?;
         // Read identity from UncheckedAccount — enforce that it really is a
-        // terra_identity account (F7): the `identity.owner` check below is
-        // only meaningful against unforgeable terra_identity data.
+        // terra_identity account (F7): the authority check below is only
+        // meaningful against unforgeable terra_identity data.
         let identity_info = &ctx.accounts.identity;
         require_keys_eq!(
             *identity_info.owner,
@@ -1183,8 +1196,17 @@ pub mod terra_registry {
         };
         let identity: Identity = anchor_lang::AnchorDeserialize::try_from_slice(slice)
             .map_err(|_| error!(TerraError::IdentityMismatch))?;
+        let signer_key = ctx.accounts.owner.key();
+        let now = Clock::get()?.unix_timestamp;
         require!(
-            identity.owner == ctx.accounts.owner.key(),
+            terra_identity::helpers::is_identity_authority(
+                &identity_info.key(),
+                &identity,
+                &signer_key,
+                terra_identity::constants::wallet_role::OPERATOR,
+                ctx.remaining_accounts,
+                now,
+            ),
             TerraError::IdentityMismatch
         );
 
@@ -1192,7 +1214,7 @@ pub mod terra_registry {
         emit!(ParcelAttached {
             identity: identity_info.key(),
             parcel: parcel.key(),
-            owner: identity.owner,
+            authority: signer_key,
         });
         Ok(())
     }
@@ -1206,13 +1228,13 @@ pub mod terra_registry {
     ///
     /// The identity-side claim runs as a CPI into
     /// `terra_identity::claim_succession`, which enforces its own guards,
-    /// moves `identity.owner` to the successor, closes the Succession PDA
+    /// moves `identity.primary_admin` to the successor, closes the Succession PDA
     /// (rent to the signer) and emits `SuccessionClaimed`. Only afterwards
     /// does this handler re-point the provided registry-owned ownership
     /// Rights PDAs from the previous identity owner to the successor.
     ///
     /// `remaining_accounts` = ownership Rights PDAs (`["ownership", parcel]`).
-    /// Each must be held either by the previous identity-owner wallet
+    /// Each must be held either by the previous identity primary-admin wallet
     /// (re-pointed to the successor) or by the Identity PDA itself (skipped —
     /// it already follows the identity). If the CPI fails, no rights are
     /// written; if a rights write fails, the CPI rolls back. Atomic.
@@ -1233,14 +1255,14 @@ pub mod terra_registry {
         );
 
         // Capture the pre-claim values now: the CPI closes the Succession
-        // PDA and moves `identity.owner`, after which neither is readable.
+        // PDA and moves `identity.primary_admin`, after which neither is readable.
         let identity: Identity = {
             let data = ctx.accounts.identity.try_borrow_data()?;
             let slice = if data.len() >= 8 { &data[8..] } else { &data };
             anchor_lang::AnchorDeserialize::try_from_slice(slice)
                 .map_err(|_| error!(TerraError::IdentityMismatch))?
         };
-        let previous = identity.owner;
+        let previous = identity.primary_admin;
         let succession: Succession = {
             let data = ctx.accounts.succession.try_borrow_data()?;
             let slice = if data.len() >= 8 { &data[8..] } else { &data };
@@ -1301,7 +1323,7 @@ pub mod terra_registry {
             );
             if rights.holder == identity_key {
                 // Held by the Identity PDA itself: it follows the identity
-                // automatically now that identity.owner has moved.
+                // automatically now that identity.primary_admin has moved.
                 continue;
             }
             require!(rights.holder == previous, TerraError::NotAuthorized);
@@ -2199,15 +2221,15 @@ pub mod terra_registry {
         )
     }
 
-    pub fn submit_observation(
-        ctx: Context<SubmitObservation>,
+    pub fn submit_claim_observation(
+        ctx: Context<SubmitClaimObservation>,
         location: [i64; 2],
         method: u8,
         findings_hash: [u8; 32],
         confidence: u8,
         signature_hash: [u8; 32],
     ) -> Result<()> {
-        verification::observation::submit_observation(
+        verification::observation::submit_claim_observation(
             ctx,
             location,
             method,
@@ -2488,12 +2510,12 @@ pub mod terra_registry {
     }
 
     // -----------------------------------------------------------------------
-    // Observations (RFC-012 Phase 4)
+    // Observations (RFC-012)
     // -----------------------------------------------------------------------
 
     #[allow(clippy::too_many_arguments)]
-    pub fn submit_observation_v2(
-        ctx: Context<SubmitObservationV2>,
+    pub fn submit_observation(
+        ctx: Context<SubmitObservation>,
         task_id: [u8; 32],
         nonce: u16,
         subject: Pubkey,
@@ -2507,7 +2529,7 @@ pub mod terra_registry {
         confidence: u8,
         signature_hash: [u8; 32],
     ) -> Result<()> {
-        observation_v2::submit_observation_v2(
+        observation::submit_observation(
             ctx,
             task_id,
             nonce,
@@ -5003,19 +5025,19 @@ pub struct AddClaimEvidence<'info> {
 }
 
 #[derive(Accounts)]
-pub struct SubmitObservation<'info> {
+pub struct SubmitClaimObservation<'info> {
     #[account(
         init,
         payer = validator,
-        space = 8 + verification::Observation::INIT_SPACE,
+        space = 8 + verification::ClaimObservation::INIT_SPACE,
         seeds = [
-            b"observation",
+            b"claim_observation",
             claim.key().as_ref(),
             validator.key().as_ref(),
         ],
         bump,
     )]
-    pub observation: Account<'info, verification::Observation>,
+    pub observation: Account<'info, verification::ClaimObservation>,
     #[account(
         mut,
         seeds = [b"claim", claim.parcel.as_ref(), claim.claim_id.as_ref()],
@@ -5049,13 +5071,13 @@ pub struct SubmitVerificationAttestation<'info> {
     pub claim: Account<'info, verification::Claim>,
     #[account(
         seeds = [
-            b"observation",
+            b"claim_observation",
             claim.key().as_ref(),
             validator.key().as_ref(),
         ],
         bump,
     )]
-    pub observation: Account<'info, verification::Observation>,
+    pub observation: Account<'info, verification::ClaimObservation>,
     #[account(mut)]
     pub validator: Signer<'info>,
     pub system_program: Program<'info, System>,
@@ -5621,25 +5643,25 @@ pub struct CancelTask<'info> {
 }
 
 // ---------------------------------------------------------------------------
-// Observation contexts (RFC-012 Phase 4)
+// Observation contexts (RFC-012)
 // ---------------------------------------------------------------------------
 
 #[derive(Accounts)]
 #[instruction(task_id: [u8; 32], nonce: u16)]
-pub struct SubmitObservationV2<'info> {
+pub struct SubmitObservation<'info> {
     #[account(
         init,
         payer = observer,
-        space = 8 + observation_v2::ObservationV2::INIT_SPACE,
+        space = 8 + observation::Observation::INIT_SPACE,
         seeds = [
-            b"observation_v2",
+            b"observation",
             task_id.as_ref(),
             observer.key().as_ref(),
             &nonce.to_le_bytes(),
         ],
         bump,
     )]
-    pub observation: Account<'info, observation_v2::ObservationV2>,
+    pub observation: Account<'info, observation::Observation>,
     #[account(
         seeds = [b"task", task_id.as_ref()],
         bump,
@@ -5647,7 +5669,7 @@ pub struct SubmitObservationV2<'info> {
     )]
     pub task: Account<'info, verification_task::VerificationTask>,
     /// CHECK: observer is only a wallet pubkey (signer + rent payer); role
-    /// fields on ObservationV2 capture subject/capture_device separation.
+    /// fields on Observation capture subject/capture_device separation.
     #[account(mut)]
     pub observer: Signer<'info>,
     pub system_program: Program<'info, System>,
@@ -6745,7 +6767,7 @@ pub struct InfrastructureUpdated {
 pub struct ParcelAttached {
     pub identity: Pubkey,
     pub parcel: Pubkey,
-    pub owner: Pubkey,
+    pub authority: Pubkey,
 }
 
 // Emitted by claim_succession_with_parcels (B6): ownership Rights
@@ -7081,7 +7103,7 @@ pub struct EvidenceAdded {
 }
 
 #[event]
-pub struct ObservationSubmitted {
+pub struct ClaimObservationSubmitted {
     pub claim: Pubkey,
     pub observation: Pubkey,
     pub validator: Pubkey,
@@ -7286,11 +7308,11 @@ pub struct TaskCancelled {
 }
 
 // ---------------------------------------------------------------------------
-// Observation events (RFC-012 Phase 4)
+// Observation events (RFC-012)
 // ---------------------------------------------------------------------------
 
 #[event]
-pub struct ObservationV2Submitted {
+pub struct ObservationSubmitted {
     pub observation: Pubkey,
     pub task_id: [u8; 32],
     pub observer: Pubkey,
@@ -8585,14 +8607,15 @@ pub mod sdk_meta {
         ]
     }
 
-    /// Protocol schemas implemented by this SDK, with versions.
-    pub fn sdk_schema_versions() -> &'static [(&'static str, &'static str)] {
+    /// Protocol schemas implemented by this SDK. No feature-version suffixes:
+    /// a schema is either the current one or explicitly labelled legacy.
+    pub fn sdk_schemas() -> &'static [&'static str] {
         &[
-            ("RFC-007 Dispute Resolution & Parcel Freeze", "1.0"),
-            ("RFC-008 Subdivision / Amalgamation", "1.0"),
-            ("Parcel PDA schema", "1"),
-            ("Rights PDA schema", "1"),
-            ("Succession PDA schema", "1"),
+            "RFC-007 Dispute Resolution & Parcel Freeze",
+            "RFC-008 Subdivision / Amalgamation",
+            "Parcel PDA schema",
+            "Rights PDA schema",
+            "Succession PDA schema",
         ]
     }
 
@@ -8628,23 +8651,18 @@ pub mod sdk_meta {
             assert!(!sdk_name().is_empty());
             assert!(!sdk_version().is_empty());
             assert!(!sdk_capabilities().is_empty());
-            assert!(!sdk_schema_versions().is_empty());
+            assert!(!sdk_schemas().is_empty());
             assert!(!sdk_security_assumptions().is_empty());
             assert!(!sdk_upgrade_migration().is_empty());
-            for (name, version) in sdk_schema_versions() {
+            for name in sdk_schemas() {
                 assert!(!name.is_empty());
-                assert!(!version.is_empty());
             }
             assert!(
                 sdk_capabilities()
                     .iter()
                     .any(|c| c.contains("parcel registry"))
             );
-            assert!(
-                sdk_schema_versions()
-                    .iter()
-                    .any(|(n, _)| *n == "RFC-007 Dispute Resolution & Parcel Freeze")
-            );
+            assert!(sdk_schemas().contains(&"RFC-007 Dispute Resolution & Parcel Freeze"));
         }
     }
 }

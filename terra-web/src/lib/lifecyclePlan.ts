@@ -145,7 +145,7 @@ export function deriveLifecyclePdas(ids: LifecycleIds): LifecyclePdas {
     usageRight: pda(['rights', parcel.toBuffer(), u8(0)]),
     claim,
     evidence: pda(['evidence', claim.toBuffer(), u8(0)]),
-    observation: (validator) => pda(['observation', claim.toBuffer(), validator.toBuffer()]),
+    observation: (validator) => pda(['claim_observation', claim.toBuffer(), validator.toBuffer()]),
     attestation: (validator) =>
       pda(['verification_attestation', claim.toBuffer(), validator.toBuffer()]),
     task,

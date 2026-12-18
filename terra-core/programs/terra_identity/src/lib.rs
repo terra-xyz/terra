@@ -31,6 +31,27 @@ pub mod terra_identity_program {
         instructions::bind_identity::bind_identity(ctx, identity_hash, recovery)
     }
 
+    /// Add a delegated wallet to an identity (primary admin only). One person
+    /// can hold many wallets without fragmenting identity, credentials or
+    /// parcel history.
+    pub fn add_identity_wallet(
+        ctx: Context<AddIdentityWallet>,
+        wallet: Pubkey,
+        role: u8,
+        expires_at: i64,
+    ) -> Result<()> {
+        instructions::wallet_binding::add_identity_wallet(ctx, wallet, role, expires_at)
+    }
+
+    /// Revoke a delegated wallet (primary admin only). The primary admin
+    /// binding itself cannot be revoked here; use succession/guardianship.
+    pub fn revoke_identity_wallet(
+        ctx: Context<RevokeIdentityWallet>,
+        wallet: Pubkey,
+    ) -> Result<()> {
+        instructions::wallet_binding::revoke_identity_wallet(ctx, wallet)
+    }
+
     pub fn request_succession(
         ctx: Context<RequestSuccession>,
         successor: Pubkey,
@@ -81,8 +102,8 @@ pub mod terra_identity_program {
         )
     }
 
-    pub fn revoke_guardianship(ctx: Context<RevokeGuardianship>, new_owner: Pubkey) -> Result<()> {
-        instructions::guardianship::revoke_guardianship(ctx, new_owner)
+    pub fn revoke_guardianship(ctx: Context<RevokeGuardianship>, new_admin: Pubkey) -> Result<()> {
+        instructions::guardianship::revoke_guardianship(ctx, new_admin)
     }
 
     pub fn execute_revoke_guardianship(ctx: Context<ExecuteRevokeGuardianship>) -> Result<()> {
@@ -337,15 +358,77 @@ pub mod terra_identity_program {
 pub struct BindIdentity<'info> {
     #[account(
         init,
-        payer = owner,
+        payer = primary_admin,
         space = 8 + state::Identity::INIT_SPACE,
         seeds = [b"identity".as_ref(), identity_hash.as_ref()],
         bump
     )]
     pub identity: Account<'info, state::Identity>,
+    /// The signer's own binding; makes the primary admin an ordinary binding
+    /// so every authorization path is uniform.
+    #[account(
+        init,
+        payer = primary_admin,
+        space = 8 + state::IdentityWalletBinding::INIT_SPACE,
+        seeds = [
+            b"identity_wallet_binding".as_ref(),
+            identity.key().as_ref(),
+            primary_admin.key().as_ref(),
+        ],
+        bump
+    )]
+    pub primary_binding: Account<'info, state::IdentityWalletBinding>,
     #[account(mut)]
-    pub owner: Signer<'info>,
+    pub primary_admin: Signer<'info>,
     pub system_program: Program<'info, System>,
+}
+
+#[derive(Accounts)]
+#[instruction(wallet: Pubkey, role: u8, expires_at: i64)]
+pub struct AddIdentityWallet<'info> {
+    #[account(
+        mut,
+        seeds = [b"identity".as_ref(), identity.identity_hash.as_ref()],
+        bump
+    )]
+    pub identity: Account<'info, state::Identity>,
+    #[account(
+        init_if_needed,
+        payer = authority,
+        space = 8 + state::IdentityWalletBinding::INIT_SPACE,
+        seeds = [
+            b"identity_wallet_binding".as_ref(),
+            identity.key().as_ref(),
+            wallet.as_ref(),
+        ],
+        bump
+    )]
+    pub binding: Account<'info, state::IdentityWalletBinding>,
+    #[account(mut)]
+    pub authority: Signer<'info>,
+    pub system_program: Program<'info, System>,
+}
+
+#[derive(Accounts)]
+#[instruction(wallet: Pubkey)]
+pub struct RevokeIdentityWallet<'info> {
+    #[account(
+        mut,
+        seeds = [b"identity".as_ref(), identity.identity_hash.as_ref()],
+        bump
+    )]
+    pub identity: Account<'info, state::Identity>,
+    #[account(
+        mut,
+        seeds = [
+            b"identity_wallet_binding".as_ref(),
+            identity.key().as_ref(),
+            wallet.as_ref(),
+        ],
+        bump
+    )]
+    pub binding: Account<'info, state::IdentityWalletBinding>,
+    pub authority: Signer<'info>,
 }
 
 #[derive(Accounts)]
@@ -451,7 +534,7 @@ pub struct RequestCourtGuardianship<'info> {
 }
 
 #[derive(Accounts)]
-#[instruction(new_owner: Pubkey)]
+#[instruction(new_admin: Pubkey)]
 pub struct RevokeGuardianship<'info> {
     #[account(
         mut,
@@ -460,8 +543,8 @@ pub struct RevokeGuardianship<'info> {
     )]
     pub identity: Account<'info, state::Identity>,
     pub revoker: Signer<'info>,
-    /// CHECK: the target new owner — validated in handler.
-    pub new_owner: UncheckedAccount<'info>,
+    /// CHECK: the target new primary admin — validated in handler.
+    pub new_admin: UncheckedAccount<'info>,
 }
 
 #[derive(Accounts)]
@@ -472,8 +555,8 @@ pub struct ExecuteRevokeGuardianship<'info> {
         bump
     )]
     pub identity: Account<'info, state::Identity>,
-    /// CHECK: validated as the pending new_owner in handler.
-    pub new_owner: Signer<'info>,
+    /// CHECK: validated as the pending new_admin in handler.
+    pub new_admin: Signer<'info>,
 }
 
 #[derive(Accounts)]
@@ -628,14 +711,14 @@ pub struct RequestPqRotation<'info> {
     pub identity: Account<'info, state::Identity>,
     #[account(
         init,
-        payer = owner,
+        payer = primary_admin,
         space = 8 + state::PqRotation::INIT_SPACE,
         seeds = [b"pq_rotation".as_ref(), identity.key().as_ref()],
         bump
     )]
     pub pq_rotation: Account<'info, state::PqRotation>,
     #[account(mut)]
-    pub owner: Signer<'info>,
+    pub primary_admin: Signer<'info>,
     pub system_program: Program<'info, System>,
 }
 
@@ -682,7 +765,7 @@ pub struct ApplyPqRotation<'info> {
 pub struct MigrateIdentityPq<'info> {
     /// Loaded unchecked: legacy accounts are shorter than the current
     /// `Identity` layout and would fail Anchor deserialization. The
-    /// handler validates discriminator + owner against the raw prefix
+    /// handler validates discriminator + primary admin against the raw prefix
     /// (layout is append-only) before reallocating.
     #[account(
         mut,
@@ -690,14 +773,14 @@ pub struct MigrateIdentityPq<'info> {
         bump
     )]
     pub identity: UncheckedAccount<'info>,
-    /// Identity owner; pays the rent top-up for the appended 40 B.
+    /// Identity primary admin; pays the rent top-up for the appended bytes.
     #[account(mut)]
-    pub owner: Signer<'info>,
+    pub primary_admin: Signer<'info>,
     pub system_program: Program<'info, System>,
 }
 
 // ---------------------------------------------------------------------------
-// Personhood v2 / MHE credentials (RFC-006 Rev. B)
+// Personhood / MHE credentials (RFC-006)
 // ---------------------------------------------------------------------------
 
 #[derive(Accounts)]
@@ -832,11 +915,13 @@ pub struct AttestPersonhood<'info> {
         bump
     )]
     pub identity: Account<'info, state::Identity>,
-    #[account(mut, constraint = owner.key() == identity.owner @ IdentityError::NotOwner)]
-    pub owner: Signer<'info>,
+    /// Primary admin or a delegated operator wallet. Delegated wallets pass
+    /// their `IdentityWalletBinding` in `remaining_accounts`.
+    #[account(mut)]
+    pub authority: Signer<'info>,
     #[account(
         init_if_needed,
-        payer = owner,
+        payer = authority,
         space = 8 + state::ScopedPersonhoodAttestation::INIT_SPACE,
         seeds = [
             b"personhood_attestation",
@@ -849,7 +934,7 @@ pub struct AttestPersonhood<'info> {
     pub attestation: Account<'info, state::ScopedPersonhoodAttestation>,
     #[account(
         init_if_needed,
-        payer = owner,
+        payer = authority,
         space = 8 + state::ScopedNullifier::INIT_SPACE,
         seeds = [b"nullifier", domain.as_ref(), scope.as_ref(), nullifier.as_ref()],
         bump
@@ -1164,7 +1249,7 @@ pub mod sdk_meta {
     /// Capabilities exposed by this SDK module.
     pub fn sdk_capabilities() -> &'static [&'static str] {
         &[
-            "identity-binding: bind_identity (identity_hash -> owner)",
+            "identity-binding: bind_identity (identity_hash -> primary_admin) + add_identity_wallet/revoke_identity_wallet (one person, many wallets)",
             "succession: request/endorse/cancel/claim identity succession",
             "guardianship: request/execute/revoke court-appointed guardianship",
             "institutional-signing: create/add/remove/sign/verify institutional identities",
@@ -1175,24 +1260,26 @@ pub mod sdk_meta {
         ]
     }
 
-    /// Protocol schemas implemented by this SDK, with versions.
-    pub fn sdk_schema_versions() -> &'static [(&'static str, &'static str)] {
+    /// Protocol schemas implemented by this SDK. No feature-version suffixes:
+    /// a schema is either the current one or explicitly labelled legacy.
+    pub fn sdk_schemas() -> &'static [&'static str] {
         &[
-            ("RFC-006 Cross-Border Identity Bridge", "1.0"),
-            ("Identity PDA schema", "1"),
-            ("Succession PDA schema", "1"),
-            ("InstitutionalIdentity PDA schema", "1"),
-            ("InstitutionalSignature PDA schema", "1"),
-            ("PersonhoodRegistry PDA schema", "1"),
-            ("PersonhoodIssuer PDA schema", "1"),
-            ("PersonhoodAttestation PDA schema", "1"),
-            ("PersonhoodNullifier PDA schema", "1 (legacy)"),
-            ("ScopedPersonhoodAttestation PDA schema", "2"),
-            ("ScopedNullifier PDA schema", "2"),
-            ("RelationshipEdge PDA schema", "1"),
-            ("RelationshipBudget PDA schema", "1"),
-            ("PersonhoodParameters PDA schema", "1"),
-            ("PersonhoodAdminTransfer PDA schema", "1"),
+            "RFC-006 Cross-Border Identity Bridge",
+            "Identity PDA schema",
+            "IdentityWalletBinding PDA schema",
+            "Succession PDA schema",
+            "InstitutionalIdentity PDA schema",
+            "InstitutionalSignature PDA schema",
+            "PersonhoodRegistry PDA schema",
+            "PersonhoodIssuer PDA schema",
+            "Legacy PersonhoodAttestation PDA schema",
+            "Legacy PersonhoodNullifier PDA schema",
+            "ScopedPersonhoodAttestation PDA schema",
+            "ScopedNullifier PDA schema",
+            "RelationshipEdge PDA schema",
+            "RelationshipBudget PDA schema",
+            "PersonhoodParameters PDA schema",
+            "PersonhoodAdminTransfer PDA schema",
         ]
     }
 
@@ -1204,11 +1291,12 @@ pub mod sdk_meta {
     /// Security assumptions made by this SDK.
     pub fn sdk_security_assumptions() -> &'static [&'static str] {
         &[
-            "Identity PDA is derived from [b\"identity\", identity_hash]; owner is the sole authority.",
+            "Identity PDA is derived from [b\"identity\", identity_hash]; the primary admin is the root authority and delegated wallets act only through live IdentityWalletBinding accounts.",
+            "Rotating the primary admin invalidates every older delegated binding (bindings store the admin in force when granted).",
             "Succession requires quorum of validators before claim can execute.",
             "Guardianship revocation requires court order scope and pending revocation.",
             "InstitutionalIdentity requires authority_wallet for member management; actions require threshold signatures.",
-            "Personhood v2 attestations require a registered issuer and the identity owner; scoped nullifier PDAs are domain+scope separated, events/UI redact identifiers, and raw PII/biometrics stay off-chain.",
+            "Personhood attestations require a registered issuer and an identity authority (primary admin or operator binding); scoped nullifier PDAs are domain+scope separated, events/UI redact identifiers, and raw PII/biometrics stay off-chain.",
             "MHE edges are distinct signed actions (Introduction/Endorsement/Verification) with per-epoch caps and expiry; consequences are off-chain capability policy, never protocol-level user bans.",
             "Personhood admin is timelocked (72 h) and parameter-scoped; admin cannot freeze holder identities.",
         ]
@@ -1231,23 +1319,18 @@ pub mod sdk_meta {
             assert!(!sdk_name().is_empty());
             assert!(!sdk_version().is_empty());
             assert!(!sdk_capabilities().is_empty());
-            assert!(!sdk_schema_versions().is_empty());
+            assert!(!sdk_schemas().is_empty());
             assert!(!sdk_security_assumptions().is_empty());
             assert!(!sdk_upgrade_migration().is_empty());
-            for (name, version) in sdk_schema_versions() {
+            for name in sdk_schemas() {
                 assert!(!name.is_empty());
-                assert!(!version.is_empty());
             }
             assert!(
                 sdk_capabilities()
                     .iter()
                     .any(|c| c.contains("identity-binding"))
             );
-            assert!(
-                sdk_schema_versions()
-                    .iter()
-                    .any(|(n, _)| *n == "RFC-006 Cross-Border Identity Bridge")
-            );
+            assert!(sdk_schemas().contains(&"RFC-006 Cross-Border Identity Bridge"));
         }
     }
 }

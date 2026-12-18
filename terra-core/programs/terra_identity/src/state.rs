@@ -10,19 +10,51 @@ use super::constants::{MAX_PERSONHOOD_ISSUER_NAME_LEN, MAX_VALIDATORS};
 #[derive(InitSpace)]
 pub struct Identity {
     pub identity_hash: [u8; 32],
-    pub owner: Pubkey,
+    /// The root authority wallet. Additional wallets act through
+    /// `IdentityWalletBinding`; this wallet is the one that can add or revoke
+    /// bindings and rotate the root authority (succession/guardianship).
+    pub primary_admin: Pubkey,
     pub recovery: Pubkey,
     pub parcel_count: u16,
     pub created_at: i64,
     pub updated_at: i64,
     pub pending_revocation: bool,
-    pub pending_new_owner: Pubkey,
+    pub pending_new_admin: Pubkey,
     pub revoke_after: i64,
     /// 32-byte Merkle root over the identity's multi-scheme PQ keyset.
     /// On-chain commitment; full public keys live off-chain in signed manifests.
     pub pq_keyset_root: [u8; 32],
     /// Monotonic rotation counter for the PQ keyset.
     pub pq_keyset_epoch: u64,
+    /// Number of active `IdentityWalletBinding` accounts (the primary admin
+    /// binding counts as one). Bounded by `MAX_IDENTITY_WALLETS`.
+    pub wallet_count: u8,
+}
+
+/// Authorization record linking a wallet to an identity. One person can hold
+/// many wallets without fragmenting identity, credentials, reputation or
+/// parcel history.
+///
+/// PDA: `["identity_wallet_binding", identity, wallet]`.
+#[account]
+#[derive(InitSpace)]
+pub struct IdentityWalletBinding {
+    /// Canonical `Identity` PDA this wallet acts for.
+    pub identity: Pubkey,
+    /// Primary admin in force when this binding was granted. Rotating the
+    /// primary admin (succession/guardianship) invalidates every older
+    /// delegated binding; the new admin re-grants them explicitly.
+    pub admin: Pubkey,
+    /// Authorized wallet.
+    pub wallet: Pubkey,
+    /// 0 = primary admin, 1 = operator (may sign protocol actions),
+    /// 2 = read-only (presentation/verification only).
+    pub role: u8,
+    pub added_at: i64,
+    /// 0 = no expiry; otherwise a session-key expiry (unix seconds).
+    pub expires_at: i64,
+    /// 0 = active; non-zero = revoked unix timestamp.
+    pub revoked_at: i64,
 }
 
 /// Temporary PDA holding a pending timelocked PQ keyset rotation (ADR-030

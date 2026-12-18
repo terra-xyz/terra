@@ -16,7 +16,7 @@ const COMPOSE: Array<{ id: string; label: string; fail: { code: string | null; n
   { id: 'init_spatial_asset', label: 'init_spatial_asset', fail: { code: '6231', name: 'InvalidSpatialDimension' } },
   { id: 'append_geometry_version', label: 'append_geometry_version', fail: { code: '6002', name: 'EmptyGeometryHash' } },
   { id: 'verify_geometry_version', label: 'verify_geometry_version', fail: { code: '6236', name: 'GeometryAlreadyVerified' } },
-  { id: 'submit_observation_v2', label: 'submit_observation_v2', fail: { code: '6131', name: 'InvalidClaimStatus' } },
+  { id: 'submit_claim_observation', label: 'submit_claim_observation', fail: { code: '6131', name: 'InvalidClaimStatus' } },
   { id: 'verify_claim', label: 'verify_claim', fail: { code: '6137', name: 'QuorumNotReached' } },
   { id: 'record_cross_border_verification', label: 'record_cross_border_verification', fail: { code: '6227', name: 'SameJurisdiction' } },
   { id: 'transfer_rights', label: 'transfer_rights', fail: { code: null, name: 'BlockhashNotFound' } },

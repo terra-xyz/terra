@@ -1,17 +1,21 @@
 //! Chain mirror for `terra_identity` accounts (Sprints 073/075).
 //!
-//! The `terra_identity` program stores five Anchor account types: `Identity`,
-//! `PqRotation`, `Succession`, `InstitutionalIdentity`, and
-//! `InstitutionalSignature`. The API reads them only through this indexer
-//! projection; clients never write these rows.
+//! The `terra_identity` program stores six Anchor account types: `Identity`,
+//! `IdentityWalletBinding`, `PqRotation`, `Succession`,
+//! `InstitutionalIdentity`, and `InstitutionalSignature`. The API reads them
+//! only through this indexer projection; clients never write these rows.
 //!
 //! Byte layouts come from `idl/terra_identity.json` (Borsh, little-endian):
 //!
-//! * `Identity`: `identity_hash: [u8; 32]`, `owner: Pubkey`,
+//! * `Identity`: `identity_hash: [u8; 32]`, `primary_admin: Pubkey`,
 //!   `recovery: Pubkey`, `parcel_count: u16`, `created_at: i64`,
 //!   `updated_at: i64`, `pending_revocation: bool`,
-//!   `pending_new_owner: Pubkey`, `revoke_after: i64`,
-//!   `pq_keyset_root: [u8; 32]`, `pq_keyset_epoch: u64`.
+//!   `pending_new_admin: Pubkey`, `revoke_after: i64`,
+//!   `pq_keyset_root: [u8; 32]`, `pq_keyset_epoch: u64`,
+//!   `wallet_count: u8`.
+//! * `IdentityWalletBinding`: `identity: Pubkey`, `admin: Pubkey`,
+//!   `wallet: Pubkey`, `role: u8`, `added_at: i64`, `expires_at: i64`,
+//!   `revoked_at: i64`.
 //! * `PqRotation`: `identity: Pubkey`, `new_root: [u8; 32]`,
 //!   `new_epoch: u64`, `requested_at: i64`, `effective_at: i64`,
 //!   `requested_by: Pubkey`.
@@ -48,6 +52,8 @@ pub const IDENTITY_PROGRAM_ID: &str = "HyjpaHY9yQg1KneLZGjpLDQfP9WV4LUEbNZcb7C4V
 
 /// Anchor discriminator for `Identity` (IDL account entry).
 pub const IDENTITY_DISCRIMINATOR: [u8; 8] = [58, 132, 5, 12, 176, 164, 85, 112];
+/// Anchor discriminator for `IdentityWalletBinding` (IDL account entry).
+pub const IDENTITY_WALLET_BINDING_DISCRIMINATOR: [u8; 8] = [183, 225, 137, 107, 29, 102, 250, 111];
 /// Anchor discriminator for `PqRotation` (IDL account entry).
 pub const PQ_ROTATION_DISCRIMINATOR: [u8; 8] = [137, 13, 201, 103, 173, 47, 202, 181];
 /// Anchor discriminator for `Succession` (IDL account entry).
@@ -86,6 +92,10 @@ pub const MAX_VALIDATORS: usize = 8;
 pub const MAX_INSTITUTIONAL_MEMBERS: usize = MAX_VALIDATORS;
 /// Maximum on-chain institution status (`ACTIVE=0`, `SUSPENDED=1`, `REVOKED=2`).
 pub const MAX_INSTITUTIONAL_STATUS: u8 = 2;
+/// `terra_identity::constants::MAX_IDENTITY_WALLETS`.
+pub const MAX_IDENTITY_WALLETS: u8 = 16;
+/// Highest valid `IdentityWalletBinding.role` (`READ_ONLY=2`).
+pub const MAX_WALLET_ROLE: u8 = 2;
 /// `terra_identity::constants::succession_kind::MAX`.
 pub const MAX_SUCCESSION_KIND: u8 = 4;
 /// Minimum validator threshold for guardianship kinds (3/4).
@@ -96,16 +106,28 @@ pub const MAX_INSTITUTION_NAME_LEN: usize = 4096;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ParsedIdentity {
     pub identity_hash: [u8; 32],
-    pub owner: [u8; 32],
+    pub primary_admin: [u8; 32],
     pub recovery: [u8; 32],
     pub parcel_count: u16,
     pub created_at: i64,
     pub updated_at: i64,
     pub pending_revocation: bool,
-    pub pending_new_owner: [u8; 32],
+    pub pending_new_admin: [u8; 32],
     pub revoke_after: i64,
     pub pq_keyset_root: [u8; 32],
     pub pq_keyset_epoch: u64,
+    pub wallet_count: u8,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ParsedIdentityWalletBinding {
+    pub identity: [u8; 32],
+    pub admin: [u8; 32],
+    pub wallet: [u8; 32],
+    pub role: u8,
+    pub added_at: i64,
+    pub expires_at: i64,
+    pub revoked_at: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -162,6 +184,7 @@ pub struct ParsedInstitutionalSignature {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ParsedIdentityAccount {
     Identity(ParsedIdentity),
+    IdentityWalletBinding(ParsedIdentityWalletBinding),
     PqRotation(ParsedPqRotation),
     Succession(ParsedSuccession),
     InstitutionalIdentity(ParsedInstitutionalIdentity),
@@ -242,9 +265,9 @@ fn is_default_pubkey(key: &[u8; 32]) -> bool {
 /// Decode an Anchor `Identity` account buffer.
 ///
 /// Trailing Anchor allocation padding is allowed; a wrong discriminator,
-/// truncation, invalid bool byte, zero identity hash/owner, or a pending
-/// revocation without a target wallet is rejected (fail closed). A zero
-/// recovery wallet is valid after guardianship revocation clears it.
+/// truncation, invalid bool byte, zero identity hash/primary admin, or a
+/// pending revocation without a target wallet is rejected (fail closed). A
+/// zero recovery wallet is valid after guardianship revocation clears it.
 pub fn parse_identity(data: &[u8]) -> Option<ParsedIdentity> {
     if !data.starts_with(&IDENTITY_DISCRIMINATOR) {
         return None;
@@ -252,36 +275,80 @@ pub fn parse_identity(data: &[u8]) -> Option<ParsedIdentity> {
     let mut r = Reader::new(data);
     r.take(8)?;
     let identity_hash = r.bytes32()?;
-    let owner = r.bytes32()?;
+    let primary_admin = r.bytes32()?;
     let recovery = r.bytes32()?;
     let parcel_count = r.u16()?;
     let created_at = r.i64()?;
     let updated_at = r.i64()?;
     let pending_revocation = r.bool()?;
-    let pending_new_owner = r.bytes32()?;
+    let pending_new_admin = r.bytes32()?;
     let revoke_after = r.i64()?;
     let pq_keyset_root = r.bytes32()?;
     let pq_keyset_epoch = r.u64()?;
+    let wallet_count = r.u8()?;
 
-    if is_default_pubkey(&identity_hash) || is_default_pubkey(&owner) {
+    if is_default_pubkey(&identity_hash)
+        || is_default_pubkey(&primary_admin)
+        || wallet_count > MAX_IDENTITY_WALLETS
+    {
         return None;
     }
-    if pending_revocation && (is_default_pubkey(&pending_new_owner) || revoke_after <= 0) {
+    if pending_revocation && (is_default_pubkey(&pending_new_admin) || revoke_after <= 0) {
         return None;
     }
 
     Some(ParsedIdentity {
         identity_hash,
-        owner,
+        primary_admin,
         recovery,
         parcel_count,
         created_at,
         updated_at,
         pending_revocation,
-        pending_new_owner,
+        pending_new_admin,
         revoke_after,
         pq_keyset_root,
         pq_keyset_epoch,
+        wallet_count,
+    })
+}
+
+/// Decode an Anchor `IdentityWalletBinding` account buffer.
+///
+/// Rejects wrong discriminator, truncation, zero identity/admin/wallet, an
+/// unknown role, or a negative expiry/revocation timestamp.
+pub fn parse_identity_wallet_binding(data: &[u8]) -> Option<ParsedIdentityWalletBinding> {
+    if !data.starts_with(&IDENTITY_WALLET_BINDING_DISCRIMINATOR) {
+        return None;
+    }
+    let mut r = Reader::new(data);
+    r.take(8)?;
+    let identity = r.bytes32()?;
+    let admin = r.bytes32()?;
+    let wallet = r.bytes32()?;
+    let role = r.u8()?;
+    let added_at = r.i64()?;
+    let expires_at = r.i64()?;
+    let revoked_at = r.i64()?;
+
+    if is_default_pubkey(&identity)
+        || is_default_pubkey(&admin)
+        || is_default_pubkey(&wallet)
+        || role > MAX_WALLET_ROLE
+        || expires_at < 0
+        || revoked_at < 0
+    {
+        return None;
+    }
+
+    Some(ParsedIdentityWalletBinding {
+        identity,
+        admin,
+        wallet,
+        role,
+        added_at,
+        expires_at,
+        revoked_at,
     })
 }
 
@@ -488,10 +555,12 @@ pub fn parse_institutional_signature(data: &[u8]) -> Option<ParsedInstitutionalS
     })
 }
 
-/// Decode any of the five `terra_identity` account types by discriminator.
+/// Decode any of the six `terra_identity` account types by discriminator.
 pub fn parse_identity_account(data: &[u8]) -> Option<ParsedIdentityAccount> {
     if let Some(identity) = parse_identity(data) {
         Some(ParsedIdentityAccount::Identity(identity))
+    } else if let Some(binding) = parse_identity_wallet_binding(data) {
+        Some(ParsedIdentityAccount::IdentityWalletBinding(binding))
     } else if let Some(rotation) = parse_pq_rotation(data) {
         Some(ParsedIdentityAccount::PqRotation(rotation))
     } else if let Some(succession) = parse_succession(data) {
@@ -512,6 +581,7 @@ fn personhood_account_type(header: &[u8]) -> Option<&'static str> {
 
 fn is_identity_header(header: &[u8]) -> bool {
     header == IDENTITY_DISCRIMINATOR
+        || header == IDENTITY_WALLET_BINDING_DISCRIMINATOR
         || header == PQ_ROTATION_DISCRIMINATOR
         || header == SUCCESSION_DISCRIMINATOR
         || header == INSTITUTIONAL_IDENTITY_DISCRIMINATOR
@@ -520,13 +590,13 @@ fn is_identity_header(header: &[u8]) -> bool {
 }
 
 struct IdentityScan {
-    /// Every account header that matched one of the five identity types.
+    /// Every account header that matched one of the identity account types.
     observed_keys: Vec<Pubkey>,
     accounts: Vec<(Pubkey, Vec<u8>)>,
 }
 
 /// Header-only discriminator scan followed by batched full-account fetch for
-/// the five identity account types (same two-phase read as the registry
+/// the typed identity account types (same two-phase read as the registry
 /// indexer; Solana RPC has no cursor pagination — Q-034).
 fn fetch_identity_accounts(
     client: &RpcClient,
@@ -603,9 +673,9 @@ pub(crate) async fn upsert_identity_account(
 ) -> Result<()> {
     let pda = pubkey.to_string();
     let identity_hash = hex::encode(identity.identity_hash);
-    let owner = Pubkey::new_from_array(identity.owner).to_string();
+    let primary_admin = Pubkey::new_from_array(identity.primary_admin).to_string();
     let recovery = Pubkey::new_from_array(identity.recovery).to_string();
-    let pending_new_owner = Pubkey::new_from_array(identity.pending_new_owner).to_string();
+    let pending_new_admin = Pubkey::new_from_array(identity.pending_new_admin).to_string();
     let pq_keyset_root = hex::encode(identity.pq_keyset_root);
     let pq_keyset_epoch = i64::try_from(identity.pq_keyset_epoch)
         .context("identity pq_keyset_epoch exceeds BIGINT")?;
@@ -614,25 +684,26 @@ pub(crate) async fn upsert_identity_account(
     sqlx::query(
         r#"
         INSERT INTO identity_accounts (
-            pda, identity_hash, owner, recovery, parcel_count, created_at,
-            updated_at, pending_revocation, pending_new_owner, revoke_after,
-            pq_keyset_root, pq_keyset_epoch, chain_verified, chain_slot,
-            chain_signature, mirrored_at
+            pda, identity_hash, primary_admin, recovery, parcel_count, created_at,
+            updated_at, pending_revocation, pending_new_admin, revoke_after,
+            pq_keyset_root, pq_keyset_epoch, wallet_count, chain_verified,
+            chain_slot, chain_signature, mirrored_at
         ) VALUES (
-            $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, now()
+            $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, now()
         )
         ON CONFLICT (pda) DO UPDATE SET
             identity_hash = EXCLUDED.identity_hash,
-            owner = EXCLUDED.owner,
+            primary_admin = EXCLUDED.primary_admin,
             recovery = EXCLUDED.recovery,
             parcel_count = EXCLUDED.parcel_count,
             created_at = EXCLUDED.created_at,
             updated_at = EXCLUDED.updated_at,
             pending_revocation = EXCLUDED.pending_revocation,
-            pending_new_owner = EXCLUDED.pending_new_owner,
+            pending_new_admin = EXCLUDED.pending_new_admin,
             revoke_after = EXCLUDED.revoke_after,
             pq_keyset_root = EXCLUDED.pq_keyset_root,
             pq_keyset_epoch = EXCLUDED.pq_keyset_epoch,
+            wallet_count = EXCLUDED.wallet_count,
             chain_verified = EXCLUDED.chain_verified,
             chain_slot = EXCLUDED.chain_slot,
             chain_signature = EXCLUDED.chain_signature,
@@ -641,22 +712,73 @@ pub(crate) async fn upsert_identity_account(
     )
     .bind(&pda)
     .bind(&identity_hash)
-    .bind(&owner)
+    .bind(&primary_admin)
     .bind(&recovery)
     .bind(identity.parcel_count as i32)
     .bind(identity.created_at)
     .bind(identity.updated_at)
     .bind(identity.pending_revocation)
-    .bind(&pending_new_owner)
+    .bind(&pending_new_admin)
     .bind(identity.revoke_after)
     .bind(&pq_keyset_root)
     .bind(pq_keyset_epoch)
+    .bind(identity.wallet_count as i16)
     .bind(verified)
     .bind(chain_slot)
     .bind(chain_signature)
     .execute(pool)
     .await
     .with_context(|| format!("identity mirror failed for {pubkey}"))?;
+    Ok(())
+}
+
+/// Typed mirror upsert for `IdentityWalletBinding`.
+pub(crate) async fn upsert_identity_wallet_binding(
+    pool: &PgPool,
+    pubkey: &Pubkey,
+    binding: &ParsedIdentityWalletBinding,
+    provenance: &AccountProvenance,
+) -> Result<()> {
+    let pda = pubkey.to_string();
+    let identity = Pubkey::new_from_array(binding.identity).to_string();
+    let admin = Pubkey::new_from_array(binding.admin).to_string();
+    let wallet = Pubkey::new_from_array(binding.wallet).to_string();
+    let (verified, chain_slot, chain_signature) = provenance_columns(provenance);
+
+    sqlx::query(
+        r#"
+        INSERT INTO identity_wallet_bindings (
+            pda, identity, admin, wallet, role, added_at, expires_at, revoked_at,
+            chain_verified, chain_slot, chain_signature, mirrored_at
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, now())
+        ON CONFLICT (pda) DO UPDATE SET
+            identity = EXCLUDED.identity,
+            admin = EXCLUDED.admin,
+            wallet = EXCLUDED.wallet,
+            role = EXCLUDED.role,
+            added_at = EXCLUDED.added_at,
+            expires_at = EXCLUDED.expires_at,
+            revoked_at = EXCLUDED.revoked_at,
+            chain_verified = EXCLUDED.chain_verified,
+            chain_slot = EXCLUDED.chain_slot,
+            chain_signature = EXCLUDED.chain_signature,
+            mirrored_at = now()
+        "#,
+    )
+    .bind(&pda)
+    .bind(&identity)
+    .bind(&admin)
+    .bind(&wallet)
+    .bind(binding.role as i16)
+    .bind(binding.added_at)
+    .bind(binding.expires_at)
+    .bind(binding.revoked_at)
+    .bind(verified)
+    .bind(chain_slot)
+    .bind(chain_signature)
+    .execute(pool)
+    .await
+    .with_context(|| format!("identity wallet binding mirror failed for {pubkey}"))?;
     Ok(())
 }
 
@@ -1007,6 +1129,9 @@ pub(crate) async fn poll_identity_once(
             ParsedIdentityAccount::Identity(identity) => {
                 upsert_identity_account(pool, &pubkey, identity, &provenance).await
             }
+            ParsedIdentityAccount::IdentityWalletBinding(binding) => {
+                upsert_identity_wallet_binding(pool, &pubkey, binding, &provenance).await
+            }
             ParsedIdentityAccount::PqRotation(rotation) => {
                 upsert_pq_rotation(pool, &pubkey, rotation, &provenance).await
             }
@@ -1058,17 +1183,36 @@ mod tests {
     fn identity_account_bytes() -> Vec<u8> {
         let mut out = IDENTITY_DISCRIMINATOR.to_vec();
         out.extend_from_slice(&key(1)); // identity_hash
-        out.extend_from_slice(&key(2)); // owner
+        out.extend_from_slice(&key(2)); // primary_admin
         out.extend_from_slice(&key(3)); // recovery
         out.extend_from_slice(&2u16.to_le_bytes()); // parcel_count
         out.extend_from_slice(&1_700_000_000i64.to_le_bytes()); // created_at
         out.extend_from_slice(&1_700_000_100i64.to_le_bytes()); // updated_at
         out.push(1); // pending_revocation
-        out.extend_from_slice(&key(4)); // pending_new_owner
+        out.extend_from_slice(&key(4)); // pending_new_admin
         out.extend_from_slice(&1_700_100_000i64.to_le_bytes()); // revoke_after
         out.extend_from_slice(&key(5)); // pq_keyset_root
         out.extend_from_slice(&3u64.to_le_bytes()); // pq_keyset_epoch
+        out.push(2); // wallet_count
         out.extend_from_slice(&[0u8; 16]); // trailing Anchor padding
+        out
+    }
+
+    fn wallet_binding_bytes(
+        identity: [u8; 32],
+        admin: [u8; 32],
+        wallet: [u8; 32],
+        role: u8,
+    ) -> Vec<u8> {
+        let mut out = IDENTITY_WALLET_BINDING_DISCRIMINATOR.to_vec();
+        out.extend_from_slice(&identity);
+        out.extend_from_slice(&admin);
+        out.extend_from_slice(&wallet);
+        out.push(role);
+        out.extend_from_slice(&1_700_000_000i64.to_le_bytes()); // added_at
+        out.extend_from_slice(&1_700_500_000i64.to_le_bytes()); // expires_at
+        out.extend_from_slice(&0i64.to_le_bytes()); // revoked_at
+        out.extend_from_slice(&[0u8; 8]); // trailing padding
         out
     }
 
@@ -1177,6 +1321,10 @@ mod tests {
             IDENTITY_DISCRIMINATOR
         );
         assert_eq!(
+            anchor_account_discriminator("IdentityWalletBinding"),
+            IDENTITY_WALLET_BINDING_DISCRIMINATOR
+        );
+        assert_eq!(
             anchor_account_discriminator("PqRotation"),
             PQ_ROTATION_DISCRIMINATOR
         );
@@ -1194,6 +1342,10 @@ mod tests {
         );
         // Pinned from idl/terra_identity.json account entries.
         assert_eq!(IDENTITY_DISCRIMINATOR, [58, 132, 5, 12, 176, 164, 85, 112]);
+        assert_eq!(
+            IDENTITY_WALLET_BINDING_DISCRIMINATOR,
+            [183, 225, 137, 107, 29, 102, 250, 111]
+        );
         assert_eq!(
             PQ_ROTATION_DISCRIMINATOR,
             [137, 13, 201, 103, 173, 47, 202, 181]
@@ -1217,16 +1369,17 @@ mod tests {
         let data = identity_account_bytes();
         let parsed = parse_identity(&data).expect("valid identity account");
         assert_eq!(parsed.identity_hash, key(1));
-        assert_eq!(parsed.owner, key(2));
+        assert_eq!(parsed.primary_admin, key(2));
         assert_eq!(parsed.recovery, key(3));
         assert_eq!(parsed.parcel_count, 2);
         assert_eq!(parsed.created_at, 1_700_000_000);
         assert_eq!(parsed.updated_at, 1_700_000_100);
         assert!(parsed.pending_revocation);
-        assert_eq!(parsed.pending_new_owner, key(4));
+        assert_eq!(parsed.pending_new_admin, key(4));
         assert_eq!(parsed.revoke_after, 1_700_100_000);
         assert_eq!(parsed.pq_keyset_root, key(5));
         assert_eq!(parsed.pq_keyset_epoch, 3);
+        assert_eq!(parsed.wallet_count, 2);
         assert!(matches!(
             parse_identity_account(&data),
             Some(ParsedIdentityAccount::Identity(_))
@@ -1262,11 +1415,51 @@ mod tests {
         zero_owner[40..72].fill(0);
         assert!(parse_identity(&zero_owner).is_none());
 
+        // wallet_count cannot exceed the on-chain cap.
+        let mut too_many_wallets = valid.clone();
+        too_many_wallets[203] = MAX_IDENTITY_WALLETS + 1;
+        assert!(parse_identity(&too_many_wallets).is_none());
+
         // Pending revocation without a nonzero target wallet is invalid.
         let mut pending_zero_target = valid.clone();
         pending_zero_target[8 + 32 * 3 + 2 + 8 + 8] = 1;
         pending_zero_target[8 + 32 * 3 + 2 + 8 + 8 + 1..][..32].fill(0);
         assert!(parse_identity(&pending_zero_target).is_none());
+    }
+
+    #[test]
+    fn parses_identity_wallet_binding_and_rejects_invalid_fields() {
+        let data = wallet_binding_bytes(key(1), key(2), key(3), 1);
+        let parsed = parse_identity_wallet_binding(&data).expect("valid wallet binding");
+        assert_eq!(parsed.identity, key(1));
+        assert_eq!(parsed.admin, key(2));
+        assert_eq!(parsed.wallet, key(3));
+        assert_eq!(parsed.role, 1);
+        assert_eq!(parsed.added_at, 1_700_000_000);
+        assert_eq!(parsed.expires_at, 1_700_500_000);
+        assert_eq!(parsed.revoked_at, 0);
+        assert!(matches!(
+            parse_identity_account(&data),
+            Some(ParsedIdentityAccount::IdentityWalletBinding(_))
+        ));
+
+        let mut wrong_disc = data.clone();
+        wrong_disc[0] ^= 0xff;
+        assert!(parse_identity_wallet_binding(&wrong_disc).is_none());
+        assert!(parse_identity_wallet_binding(&data[..data.len() - 12]).is_none());
+        // Role beyond READ_ONLY(2) is not a protocol role.
+        assert!(
+            parse_identity_wallet_binding(&wallet_binding_bytes(key(1), key(2), key(3), 3))
+                .is_none()
+        );
+        assert!(
+            parse_identity_wallet_binding(&wallet_binding_bytes([0; 32], key(2), key(3), 1))
+                .is_none()
+        );
+        assert!(
+            parse_identity_wallet_binding(&wallet_binding_bytes(key(1), key(2), [0; 32], 1))
+                .is_none()
+        );
     }
 
     #[test]

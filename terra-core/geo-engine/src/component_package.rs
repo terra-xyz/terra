@@ -12,7 +12,7 @@ use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::canonical3d::{canonicalize_v2, geometry_digest_hex_v2};
+use crate::canonical3d::{canonicalize, geometry_digest_hex};
 
 /// A Terra Spatial Component Package (RFC-015 §3).
 #[derive(Deserialize, Serialize, Debug, Clone)]
@@ -149,14 +149,14 @@ pub fn validate_with_geometry(pkg: &ComponentPackage, geometry: Option<&str>) ->
 
     // Rule 1 — Digest integrity.
     if let Some(geom) = geometry {
-        let canonical = canonicalize_v2(geom).with_context(|| {
+        let canonical = canonicalize(geom).with_context(|| {
             format!(
                 "failed to canonicalize geometry_artifact '{}'",
                 pkg.geometry_artifact
             )
         })?;
-        let digest = geometry_digest_hex_v2(&canonical)
-            .with_context(|| "failed to compute geometry digest")?;
+        let digest =
+            geometry_digest_hex(&canonical).with_context(|| "failed to compute geometry digest")?;
         if digest != pkg.geometry_digest {
             bail!(ConformanceError::DigestIntegrity);
         }
@@ -296,9 +296,9 @@ mod tests {
             geometry_artifact: "https://storage.example.com/roof.glb".into(),
             format: "model/gltf-binary".into(),
             format_version: "2.0".into(),
-            geometry_digest: "0e5ac8e42361d78feabaedf8aa9dbb5173285f879f40e9fb2cf93f2943146674"
+            geometry_digest: "c086375a396fbdb68d5c636c95267bf4f5a504ebe9426cadd3e4b766520737ce"
                 .into(),
-            digest_algorithm_version: "terra-geom-v2".into(),
+            digest_algorithm_version: "terra-geom".into(),
             crs: "EPSG:4326".into(),
             elevation_ref: "EGM2008".into(),
             vertical_units: "m".into(),

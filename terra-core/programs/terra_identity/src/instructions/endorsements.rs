@@ -3,6 +3,7 @@ use anchor_lang::prelude::*;
 use crate::constants::*;
 use crate::errors::IdentityError;
 use crate::events::*;
+use crate::helpers::{is_identity_authority, require_identity_authority};
 
 /// Compute the current MHE epoch number.
 fn current_epoch(now: i64) -> i64 {
@@ -64,10 +65,14 @@ pub fn introduce(ctx: Context<crate::Introduce>, scope: [u8; 32], expires_at: i6
     let from_key = ctx.accounts.from_identity.key();
     let to_key = ctx.accounts.to_identity.key();
     require!(from_key != to_key, IdentityError::SelfRelationshipEdge);
-    require!(
-        ctx.accounts.signer.key() == ctx.accounts.from_identity.owner,
-        IdentityError::NotOwner
-    );
+    require_identity_authority(
+        &from_key,
+        &ctx.accounts.from_identity,
+        &ctx.accounts.signer.key(),
+        wallet_role::OPERATOR,
+        ctx.remaining_accounts,
+        now,
+    )?;
     let expires_at = validate_edge_expiry(expires_at, now, &ctx.accounts.parameters)?;
     let epoch = current_epoch(now);
     let budget = &mut ctx.accounts.budget;
@@ -103,17 +108,22 @@ pub fn reject_introduction(
     ctx: Context<crate::RejectIntroduction>,
     _scope: [u8; 32],
 ) -> Result<()> {
+    let now = Clock::get()?.unix_timestamp;
     let edge = &mut ctx.accounts.edge;
     require!(
         edge.action == relationship_action::INTRODUCTION,
         IdentityError::InvalidRelationshipAction
     );
-    require!(
-        ctx.accounts.signer.key() == ctx.accounts.to_identity.owner,
-        IdentityError::NotRelationshipParty
-    );
+    require_identity_authority(
+        &ctx.accounts.to_identity.key(),
+        &ctx.accounts.to_identity,
+        &ctx.accounts.signer.key(),
+        wallet_role::OPERATOR,
+        ctx.remaining_accounts,
+        now,
+    )
+    .map_err(|_| error!(IdentityError::NotRelationshipParty))?;
     require!(edge.revoked_at == 0, IdentityError::RelationshipRevoked);
-    let now = Clock::get()?.unix_timestamp;
     edge.revoked_at = now;
     emit!(IntroductionRejected {
         edge: edge.key(),
@@ -141,10 +151,14 @@ pub fn endorse_claim(
     let from_key = ctx.accounts.from_identity.key();
     let to_key = ctx.accounts.to_identity.key();
     require!(from_key != to_key, IdentityError::SelfRelationshipEdge);
-    require!(
-        ctx.accounts.signer.key() == ctx.accounts.from_identity.owner,
-        IdentityError::NotOwner
-    );
+    require_identity_authority(
+        &from_key,
+        &ctx.accounts.from_identity,
+        &ctx.accounts.signer.key(),
+        wallet_role::OPERATOR,
+        ctx.remaining_accounts,
+        now,
+    )?;
     let expires_at = validate_edge_expiry(expires_at, now, &ctx.accounts.parameters)?;
     let epoch = current_epoch(now);
     let budget = &mut ctx.accounts.budget;
@@ -197,10 +211,14 @@ pub fn verify_claim(
     let from_key = ctx.accounts.from_identity.key();
     let to_key = ctx.accounts.to_identity.key();
     require!(from_key != to_key, IdentityError::SelfRelationshipEdge);
-    require!(
-        ctx.accounts.signer.key() == ctx.accounts.from_identity.owner,
-        IdentityError::NotOwner
-    );
+    require_identity_authority(
+        &from_key,
+        &ctx.accounts.from_identity,
+        &ctx.accounts.signer.key(),
+        wallet_role::OPERATOR,
+        ctx.remaining_accounts,
+        now,
+    )?;
     let expires_at = validate_edge_expiry(expires_at, now, &ctx.accounts.parameters)?;
     let epoch = current_epoch(now);
     let budget = &mut ctx.accounts.budget;
@@ -249,14 +267,29 @@ pub fn revoke_relationship(
         edge.action == action,
         IdentityError::InvalidRelationshipAction
     );
+    let now = Clock::get()?.unix_timestamp;
     let authority = ctx.accounts.authority.key();
+    let from_key = ctx.accounts.from_identity.key();
+    let to_key = ctx.accounts.to_identity.key();
     require!(
-        authority == ctx.accounts.from_identity.owner
-            || authority == ctx.accounts.to_identity.owner,
+        is_identity_authority(
+            &from_key,
+            &ctx.accounts.from_identity,
+            &authority,
+            wallet_role::OPERATOR,
+            ctx.remaining_accounts,
+            now,
+        ) || is_identity_authority(
+            &to_key,
+            &ctx.accounts.to_identity,
+            &authority,
+            wallet_role::OPERATOR,
+            ctx.remaining_accounts,
+            now,
+        ),
         IdentityError::NotRelationshipParty
     );
     require!(edge.revoked_at == 0, IdentityError::RelationshipRevoked);
-    let now = Clock::get()?.unix_timestamp;
     edge.revoked_at = now;
     emit!(RelationshipRevoked {
         edge: edge.key(),

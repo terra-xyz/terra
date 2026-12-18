@@ -139,7 +139,7 @@ export default function MvpFlowPage() {
 
       const surveyorPk = publicKey
       const [observationPk] = PublicKey.findProgramAddressSync(
-        [encoder.encode('observation'), claimPk.toBuffer(), surveyorPk.toBuffer()],
+        [encoder.encode('claim_observation'), claimPk.toBuffer(), surveyorPk.toBuffer()],
         programId,
       )
 
@@ -203,10 +203,10 @@ export default function MvpFlowPage() {
         data: claimData,
       }
 
-      // 3) submit_observation — creates observation PDA (requires claim PDA)
+      // 3) submit_claim_observation — creates claim observation PDA (requires claim PDA)
       const findingsHash = await digest([`terra:mvp:findings:${selectedParcel.id}`])
       const sigHash = await digest([`terra:mvp:sig:${selectedParcel.id}`])
-      const obsData = coder.instruction.encode('submit_observation', {
+      const obsData = coder.instruction.encode('submit_claim_observation', {
         location: [-6_200_000_000, 106_800_000_000], // demo coordinates
         method: 0,
         findings_hash: Array.from(findingsHash),

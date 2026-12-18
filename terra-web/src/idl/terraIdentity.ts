@@ -14,6 +14,210 @@ export type TerraIdentityProgram = {
   },
   "instructions": [
     {
+      "name": "acceptPersonhoodAdmin",
+      "discriminator": [
+        183,
+        96,
+        222,
+        6,
+        123,
+        233,
+        233,
+        245
+      ],
+      "accounts": [
+        {
+          "name": "registry",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  101,
+                  114,
+                  115,
+                  111,
+                  110,
+                  104,
+                  111,
+                  111,
+                  100,
+                  95,
+                  114,
+                  101,
+                  103,
+                  105,
+                  115,
+                  116,
+                  114,
+                  121
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "transfer",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  101,
+                  114,
+                  115,
+                  111,
+                  110,
+                  104,
+                  111,
+                  111,
+                  100,
+                  95,
+                  97,
+                  100,
+                  109,
+                  105,
+                  110,
+                  95,
+                  116,
+                  114,
+                  97,
+                  110,
+                  115,
+                  102,
+                  101,
+                  114
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "newAdmin",
+          "writable": true,
+          "signer": true
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "addIdentityWallet",
+      "docs": [
+        "Add a delegated wallet to an identity (primary admin only). One person",
+        "can hold many wallets without fragmenting identity, credentials or",
+        "parcel history."
+      ],
+      "discriminator": [
+        153,
+        4,
+        12,
+        241,
+        159,
+        119,
+        205,
+        123
+      ],
+      "accounts": [
+        {
+          "name": "identity",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  105,
+                  100,
+                  101,
+                  110,
+                  116,
+                  105,
+                  116,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "identity.identityHash",
+                "account": "identity"
+              }
+            ]
+          }
+        },
+        {
+          "name": "binding",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  105,
+                  100,
+                  101,
+                  110,
+                  116,
+                  105,
+                  116,
+                  121,
+                  95,
+                  119,
+                  97,
+                  108,
+                  108,
+                  101,
+                  116,
+                  95,
+                  98,
+                  105,
+                  110,
+                  100,
+                  105,
+                  110,
+                  103
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "identity"
+              },
+              {
+                "kind": "arg",
+                "path": "wallet"
+              }
+            ]
+          }
+        },
+        {
+          "name": "authority",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "systemProgram",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "wallet",
+          "type": "pubkey"
+        },
+        {
+          "name": "role",
+          "type": "u8"
+        },
+        {
+          "name": "expiresAt",
+          "type": "i64"
+        }
+      ]
+    },
+    {
       "name": "addInstitutionalMember",
       "discriminator": [
         119,
@@ -161,6 +365,220 @@ export type TerraIdentityProgram = {
       "args": []
     },
     {
+      "name": "attestPersonhood",
+      "discriminator": [
+        56,
+        197,
+        168,
+        156,
+        217,
+        134,
+        153,
+        198
+      ],
+      "accounts": [
+        {
+          "name": "issuerAccount",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  101,
+                  114,
+                  115,
+                  111,
+                  110,
+                  104,
+                  111,
+                  111,
+                  100,
+                  95,
+                  105,
+                  115,
+                  115,
+                  117,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "issuer"
+              }
+            ]
+          }
+        },
+        {
+          "name": "issuer",
+          "signer": true
+        },
+        {
+          "name": "identity",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  105,
+                  100,
+                  101,
+                  110,
+                  116,
+                  105,
+                  116,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "identity.identityHash",
+                "account": "identity"
+              }
+            ]
+          }
+        },
+        {
+          "name": "authority",
+          "docs": [
+            "Primary admin or a delegated operator wallet. Delegated wallets pass",
+            "their `IdentityWalletBinding` in `remaining_accounts`."
+          ],
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "attestation",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  101,
+                  114,
+                  115,
+                  111,
+                  110,
+                  104,
+                  111,
+                  111,
+                  100,
+                  95,
+                  97,
+                  116,
+                  116,
+                  101,
+                  115,
+                  116,
+                  97,
+                  116,
+                  105,
+                  111,
+                  110
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "identity"
+              },
+              {
+                "kind": "arg",
+                "path": "domain"
+              },
+              {
+                "kind": "arg",
+                "path": "scope"
+              }
+            ]
+          }
+        },
+        {
+          "name": "nullifierAccount",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  110,
+                  117,
+                  108,
+                  108,
+                  105,
+                  102,
+                  105,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "arg",
+                "path": "domain"
+              },
+              {
+                "kind": "arg",
+                "path": "scope"
+              },
+              {
+                "kind": "arg",
+                "path": "nullifier"
+              }
+            ]
+          }
+        },
+        {
+          "name": "systemProgram",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "domain",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        },
+        {
+          "name": "scope",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        },
+        {
+          "name": "nullifier",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        },
+        {
+          "name": "credentialHash",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        },
+        {
+          "name": "expiresAt",
+          "type": "i64"
+        }
+      ]
+    },
+    {
       "name": "bindIdentity",
       "discriminator": [
         233,
@@ -199,7 +617,55 @@ export type TerraIdentityProgram = {
           }
         },
         {
-          "name": "owner",
+          "name": "primaryBinding",
+          "docs": [
+            "The signer's own binding; makes the primary admin an ordinary binding",
+            "so every authorization path is uniform."
+          ],
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  105,
+                  100,
+                  101,
+                  110,
+                  116,
+                  105,
+                  116,
+                  121,
+                  95,
+                  119,
+                  97,
+                  108,
+                  108,
+                  101,
+                  116,
+                  95,
+                  98,
+                  105,
+                  110,
+                  100,
+                  105,
+                  110,
+                  103
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "identity"
+              },
+              {
+                "kind": "account",
+                "path": "primaryAdmin"
+              }
+            ]
+          }
+        },
+        {
+          "name": "primaryAdmin",
           "writable": true,
           "signer": true
         },
@@ -223,6 +689,96 @@ export type TerraIdentityProgram = {
           "type": "pubkey"
         }
       ]
+    },
+    {
+      "name": "cancelPersonhoodAdminTransfer",
+      "discriminator": [
+        37,
+        72,
+        42,
+        15,
+        106,
+        212,
+        237,
+        188
+      ],
+      "accounts": [
+        {
+          "name": "registry",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  101,
+                  114,
+                  115,
+                  111,
+                  110,
+                  104,
+                  111,
+                  111,
+                  100,
+                  95,
+                  114,
+                  101,
+                  103,
+                  105,
+                  115,
+                  116,
+                  114,
+                  121
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "transfer",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  101,
+                  114,
+                  115,
+                  111,
+                  110,
+                  104,
+                  111,
+                  111,
+                  100,
+                  95,
+                  97,
+                  100,
+                  109,
+                  105,
+                  110,
+                  95,
+                  116,
+                  114,
+                  97,
+                  110,
+                  115,
+                  102,
+                  101,
+                  114
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "admin",
+          "writable": true,
+          "signer": true
+        }
+      ],
+      "args": []
     },
     {
       "name": "cancelPqRotation",
@@ -551,6 +1107,172 @@ export type TerraIdentityProgram = {
       ]
     },
     {
+      "name": "endorseClaim",
+      "discriminator": [
+        248,
+        77,
+        159,
+        187,
+        82,
+        35,
+        148,
+        217
+      ],
+      "accounts": [
+        {
+          "name": "fromIdentity",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  105,
+                  100,
+                  101,
+                  110,
+                  116,
+                  105,
+                  116,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "fromIdentity.identityHash",
+                "account": "identity"
+              }
+            ]
+          }
+        },
+        {
+          "name": "toIdentity",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  105,
+                  100,
+                  101,
+                  110,
+                  116,
+                  105,
+                  116,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "toIdentity.identityHash",
+                "account": "identity"
+              }
+            ]
+          }
+        },
+        {
+          "name": "signer",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "parameters",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  101,
+                  114,
+                  115,
+                  111,
+                  110,
+                  104,
+                  111,
+                  111,
+                  100,
+                  95,
+                  112,
+                  97,
+                  114,
+                  97,
+                  109,
+                  101,
+                  116,
+                  101,
+                  114,
+                  115
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "budget",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  114,
+                  101,
+                  108,
+                  97,
+                  116,
+                  105,
+                  111,
+                  110,
+                  115,
+                  104,
+                  105,
+                  112,
+                  95,
+                  98,
+                  117,
+                  100,
+                  103,
+                  101,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "fromIdentity"
+              }
+            ]
+          }
+        },
+        {
+          "name": "edge",
+          "writable": true
+        },
+        {
+          "name": "systemProgram",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "scope",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        },
+        {
+          "name": "claim",
+          "type": "pubkey"
+        },
+        {
+          "name": "expiresAt",
+          "type": "i64"
+        }
+      ]
+    },
+    {
       "name": "endorseSuccession",
       "discriminator": [
         70,
@@ -673,8 +1395,155 @@ export type TerraIdentityProgram = {
           }
         },
         {
-          "name": "newOwner",
+          "name": "newAdmin",
           "signer": true
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "initPersonhoodParameters",
+      "discriminator": [
+        182,
+        35,
+        201,
+        197,
+        207,
+        131,
+        132,
+        77
+      ],
+      "accounts": [
+        {
+          "name": "registry",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  101,
+                  114,
+                  115,
+                  111,
+                  110,
+                  104,
+                  111,
+                  111,
+                  100,
+                  95,
+                  114,
+                  101,
+                  103,
+                  105,
+                  115,
+                  116,
+                  114,
+                  121
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "parameters",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  101,
+                  114,
+                  115,
+                  111,
+                  110,
+                  104,
+                  111,
+                  111,
+                  100,
+                  95,
+                  112,
+                  97,
+                  114,
+                  97,
+                  109,
+                  101,
+                  116,
+                  101,
+                  114,
+                  115
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "admin",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "systemProgram",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "initPersonhoodRegistry",
+      "discriminator": [
+        111,
+        217,
+        49,
+        83,
+        48,
+        231,
+        4,
+        178
+      ],
+      "accounts": [
+        {
+          "name": "registry",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  101,
+                  114,
+                  115,
+                  111,
+                  110,
+                  104,
+                  111,
+                  111,
+                  100,
+                  95,
+                  114,
+                  101,
+                  103,
+                  105,
+                  115,
+                  116,
+                  114,
+                  121
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "admin",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "systemProgram",
+          "address": "11111111111111111111111111111111"
         }
       ],
       "args": []
@@ -798,6 +1667,168 @@ export type TerraIdentityProgram = {
       ]
     },
     {
+      "name": "introduce",
+      "discriminator": [
+        199,
+        239,
+        30,
+        138,
+        178,
+        72,
+        2,
+        183
+      ],
+      "accounts": [
+        {
+          "name": "fromIdentity",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  105,
+                  100,
+                  101,
+                  110,
+                  116,
+                  105,
+                  116,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "fromIdentity.identityHash",
+                "account": "identity"
+              }
+            ]
+          }
+        },
+        {
+          "name": "toIdentity",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  105,
+                  100,
+                  101,
+                  110,
+                  116,
+                  105,
+                  116,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "toIdentity.identityHash",
+                "account": "identity"
+              }
+            ]
+          }
+        },
+        {
+          "name": "signer",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "parameters",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  101,
+                  114,
+                  115,
+                  111,
+                  110,
+                  104,
+                  111,
+                  111,
+                  100,
+                  95,
+                  112,
+                  97,
+                  114,
+                  97,
+                  109,
+                  101,
+                  116,
+                  101,
+                  114,
+                  115
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "budget",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  114,
+                  101,
+                  108,
+                  97,
+                  116,
+                  105,
+                  111,
+                  110,
+                  115,
+                  104,
+                  105,
+                  112,
+                  95,
+                  98,
+                  117,
+                  100,
+                  103,
+                  101,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "fromIdentity"
+              }
+            ]
+          }
+        },
+        {
+          "name": "edge",
+          "writable": true
+        },
+        {
+          "name": "systemProgram",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "scope",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        },
+        {
+          "name": "expiresAt",
+          "type": "i64"
+        }
+      ]
+    },
+    {
       "name": "migrateIdentityPq",
       "discriminator": [
         126,
@@ -815,7 +1846,7 @@ export type TerraIdentityProgram = {
           "docs": [
             "Loaded unchecked: legacy accounts are shorter than the current",
             "`Identity` layout and would fail Anchor deserialization. The",
-            "handler validates discriminator + owner against the raw prefix",
+            "handler validates discriminator + primary admin against the raw prefix",
             "(layout is append-only) before reallocating."
           ],
           "writable": true,
@@ -842,9 +1873,9 @@ export type TerraIdentityProgram = {
           }
         },
         {
-          "name": "owner",
+          "name": "primaryAdmin",
           "docs": [
-            "Identity owner; pays the rent top-up for the appended 40 B."
+            "Identity primary admin; pays the rent top-up for the appended bytes."
           ],
           "writable": true,
           "signer": true
@@ -857,6 +1888,199 @@ export type TerraIdentityProgram = {
       "args": [
         {
           "name": "identityHash",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "registerPersonhoodIssuer",
+      "discriminator": [
+        250,
+        30,
+        253,
+        160,
+        72,
+        106,
+        32,
+        98
+      ],
+      "accounts": [
+        {
+          "name": "registry",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  101,
+                  114,
+                  115,
+                  111,
+                  110,
+                  104,
+                  111,
+                  111,
+                  100,
+                  95,
+                  114,
+                  101,
+                  103,
+                  105,
+                  115,
+                  116,
+                  114,
+                  121
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "issuerAccount",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  101,
+                  114,
+                  115,
+                  111,
+                  110,
+                  104,
+                  111,
+                  111,
+                  100,
+                  95,
+                  105,
+                  115,
+                  115,
+                  117,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "arg",
+                "path": "issuer"
+              }
+            ]
+          }
+        },
+        {
+          "name": "authority",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "systemProgram",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "issuer",
+          "type": "pubkey"
+        },
+        {
+          "name": "name",
+          "type": "string"
+        },
+        {
+          "name": "jurisdiction",
+          "type": {
+            "array": [
+              "u8",
+              2
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "rejectIntroduction",
+      "discriminator": [
+        196,
+        192,
+        132,
+        111,
+        87,
+        221,
+        34,
+        204
+      ],
+      "accounts": [
+        {
+          "name": "fromIdentity",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  105,
+                  100,
+                  101,
+                  110,
+                  116,
+                  105,
+                  116,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "fromIdentity.identityHash",
+                "account": "identity"
+              }
+            ]
+          }
+        },
+        {
+          "name": "toIdentity",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  105,
+                  100,
+                  101,
+                  110,
+                  116,
+                  105,
+                  116,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "toIdentity.identityHash",
+                "account": "identity"
+              }
+            ]
+          }
+        },
+        {
+          "name": "edge",
+          "writable": true
+        },
+        {
+          "name": "signer",
+          "signer": true
+        }
+      ],
+      "args": [
+        {
+          "name": "scope",
           "type": {
             "array": [
               "u8",
@@ -932,6 +2156,139 @@ export type TerraIdentityProgram = {
         {
           "name": "member",
           "type": "pubkey"
+        }
+      ]
+    },
+    {
+      "name": "renewPersonhoodAttestation",
+      "discriminator": [
+        161,
+        76,
+        22,
+        8,
+        86,
+        215,
+        87,
+        233
+      ],
+      "accounts": [
+        {
+          "name": "issuerAccount",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  101,
+                  114,
+                  115,
+                  111,
+                  110,
+                  104,
+                  111,
+                  111,
+                  100,
+                  95,
+                  105,
+                  115,
+                  115,
+                  117,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "issuer"
+              }
+            ]
+          }
+        },
+        {
+          "name": "issuer",
+          "signer": true
+        },
+        {
+          "name": "attestation",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  101,
+                  114,
+                  115,
+                  111,
+                  110,
+                  104,
+                  111,
+                  111,
+                  100,
+                  95,
+                  97,
+                  116,
+                  116,
+                  101,
+                  115,
+                  116,
+                  97,
+                  116,
+                  105,
+                  111,
+                  110
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "attestation.identity",
+                "account": "scopedPersonhoodAttestation"
+              },
+              {
+                "kind": "arg",
+                "path": "domain"
+              },
+              {
+                "kind": "arg",
+                "path": "scope"
+              }
+            ]
+          }
+        }
+      ],
+      "args": [
+        {
+          "name": "domain",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        },
+        {
+          "name": "scope",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        },
+        {
+          "name": "credentialHash",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        },
+        {
+          "name": "expiresAt",
+          "type": "i64"
         }
       ]
     },
@@ -1120,7 +2477,7 @@ export type TerraIdentityProgram = {
           }
         },
         {
-          "name": "owner",
+          "name": "primaryAdmin",
           "writable": true,
           "signer": true
         },
@@ -1297,12 +2654,111 @@ export type TerraIdentityProgram = {
           "signer": true
         },
         {
-          "name": "newOwner"
+          "name": "newAdmin"
         }
       ],
       "args": [
         {
-          "name": "newOwner",
+          "name": "newAdmin",
+          "type": "pubkey"
+        }
+      ]
+    },
+    {
+      "name": "revokeIdentityWallet",
+      "docs": [
+        "Revoke a delegated wallet (primary admin only). The primary admin",
+        "binding itself cannot be revoked here; use succession/guardianship."
+      ],
+      "discriminator": [
+        36,
+        41,
+        171,
+        190,
+        43,
+        19,
+        97,
+        213
+      ],
+      "accounts": [
+        {
+          "name": "identity",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  105,
+                  100,
+                  101,
+                  110,
+                  116,
+                  105,
+                  116,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "identity.identityHash",
+                "account": "identity"
+              }
+            ]
+          }
+        },
+        {
+          "name": "binding",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  105,
+                  100,
+                  101,
+                  110,
+                  116,
+                  105,
+                  116,
+                  121,
+                  95,
+                  119,
+                  97,
+                  108,
+                  108,
+                  101,
+                  116,
+                  95,
+                  98,
+                  105,
+                  110,
+                  100,
+                  105,
+                  110,
+                  103
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "identity"
+              },
+              {
+                "kind": "arg",
+                "path": "wallet"
+              }
+            ]
+          }
+        },
+        {
+          "name": "authority",
+          "signer": true
+        }
+      ],
+      "args": [
+        {
+          "name": "wallet",
           "type": "pubkey"
         }
       ]
@@ -1366,6 +2822,205 @@ export type TerraIdentityProgram = {
         }
       ],
       "args": []
+    },
+    {
+      "name": "revokePersonhoodAttestation",
+      "discriminator": [
+        54,
+        246,
+        212,
+        210,
+        184,
+        41,
+        124,
+        165
+      ],
+      "accounts": [
+        {
+          "name": "identity",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  105,
+                  100,
+                  101,
+                  110,
+                  116,
+                  105,
+                  116,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "identity.identityHash",
+                "account": "identity"
+              }
+            ]
+          }
+        },
+        {
+          "name": "attestation",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  101,
+                  114,
+                  115,
+                  111,
+                  110,
+                  104,
+                  111,
+                  111,
+                  100,
+                  95,
+                  97,
+                  116,
+                  116,
+                  101,
+                  115,
+                  116,
+                  97,
+                  116,
+                  105,
+                  111,
+                  110
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "identity"
+              },
+              {
+                "kind": "arg",
+                "path": "domain"
+              },
+              {
+                "kind": "arg",
+                "path": "scope"
+              }
+            ]
+          }
+        },
+        {
+          "name": "authority",
+          "signer": true
+        }
+      ],
+      "args": [
+        {
+          "name": "domain",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        },
+        {
+          "name": "scope",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "revokeRelationship",
+      "discriminator": [
+        32,
+        212,
+        32,
+        93,
+        29,
+        52,
+        193,
+        7
+      ],
+      "accounts": [
+        {
+          "name": "fromIdentity",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  105,
+                  100,
+                  101,
+                  110,
+                  116,
+                  105,
+                  116,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "fromIdentity.identityHash",
+                "account": "identity"
+              }
+            ]
+          }
+        },
+        {
+          "name": "toIdentity",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  105,
+                  100,
+                  101,
+                  110,
+                  116,
+                  105,
+                  116,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "toIdentity.identityHash",
+                "account": "identity"
+              }
+            ]
+          }
+        },
+        {
+          "name": "edge",
+          "writable": true
+        },
+        {
+          "name": "authority",
+          "signer": true
+        }
+      ],
+      "args": [
+        {
+          "name": "action",
+          "type": "u8"
+        },
+        {
+          "name": "scope",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        }
+      ]
     },
     {
       "name": "setInstitutionalThreshold",
@@ -1441,6 +3096,101 @@ export type TerraIdentityProgram = {
       ]
     },
     {
+      "name": "setPersonhoodIssuerStatus",
+      "discriminator": [
+        214,
+        23,
+        253,
+        114,
+        67,
+        238,
+        254,
+        78
+      ],
+      "accounts": [
+        {
+          "name": "registry",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  101,
+                  114,
+                  115,
+                  111,
+                  110,
+                  104,
+                  111,
+                  111,
+                  100,
+                  95,
+                  114,
+                  101,
+                  103,
+                  105,
+                  115,
+                  116,
+                  114,
+                  121
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "issuerAccount",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  101,
+                  114,
+                  115,
+                  111,
+                  110,
+                  104,
+                  111,
+                  111,
+                  100,
+                  95,
+                  105,
+                  115,
+                  115,
+                  117,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "arg",
+                "path": "issuer"
+              }
+            ]
+          }
+        },
+        {
+          "name": "admin",
+          "signer": true
+        }
+      ],
+      "args": [
+        {
+          "name": "issuer",
+          "type": "pubkey"
+        },
+        {
+          "name": "status",
+          "type": "u8"
+        }
+      ]
+    },
+    {
       "name": "suspendInstitutionalIdentity",
       "discriminator": [
         122,
@@ -1499,6 +3249,382 @@ export type TerraIdentityProgram = {
         }
       ],
       "args": []
+    },
+    {
+      "name": "transferPersonhoodAdmin",
+      "discriminator": [
+        146,
+        189,
+        139,
+        90,
+        55,
+        120,
+        43,
+        17
+      ],
+      "accounts": [
+        {
+          "name": "registry",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  101,
+                  114,
+                  115,
+                  111,
+                  110,
+                  104,
+                  111,
+                  111,
+                  100,
+                  95,
+                  114,
+                  101,
+                  103,
+                  105,
+                  115,
+                  116,
+                  114,
+                  121
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "transfer",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  101,
+                  114,
+                  115,
+                  111,
+                  110,
+                  104,
+                  111,
+                  111,
+                  100,
+                  95,
+                  97,
+                  100,
+                  109,
+                  105,
+                  110,
+                  95,
+                  116,
+                  114,
+                  97,
+                  110,
+                  115,
+                  102,
+                  101,
+                  114
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "admin",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "systemProgram",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "newAdmin",
+          "type": "pubkey"
+        }
+      ]
+    },
+    {
+      "name": "updatePersonhoodParameters",
+      "discriminator": [
+        111,
+        213,
+        247,
+        164,
+        77,
+        180,
+        95,
+        79
+      ],
+      "accounts": [
+        {
+          "name": "registry",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  101,
+                  114,
+                  115,
+                  111,
+                  110,
+                  104,
+                  111,
+                  111,
+                  100,
+                  95,
+                  114,
+                  101,
+                  103,
+                  105,
+                  115,
+                  116,
+                  114,
+                  121
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "parameters",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  101,
+                  114,
+                  115,
+                  111,
+                  110,
+                  104,
+                  111,
+                  111,
+                  100,
+                  95,
+                  112,
+                  97,
+                  114,
+                  97,
+                  109,
+                  101,
+                  116,
+                  101,
+                  114,
+                  115
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "admin",
+          "signer": true
+        }
+      ],
+      "args": [
+        {
+          "name": "maxIntroductionsPerEpoch",
+          "type": "u16"
+        },
+        {
+          "name": "maxEndorsementsPerEpoch",
+          "type": "u16"
+        },
+        {
+          "name": "maxVerificationsPerEpoch",
+          "type": "u16"
+        },
+        {
+          "name": "maxRelationshipAgeSecs",
+          "type": "i64"
+        },
+        {
+          "name": "defaultRelationshipExpirySecs",
+          "type": "i64"
+        }
+      ]
+    },
+    {
+      "name": "verifyClaim",
+      "discriminator": [
+        35,
+        121,
+        58,
+        82,
+        51,
+        132,
+        99,
+        113
+      ],
+      "accounts": [
+        {
+          "name": "fromIdentity",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  105,
+                  100,
+                  101,
+                  110,
+                  116,
+                  105,
+                  116,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "fromIdentity.identityHash",
+                "account": "identity"
+              }
+            ]
+          }
+        },
+        {
+          "name": "toIdentity",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  105,
+                  100,
+                  101,
+                  110,
+                  116,
+                  105,
+                  116,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "toIdentity.identityHash",
+                "account": "identity"
+              }
+            ]
+          }
+        },
+        {
+          "name": "signer",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "parameters",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  101,
+                  114,
+                  115,
+                  111,
+                  110,
+                  104,
+                  111,
+                  111,
+                  100,
+                  95,
+                  112,
+                  97,
+                  114,
+                  97,
+                  109,
+                  101,
+                  116,
+                  101,
+                  114,
+                  115
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "budget",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  114,
+                  101,
+                  108,
+                  97,
+                  116,
+                  105,
+                  111,
+                  110,
+                  115,
+                  104,
+                  105,
+                  112,
+                  95,
+                  98,
+                  117,
+                  100,
+                  103,
+                  101,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "fromIdentity"
+              }
+            ]
+          }
+        },
+        {
+          "name": "edge",
+          "writable": true
+        },
+        {
+          "name": "systemProgram",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "scope",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        },
+        {
+          "name": "claim",
+          "type": "pubkey"
+        },
+        {
+          "name": "evidenceManifest",
+          "type": "pubkey"
+        },
+        {
+          "name": "expiresAt",
+          "type": "i64"
+        }
+      ]
     },
     {
       "name": "verifyInstitutionalSignature",
@@ -1607,6 +3733,330 @@ export type TerraIdentityProgram = {
           }
         }
       ]
+    },
+    {
+      "name": "verifyLegacyPersonhood",
+      "discriminator": [
+        117,
+        76,
+        103,
+        60,
+        85,
+        25,
+        155,
+        93
+      ],
+      "accounts": [
+        {
+          "name": "issuerAccount",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  101,
+                  114,
+                  115,
+                  111,
+                  110,
+                  104,
+                  111,
+                  111,
+                  100,
+                  95,
+                  105,
+                  115,
+                  115,
+                  117,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "issuerAccount.issuer",
+                "account": "personhoodIssuer"
+              }
+            ]
+          }
+        },
+        {
+          "name": "identity",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  105,
+                  100,
+                  101,
+                  110,
+                  116,
+                  105,
+                  116,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "identity.identityHash",
+                "account": "identity"
+              }
+            ]
+          }
+        },
+        {
+          "name": "attestation",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  101,
+                  114,
+                  115,
+                  111,
+                  110,
+                  104,
+                  111,
+                  111,
+                  100,
+                  95,
+                  97,
+                  116,
+                  116,
+                  101,
+                  115,
+                  116,
+                  97,
+                  116,
+                  105,
+                  111,
+                  110
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "identity"
+              }
+            ]
+          }
+        },
+        {
+          "name": "nullifierAccount",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  101,
+                  114,
+                  115,
+                  111,
+                  110,
+                  104,
+                  111,
+                  111,
+                  100,
+                  95,
+                  110,
+                  117,
+                  108,
+                  108,
+                  105,
+                  102,
+                  105,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "attestation.nullifier",
+                "account": "personhoodAttestation"
+              }
+            ]
+          }
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "verifyPersonhood",
+      "discriminator": [
+        164,
+        119,
+        199,
+        126,
+        141,
+        110,
+        235,
+        179
+      ],
+      "accounts": [
+        {
+          "name": "issuerAccount",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  101,
+                  114,
+                  115,
+                  111,
+                  110,
+                  104,
+                  111,
+                  111,
+                  100,
+                  95,
+                  105,
+                  115,
+                  115,
+                  117,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "issuerAccount.issuer",
+                "account": "personhoodIssuer"
+              }
+            ]
+          }
+        },
+        {
+          "name": "identity",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  105,
+                  100,
+                  101,
+                  110,
+                  116,
+                  105,
+                  116,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "identity.identityHash",
+                "account": "identity"
+              }
+            ]
+          }
+        },
+        {
+          "name": "attestation",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  101,
+                  114,
+                  115,
+                  111,
+                  110,
+                  104,
+                  111,
+                  111,
+                  100,
+                  95,
+                  97,
+                  116,
+                  116,
+                  101,
+                  115,
+                  116,
+                  97,
+                  116,
+                  105,
+                  111,
+                  110
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "identity"
+              },
+              {
+                "kind": "arg",
+                "path": "domain"
+              },
+              {
+                "kind": "arg",
+                "path": "scope"
+              }
+            ]
+          }
+        },
+        {
+          "name": "nullifierAccount",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  110,
+                  117,
+                  108,
+                  108,
+                  105,
+                  102,
+                  105,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "arg",
+                "path": "domain"
+              },
+              {
+                "kind": "arg",
+                "path": "scope"
+              },
+              {
+                "kind": "account",
+                "path": "attestation.nullifier",
+                "account": "scopedPersonhoodAttestation"
+              }
+            ]
+          }
+        }
+      ],
+      "args": [
+        {
+          "name": "domain",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        },
+        {
+          "name": "scope",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        }
+      ]
     }
   ],
   "accounts": [
@@ -1621,6 +4071,19 @@ export type TerraIdentityProgram = {
         164,
         85,
         112
+      ]
+    },
+    {
+      "name": "identityWalletBinding",
+      "discriminator": [
+        183,
+        225,
+        137,
+        107,
+        29,
+        102,
+        250,
+        111
       ]
     },
     {
@@ -1650,6 +4113,84 @@ export type TerraIdentityProgram = {
       ]
     },
     {
+      "name": "personhoodAdminTransfer",
+      "discriminator": [
+        41,
+        148,
+        210,
+        200,
+        214,
+        252,
+        98,
+        215
+      ]
+    },
+    {
+      "name": "personhoodAttestation",
+      "discriminator": [
+        133,
+        103,
+        115,
+        254,
+        161,
+        136,
+        144,
+        234
+      ]
+    },
+    {
+      "name": "personhoodIssuer",
+      "discriminator": [
+        47,
+        92,
+        9,
+        25,
+        45,
+        93,
+        41,
+        39
+      ]
+    },
+    {
+      "name": "personhoodNullifier",
+      "discriminator": [
+        14,
+        225,
+        191,
+        128,
+        104,
+        214,
+        45,
+        89
+      ]
+    },
+    {
+      "name": "personhoodParameters",
+      "discriminator": [
+        123,
+        2,
+        254,
+        82,
+        141,
+        231,
+        231,
+        84
+      ]
+    },
+    {
+      "name": "personhoodRegistry",
+      "discriminator": [
+        198,
+        131,
+        43,
+        16,
+        152,
+        196,
+        142,
+        16
+      ]
+    },
+    {
       "name": "pqRotation",
       "discriminator": [
         137,
@@ -1660,6 +4201,58 @@ export type TerraIdentityProgram = {
         47,
         202,
         181
+      ]
+    },
+    {
+      "name": "relationshipBudget",
+      "discriminator": [
+        9,
+        84,
+        3,
+        226,
+        63,
+        66,
+        253,
+        95
+      ]
+    },
+    {
+      "name": "relationshipEdge",
+      "discriminator": [
+        58,
+        95,
+        224,
+        226,
+        229,
+        160,
+        98,
+        206
+      ]
+    },
+    {
+      "name": "scopedNullifier",
+      "discriminator": [
+        112,
+        183,
+        128,
+        220,
+        129,
+        130,
+        166,
+        27
+      ]
+    },
+    {
+      "name": "scopedPersonhoodAttestation",
+      "discriminator": [
+        185,
+        133,
+        65,
+        52,
+        201,
+        130,
+        249,
+        200
       ]
     },
     {
@@ -1677,6 +4270,32 @@ export type TerraIdentityProgram = {
     }
   ],
   "events": [
+    {
+      "name": "claimEndorsed",
+      "discriminator": [
+        121,
+        150,
+        55,
+        225,
+        93,
+        205,
+        24,
+        59
+      ]
+    },
+    {
+      "name": "claimVerificationRecorded",
+      "discriminator": [
+        66,
+        36,
+        83,
+        7,
+        144,
+        226,
+        56,
+        76
+      ]
+    },
     {
       "name": "courtGuardianshipRequested",
       "discriminator": [
@@ -1727,6 +4346,32 @@ export type TerraIdentityProgram = {
         67,
         103,
         46
+      ]
+    },
+    {
+      "name": "identityWalletAdded",
+      "discriminator": [
+        227,
+        62,
+        223,
+        165,
+        46,
+        248,
+        62,
+        86
+      ]
+    },
+    {
+      "name": "identityWalletRevoked",
+      "discriminator": [
+        34,
+        34,
+        194,
+        170,
+        134,
+        221,
+        124,
+        148
       ]
     },
     {
@@ -1821,6 +4466,149 @@ export type TerraIdentityProgram = {
       ]
     },
     {
+      "name": "introductionRejected",
+      "discriminator": [
+        176,
+        232,
+        101,
+        157,
+        219,
+        173,
+        101,
+        199
+      ]
+    },
+    {
+      "name": "personhoodAdminTransferCancelled",
+      "discriminator": [
+        139,
+        10,
+        201,
+        101,
+        34,
+        16,
+        26,
+        92
+      ]
+    },
+    {
+      "name": "personhoodAdminTransferRequested",
+      "discriminator": [
+        55,
+        204,
+        49,
+        112,
+        124,
+        205,
+        35,
+        88
+      ]
+    },
+    {
+      "name": "personhoodAdminTransferred",
+      "discriminator": [
+        29,
+        185,
+        96,
+        245,
+        16,
+        12,
+        223,
+        76
+      ]
+    },
+    {
+      "name": "personhoodAttestationRenewed",
+      "discriminator": [
+        85,
+        219,
+        255,
+        254,
+        133,
+        245,
+        218,
+        18
+      ]
+    },
+    {
+      "name": "personhoodAttestationRevoked",
+      "discriminator": [
+        251,
+        113,
+        116,
+        174,
+        19,
+        231,
+        48,
+        65
+      ]
+    },
+    {
+      "name": "personhoodAttested",
+      "discriminator": [
+        58,
+        7,
+        64,
+        92,
+        141,
+        226,
+        44,
+        180
+      ]
+    },
+    {
+      "name": "personhoodIssuerRegistered",
+      "discriminator": [
+        99,
+        91,
+        14,
+        102,
+        72,
+        163,
+        161,
+        243
+      ]
+    },
+    {
+      "name": "personhoodIssuerStatusChanged",
+      "discriminator": [
+        82,
+        175,
+        207,
+        196,
+        5,
+        175,
+        127,
+        209
+      ]
+    },
+    {
+      "name": "personhoodParametersUpdated",
+      "discriminator": [
+        219,
+        12,
+        99,
+        12,
+        89,
+        36,
+        68,
+        167
+      ]
+    },
+    {
+      "name": "personhoodRegistryInitialized",
+      "discriminator": [
+        82,
+        100,
+        14,
+        229,
+        59,
+        128,
+        92,
+        20
+      ]
+    },
+    {
       "name": "pqRotationApplied",
       "discriminator": [
         207,
@@ -1857,6 +4645,32 @@ export type TerraIdentityProgram = {
         49,
         100,
         183
+      ]
+    },
+    {
+      "name": "relationshipIntroduced",
+      "discriminator": [
+        65,
+        72,
+        242,
+        85,
+        207,
+        99,
+        248,
+        43
+      ]
+    },
+    {
+      "name": "relationshipRevoked",
+      "discriminator": [
+        245,
+        105,
+        123,
+        226,
+        40,
+        130,
+        70,
+        191
       ]
     },
     {
@@ -1936,7 +4750,7 @@ export type TerraIdentityProgram = {
     {
       "code": 6004,
       "name": "successorIsOwner",
-      "msg": "Successor must differ from the current owner"
+      "msg": "Successor must differ from the current primary admin"
     },
     {
       "code": 6005,
@@ -1991,7 +4805,7 @@ export type TerraIdentityProgram = {
     {
       "code": 6015,
       "name": "notOwner",
-      "msg": "Only the current owner can perform this action"
+      "msg": "Only the current authority can perform this action"
     },
     {
       "code": 6016,
@@ -2097,7 +4911,7 @@ export type TerraIdentityProgram = {
     {
       "code": 6038,
       "name": "recoveryCannotSelfAssign",
-      "msg": "Recovery wallet cannot assign ownership to itself"
+      "msg": "Recovery wallet cannot assign the primary admin role to itself"
     },
     {
       "code": 6039,
@@ -2117,9 +4931,211 @@ export type TerraIdentityProgram = {
     {
       "code": 6042,
       "name": "invalidInstitutionalSignature"
+    },
+    {
+      "code": 6043,
+      "name": "emptyPersonhoodIssuerName"
+    },
+    {
+      "code": 6044,
+      "name": "invalidPersonhoodIssuerStatus"
+    },
+    {
+      "code": 6045,
+      "name": "personhoodIssuerNotActive"
+    },
+    {
+      "code": 6046,
+      "name": "personhoodIssuerRevoked"
+    },
+    {
+      "code": 6047,
+      "name": "emptyPersonhoodNullifier"
+    },
+    {
+      "code": 6048,
+      "name": "emptyPersonhoodCredentialHash"
+    },
+    {
+      "code": 6049,
+      "name": "personhoodNullifierAlreadyUsed"
+    },
+    {
+      "code": 6050,
+      "name": "personhoodNullifierMismatch"
+    },
+    {
+      "code": 6051,
+      "name": "personhoodAlreadyAttested"
+    },
+    {
+      "code": 6052,
+      "name": "personhoodAttestationRevoked"
+    },
+    {
+      "code": 6053,
+      "name": "invalidPersonhoodExpiry"
+    },
+    {
+      "code": 6054,
+      "name": "personhoodAttestationExpired"
+    },
+    {
+      "code": 6055,
+      "name": "emptyPersonhoodScope"
+    },
+    {
+      "code": 6056,
+      "name": "personhoodTransferNotReady"
+    },
+    {
+      "code": 6057,
+      "name": "invalidPersonhoodParameters"
+    },
+    {
+      "code": 6058,
+      "name": "invalidRelationshipAction"
+    },
+    {
+      "code": 6059,
+      "name": "selfRelationshipEdge"
+    },
+    {
+      "code": 6060,
+      "name": "invalidRelationshipClaim"
+    },
+    {
+      "code": 6061,
+      "name": "invalidRelationshipEvidence"
+    },
+    {
+      "code": 6062,
+      "name": "invalidRelationshipExpiry"
+    },
+    {
+      "code": 6063,
+      "name": "relationshipExpired"
+    },
+    {
+      "code": 6064,
+      "name": "relationshipRevoked"
+    },
+    {
+      "code": 6065,
+      "name": "relationshipCapReached"
+    },
+    {
+      "code": 6066,
+      "name": "notRelationshipParty"
+    },
+    {
+      "code": 6067,
+      "name": "invalidWalletRole"
+    },
+    {
+      "code": 6068,
+      "name": "walletBindingExpired"
+    },
+    {
+      "code": 6069,
+      "name": "walletBindingRevoked"
+    },
+    {
+      "code": 6070,
+      "name": "cannotRevokePrimaryAdmin"
+    },
+    {
+      "code": 6071,
+      "name": "walletAlreadyBound"
+    },
+    {
+      "code": 6072,
+      "name": "walletNotBound"
+    },
+    {
+      "code": 6073,
+      "name": "tooManyIdentityWallets"
     }
   ],
   "types": [
+    {
+      "name": "claimEndorsed",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "edge",
+            "type": "pubkey"
+          },
+          {
+            "name": "fromIdentity",
+            "type": "pubkey"
+          },
+          {
+            "name": "toIdentity",
+            "type": "pubkey"
+          },
+          {
+            "name": "claim",
+            "type": "pubkey"
+          },
+          {
+            "name": "scope",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "expiresAt",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "claimVerificationRecorded",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "edge",
+            "type": "pubkey"
+          },
+          {
+            "name": "fromIdentity",
+            "type": "pubkey"
+          },
+          {
+            "name": "toIdentity",
+            "type": "pubkey"
+          },
+          {
+            "name": "claim",
+            "type": "pubkey"
+          },
+          {
+            "name": "evidenceManifest",
+            "type": "pubkey"
+          },
+          {
+            "name": "scope",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "expiresAt",
+            "type": "i64"
+          }
+        ]
+      }
+    },
     {
       "name": "courtGuardianshipRequested",
       "type": {
@@ -2179,7 +5195,7 @@ export type TerraIdentityProgram = {
             "type": "pubkey"
           },
           {
-            "name": "newOwner",
+            "name": "newAdmin",
             "type": "pubkey"
           },
           {
@@ -2211,7 +5227,7 @@ export type TerraIdentityProgram = {
             "type": "pubkey"
           },
           {
-            "name": "newOwner",
+            "name": "newAdmin",
             "type": "pubkey"
           },
           {
@@ -2240,7 +5256,12 @@ export type TerraIdentityProgram = {
             }
           },
           {
-            "name": "owner",
+            "name": "primaryAdmin",
+            "docs": [
+              "The root authority wallet. Additional wallets act through",
+              "`IdentityWalletBinding`; this wallet is the one that can add or revoke",
+              "bindings and rotate the root authority (succession/guardianship)."
+            ],
             "type": "pubkey"
           },
           {
@@ -2264,7 +5285,7 @@ export type TerraIdentityProgram = {
             "type": "bool"
           },
           {
-            "name": "pendingNewOwner",
+            "name": "pendingNewAdmin",
             "type": "pubkey"
           },
           {
@@ -2290,6 +5311,14 @@ export type TerraIdentityProgram = {
               "Monotonic rotation counter for the PQ keyset."
             ],
             "type": "u64"
+          },
+          {
+            "name": "walletCount",
+            "docs": [
+              "Number of active `IdentityWalletBinding` accounts (the primary admin",
+              "binding counts as one). Bounded by `MAX_IDENTITY_WALLETS`."
+            ],
+            "type": "u8"
           }
         ]
       }
@@ -2313,12 +5342,128 @@ export type TerraIdentityProgram = {
             }
           },
           {
-            "name": "owner",
+            "name": "primaryAdmin",
             "type": "pubkey"
           },
           {
             "name": "recovery",
             "type": "pubkey"
+          }
+        ]
+      }
+    },
+    {
+      "name": "identityWalletAdded",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "identity",
+            "type": "pubkey"
+          },
+          {
+            "name": "wallet",
+            "type": "pubkey"
+          },
+          {
+            "name": "role",
+            "type": "u8"
+          },
+          {
+            "name": "expiresAt",
+            "type": "i64"
+          },
+          {
+            "name": "addedBy",
+            "type": "pubkey"
+          }
+        ]
+      }
+    },
+    {
+      "name": "identityWalletBinding",
+      "docs": [
+        "Authorization record linking a wallet to an identity. One person can hold",
+        "many wallets without fragmenting identity, credentials, reputation or",
+        "parcel history.",
+        "",
+        "PDA: `[\"identity_wallet_binding\", identity, wallet]`."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "identity",
+            "docs": [
+              "Canonical `Identity` PDA this wallet acts for."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "admin",
+            "docs": [
+              "Primary admin in force when this binding was granted. Rotating the",
+              "primary admin (succession/guardianship) invalidates every older",
+              "delegated binding; the new admin re-grants them explicitly."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "wallet",
+            "docs": [
+              "Authorized wallet."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "role",
+            "docs": [
+              "0 = primary admin, 1 = operator (may sign protocol actions),",
+              "2 = read-only (presentation/verification only)."
+            ],
+            "type": "u8"
+          },
+          {
+            "name": "addedAt",
+            "type": "i64"
+          },
+          {
+            "name": "expiresAt",
+            "docs": [
+              "0 = no expiry; otherwise a session-key expiry (unix seconds)."
+            ],
+            "type": "i64"
+          },
+          {
+            "name": "revokedAt",
+            "docs": [
+              "0 = active; non-zero = revoked unix timestamp."
+            ],
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "identityWalletRevoked",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "identity",
+            "type": "pubkey"
+          },
+          {
+            "name": "wallet",
+            "type": "pubkey"
+          },
+          {
+            "name": "revokedBy",
+            "type": "pubkey"
+          },
+          {
+            "name": "revokedAt",
+            "type": "i64"
           }
         ]
       }
@@ -2619,6 +5764,584 @@ export type TerraIdentityProgram = {
       }
     },
     {
+      "name": "introductionRejected",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "edge",
+            "type": "pubkey"
+          },
+          {
+            "name": "fromIdentity",
+            "type": "pubkey"
+          },
+          {
+            "name": "toIdentity",
+            "type": "pubkey"
+          },
+          {
+            "name": "rejectedBy",
+            "type": "pubkey"
+          },
+          {
+            "name": "rejectedAt",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "personhoodAdminTransfer",
+      "docs": [
+        "Pending timelocked personhood admin transfer (72 h).",
+        "PDA: `[\"personhood_admin_transfer\"]`."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "newAdmin",
+            "type": "pubkey"
+          },
+          {
+            "name": "requestedBy",
+            "type": "pubkey"
+          },
+          {
+            "name": "requestedAt",
+            "type": "i64"
+          },
+          {
+            "name": "effectiveAt",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "personhoodAdminTransferCancelled",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "transfer",
+            "type": "pubkey"
+          },
+          {
+            "name": "admin",
+            "type": "pubkey"
+          }
+        ]
+      }
+    },
+    {
+      "name": "personhoodAdminTransferRequested",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "transfer",
+            "type": "pubkey"
+          },
+          {
+            "name": "previousAdmin",
+            "type": "pubkey"
+          },
+          {
+            "name": "newAdmin",
+            "type": "pubkey"
+          },
+          {
+            "name": "effectiveAt",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "personhoodAdminTransferred",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "registry",
+            "type": "pubkey"
+          },
+          {
+            "name": "previousAdmin",
+            "type": "pubkey"
+          },
+          {
+            "name": "newAdmin",
+            "type": "pubkey"
+          }
+        ]
+      }
+    },
+    {
+      "name": "personhoodAttestation",
+      "docs": [
+        "One active (or revoked) personhood credential per identity.",
+        "",
+        "PDA: `[\"personhood_attestation\", identity]`.",
+        "Stores only hashes and the pseudonymous nullifier — no PII or biometrics."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "identity",
+            "type": "pubkey"
+          },
+          {
+            "name": "issuer",
+            "type": "pubkey"
+          },
+          {
+            "name": "nullifier",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "credentialHash",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "issuedAt",
+            "type": "i64"
+          },
+          {
+            "name": "expiresAt",
+            "docs": [
+              "0 = no expiry."
+            ],
+            "type": "i64"
+          },
+          {
+            "name": "revokedAt",
+            "docs": [
+              "0 = active; non-zero = revoked unix timestamp."
+            ],
+            "type": "i64"
+          },
+          {
+            "name": "createdAt",
+            "type": "i64"
+          },
+          {
+            "name": "updatedAt",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "personhoodAttestationRenewed",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "attestation",
+            "type": "pubkey"
+          },
+          {
+            "name": "identity",
+            "type": "pubkey"
+          },
+          {
+            "name": "issuer",
+            "type": "pubkey"
+          },
+          {
+            "name": "domain",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "scope",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "credentialHash",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "expiresAt",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "personhoodAttestationRevoked",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "attestation",
+            "type": "pubkey"
+          },
+          {
+            "name": "identity",
+            "type": "pubkey"
+          },
+          {
+            "name": "revokedBy",
+            "type": "pubkey"
+          },
+          {
+            "name": "revokedAt",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "personhoodAttested",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "attestation",
+            "type": "pubkey"
+          },
+          {
+            "name": "identity",
+            "type": "pubkey"
+          },
+          {
+            "name": "issuer",
+            "type": "pubkey"
+          },
+          {
+            "name": "domain",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "scope",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "credentialHash",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "expiresAt",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "personhoodIssuer",
+      "docs": [
+        "Trusted personhood issuer authority (wallet allowed to attest).",
+        "",
+        "PDA: `[\"personhood_issuer\", issuer]`."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "issuer",
+            "docs": [
+              "Issuer signing wallet."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "name",
+            "docs": [
+              "Human-readable institution / issuer name."
+            ],
+            "type": "string"
+          },
+          {
+            "name": "jurisdiction",
+            "docs": [
+              "ISO 3166-1 alpha-2 jurisdiction or `[0,0]` for global."
+            ],
+            "type": {
+              "array": [
+                "u8",
+                2
+              ]
+            }
+          },
+          {
+            "name": "status",
+            "docs": [
+              "0 = active, 1 = suspended, 2 = revoked."
+            ],
+            "type": "u8"
+          },
+          {
+            "name": "attestationCount",
+            "docs": [
+              "Number of identities this issuer has attested."
+            ],
+            "type": "u32"
+          },
+          {
+            "name": "createdAt",
+            "type": "i64"
+          },
+          {
+            "name": "updatedAt",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "personhoodIssuerRegistered",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "issuerAccount",
+            "type": "pubkey"
+          },
+          {
+            "name": "issuer",
+            "type": "pubkey"
+          },
+          {
+            "name": "name",
+            "type": "string"
+          },
+          {
+            "name": "jurisdiction",
+            "type": {
+              "array": [
+                "u8",
+                2
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "personhoodIssuerStatusChanged",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "issuerAccount",
+            "type": "pubkey"
+          },
+          {
+            "name": "issuer",
+            "type": "pubkey"
+          },
+          {
+            "name": "status",
+            "type": "u8"
+          },
+          {
+            "name": "changedBy",
+            "type": "pubkey"
+          }
+        ]
+      }
+    },
+    {
+      "name": "personhoodNullifier",
+      "docs": [
+        "Global nullifier binding: one personhood credential per nullifier.",
+        "",
+        "PDA: `[\"personhood_nullifier\", nullifier]`.",
+        "Remains bound to its identity after revocation to prevent re-registering",
+        "the same person under a second identity with the same nullifier."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "nullifier",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "identity",
+            "type": "pubkey"
+          },
+          {
+            "name": "issuer",
+            "type": "pubkey"
+          },
+          {
+            "name": "createdAt",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "personhoodParameters",
+      "docs": [
+        "Admin-configurable MHE parameters (bounded; never identity freezing).",
+        "PDA: `[\"personhood_parameters\"]`."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "maxIntroductionsPerEpoch",
+            "type": "u16"
+          },
+          {
+            "name": "maxEndorsementsPerEpoch",
+            "type": "u16"
+          },
+          {
+            "name": "maxVerificationsPerEpoch",
+            "type": "u16"
+          },
+          {
+            "name": "maxRelationshipAgeSecs",
+            "type": "i64"
+          },
+          {
+            "name": "defaultRelationshipExpirySecs",
+            "type": "i64"
+          },
+          {
+            "name": "updatedAt",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "personhoodParametersUpdated",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "parameters",
+            "type": "pubkey"
+          },
+          {
+            "name": "maxIntroductionsPerEpoch",
+            "type": "u16"
+          },
+          {
+            "name": "maxEndorsementsPerEpoch",
+            "type": "u16"
+          },
+          {
+            "name": "maxVerificationsPerEpoch",
+            "type": "u16"
+          },
+          {
+            "name": "maxRelationshipAgeSecs",
+            "type": "i64"
+          },
+          {
+            "name": "defaultRelationshipExpirySecs",
+            "type": "i64"
+          },
+          {
+            "name": "updatedBy",
+            "type": "pubkey"
+          }
+        ]
+      }
+    },
+    {
+      "name": "personhoodRegistry",
+      "docs": [
+        "Allowlist registry for personhood credential issuers (MVP).",
+        "",
+        "PDA: `[\"personhood_registry\"]`.",
+        "The admin bootstraps pilot issuers (e.g. universities/notaries). The",
+        "registry is intentionally separate from `Identity` so existing identity",
+        "accounts need no migration."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "admin",
+            "type": "pubkey"
+          },
+          {
+            "name": "issuerCount",
+            "type": "u16"
+          },
+          {
+            "name": "createdAt",
+            "type": "i64"
+          },
+          {
+            "name": "updatedAt",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "personhoodRegistryInitialized",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "registry",
+            "type": "pubkey"
+          },
+          {
+            "name": "admin",
+            "type": "pubkey"
+          }
+        ]
+      }
+    },
+    {
       "name": "pqRotation",
       "docs": [
         "Temporary PDA holding a pending timelocked PQ keyset rotation (ADR-030",
@@ -2750,6 +6473,297 @@ export type TerraIdentityProgram = {
           {
             "name": "requestedBy",
             "type": "pubkey"
+          }
+        ]
+      }
+    },
+    {
+      "name": "relationshipBudget",
+      "docs": [
+        "Per-identity epoch issuance counters for MHE edges.",
+        "PDA: `[\"relationship_budget\", identity]`."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "identity",
+            "type": "pubkey"
+          },
+          {
+            "name": "epoch",
+            "type": "i64"
+          },
+          {
+            "name": "introductions",
+            "type": "u16"
+          },
+          {
+            "name": "endorsements",
+            "type": "u16"
+          },
+          {
+            "name": "verifications",
+            "type": "u16"
+          },
+          {
+            "name": "createdAt",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "relationshipEdge",
+      "docs": [
+        "MHE signed relationship action (Introduction / Endorsement / Verification).",
+        "PDA: `[\"relationship_edge\", from_identity, to_identity, action, scope]`."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "fromIdentity",
+            "type": "pubkey"
+          },
+          {
+            "name": "toIdentity",
+            "type": "pubkey"
+          },
+          {
+            "name": "action",
+            "docs": [
+              "0 = Introduction, 1 = Endorsement, 2 = Verification."
+            ],
+            "type": "u8"
+          },
+          {
+            "name": "scope",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "claim",
+            "docs": [
+              "Claim referenced by Endorsement/Verification (default for Introduction)."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "evidenceManifest",
+            "docs": [
+              "EvidenceManifest referenced by Verification (default for others)."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "createdAt",
+            "type": "i64"
+          },
+          {
+            "name": "expiresAt",
+            "type": "i64"
+          },
+          {
+            "name": "revokedAt",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "relationshipIntroduced",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "edge",
+            "type": "pubkey"
+          },
+          {
+            "name": "fromIdentity",
+            "type": "pubkey"
+          },
+          {
+            "name": "toIdentity",
+            "type": "pubkey"
+          },
+          {
+            "name": "scope",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "expiresAt",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "relationshipRevoked",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "edge",
+            "type": "pubkey"
+          },
+          {
+            "name": "fromIdentity",
+            "type": "pubkey"
+          },
+          {
+            "name": "toIdentity",
+            "type": "pubkey"
+          },
+          {
+            "name": "action",
+            "type": "u8"
+          },
+          {
+            "name": "revokedBy",
+            "type": "pubkey"
+          },
+          {
+            "name": "revokedAt",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "scopedNullifier",
+      "docs": [
+        "Scoped nullifier first-use PDA: `[\"nullifier\", domain, scope, nullifier]`.",
+        "Correlation-resistant: no single global public identifier."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "domain",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "scope",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "nullifier",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "identity",
+            "type": "pubkey"
+          },
+          {
+            "name": "issuer",
+            "type": "pubkey"
+          },
+          {
+            "name": "createdAt",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "scopedPersonhoodAttestation",
+      "docs": [
+        "Sprint 088 legacy personhood accounts (global nullifier) remain readable",
+        "on-chain as legacy domain `d0`; new attestations use",
+        "`ScopedPersonhoodAttestation` + `ScopedNullifier` below."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "identity",
+            "type": "pubkey"
+          },
+          {
+            "name": "issuer",
+            "type": "pubkey"
+          },
+          {
+            "name": "domain",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "scope",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "nullifier",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "credentialHash",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "issuedAt",
+            "type": "i64"
+          },
+          {
+            "name": "expiresAt",
+            "type": "i64"
+          },
+          {
+            "name": "revokedAt",
+            "type": "i64"
+          },
+          {
+            "name": "createdAt",
+            "type": "i64"
+          },
+          {
+            "name": "updatedAt",
+            "type": "i64"
           }
         ]
       }

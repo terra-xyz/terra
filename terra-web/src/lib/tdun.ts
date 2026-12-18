@@ -1,16 +1,17 @@
-// TDUN v1/v2 reference implementation for RFC-006 Rev. B.
+// TDUN reference implementation for RFC-006.
 //
-// v1: federated composition of independent-domain uniqueness signals (no new
-// cryptography; honest that it makes duplicates costly/detectable, not
-// impossible).
-// v2: threshold OPRF (2HashDH over ristretto255 with DLEQ proofs) + threshold
-// Ed25519 signing (Shamir + two-round FROST-style partial signatures). This is
-// a reference implementation for tests and pilots; an external cryptographic
-// audit is mandatory before production use (never claim audited v2).
+// Two modes share one protocol (not versions):
+// - federated: composition of independent-domain uniqueness signals (no new
+//   cryptography; honest that it makes duplicates costly/detectable, not
+//   impossible).
+// - threshold: threshold OPRF (2HashDH over ristretto255 with DLEQ proofs) +
+//   threshold Ed25519 signing (Shamir + two-round FROST-style partial
+//   signatures). This is a reference implementation for tests and pilots;
+//   a security review is recommended before high-value production use.
 import { ed25519, ristretto255, ristretto255_hasher } from '@noble/curves/ed25519'
 
 export const ED25519_ORDER = ed25519.CURVE.n
-export const V2_DOMAIN = 'terra.tdun.v2'
+export const TDUN_DOMAIN = 'terra.tdun'
 
 export function mod(value: bigint, modulus: bigint = ED25519_ORDER): bigint {
   const r = value % modulus
@@ -110,7 +111,7 @@ export async function hashToScalar(domain: string, ...parts: Uint8Array[]): Prom
 }
 
 // ---------------------------------------------------------------------------
-// TDUN v1 — federated composition
+// TDUN federated mode — independent-domain composition
 // ---------------------------------------------------------------------------
 
 export interface DomainUniquenessSignal {
@@ -122,7 +123,7 @@ export interface DomainUniquenessSignal {
   fetchedAt?: number
 }
 
-export interface UniquenessV1Result {
+export interface FederatedUniquenessResult {
   sufficient: boolean
   independentDomains: number
   jurisdictions: number
@@ -131,14 +132,14 @@ export interface UniquenessV1Result {
 }
 
 export function pairwiseCommitment(secret: Uint8Array, issuer: string): Promise<Uint8Array> {
-  return sha256(concatBytes(enc.encode(`${V2_DOMAIN}.pairwise`), enc.encode(issuer), secret))
+  return sha256(concatBytes(enc.encode(`${TDUN_DOMAIN}.pairwise`), enc.encode(issuer), secret))
 }
 
 /** Compose independent-domain signals. Policy thresholds belong to verifiers. */
-export function composeUniquenessV1(
+export function composeFederatedUniqueness(
   signals: DomainUniquenessSignal[],
   options: { requiredDomains?: number; requiredJurisdictions?: number } = {},
-): UniquenessV1Result {
+): FederatedUniquenessResult {
   const requiredDomains = options.requiredDomains ?? 2
   const requiredJurisdictions = options.requiredJurisdictions ?? 2
   const uniqueDomains = new Map<string, DomainUniquenessSignal>()
@@ -163,7 +164,7 @@ export function composeUniquenessV1(
 }
 
 // ---------------------------------------------------------------------------
-// TDUN v2 — threshold OPRF (2HashDH) + threshold Ed25519 reference
+// TDUN threshold mode — OPRF (2HashDH) + threshold Ed25519
 // ---------------------------------------------------------------------------
 
 function evalPolynomial(coefficients: bigint[], x: bigint): bigint {
@@ -233,7 +234,7 @@ async function dleqChallenge(
 ): Promise<bigint> {
   const G = ristretto255.Point.BASE.toBytes()
   return hashToScalar(
-    `${V2_DOMAIN}.dleq`,
+    `${TDUN_DOMAIN}.dleq`,
     B,
     G,
     G_i,
@@ -343,7 +344,7 @@ export async function thresholdOprf(
     )
   }
   const raw = combined.multiply(modInv(r))
-  const output = await sha256(concatBytes(enc.encode(`${V2_DOMAIN}.oprf`), raw.toBytes()))
+  const output = await sha256(concatBytes(enc.encode(`${TDUN_DOMAIN}.oprf`), raw.toBytes()))
   return {
     blinded: BBytes,
     responses,

@@ -25,6 +25,10 @@ pub fn router() -> Router<AppState> {
             "/chain/{identity_hash}/successions",
             get(list_succession_chain_mirrors),
         )
+        .route(
+            "/chain/{identity_hash}/wallets",
+            get(list_identity_wallet_bindings_chain_mirror),
+        )
         .route("/{identity_hash}/successions", post(request_succession))
         .route(
             "/{identity_hash}/successions/{successor}/cancel",
@@ -58,8 +62,9 @@ pub fn router() -> Router<AppState> {
 pub struct BindIdentity {
     /// hex(32) sha256 over the person's identity credential.
     pub identity_hash: String,
-    /// base58 wallet the person holds (the active key; the on-chain owner).
-    pub owner: String,
+    /// base58 wallet the person holds as the identity's root authority.
+    /// Additional wallets are attached as delegated `IdentityWalletBinding`s.
+    pub primary_admin: String,
     /// base58 backup/recovery wallet (nonzero).
     pub recovery: String,
     // Optional human metadata (display/index only — never trusted on its own).
@@ -72,9 +77,10 @@ pub struct BindIdentity {
 pub struct IdentityRow {
     pub id: Uuid,
     pub identity_hash: String,
-    pub owner: String,
+    pub primary_admin: String,
     pub recovery: String,
     pub parcel_count: i16,
+    pub wallet_count: i16,
     pub created_at: chrono::DateTime<chrono::Utc>,
     /// Mirror of the on-chain PQ keyset commitment (ADR-030 Phase 2):
     /// hex(64) Merkle root, '' while unbound. On-chain Identity is the
@@ -99,13 +105,14 @@ pub struct ChainIdentityView {
     pub identity_hash: String,
     pub available: bool,
     pub note: String,
-    pub owner: String,
+    pub primary_admin: String,
     pub recovery: String,
     pub parcel_count: i32,
+    pub wallet_count: u8,
     pub created_at: i64,
     pub updated_at: i64,
     pub pending_revocation: bool,
-    pub pending_new_owner: String,
+    pub pending_new_admin: String,
     pub revoke_after: i64,
     pub pq_keyset_root: String,
     pub pq_keyset_epoch: i64,
@@ -161,16 +168,52 @@ pub struct ChainSuccessionView {
 struct ChainIdentityRow {
     pda: String,
     identity_hash: String,
-    owner: String,
+    primary_admin: String,
     recovery: String,
     parcel_count: i32,
+    wallet_count: i16,
     created_at: i64,
     updated_at: i64,
     pending_revocation: bool,
-    pending_new_owner: String,
+    pending_new_admin: String,
     revoke_after: i64,
     pq_keyset_root: String,
     pq_keyset_epoch: i64,
+    chain_verified: bool,
+    chain_slot: Option<i64>,
+    chain_signature: Option<String>,
+    mirrored_at: chrono::DateTime<chrono::Utc>,
+}
+
+/// Typed chain mirror view of an on-chain `IdentityWalletBinding` account.
+#[derive(Debug, Serialize)]
+pub struct ChainIdentityWalletBindingView {
+    pub pda: String,
+    pub identity: String,
+    pub identity_hash: String,
+    pub admin: String,
+    pub wallet: String,
+    pub role: u8,
+    pub role_label: String,
+    pub added_at: i64,
+    pub expires_at: i64,
+    pub revoked_at: i64,
+    pub chain_verified: bool,
+    pub chain_slot: Option<i64>,
+    pub chain_signature: Option<String>,
+    pub mirrored_at: chrono::DateTime<chrono::Utc>,
+}
+
+#[derive(Debug, sqlx::FromRow)]
+struct ChainIdentityWalletBindingRow {
+    pda: String,
+    identity: String,
+    admin: String,
+    wallet: String,
+    role: i16,
+    added_at: i64,
+    expires_at: i64,
+    revoked_at: i64,
     chain_verified: bool,
     chain_slot: Option<i64>,
     chain_signature: Option<String>,
@@ -299,8 +342,8 @@ pub struct EndorseSuccession {
 
 #[derive(Debug, Deserialize)]
 pub struct RevokeGuardianship {
-    /// base58 wallet taking over from the guardian.
-    pub new_owner: String,
+    /// base58 wallet taking over as the identity's primary admin.
+    pub new_admin: String,
     /// base58 wallet performing the revocation (recovery wallet or admin).
     pub revoked_by: String,
     /// Set true when the revocation is court-ordered via the registry admin.
@@ -312,54 +355,54 @@ pub struct RevokeGuardianship {
 /// person-held key model. Mirrors the on-chain Identity account and records
 /// optional human metadata.
 ///
-/// Security: If the identity already exists, the caller MUST prove ownership
-/// of the current owner wallet by signing the request with that wallet's
-/// private key (via SignedRequest). This prevents identity takeover — a
-/// public owner address alone is not sufficient.
+/// Security: If the identity already exists, the caller MUST prove control
+/// of the current primary admin wallet by signing the request with that
+/// wallet's private key (via SignedRequest). This prevents identity takeover —
+/// a public wallet address alone is not sufficient.
 pub async fn bind_identity(
     State(state): State<AppState>,
     signed: SignedRequest,
     Json(req): Json<BindIdentity>,
 ) -> Result<(StatusCode, Json<IdentityView>), AppError> {
     let identity_hash = decode_hex32(&req.identity_hash)?;
-    // Owner must be a valid base58 32-byte address.
-    let _ = decode_wallet(&req.owner)?;
+    // Primary admin must be a valid base58 32-byte address.
+    let _ = decode_wallet(&req.primary_admin)?;
     let _ = decode_wallet(&req.recovery)?;
     // Authenticate every new binding as well as updates; a caller-supplied
     // public wallet address alone must never authorize creating an identity.
     signed
-        .verify_wallet(&req.owner, "POST", "/api/v1/identities")
-        .map_err(|_| AppError::unauthorized("caller must sign with the owner wallet"))?;
+        .verify_wallet(&req.primary_admin, "POST", "/api/v1/identities")
+        .map_err(|_| AppError::unauthorized("caller must sign with the primary admin wallet"))?;
 
     let mut tx = state.pool.begin().await?;
 
-    // Check if identity already exists — if so, require owner match.
+    // Check if identity already exists — if so, require primary admin match.
     let existing: Option<(String,)> =
-        sqlx::query_as("SELECT owner FROM identities WHERE identity_hash = $1")
+        sqlx::query_as("SELECT primary_admin FROM identities WHERE identity_hash = $1")
             .bind(hex::encode(identity_hash))
             .fetch_optional(&mut *tx)
             .await?;
 
-    if let Some((current_owner,)) = existing {
-        // Identity exists — only allow update if the caller owns the current wallet.
-        if !current_owner.eq_ignore_ascii_case(&req.owner) {
+    if let Some((current_admin,)) = existing {
+        // Identity exists — only allow update if the caller controls the current primary admin.
+        if !current_admin.eq_ignore_ascii_case(&req.primary_admin) {
             return Err(AppError::bad_request(
-                "identity already exists with a different owner; transfer ownership on-chain first",
+                "identity already exists with a different primary admin; transfer authority on-chain first",
             ));
         }
     }
 
     let row = sqlx::query_as::<_, IdentityRow>(
-        "INSERT INTO identities (identity_hash, owner, recovery)
+        "INSERT INTO identities (identity_hash, primary_admin, recovery)
          VALUES ($1, $2, $3)
          ON CONFLICT (identity_hash) DO UPDATE SET
-            owner    = EXCLUDED.owner,
-            recovery = EXCLUDED.recovery,
-            updated_at = now()
-         RETURNING id, identity_hash, owner, recovery, parcel_count, created_at, pq_keyset_root, pq_keyset_epoch",
+            primary_admin = EXCLUDED.primary_admin,
+            recovery      = EXCLUDED.recovery,
+            updated_at    = now()
+         RETURNING id, identity_hash, primary_admin, recovery, parcel_count, wallet_count, created_at, pq_keyset_root, pq_keyset_epoch",
     )
     .bind(hex::encode(identity_hash))
-    .bind(&req.owner)
+    .bind(&req.primary_admin)
     .bind(&req.recovery)
     .fetch_one(&mut *tx)
     .await?;
@@ -394,8 +437,8 @@ pub async fn bind_identity(
     ))
 }
 
-/// Resolve an identity by its wallet address: returns the identity (if any)
-/// that owns this wallet, or is acting via the wallet's recovery role.
+/// Resolve an identity by a wallet address: returns the identity (if any)
+/// whose primary admin is this wallet, or that lists it as recovery.
 pub async fn get_identity_by_wallet(
     State(state): State<AppState>,
     auth: crate::auth::OptionalSignedRequest,
@@ -404,8 +447,8 @@ pub async fn get_identity_by_wallet(
 ) -> Result<Json<IdentityView>, AppError> {
     let _ = decode_wallet(&wallet)?;
     let row = sqlx::query_as::<_, IdentityRow>(
-        "SELECT id, identity_hash, owner, recovery, parcel_count, created_at, pq_keyset_root, pq_keyset_epoch
-         FROM identities WHERE LOWER(owner) = LOWER($1) OR LOWER(recovery) = LOWER($1)",
+        "SELECT id, identity_hash, primary_admin, recovery, parcel_count, wallet_count, created_at, pq_keyset_root, pq_keyset_epoch
+         FROM identities WHERE LOWER(primary_admin) = LOWER($1) OR LOWER(recovery) = LOWER($1)",
     )
     .bind(&wallet)
     .fetch_one(&state.pool)
@@ -422,18 +465,18 @@ pub async fn get_identity_by_wallet(
     let method = "GET";
     let path = uri.path();
     let mut identity = row;
-    // Disclose sensitive fields (owner, recovery, national_id, phone) only to
-    // the API authority or the identity owner. Never to the recovery wallet
-    // holder or anonymous callers.
+    // Disclose sensitive fields (primary_admin, recovery, national_id, phone)
+    // only to the API authority or the identity's primary admin. Never to the
+    // recovery wallet holder or anonymous callers.
     let disclose = crate::auth::disclose_wallet(
         &signed,
         state.api_authority.0.as_ref(),
-        &identity.owner,
+        &identity.primary_admin,
         method,
         path,
     );
     if !disclose {
-        identity.owner = String::new();
+        identity.primary_admin = String::new();
         identity.recovery = String::new();
     }
     let (display_name, mut national_id, mut phone) = meta.unwrap_or((None, None, None));
@@ -470,6 +513,15 @@ fn succession_kind_label(kind: u8) -> &'static str {
     }
 }
 
+fn wallet_role_label(role: u8) -> &'static str {
+    match role {
+        0 => "primary-admin",
+        1 => "operator",
+        2 => "read-only",
+        _ => "unknown",
+    }
+}
+
 /// Read the typed chain mirror of an on-chain `Identity` account (Sprint 075).
 ///
 /// Rows exist only from the indexer decoding the authoritative PDA. When no
@@ -483,10 +535,10 @@ async fn get_identity_chain_mirror(
     let identity_hash_hex = hex::encode(identity_hash);
     let derived_pda = derive_identity_chain_pda(&identity_hash)?;
     let row = sqlx::query_as::<_, ChainIdentityRow>(
-        "SELECT pda, identity_hash, owner, recovery, parcel_count, created_at, \
-                updated_at, pending_revocation, pending_new_owner, revoke_after, \
-                pq_keyset_root, pq_keyset_epoch, chain_verified, chain_slot, \
-                chain_signature, mirrored_at \
+        "SELECT pda, identity_hash, primary_admin, recovery, parcel_count, \
+                wallet_count, created_at, updated_at, pending_revocation, \
+                pending_new_admin, revoke_after, pq_keyset_root, pq_keyset_epoch, \
+                chain_verified, chain_slot, chain_signature, mirrored_at \
          FROM identity_accounts WHERE identity_hash = $1",
     )
     .bind(&identity_hash_hex)
@@ -498,6 +550,10 @@ async fn get_identity_chain_mirror(
             identity_hash_hex, derived_pda
         )));
     };
+    let wallet_count = u8::try_from(row.wallet_count)
+        .ok()
+        .filter(|count| *count <= crate::identity_indexer::MAX_IDENTITY_WALLETS)
+        .ok_or_else(|| AppError::internal("corrupt identity wallet_count"))?;
     let note = if row.chain_verified {
         "mirrored from the on-chain identity account; transaction provenance verified"
     } else {
@@ -508,13 +564,14 @@ async fn get_identity_chain_mirror(
         identity_hash: row.identity_hash,
         available: true,
         note: note.to_string(),
-        owner: row.owner,
+        primary_admin: row.primary_admin,
         recovery: row.recovery,
         parcel_count: row.parcel_count,
+        wallet_count,
         created_at: row.created_at,
         updated_at: row.updated_at,
         pending_revocation: row.pending_revocation,
-        pending_new_owner: row.pending_new_owner,
+        pending_new_admin: row.pending_new_admin,
         revoke_after: row.revoke_after,
         pq_keyset_root: row.pq_keyset_root,
         pq_keyset_epoch: row.pq_keyset_epoch,
@@ -523,6 +580,61 @@ async fn get_identity_chain_mirror(
         chain_signature: row.chain_signature,
         mirrored_at: row.mirrored_at,
     }))
+}
+
+/// Read the typed chain mirrors of `IdentityWalletBinding` accounts attached
+/// to an identity. Fails closed (404) when the identity itself is not
+/// mirrored.
+async fn list_identity_wallet_bindings_chain_mirror(
+    State(state): State<AppState>,
+    Path(identity_hash): Path<String>,
+) -> Result<Json<Vec<ChainIdentityWalletBindingView>>, AppError> {
+    let identity_hash = decode_hex32(&identity_hash)?;
+    let identity_hash_hex = hex::encode(identity_hash);
+    let identity_pda: Option<String> =
+        sqlx::query_scalar("SELECT pda FROM identity_accounts WHERE identity_hash = $1")
+            .bind(&identity_hash_hex)
+            .fetch_optional(&state.pool)
+            .await?;
+    let Some(identity_pda) = identity_pda else {
+        return Err(AppError::not_found(format!(
+            "identity {} is not in the chain mirror yet; wallet bindings cannot be served",
+            identity_hash_hex
+        )));
+    };
+    let rows = sqlx::query_as::<_, ChainIdentityWalletBindingRow>(
+        "SELECT pda, identity, admin, wallet, role, added_at, expires_at, \
+                revoked_at, chain_verified, chain_slot, chain_signature, mirrored_at \
+         FROM identity_wallet_bindings WHERE identity = $1 \
+         ORDER BY added_at, wallet",
+    )
+    .bind(&identity_pda)
+    .fetch_all(&state.pool)
+    .await?;
+    let mut views = Vec::with_capacity(rows.len());
+    for row in rows {
+        let role = u8::try_from(row.role)
+            .ok()
+            .filter(|role| *role <= crate::identity_indexer::MAX_WALLET_ROLE)
+            .ok_or_else(|| AppError::internal("corrupt identity wallet binding role"))?;
+        views.push(ChainIdentityWalletBindingView {
+            pda: row.pda,
+            identity: row.identity,
+            identity_hash: identity_hash_hex.clone(),
+            admin: row.admin,
+            wallet: row.wallet,
+            role,
+            role_label: wallet_role_label(role).to_string(),
+            added_at: row.added_at,
+            expires_at: row.expires_at,
+            revoked_at: row.revoked_at,
+            chain_verified: row.chain_verified,
+            chain_slot: row.chain_slot,
+            chain_signature: row.chain_signature,
+            mirrored_at: row.mirrored_at,
+        });
+    }
+    Ok(Json(views))
 }
 
 /// Read the typed chain mirror of a pending on-chain `PqRotation` account.
@@ -687,8 +799,8 @@ pub async fn record_pq_rotation(
     let row = sqlx::query_as::<_, IdentityRow>(
         "UPDATE identities
          SET pq_keyset_root = $1, pq_keyset_epoch = $2, updated_at = now()
-         WHERE LOWER(owner) = LOWER($3) AND pq_keyset_epoch < $2
-         RETURNING id, identity_hash, owner, recovery, parcel_count, created_at, pq_keyset_root, pq_keyset_epoch",
+         WHERE LOWER(primary_admin) = LOWER($3) AND pq_keyset_epoch < $2
+         RETURNING id, identity_hash, primary_admin, recovery, parcel_count, wallet_count, created_at, pq_keyset_root, pq_keyset_epoch",
     )
     .bind(hex::encode(root))
     .bind(req.new_epoch)
@@ -700,7 +812,7 @@ pub async fn record_pq_rotation(
         Some(row) => Ok(Json(row)),
         None => {
             let existing: Option<(i64,)> = sqlx::query_as(
-                "SELECT pq_keyset_epoch FROM identities WHERE LOWER(owner) = LOWER($1)",
+                "SELECT pq_keyset_epoch FROM identities WHERE LOWER(primary_admin) = LOWER($1)",
             )
             .bind(&wallet)
             .fetch_optional(&state.pool)
@@ -730,22 +842,23 @@ pub async fn request_succession(
 ) -> Result<(StatusCode, Json<SuccessionRow>), AppError> {
     let ih = decode_hex32(&identity_hash)?;
 
-    // Only the current owner (designating an heir) or the named successor (a
-    // valid claim path) may request a succession; the trusted indexer may also
-    // mirror an on-chain request. Anonymous requests are rejected.
-    let owner: Option<(String, String)> =
-        sqlx::query_as("SELECT owner, recovery FROM identities WHERE identity_hash = $1")
+    // Only the current primary admin (designating an heir) or the named
+    // successor (a valid claim path) may request a succession; the trusted
+    // indexer may also mirror an on-chain request. Anonymous requests are
+    // rejected.
+    let authority: Option<(String, String)> =
+        sqlx::query_as("SELECT primary_admin, recovery FROM identities WHERE identity_hash = $1")
             .bind(hex::encode(ih))
             .fetch_optional(&state.pool)
             .await?;
-    let Some((owner, recovery)) = owner else {
+    let Some((primary_admin, recovery)) = authority else {
         return Err(AppError::not_found("identity not found"));
     };
     crate::auth::verify_authority_or_any_wallet_or_pq(
         &auth,
         &headers,
         state.api_authority.0.as_ref(),
-        &[&owner, &recovery],
+        &[&primary_admin, &recovery],
         state.api_pq_authority.as_ref(),
         state.api_slh_dsa_authority.as_ref(),
         "POST",
@@ -856,18 +969,18 @@ pub async fn cancel_succession(
     let ih = decode_hex32(&identity_hash)?;
     let _ = decode_wallet(&successor)?;
 
-    // The current owner, the successor, or the trusted indexer may cancel.
-    let owner: Option<(String, String)> =
-        sqlx::query_as("SELECT owner, recovery FROM identities WHERE identity_hash = $1")
+    // The current primary admin, the successor, or the trusted indexer may cancel.
+    let authority: Option<(String, String)> =
+        sqlx::query_as("SELECT primary_admin, recovery FROM identities WHERE identity_hash = $1")
             .bind(hex::encode(ih))
             .fetch_optional(&state.pool)
             .await?;
-    let Some((owner, recovery)) = owner else {
+    let Some((primary_admin, recovery)) = authority else {
         return Err(AppError::not_found("identity not found"));
     };
     auth.verify_authority_or_any_wallet(
         state.api_authority.0.as_ref(),
-        &[&owner, &recovery],
+        &[&primary_admin, &recovery],
         "POST",
         uri.path(),
     )?;
@@ -979,7 +1092,7 @@ pub async fn endorse_succession(
 }
 
 /// Claim an effective succession: the successor becomes the identity's new
-/// owner. Mirrors the on-chain `terra_identity::claim_succession` — or, when
+/// primary admin. Mirrors the on-chain `terra_identity::claim_succession` — or, when
 /// parcels must move with it, the registry's `claim_succession_with_parcels`
 /// composite (B6), which claims via CPI and then re-points ownership Rights
 /// on-chain. This mirror records the identity-side state only.
@@ -1007,7 +1120,7 @@ pub async fn claim_succession(
     )?;
 
     // Atomically: mark this pending+effective succession as claimed and swap
-    // the identity's owner to the successor; reset recovery to ''.
+    // the identity's primary admin to the successor; reset recovery to ''.
     let mut tx = state.pool.begin().await?;
 
     let claimed: Option<(Uuid,)> = sqlx::query_as(
@@ -1032,9 +1145,9 @@ pub async fn claim_succession(
 
     let row = sqlx::query_as::<_, IdentityRow>(
         "UPDATE identities
-         SET owner = $2, recovery = '', parcel_count = 0, updated_at = now()
+         SET primary_admin = $2, recovery = '', parcel_count = 0, updated_at = now()
          WHERE identity_hash = $1
-         RETURNING id, identity_hash, owner, recovery, parcel_count, created_at, pq_keyset_root, pq_keyset_epoch",
+         RETURNING id, identity_hash, primary_admin, recovery, parcel_count, wallet_count, created_at, pq_keyset_root, pq_keyset_epoch",
     )
     .bind(hex::encode(ih))
     .bind(&successor)
@@ -1060,7 +1173,7 @@ pub async fn revoke_guardianship(
     Json(req): Json<RevokeGuardianship>,
 ) -> Result<Json<IdentityRow>, AppError> {
     let ih = decode_hex32(&identity_hash)?;
-    let _ = decode_wallet(&req.new_owner)?;
+    let _ = decode_wallet(&req.new_admin)?;
     let _ = decode_wallet(&req.revoked_by)?;
 
     // Recovery-wallet revocation must be signed by that wallet; a court-ordered
@@ -1093,17 +1206,17 @@ pub async fn revoke_guardianship(
     let mut tx = state.pool.begin().await?;
 
     let current: Option<(String, String)> = sqlx::query_as(
-        "SELECT owner, recovery FROM identities WHERE identity_hash = $1 FOR UPDATE",
+        "SELECT primary_admin, recovery FROM identities WHERE identity_hash = $1 FOR UPDATE",
     )
     .bind(hex::encode(ih))
     .fetch_optional(&mut *tx)
     .await?;
-    let Some((owner, recovery)) = current else {
+    let Some((previous_admin, recovery)) = current else {
         return Err(AppError::not_found("identity not found"));
     };
-    if req.new_owner.eq_ignore_ascii_case(&owner) {
+    if req.new_admin.eq_ignore_ascii_case(&previous_admin) {
         return Err(AppError::bad_request(
-            "new_owner must differ from the current guardian",
+            "new_admin must differ from the current primary admin",
         ));
     }
     // Recovery wallet or admin path: the caller attests authority by signing
@@ -1116,36 +1229,36 @@ pub async fn revoke_guardianship(
 
     let row = sqlx::query_as::<_, IdentityRow>(
         "UPDATE identities
-         SET owner = $2, recovery = '', parcel_count = 0, updated_at = now()
+         SET primary_admin = $2, recovery = '', parcel_count = 0, updated_at = now()
          WHERE identity_hash = $1
-         RETURNING id, identity_hash, owner, recovery, parcel_count, created_at, pq_keyset_root, pq_keyset_epoch",
+         RETURNING id, identity_hash, primary_admin, recovery, parcel_count, wallet_count, created_at, pq_keyset_root, pq_keyset_epoch",
     )
     .bind(hex::encode(ih))
-    .bind(&req.new_owner)
+    .bind(&req.new_admin)
     .fetch_one(&mut *tx)
     .await?;
 
     sqlx::query(
         "INSERT INTO guardianship_revocations
-            (identity_hash, previous_guardian, new_owner, revoked_by)
+            (identity_hash, previous_guardian, new_admin, revoked_by)
          VALUES ($1, $2, $3, $4)",
     )
     .bind(hex::encode(ih))
-    .bind(&owner)
-    .bind(&req.new_owner)
+    .bind(&previous_admin)
+    .bind(&req.new_admin)
     .bind(&req.revoked_by)
     .execute(&mut *tx)
     .await?;
 
     sqlx::query(
         "UPDATE successions
-         SET revoked_at = now(), revoked_by = $3, new_owner_after_revoke = $4
+         SET revoked_at = now(), revoked_by = $3, new_admin_after_revoke = $4
          WHERE identity_hash = $1 AND LOWER(successor) = LOWER($2)",
     )
     .bind(hex::encode(ih))
-    .bind(&owner)
+    .bind(&previous_admin)
     .bind(&req.revoked_by)
-    .bind(&req.new_owner)
+    .bind(&req.new_admin)
     .execute(&mut *tx)
     .await?;
 
@@ -1399,8 +1512,8 @@ mod tests {
         };
 
         sqlx::query(
-            "INSERT INTO identities (identity_hash, owner, recovery) VALUES ($1, $2, '') \
-             ON CONFLICT (identity_hash) DO UPDATE SET owner = EXCLUDED.owner, \
+            "INSERT INTO identities (identity_hash, primary_admin, recovery) VALUES ($1, $2, '') \
+             ON CONFLICT (identity_hash) DO UPDATE SET primary_admin = EXCLUDED.primary_admin, \
                  pq_keyset_root = '', pq_keyset_epoch = 0",
         )
         .bind(&identity_hash)
@@ -1448,8 +1561,9 @@ mod tests {
     async fn identity_chain_mirror_serves_identity_rotation_and_successions() {
         use crate::auth::ApiAuthority;
         use crate::identity_indexer::{
-            ParsedIdentity, ParsedPqRotation, ParsedSuccession, upsert_identity_account,
-            upsert_pq_rotation, upsert_succession_account,
+            ParsedIdentity, ParsedIdentityWalletBinding, ParsedPqRotation, ParsedSuccession,
+            upsert_identity_account, upsert_identity_wallet_binding, upsert_pq_rotation,
+            upsert_succession_account,
         };
         use crate::indexer::AccountProvenance;
         use crate::storage::StorageBackend;
@@ -1493,20 +1607,21 @@ mod tests {
 
         let owner = [0x11u8; 32];
         let recovery = [0x00u8; 32];
-        let pending_new_owner = [0x12u8; 32];
+        let pending_new_admin = [0x12u8; 32];
         let pq_root = [0x13u8; 32];
         let parsed_identity = ParsedIdentity {
             identity_hash,
-            owner,
+            primary_admin: owner,
             recovery,
             parcel_count: 7,
             created_at: 1_700_000_000,
             updated_at: 1_700_000_100,
             pending_revocation: true,
-            pending_new_owner,
+            pending_new_admin,
             revoke_after: 1_700_172_800,
             pq_keyset_root: pq_root,
             pq_keyset_epoch: 2,
+            wallet_count: 3,
         };
         upsert_identity_account(
             &pool,
@@ -1523,13 +1638,17 @@ mod tests {
                 .expect("read identity chain mirror");
         assert_eq!(view.pda, identity_pda.to_string());
         assert_eq!(view.identity_hash, identity_hash_hex);
-        assert_eq!(view.owner, Pubkey::new_from_array(owner).to_string());
+        assert_eq!(
+            view.primary_admin,
+            Pubkey::new_from_array(owner).to_string()
+        );
         assert_eq!(view.recovery, Pubkey::new_from_array(recovery).to_string());
         assert_eq!(view.parcel_count, 7);
+        assert_eq!(view.wallet_count, 3);
         assert!(view.pending_revocation);
         assert_eq!(
-            view.pending_new_owner,
-            Pubkey::new_from_array(pending_new_owner).to_string()
+            view.pending_new_admin,
+            Pubkey::new_from_array(pending_new_admin).to_string()
         );
         assert_eq!(view.revoke_after, 1_700_172_800);
         assert_eq!(view.pq_keyset_root, hex::encode(pq_root));
@@ -1537,6 +1656,50 @@ mod tests {
         assert!(view.available && view.chain_verified);
         assert_eq!(view.chain_slot, Some(5001));
         assert_eq!(view.chain_signature.as_deref(), Some("mirror-id-tx"));
+
+        let operator = [0x19u8; 32];
+        let (binding_pda, _) = Pubkey::find_program_address(
+            &[
+                b"identity_wallet_binding",
+                identity_pda.as_ref(),
+                operator.as_ref(),
+            ],
+            &program_id,
+        );
+        let parsed_binding = ParsedIdentityWalletBinding {
+            identity: identity_pda.to_bytes(),
+            admin: owner,
+            wallet: operator,
+            role: 1,
+            added_at: 1_700_000_050,
+            expires_at: 1_700_500_000,
+            revoked_at: 0,
+        };
+        upsert_identity_wallet_binding(
+            &pool,
+            &binding_pda,
+            &parsed_binding,
+            &AccountProvenance::verified(5004, "mirror-bind-tx".to_string()),
+        )
+        .await
+        .expect("upsert identity wallet binding mirror");
+        let Json(bindings) = list_identity_wallet_bindings_chain_mirror(
+            State(state.clone()),
+            Path(identity_hash_hex.clone()),
+        )
+        .await
+        .expect("list identity wallet bindings");
+        assert_eq!(bindings.len(), 1);
+        assert_eq!(bindings[0].pda, binding_pda.to_string());
+        assert_eq!(bindings[0].identity, identity_pda.to_string());
+        assert_eq!(bindings[0].admin, Pubkey::new_from_array(owner).to_string());
+        assert_eq!(
+            bindings[0].wallet,
+            Pubkey::new_from_array(operator).to_string()
+        );
+        assert_eq!(bindings[0].role, 1);
+        assert_eq!(bindings[0].role_label, "operator");
+        assert!(bindings[0].chain_verified);
 
         let (rotation_pda, _) =
             Pubkey::find_program_address(&[b"pq_rotation", identity_pda.as_ref()], &program_id);
@@ -1642,6 +1805,7 @@ mod tests {
         // Drift-hash triggers populate a 64-hex hash for all three mirror rows.
         for (table, pda) in [
             ("identity_accounts", identity_pda.to_string()),
+            ("identity_wallet_bindings", binding_pda.to_string()),
             ("pq_rotations", rotation_pda.to_string()),
             ("succession_accounts", succession_pda.to_string()),
         ] {
@@ -1664,6 +1828,11 @@ mod tests {
             .execute(&pool)
             .await
             .expect("clean pq rotation mirror row");
+        sqlx::query("DELETE FROM identity_wallet_bindings WHERE pda = $1")
+            .bind(binding_pda.to_string())
+            .execute(&pool)
+            .await
+            .expect("clean identity wallet binding mirror row");
         sqlx::query("DELETE FROM identity_accounts WHERE pda = $1")
             .bind(identity_pda.to_string())
             .execute(&pool)

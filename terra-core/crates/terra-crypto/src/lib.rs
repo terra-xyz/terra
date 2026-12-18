@@ -2,7 +2,7 @@
 //!
 //! This crate is intentionally **not wired into the running program or API yet**.
 //! It defines the trait surface, algorithm registry, keyset commitment helper,
-//! and the `terra.manifest.pq.v2` envelope driver proposed in ADR-030. The
+//! and the `terra.manifest.pq` envelope driver proposed in ADR-030. The
 //! existing `terra.manifest/v1` Ed25519 path in `terra-geo` stays untouched and
 //! authoritative for stored records.
 //!
@@ -40,10 +40,9 @@ pub use confidential::{
     ConfidentialEnvelope, open as open_confidential, seal as seal_confidential,
 };
 pub use envelope::{
-    CONTENT_ADDRESS_LEN, MANIFEST_CONTENT_ADDRESS_PREFIX, MANIFEST_PQ_V2_SCHEMA,
-    MANIFEST_PQ_V2_SIGNATURE_DOMAIN, ManifestEnvelopeV2, ManifestEnvelopeV2Wire,
-    PAYLOAD_DIGEST_LEN, manifest_signing_input_v2, payload_content_address,
-    payload_digest_sha3_384,
+    CONTENT_ADDRESS_LEN, MANIFEST_CONTENT_ADDRESS_PREFIX, MANIFEST_PQ_SCHEMA,
+    MANIFEST_PQ_SIGNATURE_DOMAIN, ManifestEnvelope, ManifestEnvelopeWire, PAYLOAD_DIGEST_LEN,
+    manifest_signing_input_v2, payload_content_address, payload_digest_sha3_384,
 };
 pub use error::CryptoError;
 pub use hybrid::{

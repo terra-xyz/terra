@@ -200,3 +200,44 @@ are not waived by a sprint deadline.
   process; off-chain services implement enforcement and follow protocol
   authorization and privacy-state rules. Off-chain services cannot create
   protocol decisions by themselves (RFC-016 ADR-017 / design rule 18).
+
+## 10. Permanent product & engineering rules (2026-12-18)
+
+These are permanent and apply to every agent session.
+
+- **Do not version unshipped features.** Version labels are only for a shipped,
+  in-use implementation that cannot change without forcing existing users to
+  migrate. While programming a feature, use the unversioned canonical name.
+  Historical aliases exist only where an on-chain discriminator/PDA was already
+  deployed; never add `v2`/`v3` merely because a feature is being reworked.
+- **No new RFCs.** Amend the existing RFC that owns the subject in place
+  (e.g. RFC-006 for identity/TDUN/credentials; RFC-012 for observation/evidence
+  architecture). RFC-017 stays unused.
+- **Audits are advisory, never a gate.** Never make a cryptographic, privacy,
+  financial, or protocol audit a prerequisite for implementing, merging, or
+  shipping code, and never write "audit mandatory before production" as a
+  blocker for feature work. AI/developers may run internal audits; paid
+  external audits are advisory recommendations and no protocol-audit spend is
+  committed before code is complete. Keep honest claims and risk labels.
+- **Identity ≠ wallet; one person = many wallets.** `Identity.primary_admin` is
+  the root authority; additional wallets use `IdentityWalletBinding` with
+  roles/expiry/revocation/staleness checks. Never bind an identity's existence
+  to one wallet or let an issuer control `primary_admin`.
+- **PWA-first and non-biometric uniqueness.** WebAuthn passkeys with user
+  verification are the default client custody path; a Solana wallet seed is
+  random and PRF-encrypted (HKDF → AES-256-GCM) with a separate recovery
+  envelope — never derived directly from PRF output or biometrics. TDUN uses a
+  deterministic high-entropy non-biometric document/chip/secret preimage with a
+  documented threat model (document duplication, issuer compromise, collusion);
+  public passport chip fields/MRZ are not automatically secret. Scans stay at
+  the issuer/secure hardware; only hashes/scoped nullifiers go on-chain.
+- **De-versioned canonical names.** `Observation` (multi-source;
+  `submit_observation`, seed `observation`, event `ObservationSubmitted`) is
+  canonical; the legacy claim-bound observation is `ClaimObservation`
+  (`submit_claim_observation`, seed `claim_observation`). Geometry digest tag is
+  `terra-geom`; manifest PQ schema/domain are `terra.manifest.pq` /
+  `terra.manifest.signature.pq\0`; TDUN is `terra.tdun` with "TDUN federated
+  mode" and "TDUN threshold mode". Do not reintroduce old `v2` names.
+- **Changelog/ADR trail.** Record architecture decisions in
+  `ARCHITECTURAL_DECISIONS.md` (append-only) and user-visible changes in
+  `CHANGELOG.md`; update affected RFCs and the Book in the same change.

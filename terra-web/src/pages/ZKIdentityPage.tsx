@@ -192,7 +192,7 @@ export default function ZKIdentityPage() {
       await api.bindIdentity(
         {
           identity_hash: '',
-          owner: publicKey.toBase58(),
+          primary_admin: publicKey.toBase58(),
           recovery: publicKey.toBase58(),
           display_name: '',
         },

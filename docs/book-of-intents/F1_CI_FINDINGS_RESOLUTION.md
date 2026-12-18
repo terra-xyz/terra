@@ -2,7 +2,7 @@
 
 **Status:** RESOLVED (documented with F1-gate reference)  
 **Date:** 2026-12-08  
-**Gate:** F1 audit — independent audit gated mainnet; CI findings documented, not blocked
+**Gate:** advisory-only audits — internal AI/developer review allowed; recommended external audit is advisory, never a coding/mainnet gate; CI findings documented, not blocked
 
 ---
 
@@ -51,7 +51,7 @@
 
 ### Justification for License Failures
 
-> **F1-gate justification:** Terra is an **off-chain verification** project on devnet. License compliance is tracked through the **CycloneDX SBOM** generated in CI (F7). No GPL or copyleft crates are directly linked into the on-chain program. All dependencies are standard Rust crates with acceptable licenses for off-chain tooling. Mainnet enforcement requires independent audit (F1) which will review the full supply chain. Project funding follows grant applications (Solana Foundation, NLnet/NGI, Ethereum Foundation) which have their own license compliance frameworks.
+> **F1-gate justification:** Terra is an **off-chain verification** project on devnet. License compliance is tracked through the **CycloneDX SBOM** generated in CI (F7). No GPL or copyleft crates are directly linked into the on-chain program. All dependencies are standard Rust crates with acceptable licenses for off-chain tooling. An independent audit (F1) is recommended advisory due diligence (never a coding or mainnet gate; no protocol-audit spend before code is complete) and would review the full supply chain. Project funding follows grant applications (Solana Foundation, NLnet/NGI, Ethereum Foundation) which have their own license compliance frameworks.
 
 ---
 
@@ -68,7 +68,7 @@
 
 > **Criterion:** CI findings (33 vulnerabilities + 54 denied warnings + license failures) are **formally documented with F1-gate justification**, not hidden.
 
-> **Verdict:** **MET** — all findings documented in `F1_CI_FINDINGS_RESOLUTION.md` with justification that Terra is off-chain verify-only on devnet, independent audit (F1) gates mainnet, and zeroize (R-049) is already enabled on ml-kem.
+> **Verdict:** **MET** — all findings documented in `F1_CI_FINDINGS_RESOLUTION.md` with justification that Terra is off-chain verify-only on devnet, independent audit (F1) is recommended advisory only (never a gate), and zeroize (R-049) is already enabled on ml-kem.
 
 ### Remaining Action Items (Post-F1-Doc)
 
@@ -77,15 +77,15 @@
 | Upgrade `zstd-safe` from 7.2.4 to 7.4.0+ or 8.2.0+ | Agents | Optional — mitigates 2 high-severity vulns; not blocking F1 |
 | Review license compliance for each crate | Agents | Ongoing — tracked via SBOM |
 | Add monthly `cargo audit`/`cargo deny` scheduled runs | Agents | CI already has the jobs; scheduling can be added |
-| **F1 independent audit** | **Founder** | **Critical path — grant submissions in progress** |
+| **F1 independent audit** | **Founder** | **Recommended advisory (not a coding gate; no protocol-audit spend before code is complete)** |
 
 ---
 
 ## 4. CI Configuration (Already in Place)
 
 `.github/workflows/ci.yml` includes:
-- ✅ `cargo audit --deny warnings` (reported, non-blocking per this ratified F1 gate)
-- ✅ `cargo deny check licenses advisories bans sources` (reported, non-blocking per this ratified F1 gate)
+- ✅ `cargo audit --deny warnings` (visibility step, non-blocking)
+- ✅ `cargo deny check licenses advisories bans sources` (visibility step, non-blocking)
 - ✅ `cargo-sbom` CycloneDX generation (F7)
 
 Both supply-chain steps are marked `continue-on-error: true` with an inline
@@ -118,4 +118,4 @@ Local re-scan (`cargo audit`, `cargo deny check licenses advisories bans sources
 
 No new direct dependencies were added to the vulnerable set by Sprints 066–069 (`zeroize` features on existing `ml-dsa`/`slh-dsa`; `ml-kem` dev-dependency in API tests). CI steps remain `continue-on-error: true` per §4; removing that annotation still requires re-ratifying this document.
 
-**Justification update (supersedes the "verify-only, no signing keys" sentence in §1/§3):** since Sprint 068, `terra-crypto` contains publisher-side sign-from-seed helpers (ML-DSA-44/65/87, SLH-DSA-SHA2-256s). They are off-chain ceremony tools only: seeds/signing keys never enter the API (API remains verify-only) or the on-chain programs (SBF builds emit a stack-frame advisory for `ml_dsa_87_sign_from_seed`, Sprint 069 — the helper must never be called on-chain; feature-gating it out of on-chain builds is tracked as Phase 3 hygiene). The F1 independent audit still gates mainnet, and the dependency-baseline upgrade (Anchor/Solana tree) remains the remediation path for the counts above.
+**Justification update (supersedes the "verify-only, no signing keys" sentence in §1/§3):** since Sprint 068, `terra-crypto` contains publisher-side sign-from-seed helpers (ML-DSA-44/65/87, SLH-DSA-SHA2-256s). They are off-chain ceremony tools only: seeds/signing keys never enter the API (API remains verify-only) or the on-chain programs (SBF builds emit a stack-frame advisory for `ml_dsa_87_sign_from_seed`, Sprint 069 — the helper must never be called on-chain; feature-gating it out of on-chain builds is tracked as Phase 3 hygiene). The F1 independent audit is recommended advisory only (never a coding/mainnet gate), and the dependency-baseline upgrade (Anchor/Solana tree) remains the remediation path for the counts above.

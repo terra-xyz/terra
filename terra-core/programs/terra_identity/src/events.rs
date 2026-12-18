@@ -8,8 +8,25 @@ use anchor_lang::prelude::*;
 pub struct IdentityBound {
     pub identity: Pubkey,
     pub identity_hash: [u8; 32],
-    pub owner: Pubkey,
+    pub primary_admin: Pubkey,
     pub recovery: Pubkey,
+}
+
+#[event]
+pub struct IdentityWalletAdded {
+    pub identity: Pubkey,
+    pub wallet: Pubkey,
+    pub role: u8,
+    pub expires_at: i64,
+    pub added_by: Pubkey,
+}
+
+#[event]
+pub struct IdentityWalletRevoked {
+    pub identity: Pubkey,
+    pub wallet: Pubkey,
+    pub revoked_by: Pubkey,
+    pub revoked_at: i64,
 }
 
 #[event]
@@ -63,7 +80,7 @@ pub struct CourtGuardianshipRequested {
 pub struct GuardianshipRevocationRequested {
     pub identity: Pubkey,
     pub previous_guardian: Pubkey,
-    pub new_owner: Pubkey,
+    pub new_admin: Pubkey,
     pub requested_by: Pubkey,
     pub revoke_after: i64,
     pub block_time: i64,
@@ -73,7 +90,7 @@ pub struct GuardianshipRevocationRequested {
 pub struct GuardianshipRevoked {
     pub identity: Pubkey,
     pub previous_guardian: Pubkey,
-    pub new_owner: Pubkey,
+    pub new_admin: Pubkey,
     pub revoked_by: Pubkey,
     pub block_time: i64,
 }

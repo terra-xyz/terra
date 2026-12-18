@@ -1,5 +1,8 @@
 use super::constants::*;
-use anchor_lang::prelude::Pubkey;
+use crate::errors::IdentityError;
+use crate::state::{Identity, IdentityWalletBinding};
+use anchor_lang::prelude::require;
+use anchor_lang::prelude::{AccountDeserialize, AccountInfo, Pubkey};
 
 /// Returns true for the two guardianship succession kinds (3, 4).
 pub fn is_guardianship_kind(kind: u8) -> bool {
@@ -39,6 +42,73 @@ pub fn count_unique_validators(validators: &[Pubkey]) -> Result<usize, usize> {
         unique.push(v);
     }
     Ok(unique.len())
+}
+
+/// Returns true when `signer` may act for `identity` at `min_role` or higher.
+///
+/// The primary admin always qualifies. Delegated wallets must pass a live
+/// `IdentityWalletBinding` in `remaining_accounts`; the binding must be owned
+/// by this program, match the identity and signer, be unexpired and unrevoked.
+/// A `PRIMARY_ADMIN`-role binding only counts while its wallet is the current
+/// `primary_admin`, so a stale binding cannot outlive succession or
+/// guardianship.
+pub fn is_identity_authority(
+    identity_key: &Pubkey,
+    identity: &Identity,
+    signer: &Pubkey,
+    min_role: u8,
+    remaining_accounts: &[AccountInfo],
+    now: i64,
+) -> bool {
+    if *signer == identity.primary_admin {
+        return true;
+    }
+    for info in remaining_accounts {
+        if info.owner != &crate::ID {
+            continue;
+        }
+        let Ok(data) = info.try_borrow_data() else {
+            continue;
+        };
+        let mut slice: &[u8] = &data;
+        let Ok(binding) = IdentityWalletBinding::try_deserialize(&mut slice) else {
+            continue;
+        };
+        if binding.identity != *identity_key
+            || binding.admin != identity.primary_admin
+            || binding.wallet != *signer
+            || binding.revoked_at != 0
+            || (binding.expires_at != 0 && binding.expires_at <= now)
+            || binding.role > min_role
+        {
+            continue;
+        }
+        return true;
+    }
+    false
+}
+
+/// Fail-closed wrapper around [`is_identity_authority`].
+pub fn require_identity_authority(
+    identity_key: &Pubkey,
+    identity: &Identity,
+    signer: &Pubkey,
+    min_role: u8,
+    remaining_accounts: &[AccountInfo],
+    now: i64,
+) -> anchor_lang::prelude::Result<()> {
+    require!(
+        is_identity_authority(
+            identity_key,
+            identity,
+            signer,
+            min_role,
+            remaining_accounts,
+            now
+        ),
+        IdentityError::NotAuthorized
+    );
+    Ok(())
 }
 
 #[cfg(test)]

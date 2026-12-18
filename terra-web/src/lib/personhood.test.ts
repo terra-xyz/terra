@@ -8,6 +8,7 @@ import {
   IDENTITY_PROGRAM_ID,
   bindIdentityOnChain,
   identityPdaFromHash,
+  identityWalletBindingPda,
   legacyPersonhoodAttestationPda,
   legacyPersonhoodNullifierPda,
   personhoodAttestationPda,
@@ -73,8 +74,15 @@ describe('personhood on-chain identity binding', () => {
     expect(ix.keys[0].pubkey.toBase58()).toBe(
       identityPdaFromHash(Uint8Array.from({ length: 32 }, () => 3)).toBase58(),
     )
-    expect(ix.keys[1].pubkey.toBase58()).toBe(owner.toBase58())
-    expect(ix.keys[1].isSigner).toBe(true)
+    expect(ix.keys[1].pubkey.toBase58()).toBe(
+      identityWalletBindingPda(
+        identityPdaFromHash(Uint8Array.from({ length: 32 }, () => 3)),
+        owner,
+      ).toBase58(),
+    )
+    expect(ix.keys[1].isSigner).toBe(false)
+    expect(ix.keys[2].pubkey.toBase58()).toBe(owner.toBase58())
+    expect(ix.keys[2].isSigner).toBe(true)
 
     let called = false
     const existingConn = {

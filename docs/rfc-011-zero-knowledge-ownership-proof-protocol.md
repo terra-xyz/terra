@@ -4,12 +4,12 @@
 
 ## 1. Status
 
-- **Status:** Implemented (P0-ZK — statement builders + Ed25519 precompile verification + **framed `proof_data` v1 with on-chain Groth16/BN254 verification** live: hash-pinned VK, `alt_bn128` group/pairing syscalls, all §6.2/§6.3 guards. The production membership circuit and trusted setup remain external-audit gated — see §6.3.1 and the Handoff)
+- **Status:** Implemented (P0-ZK — statement builders + Ed25519 precompile verification + **framed `proof_data` v1 with on-chain Groth16/BN254 verification** live: hash-pinned VK, `alt_bn128` group/pairing syscalls, all §6.2/§6.3 guards. The production membership circuit and trusted setup remain recommended verification work; audits are advisory only, never a coding gate — see §6.3.1 and the Handoff)
 - **Created:** 2026-09-03
 - **Supersedes:** None
 - **Target Phase:** 8 (Global platform) — earliest
-- **Depends on:** RFC-006 (ZK credential circuit) shipped and audited successfully
-- **WARNING:** This is a second, independent ZK circuit (membership + range proofs + nullifiers), not a reuse of RFC-006's circuit. Treat as its own multi-month specialization requiring dedicated ZK expertise or an external audit partner. Do not schedule until RFC-006 has been audited and deployed — this is a harder version of the same unproven capability. ZK-expertise warning doubled.
+- **Depends on:** RFC-006 (ZK credential circuit) available for integration (audits are advisory, not prerequisites)
+- **WARNING:** This is a second, independent ZK circuit (membership + range proofs + nullifiers), not a reuse of RFC-006's circuit. Treat as its own multi-month specialization requiring dedicated ZK expertise; an external audit is a recommended advisory step, never a prerequisite for scheduling or coding. This is a harder version of the same unproven capability. ZK-expertise warning doubled.
 
 ## 2. Summary
 
@@ -309,7 +309,7 @@ Implemented via `solana_bn254` (`alt_bn128_g1_multiplication_be` ×1, `alt_bn128
 
 **Caveats (audit-relevant):**
 - The agave `sol_alt_bn128_pairing_op` syscall performs curve arithmetic and field checks but does **not** re-check G2 subgroup membership — consensus-level behavior inherited from Agave; flag for auditors.
-- The test-suite circuit is a placeholder (`a·b = x`) proving only statement binding; the production membership circuit (Merkle membership + nullifier derivation), its trusted setup, and an external audit remain the release gate for production privacy claims.
+- The test-suite circuit is a placeholder (`a·b = x`) proving only statement binding; the production membership circuit (Merkle membership + nullifier derivation), its trusted setup, and an external audit (recommended, advisory, never a coding gate) remain recommended before production privacy claims.
 
 ### 6.4 `invalidate_proof`
 
@@ -678,7 +678,7 @@ When a post-quantum algorithm is standardized and ready for use:
 
 **Done:** Structural `zk` module (was `zk.rs`) — zone roots, nullifier first-use, admin on register/generate-root/invalidate/update-vk (SECURITY.md H-2). P0-ZK: statement builders + Ed25519 precompile verification, then **P0-ZK-01 — framed `proof_data` v1 with on-chain Groth16/BN254 verification** (§6.3.1): 901-byte frame, hash-pinned VK (`update_verification_key_hash` required before first proof), public input `SHA-256(statement) mod r`, pairing via `solana-bn254` + `alt_bn128` syscalls (≈99k CU), all failures mapped to `InvalidProofData (6087)`. Verified by 142 registry unit tests + 305 registry integration tests (framed happy path, corrupted proof / cross-statement splice / corrupted VK / wrong pin all rejected, guard error codes preserved).
 
-**Next for this RFC (blocking for production privacy claims):**
-1. Design and implement the real membership circuit (Merkle membership + nullifier derivation) with a proper trusted setup ceremony, regenerate frames against it, **external audit** — treat as multi-month; the in-repo placeholder circuit (`a·b = x`) only proves statement binding.
-2. Depends on RFC-006 credential path audited first (see WARNING in §1).
-3. Audit flags to carry forward: agave pairing syscall skips G2 subgroup checks; VK rotation (re-pin) invalidates all in-flight proofs by design.
+**Next for this RFC (recommended before production privacy claims — advisory, not a coding gate):**
+1. Design and implement the real membership circuit (Merkle membership + nullifier derivation) with a proper trusted setup ceremony and regenerate frames against it; the in-repo placeholder circuit (`a·b = x`) only proves statement binding. External audit is recommended (advisory only, no spend prerequisite for implementation) — treat as multi-month.
+2. Integrates RFC-006 credential path (advisory audit cross-reference; audits are not prerequisites — see WARNING in §1).
+3. Known audit flags to carry forward: agave pairing syscall skips G2 subgroup checks; VK rotation (re-pin) invalidates all in-flight proofs by design.

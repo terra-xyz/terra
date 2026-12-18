@@ -202,6 +202,17 @@ async fn audit(
     }
     tables.push(identity_accounts_audit);
 
+    // --- identity_wallet_bindings (migration 0072) ---
+    let identity_wallet_bindings_audit = audit_identity_wallet_bindings(&state, limit).await?;
+    total_drifted += identity_wallet_bindings_audit.drifted_rows;
+    if identity_wallet_bindings_audit.drifted_rows > 0
+        || identity_wallet_bindings_audit.unhashed_rows > 0
+        || identity_wallet_bindings_audit.unverified_rows > 0
+    {
+        ok = false;
+    }
+    tables.push(identity_wallet_bindings_audit);
+
     // --- pq_rotations (migration 0070, Sprint 075) ---
     let pq_rotations_audit = audit_pq_rotations(&state, limit).await?;
     total_drifted += pq_rotations_audit.drifted_rows;
@@ -1031,11 +1042,12 @@ async fn audit_identity_accounts(state: &AppState, limit: usize) -> Result<Table
          FROM identity_accounts \
          WHERE mirror_hash IS NOT NULL \
            AND mirror_hash <> encode(digest( \
-                 pda || '|' || identity_hash || '|' || owner || '|' || recovery || '|' || \
+                 pda || '|' || identity_hash || '|' || primary_admin || '|' || recovery || '|' || \
                  parcel_count::text || '|' || created_at::text || '|' || \
                  updated_at::text || '|' || pending_revocation::text || '|' || \
-                 pending_new_owner || '|' || revoke_after::text || '|' || \
-                 pq_keyset_root || '|' || pq_keyset_epoch::text, \
+                 pending_new_admin || '|' || revoke_after::text || '|' || \
+                 pq_keyset_root || '|' || pq_keyset_epoch::text || '|' || \
+                 wallet_count::text, \
                  'sha256'), 'hex') \
          LIMIT $1",
     )
@@ -1058,6 +1070,67 @@ async fn audit_identity_accounts(state: &AppState, limit: usize) -> Result<Table
 
     Ok(TableAudit {
         table: "identity_accounts".into(),
+        total_rows: total,
+        hashed_rows: hashed,
+        unhashed_rows: total - hashed,
+        unverified_rows: unverified,
+        drifted_rows,
+        anchored_rows: 0,
+        unanchored_rows: 0,
+        drift: all_drift,
+    })
+}
+
+/// Typed mirror for `terra_identity` `IdentityWalletBinding` PDAs (migration 0072).
+async fn audit_identity_wallet_bindings(
+    state: &AppState,
+    limit: usize,
+) -> Result<TableAudit, AppError> {
+    let total: i64 = sqlx::query_scalar("SELECT count(*) FROM identity_wallet_bindings")
+        .fetch_one(&state.pool)
+        .await?;
+    let hashed: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM identity_wallet_bindings WHERE mirror_hash IS NOT NULL",
+    )
+    .fetch_one(&state.pool)
+    .await?;
+    let unverified: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM identity_wallet_bindings WHERE chain_verified = FALSE",
+    )
+    .fetch_one(&state.pool)
+    .await?;
+
+    let drifted = sqlx::query_as::<_, DriftedRow>(
+        "SELECT pda AS id, 'hash-mismatch' AS kind, \
+                'stored mirror_hash does not match recomputed row hash' AS detail \
+         FROM identity_wallet_bindings \
+         WHERE mirror_hash IS NOT NULL \
+           AND mirror_hash <> encode(digest( \
+                 pda || '|' || identity || '|' || admin || '|' || wallet || '|' || \
+                 role::text || '|' || added_at::text || '|' || expires_at::text || '|' || \
+                 revoked_at::text, \
+                 'sha256'), 'hex') \
+         LIMIT $1",
+    )
+    .bind(limit as i32)
+    .fetch_all(&state.pool)
+    .await?;
+
+    let unverified_drift = sqlx::query_as::<_, DriftedRow>(
+        "SELECT pda AS id, 'chain-unverified' AS kind, \
+                'mirror row not yet confirmed against on-chain state' AS detail \
+         FROM identity_wallet_bindings WHERE chain_verified = FALSE LIMIT $1",
+    )
+    .bind(limit as i32)
+    .fetch_all(&state.pool)
+    .await?;
+
+    let drifted_rows = (drifted.len() + unverified_drift.len()) as i64;
+    let mut all_drift = drifted;
+    all_drift.extend(unverified_drift);
+
+    Ok(TableAudit {
+        table: "identity_wallet_bindings".into(),
         total_rows: total,
         hashed_rows: hashed,
         unhashed_rows: total - hashed,
@@ -1401,11 +1474,11 @@ mod tests {
         let root = format!("{suffix:0>64}");
         sqlx::query(
             "INSERT INTO identity_accounts ( \
-                 pda, identity_hash, owner, recovery, parcel_count, created_at, \
-                 updated_at, pending_revocation, pending_new_owner, revoke_after, \
-                 pq_keyset_root, pq_keyset_epoch) \
-             VALUES ($1, $2, 'owner', 'recovery', 7, 100, 200, TRUE, \
-                 'new-owner', 300, $3, 2)",
+                 pda, identity_hash, primary_admin, recovery, parcel_count, created_at, \
+                 updated_at, pending_revocation, pending_new_admin, revoke_after, \
+                 pq_keyset_root, pq_keyset_epoch, wallet_count) \
+             VALUES ($1, $2, 'primary-admin', 'recovery', 7, 100, 200, TRUE, \
+                 'new-admin', 300, $3, 2, 3)",
         )
         .bind(&identity_pda)
         .bind(&identity_hash)
@@ -1416,11 +1489,12 @@ mod tests {
 
         let (stored, recomputed): (Option<String>, Option<String>) = sqlx::query_as(
             "SELECT mirror_hash, encode(digest( \
-                 pda || '|' || identity_hash || '|' || owner || '|' || recovery || '|' || \
+                 pda || '|' || identity_hash || '|' || primary_admin || '|' || recovery || '|' || \
                  parcel_count::text || '|' || created_at::text || '|' || \
                  updated_at::text || '|' || pending_revocation::text || '|' || \
-                 pending_new_owner || '|' || revoke_after::text || '|' || \
-                 pq_keyset_root || '|' || pq_keyset_epoch::text, \
+                 pending_new_admin || '|' || revoke_after::text || '|' || \
+                 pq_keyset_root || '|' || pq_keyset_epoch::text || '|' || \
+                 wallet_count::text, \
                  'sha256'), 'hex') \
              FROM identity_accounts WHERE pda = $1",
         )
@@ -1430,18 +1504,65 @@ mod tests {
         .expect("recompute identity account hash");
         assert!(stored.as_deref().is_some_and(|h| h.len() == 64));
         assert_eq!(stored, recomputed);
-        sqlx::query("UPDATE identity_accounts SET owner = 'owner-2' WHERE pda = $1")
-            .bind(&identity_pda)
-            .execute(&pool)
-            .await
-            .expect("update identity account mirror row");
+        sqlx::query(
+            "UPDATE identity_accounts SET primary_admin = 'primary-admin-2' WHERE pda = $1",
+        )
+        .bind(&identity_pda)
+        .execute(&pool)
+        .await
+        .expect("update identity account mirror row");
         let updated: Option<String> =
             sqlx::query_scalar("SELECT mirror_hash FROM identity_accounts WHERE pda = $1")
                 .bind(&identity_pda)
                 .fetch_one(&pool)
                 .await
                 .expect("fetch updated identity account hash");
-        assert_ne!(updated, stored, "owner change must change mirror_hash");
+        assert_ne!(
+            updated, stored,
+            "primary_admin change must change mirror_hash"
+        );
+
+        let binding_pda = format!("binding-audit-pda-{suffix}");
+        let binding_identity = format!("binding-audit-identity-{suffix}");
+        sqlx::query(
+            "INSERT INTO identity_wallet_bindings ( \
+                 pda, identity, admin, wallet, role, added_at, expires_at, revoked_at) \
+             VALUES ($1, $2, 'admin-1', 'wallet-1', 1, 100, 200, 0)",
+        )
+        .bind(&binding_pda)
+        .bind(&binding_identity)
+        .execute(&pool)
+        .await
+        .expect("insert identity wallet binding mirror row");
+        let (bind_stored, bind_recomputed): (Option<String>, Option<String>) = sqlx::query_as(
+            "SELECT mirror_hash, encode(digest( \
+                 pda || '|' || identity || '|' || admin || '|' || wallet || '|' || \
+                 role::text || '|' || added_at::text || '|' || expires_at::text || '|' || \
+                 revoked_at::text, \
+                 'sha256'), 'hex') \
+             FROM identity_wallet_bindings WHERE pda = $1",
+        )
+        .bind(&binding_pda)
+        .fetch_one(&pool)
+        .await
+        .expect("recompute identity wallet binding hash");
+        assert!(bind_stored.as_deref().is_some_and(|h| h.len() == 64));
+        assert_eq!(bind_stored, bind_recomputed);
+        sqlx::query("UPDATE identity_wallet_bindings SET revoked_at = 150 WHERE pda = $1")
+            .bind(&binding_pda)
+            .execute(&pool)
+            .await
+            .expect("update identity wallet binding mirror row");
+        let bind_updated: Option<String> =
+            sqlx::query_scalar("SELECT mirror_hash FROM identity_wallet_bindings WHERE pda = $1")
+                .bind(&binding_pda)
+                .fetch_one(&pool)
+                .await
+                .expect("fetch updated identity wallet binding hash");
+        assert_ne!(
+            bind_updated, bind_stored,
+            "revoked_at change must change mirror_hash"
+        );
 
         let rotation_pda = format!("rotation-audit-pda-{suffix}");
         let rotation_identity = format!("rotation-audit-identity-{suffix}");
@@ -1545,6 +1666,11 @@ mod tests {
             .execute(&pool)
             .await
             .expect("clean pq rotation mirror row");
+        sqlx::query("DELETE FROM identity_wallet_bindings WHERE pda = $1")
+            .bind(&binding_pda)
+            .execute(&pool)
+            .await
+            .expect("clean identity wallet binding mirror row");
         sqlx::query("DELETE FROM identity_accounts WHERE pda = $1")
             .bind(&identity_pda)
             .execute(&pool)

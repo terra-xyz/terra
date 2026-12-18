@@ -142,7 +142,7 @@ reproducible.
 
 | # | Finding | Severity | Recommendation |
 | --- | --- | --- | --- |
-| F1 | **No independent audit.** All three READMEs state the implementations have never been independently audited. | **High** | This is the gating item for Q-036. Commission an independent review (or a funded audit) before any mainnet enforcement or root-of-trust use. Until then keep adapters unwired and label them candidate. |
+| F1 | **No independent audit.** All three READMEs state the implementations have never been independently audited. | **High** | This is an advisory recommendation for Q-036 (internal AI/developer audits are allowed; external audit is never a coding gate and no protocol-audit spend is committed before code is complete). A funded independent review is recommended before high-value production enforcement/root-of-trust use; adapters are currently wired off-chain with documented residual risk, and should be labelled honestly. |
 | F2 | **CI does not run an advisory scan.** `.github/workflows/ci.yml` has lint/test/bundle jobs but no `cargo audit`, `cargo deny`, or `cargo vet`; no `deny.toml`. | **High** | Add a `cargo audit --deny warnings` job and a `cargo deny check licenses advisories bans sources` job; fail CI on new advisories. Add a monthly scheduled run. |
 | F3 | **Two parallel hash stacks.** `terra-crypto` pins `sha2 0.10`/`sha3 0.10`, while the PQ crates use `sha2 0.11`/`sha3 0.12`, yielding duplicate `digest`, `block-buffer`, `crypto-common`, `keccak` versions. | Medium | Move `terra-crypto` to `sha2 0.11`/`sha3 0.12` so the graph collapses; remeasure and re-run the KATs. This reduces audit surface and binary size. |
 | F4 | **`slh-dsa` cannot build with `default-features = false`.** Its unconditional `pkcs8` dependency needs `pkcs8/alloc`, so Terra enables default features, pulling `pkcs8`/`der`/`spki`. | Low | Accept for now; document why. Revisit if the crate makes `pkcs8` optional. Track in Q-036. |
@@ -162,14 +162,15 @@ acceptable for mainnet enforcement or root-of-trust authorization.**
 - The direct crates are well-maintained, permissively licensed, checksum-pinned,
   and free of known advisories affecting Terra's verify-only use.
 - The decisive gap is **F1 (no independent audit)**, reinforced by **F2 (no
-  advisory CI gate)**. Both are cheap to start and must precede ratification.
+  advisory CI scan)**. Both are cheap to start; independent external audit is
+  recommended advisory only (never a coding gate), and no protocol-audit spend
+  is committed before code is complete.
 - This review is automated and is **not** a substitute for an independent
   auditor; it should be attached to the audit scope, not cited as the audit.
 
 **Exit criteria to move Q-036 from research-complete to wiring-ready:**
 
-1. Independent crypto review of `ml-dsa`/`ml-kem`/`slh-dsa` (or a funded audit
-   with a published report).
+1. Recommended independent crypto review of `ml-dsa`/`ml-kem`/`slh-dsa` (advisory only, not a coding gate; or a funded audit with a published report).
 2. `cargo audit` + `cargo deny` (licenses/advisories/bans/sources) green in CI,
    plus a scheduled advisory run.
 3. Hash-stack consolidation (F3) and zeroize decision (F5) recorded.
@@ -215,9 +216,8 @@ script of their own; `curve25519-dalek` does have a build script (backend
 configuration), so the crypto path is no longer entirely build-script
 free.
 
-This delta is **not** an audit. F1 (independent review) still applies,
-now to the hybrid combiner, the low-order-point rejection and the AEAD
-envelope as well as to the original PQ signature/KEM adapters. The
-`cargo audit`/`cargo deny` CI gate (F2) remains the cheapest next step
-and must cover the new graph before this path is used for production
-evidence.
+This delta is **not** an audit. F1 (independent review) remains a
+recommended advisory (never a coding gate), now covering the hybrid
+combiner, the low-order-point rejection and the AEAD envelope as well as the
+original PQ signature/KEM adapters. The `cargo audit`/`cargo deny` CI scan
+(F2) remains the cheapest next visibility step and should cover the new graph.

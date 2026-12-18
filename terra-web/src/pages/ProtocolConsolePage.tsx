@@ -136,12 +136,12 @@ export default function ProtocolConsolePage() {
           throw new Error(t('privacyPortfolioHint'))
         }
         const identityHash = body.identity_hash
-        const owner = body.owner
+        const primaryAdmin = body.primary_admin
         const recovery = body.recovery
-        if (typeof identityHash !== 'string' || typeof owner !== 'string' || typeof recovery !== 'string') {
+        if (typeof identityHash !== 'string' || typeof primaryAdmin !== 'string' || typeof recovery !== 'string') {
           throw new Error(t('identityBindingStrings'))
         }
-        value = await api.bindIdentity({ identity_hash: identityHash, owner, recovery }, signMessage)
+        value = await api.bindIdentity({ identity_hash: identityHash, primary_admin: primaryAdmin, recovery }, signMessage)
       } else {
         value = await api.consoleRequest(path, selected.method, body, query)
       }

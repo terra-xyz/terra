@@ -4,12 +4,15 @@ use crate::TerraError;
 use crate::verification::observer::{Observer, observer_status};
 
 // ---------------------------------------------------------------------------
-// Observation account
+// Claim-bound observation account (legacy pipeline)
+//
+// Renamed from `Observation` to `ClaimObservation` so the canonical
+// multi-source `Observation` owns that name.
 // ---------------------------------------------------------------------------
 
 #[account]
 #[derive(InitSpace)]
-pub struct Observation {
+pub struct ClaimObservation {
     /// The claim this observation is about.
     pub claim: Pubkey,
     /// Validator who made this observation.
@@ -36,8 +39,8 @@ pub struct Observation {
 /// Submit an observation for a claim. Validators may observe directly. If
 /// an optional `observer` account is provided via remaining_accounts, the
 /// observer must have ACTIVE status and their total_observations is bumped.
-pub fn submit_observation(
-    ctx: Context<crate::SubmitObservation>,
+pub fn submit_claim_observation(
+    ctx: Context<crate::SubmitClaimObservation>,
     location: [i64; 2],
     method: u8,
     findings_hash: [u8; 32],
@@ -105,7 +108,7 @@ pub fn submit_observation(
     claim.observation_count = claim.observation_count.saturating_add(1);
     claim.updated_at = now;
 
-    emit!(crate::ObservationSubmitted {
+    emit!(crate::ClaimObservationSubmitted {
         claim: claim.key(),
         observation: observation.key(),
         validator: observation.validator,

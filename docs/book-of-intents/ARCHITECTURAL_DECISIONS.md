@@ -169,6 +169,7 @@ forcing one engine (rejected: violates engine-independence principle).
 **Evidence:** Chapter 11.
 
 ## ADR-016 — `terra-geom-v2` integrated; `terra-geom-v1` stays frozen for existing hashes
+> **Canonical-name note (ADR-031, 2026-12-18):** `terra-geom-v2` was renamed in place to `terra-geom` and `terra-geom-v1` was removed; names below are the historical decision record.
 **Date:** 2026-11-02 · **Status:** Accepted (integrated 2026-11-02, Sprint 025)
 **Context:** The `terra-3d-spatial-pipeline` branch adds `canonical3d.rs`
 (`terra-geom-v2`, 3D digest with elevation reference / vertical units /
@@ -627,6 +628,7 @@ are CI-authoritative (no AVX locally).
 ---
 
 ## ADR-030 — Candidate post-quantum crypto-agility: `terra-crypto` trait surface + `terra.manifest.pq.v2`
+> **Canonical-name note (ADR-031, 2026-12-18):** `terra.manifest.pq.v2` / `terra.manifest.signature.pq.v2\0` and `ManifestEnvelopeV2` were renamed in place to `terra.manifest.pq` / `terra.manifest.signature.pq\0` / `ManifestEnvelope`; names below are the historical decision record.
 
 **Date:** 2026-12-08 · **Status:** **Proposed (candidate)** — founder ratified after candidate-scope hardening batch (F2/F3/F6/F7/Q-036 binding); F1 independent audit commissioned separately; no on-chain PQ verification; commitments-only design.
 for founder ratification; no runtime behavior changed. The crate compiles, its
@@ -906,3 +908,22 @@ follow-up slices get their own sprint records.
       + **durability gates**: PoP verify on all stored artifacts, auto-
         register >=2 replicas (IPFS+S3/R2), no /tmp default in production
       + F1 grant application pursuit
+---
+
+## ADR-031 — De-versioned canonical names, advisory-only audits, identity≠wallet bindings, PRF seed custody, and TDUN non-biometric preimage
+**Date:** 2026-12-18 · **Status:** Accepted
+**Context:** Several features still carried `v2`/`v1` labels even though they never shipped in production, creating migration/versioning noise. Audit wording had turned advisory recommendations into apparent coding gates. The Identity account bound a single `owner` wallet to a person, contradicting one-person-many-wallets and issuer-independence. TDUN wording implied biometrics or public document fields could be the uniqueness preimage and implied a production claim before threshold-mode piloting. Wallet key derivation needed to support PWA passkeys without deriving wallet keys directly from WebAuthn PRF output.
+
+**Decision:**
+1. **No versioning of unshipped features.** Rename canonical features in place: `ObservationV2` → `Observation` (multi-source: `observation.rs`, `submit_observation`, PDA seed `b"observation"`, event `ObservationSubmitted`); legacy claim-bound observation → `ClaimObservation` (`submit_claim_observation`, PDA seed `b"claim_observation"`, event `ClaimObservationSubmitted`); `terra-geom-v2` → `terra-geom` (`GEOMETRY_DIGEST_DOMAIN`, `geometry_digest[_hex]`, `canonicalize[_value]`, vectors `geometry_digest.json`); `pq.v2` → `pq` (`terra.manifest.pq` schema, `b"terra.manifest.signature.pq\0"` domain, `ManifestEnvelope`/`ManifestEnvelopeWire`, migration 0062 CHECK updated forward); TDUN `v1/v2` → "TDUN federated mode" / "TDUN threshold mode" (`TDUN_DOMAIN = "terra.tdun"`, `composeFederatedUniqueness`, `FederatedUniquenessResult`). Version only a shipped, in-use implementation that cannot change without forcing migration.
+2. **No new RFCs; amend existing RFCs in place.** RFC-006 Rev. B and RFC-012 were amended; RFC-017 remains unused.
+3. **Audits are advisory, never a gate.** Internal AI/developer audits are allowed; external audits are recommendations, never prerequisites for implementing/merging/shipping code. No protocol-audit spend before code is complete. Honest claims remain required (no Aadhaar-level one-human-one-identity claim until TDUN threshold mode is piloted).
+4. **Identity ≠ wallet; one person = many wallets.** `Identity.owner` → `primary_admin`, `pending_new_owner` → `pending_new_admin`; added `wallet_count` (≤ `MAX_IDENTITY_WALLETS = 16`) and `IdentityWalletBinding` (`["identity_wallet_binding", identity, wallet]`, fields `identity`, `admin`, `wallet`, `role`, `added_at`, `expires_at`, `revoked_at`; roles `PRIMARY_ADMIN=0`, `OPERATOR=1`, `READ_ONLY=2`). `add_identity_wallet` / `revoke_identity_wallet` are primary-admin-only; primary admin binding cannot be revoked; delegated bindings are checked by `terra_identity::helpers::is_identity_authority` (role, expiry, revocation, stale-admin) via `remaining_accounts`, while recovery remains separately allowed for vault creation. Registry `ParcelAttached.owner` → `authority`. API mirror/route renames + migration `0072_identity_wallet_bindings.sql` + `GET /chain/{identity_hash}/wallets`.
+5. **PWA-first, PRF-encrypted seed custody.** WebAuthn passkeys with user verification are the default; `walletKey.ts` generates a random Ed25519 seed (never derived from PRF/biometrics), wraps it with AES-256-GCM under HKDF-SHA-256(PRF) (`terra.wallet.seed-encryption`), requires fresh user-verified assertions to decrypt, detects PRF capability, and keeps a separate PBKDF2-SHA-256 (600k) recovery envelope.
+6. **TDUN deterministic non-biometric preimage + threat model.** Biometrics are never the OPRF/commitment preimage; use a deterministic high-entropy document/chip + holder secret. Public passport chip fields/MRZ are not automatically secret; scans happen at issuer/secure hardware and only hashes/scoped nullifiers go on-chain. Threat model explicitly covers document duplication, issuer compromise, and ≥k node/issuer collusion.
+
+**Alternatives:** keep version suffixes until "next release" (rejected: unshipped features have no migration obligation); new RFCs per change (rejected: RFC churn; amend owner RFC); keep single `owner` wallet (rejected: fragments identity across wallets and couples identity authority to one device key); derive wallet key from PRF (rejected: PRF is platform-dependent, not a seed, and breaks recovery/rotation); use biometrics or MRZ alone as preimage (rejected: low-entropy/revocable/duplicable and privacy-hostile).
+
+**Consequences:** Breaking account-layout/API rename shipped before mainnet (no production migration obligation). IDLs, indexer decoders, REST schemas, frontend and tests must stay in lockstep. Delegated bindings must be re-granted after `primary_admin` rotation. Old applied migration 0070 stays historical; migration 0072 forward-renames columns/triggers. Old generated IDL names must be regenerated after program edits.
+
+**Evidence:** `terra-core/programs/terra_identity/src/{state.rs,constants.rs,helpers.rs,instructions/wallet_binding.rs,instructions/bind_identity.rs,instructions/succession.rs,instructions/guardianship.rs}`, `programs/terra_identity/tests/integration.rs` (`wallet_binding_*`), `programs/terra_registry/src/observation.rs`, `geo-engine/src/canonical3d.rs` + `testdata/geometry_digest.json`, `api/migrations/0072_identity_wallet_bindings.sql`, `api/src/{identity_indexer.rs,routes/identities.rs,routes/mirror.rs}`, `terra-web/src/lib/{walletKey.ts,tdun.ts,personhood.ts}` + tests, `docs/rfc-006-cross-border-identity-bridge-protocol.md`, `docs/rfc-012-global-physical-digital-trust-architecture.md`, `docs/canonical-geometry-digest.md`, `docs/book-of-intents/AGENT_GUIDE.md`.

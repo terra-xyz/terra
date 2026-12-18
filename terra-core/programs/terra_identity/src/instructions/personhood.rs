@@ -3,6 +3,7 @@ use anchor_lang::prelude::*;
 use crate::constants::*;
 use crate::errors::IdentityError;
 use crate::events::*;
+use crate::helpers::{is_identity_authority, require_identity_authority};
 
 /// Initialize the personhood issuer registry. The signer becomes admin.
 pub fn init_personhood_registry(ctx: Context<crate::InitPersonhoodRegistry>) -> Result<()> {
@@ -242,7 +243,7 @@ pub fn set_personhood_issuer_status(
     Ok(())
 }
 
-/// Attest scoped personhood. Issuer + identity owner co-sign. The nullifier
+/// Attest scoped personhood. Issuer + identity authority co-sign. The nullifier
 /// PDA is scoped: `["nullifier", domain, scope, N]`, preventing a single global
 /// correlation handle. Only hashes/scope/nullifier are stored -- no PII.
 #[allow(clippy::too_many_arguments)]
@@ -288,10 +289,14 @@ pub fn attest_personhood(
     );
 
     let identity_key = ctx.accounts.identity.key();
-    require!(
-        ctx.accounts.owner.key() == ctx.accounts.identity.owner,
-        IdentityError::NotOwner
-    );
+    require_identity_authority(
+        &identity_key,
+        &ctx.accounts.identity,
+        &ctx.accounts.authority.key(),
+        wallet_role::OPERATOR,
+        ctx.remaining_accounts,
+        now,
+    )?;
 
     // Scoped nullifier first-use; scoped domain/scope prevent global tracking.
     let nullifier_account = &mut ctx.accounts.nullifier_account;
@@ -428,25 +433,33 @@ pub fn renew_personhood_attestation(
     Ok(())
 }
 
-/// Revoke a scoped attestation (issuer or identity owner). Scoped nullifier
+/// Revoke a scoped attestation (issuer or identity authority). Scoped nullifier
 /// remains bound (anti-replay), and history stays readable.
 pub fn revoke_personhood_attestation(
     ctx: Context<crate::RevokePersonhoodAttestation>,
     _domain: [u8; 32],
     _scope: [u8; 32],
 ) -> Result<()> {
+    let now = Clock::get()?.unix_timestamp;
     let authority = ctx.accounts.authority.key();
-    let owner = ctx.accounts.identity.owner;
+    let identity_key = ctx.accounts.identity.key();
     let issuer = ctx.accounts.attestation.issuer;
     require!(
-        authority == issuer || authority == owner,
+        authority == issuer
+            || is_identity_authority(
+                &identity_key,
+                &ctx.accounts.identity,
+                &authority,
+                wallet_role::OPERATOR,
+                ctx.remaining_accounts,
+                now,
+            ),
         IdentityError::NotAuthorized
     );
     require!(
         ctx.accounts.attestation.revoked_at == 0,
         IdentityError::PersonhoodAttestationRevoked
     );
-    let now = Clock::get()?.unix_timestamp;
     let attestation = &mut ctx.accounts.attestation;
     attestation.revoked_at = now;
     attestation.updated_at = now;

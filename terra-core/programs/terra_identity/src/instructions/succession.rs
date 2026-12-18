@@ -26,10 +26,13 @@ pub fn request_succession(
     let identity = &ctx.accounts.identity;
     let signer = ctx.accounts.signer.key();
     require!(
-        signer == identity.owner || signer == identity.recovery,
+        signer == identity.primary_admin || signer == identity.recovery,
         IdentityError::NotAuthorized
     );
-    require!(successor != identity.owner, IdentityError::SuccessorIsOwner);
+    require!(
+        successor != identity.primary_admin,
+        IdentityError::SuccessorIsOwner
+    );
 
     // Reject duplicate validators — each slot must be a distinct pubkey.
     // Without this, [v1, v1, v1] would report count=3 while only one
@@ -40,12 +43,15 @@ pub fn request_succession(
     require!(unique_count > 0, IdentityError::NotValidator);
     let count = unique_count as u8;
 
-    // Self-dealing: no declared validator may be the identity owner.
+    // Self-dealing: no declared validator may be the identity primary admin.
     for &v in validators.iter() {
         if v == Pubkey::default() {
             continue;
         }
-        require!(v != identity.owner, IdentityError::ValidatorOwnsAsset);
+        require!(
+            v != identity.primary_admin,
+            IdentityError::ValidatorOwnsAsset
+        );
     }
     require!(
         (required_validations as usize) <= count as usize,
@@ -124,7 +130,7 @@ pub fn endorse_succession(ctx: Context<crate::EndorseSuccession>) -> Result<()> 
         IdentityError::NotValidator
     );
     require!(
-        validator != ctx.accounts.identity.owner,
+        validator != ctx.accounts.identity.primary_admin,
         IdentityError::ValidatorOwnsAsset
     );
 
@@ -154,7 +160,7 @@ pub fn cancel_succession(ctx: Context<crate::CancelSuccession>) -> Result<()> {
     let identity = &ctx.accounts.identity;
     let signer = ctx.accounts.signer.key();
     require!(
-        signer == identity.owner || signer == identity.recovery,
+        signer == identity.primary_admin || signer == identity.recovery,
         IdentityError::NotAuthorized
     );
     require!(
@@ -174,7 +180,7 @@ pub fn cancel_succession(ctx: Context<crate::CancelSuccession>) -> Result<()> {
 /// number of validators have endorsed it.
 ///
 /// Identity-domain only: this program never reads or writes registry state.
-/// Parcels held by the previous owner are moved by the registry-side
+/// Parcels held by the previous primary admin are moved by the registry-side
 /// composite instruction `claim_succession_with_parcels`, which CPIs into
 /// this instruction. Layering rule (B6): the registry composes identity;
 /// identity never depends on registry.
@@ -200,10 +206,10 @@ pub fn claim_succession(ctx: Context<crate::ClaimSuccession>) -> Result<()> {
         IdentityError::IdentityMismatch
     );
 
-    let previous = identity.owner;
+    let previous = identity.primary_admin;
     let successor = succession.successor;
 
-    identity.owner = successor;
+    identity.primary_admin = successor;
     identity.recovery = Pubkey::default();
     identity.updated_at = now;
 

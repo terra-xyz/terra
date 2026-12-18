@@ -1,9 +1,9 @@
-# Canonical geometry digest (`terra-geom-v2`)
+# Canonical geometry digest (`terra-geom`)
 
-**Status:** implemented on `dev` (2026-10-16, original v1; v1 removed 2026-11-14) — resolves [RFC-013 §9 open question 4](rfc-013-spatial-intelligence-pipeline.md#9-open-questions-phase-b)
+**Status:** implemented on `dev` (2026-10-16; de-versioned 2026-12-18 — the single supported tag is `terra-geom`) — resolves [RFC-013 §9 open question 4](rfc-013-spatial-intelligence-pipeline.md#9-open-questions-phase-b)
 **Reference implementation:** `terra-core/geo-engine/src/canonical3d.rs` (`terra-geo` crate)
 **Consumers:** `terra-api` `POST /reconstruction/drafts` (`canonical_geometry_hash`), any validator or external service re-deriving the digest from the stored document
-**Published vectors:** `terra-core/geo-engine/testdata/geometry_digest_v2.json`
+**Published vectors:** `terra-core/geo-engine/testdata/geometry_digest.json`
 
 ---
 
@@ -18,25 +18,28 @@ this: the same parcel encoded with a different key order, ring start, ring
 orientation, coordinate precision or multi-geometry ordering would produce a
 different hash, and two honest implementations would disagree on-chain.
 
-`terra-geom-v2` defines a canonical form such that the digest is a pure function
+`terra-geom` defines a canonical form such that the digest is a pure function
 of the **geometry**, independent of the JSON encoding.
 
-> **Note:** `terra-geom-v1` (2D-only digest) was removed from the project on
-> 2026-11-14. Only `terra-geom-v2` (3D geometry digest) is maintained.
+> **Note:** The earlier 2D-only digest was removed on 2026-11-14. Only the
+> single `terra-geom` 3D geometry digest is maintained; no version suffix is used.
 
 ## 2. Digest recipe
 
 ```
-digest = SHA-256( "terra-geom-v2" ‖ canonical_geojson )
+digest = SHA-256( "terra-geom" ‖ canonical_geojson )
 ```
 
-- `"terra-geom-v2"` is a domain-separation **and** version tag, hashed ahead of
-  the document (mirroring the evidence-stack / `access_digest` construction in
-  `geo-engine/src/reach.rs`). A future `terra-geom-v3` coexists without ambiguity
-  because the tag is part of the preimage.
+- `"terra-geom"` is the domain-separation tag (`GEOMETRY_DIGEST_DOMAIN`),
+  hashed ahead of the document (mirroring the evidence-stack / `access_digest`
+  construction in `geo-engine/src/reach.rs`). The tag is part of the preimage.
+  Features are not versioned while unshipped (see ADR log 2026-12-18); only a
+  shipped, in-use digest that cannot change without migration would warrant a
+  new tag.
 - `canonical_geojson` is the UTF-8 canonical document described in §3.
-- The digest is returned as 32 bytes; `geometry_digest_hex_v2` renders lowercase hex
-  (64 characters) for `AnchorArgs.geometry_hash`.
+- The digest is returned as 32 bytes; `geometry_digest_hex` renders lowercase
+  hex (64 characters) for `AnchorArgs.geometry_hash`. Rust API:
+  `geometry_digest`, `geometry_digest_hex`, `canonicalize`, `canonicalize_value`.
 
 ## 3. Canonical form
 
@@ -102,20 +105,23 @@ For geometries `A`, `B`:
    digest.
 
 These are asserted in `canonical3d.rs` tests and frozen against the vectors in
-`testdata/geometry_digest_v2.json` (`published_vectors_match`).
+`testdata/geometry_digest.json` (`published_vectors_match`).
 
-## 5. Versioning
+## 5. Evolution
 
-Change the tag (`terra-geom-v2`) for any change to §3 that would alter existing
-digests — quantization step, orientation rule, ordering, key order, supported
-dimensions. After such a change, refresh the vectors:
+Do not add a version suffix merely because the code is being changed. Once
+geometry digests are shipped and in use, any change to §3 that would alter
+existing digests — quantization step, orientation rule, ordering, key order,
+supported dimensions — requires either in-place migration or, only if the
+in-use data cannot be migrated, a new domain tag. Refresh the vectors after
+any intentional change:
 
 ```sh
 cd terra-core
 cargo test -p terra-geo regenerate_vectors -- --ignored --nocapture
 ```
 
-and update the `expected` digests in `testdata/geometry_digest_v2.json`. The file
+and update the `expected` digests in `testdata/geometry_digest.json`. The file
 is the cross-implementation contract: a non-Rust implementation is correct when
 it reproduces every vector.
 
@@ -124,4 +130,4 @@ it reproduces every vector.
 - `MultiPoint` is canonicalized (sorted, de-duplicated) but has no published
   vector yet; add one when a producer emits it.
 - Precision is a fixed `1e-7` for all geometry types; if survey-grade input needs
-  finer resolution, that is a `v3` decision, not a local one.
+  finer resolution, that is a deliberate digest-format decision, not a local one.

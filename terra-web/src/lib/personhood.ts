@@ -1,4 +1,4 @@
-// Read helpers for terra_identity scoped personhood credentials (RFC-006 Rev. B).
+// Read helpers for terra_identity scoped personhood credentials (RFC-006).
 //
 // On-chain accounts are read directly over RPC; no API or wallet is required
 // for a public personhood-status check. Raw PII and biometrics are never
@@ -46,6 +46,11 @@ function pda(seeds: (Uint8Array | string)[]): PublicKey {
 
 export function identityPdaFromHash(identityHash: Uint8Array): PublicKey {
   return pda(['identity', identityHash])
+}
+
+/** Wallet→identity authorization binding (one person, many wallets). */
+export function identityWalletBindingPda(identity: PublicKey, wallet: PublicKey): PublicKey {
+  return pda(['identity_wallet_binding', identity.toBytes(), wallet.toBytes()])
 }
 
 export function legacyPersonhoodAttestationPda(identity: PublicKey): PublicKey {
@@ -104,6 +109,7 @@ export async function bindIdentityOnChain(
   const bytes = Uint8Array.from(hexToBytes(clean))
   const identityPk = identityPdaFromHash(bytes)
   if (await conn.getAccountInfo(identityPk)) return null
+  const bindingPk = identityWalletBindingPda(identityPk, wallet.publicKey)
   const data = coder.instruction.encode('bind_identity', {
     identity_hash: Array.from(bytes),
     recovery,
@@ -112,6 +118,7 @@ export async function bindIdentityOnChain(
     programId: IDENTITY_PROGRAM_ID,
     keys: [
       { pubkey: identityPk, isSigner: false, isWritable: true },
+      { pubkey: bindingPk, isSigner: false, isWritable: true },
       { pubkey: wallet.publicKey, isSigner: true, isWritable: true },
       { pubkey: SystemProgram.programId, isSigner: false, isWritable: false },
     ],

@@ -1,4 +1,4 @@
-// RFC-006 Rev. B §3.8 offline-first presentation and sync reference.
+// RFC-006 §1.B.8 offline-first presentation and sync reference.
 //
 // A holder signs a Verifiable Presentation locally; a verifier checks cached
 // issuer keys + cached status-list snapshots with a freshness TTL chosen per

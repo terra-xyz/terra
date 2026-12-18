@@ -1,4 +1,4 @@
-// RFC-006 Rev. B assurance levels + operation sensitivity policy (verifier-side).
+// RFC-006 assurance levels + operation sensitivity policy (verifier-side).
 // Levels A0-A3 are orthogonal to validator capability levels 0-3; they gate
 // operations, never identity existence. No universal reputation score.
 export type AssuranceLevel = 'A0' | 'A1' | 'A2' | 'A3'
@@ -71,7 +71,7 @@ export interface AssuranceSignals {
   introductionsJurisdictions?: number
   /** Verified credentials held by the identity. */
   credentials?: CredentialSignal[]
-  /** Independent uniqueness domains composed (TDUN v1/v2). */
+  /** Independent uniqueness domains composed (TDUN federated/threshold modes). */
   independentDomains?: number
   jurisdictions?: number
   capabilityLevel?: number

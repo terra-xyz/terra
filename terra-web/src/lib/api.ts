@@ -140,7 +140,7 @@ export interface PhotogrammetryAsset {
 
 export interface BindIdentityInput {
   identity_hash: string // hex(32) sha256 over the person's identity credential
-  owner: string // base58 wallet the person holds
+  primary_admin: string // base58 wallet the person holds as root authority
   recovery: string // base58 backup/recovery wallet
   display_name?: string
   national_id?: string
@@ -150,9 +150,10 @@ export interface BindIdentityInput {
 export interface IdentityRow {
   id: string
   identity_hash: string
-  owner: string
+  primary_admin: string
   recovery: string
   parcel_count: number
+  wallet_count: number
   created_at: string
   /** Mirror of on-chain Identity.pq_keyset_root (ADR-030 Phase 2); '' while unbound. */
   pq_keyset_root?: string
@@ -627,7 +628,7 @@ export interface RequestGuardianshipInput {
 }
 
 export interface RevokeGuardianshipInput {
-  new_owner: string
+  new_admin: string
   revoked_by: string
   is_admin?: boolean
 }
@@ -636,7 +637,7 @@ export interface GuardianshipRevocation {
   id: string
   identity_hash: string
   previous_guardian: string
-  new_owner: string
+  new_admin: string
   revoked_by: string
   block_time: string
   created_at: string
@@ -1049,9 +1050,9 @@ export interface ActivityResponse {
   note: string
 }
 
-/** Wire envelope for `terra.manifest.pq.v2` (ADR-030): full PQ signatures
+/** Wire envelope for `terra.manifest.pq` (ADR-030): full PQ signatures
  * stay off-chain; only on-chain commitments exist. */
-export interface ManifestEnvelopeV2Wire {
+export interface ManifestEnvelopeWire {
   schema: string
   algorithm_id: number
   keyset_epoch: number
@@ -1069,7 +1070,7 @@ export type ManifestPayloadJson = Record<string, unknown>
 
 export interface StoreSignedManifestPqInput {
   payload: ManifestPayloadJson
-  envelope: ManifestEnvelopeV2Wire
+  envelope: ManifestEnvelopeWire
 }
 
 export interface StoreSignedManifestPqResponse {
@@ -1084,7 +1085,7 @@ export interface StoreSignedManifestPqResponse {
 
 export interface SignedManifestPqResponse {
   payload: ManifestPayloadJson
-  envelope: ManifestEnvelopeV2Wire
+  envelope: ManifestEnvelopeWire
 }
 
 export interface SignedManifestPqSummary {
@@ -1469,7 +1470,7 @@ export const api = {
       method: 'POST', body: JSON.stringify(input),
     }),
   revokeGuardianship: (identityHash: string, input: RevokeGuardianshipInput) =>
-    request<GuardianshipSuccession & { owner?: string }>(`/identities/${identityHash}/revoke-guardianship`, {
+    request<GuardianshipSuccession & { primary_admin?: string }>(`/identities/${identityHash}/revoke-guardianship`, {
       method: 'POST', body: JSON.stringify(input),
     }),
 

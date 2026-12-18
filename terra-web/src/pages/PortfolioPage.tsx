@@ -240,7 +240,7 @@ export default function PortfolioPage() {
       const result = await api.bindIdentity(
         {
           identity_hash: identityHash,
-          owner: publicKey.toBase58(),
+          primary_admin: publicKey.toBase58(),
           recovery: recoveryKey.toBase58(),
         },
         signMessage,
@@ -324,8 +324,9 @@ export default function PortfolioPage() {
             <div className="identity-summary">
               <div className="identity-linked-badge"><BadgeCheck size={14} /> {t('identityLinkedToWallet')}</div>
               <dl>
-                <div><dt>{t('ownerWallet')}</dt><dd title={identity.owner}>{shortAddress(identity.owner)}</dd></div>
+                <div><dt>{t('primaryAdminWallet')}</dt><dd title={identity.primary_admin}>{shortAddress(identity.primary_admin)}</dd></div>
                 <div><dt>{t('recoveryWallet')}</dt><dd title={identity.recovery}>{shortAddress(identity.recovery)}</dd></div>
+                <div><dt>{t('linkedWalletsLabel')}</dt><dd>{identity.wallet_count}</dd></div>
                 <div><dt>{t('commitmentLabel')}</dt><dd title={identity.identity_hash}>{identity.identity_hash.slice(0, 12)}…{identity.identity_hash.slice(-8)}</dd></div>
                 <div><dt>{t('linkedParcelsLabel')}</dt><dd>{identity.parcel_count}</dd></div>
                 <div><dt>{t('labelCreated')}</dt><dd>{new Date(identity.created_at).toLocaleDateString()}</dd></div>

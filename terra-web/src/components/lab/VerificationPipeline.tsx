@@ -29,7 +29,7 @@ const CHALLENGE_STATUS = ['FILED', 'UNDER_REVIEW', 'UPHELD', 'OVERTURNED'] as co
 const EVENT_IX: Record<string, string> = {
   ClaimCreated: 'create_claim',
   EvidenceAdded: 'add_evidence_artifact',
-  ObservationSubmitted: 'submit_observation_v2',
+  ClaimObservationSubmitted: 'submit_claim_observation',
   VerificationAttestationSubmitted: 'submit_attestation',
   ClaimVerified: 'verify_claim',
   ChallengeFiled: 'file_challenge',
@@ -174,9 +174,9 @@ export default function VerificationPipeline() {
     setErr(null)
   }
 
-  // 3) submit_observation ---------------------------------------------------
+  // 3) submit_claim_observation ----------------------------------------------
   const submitObservation = () => {
-    actionIx.current = 'submit_observation_v2'
+    actionIx.current = 'submit_claim_observation'
     const e = statusOk([0, 1])
     if (e) return fail(e)
     const first = claim!.observationCount === 0
@@ -185,7 +185,7 @@ export default function VerificationPipeline() {
       c ? { ...c, observationCount: c.observationCount + 1, status: first ? 1 : c.status } : c,
     )
     push(
-      'ObservationSubmitted',
+      'ClaimObservationSubmitted',
       first
         ? `observation_count = ${nextCount} → claim.status = UNDER_VERIFICATION`
         : `observation_count = ${nextCount}`,
@@ -373,7 +373,7 @@ export default function VerificationPipeline() {
           </div>
 
           <div className="lab-card space-y-2">
-            <h3 className="text-[13px] font-semibold">2 · add_evidence + submit_observation</h3>
+            <h3 className="text-[13px] font-semibold">2 · add_evidence + submit_claim_observation</h3>
             <p className="text-[11px] text-muted">
               Evidence chips attach while the claim is not terminal; the first observation flips the claim to
               UNDER_VERIFICATION.
@@ -395,7 +395,7 @@ export default function VerificationPipeline() {
               disabled={!claim || claim.status > 1}
               onClick={submitObservation}
             >
-              <Search size={13} /> Submit observation ({claim?.observationCount ?? 0})
+              <Search size={13} /> Submit claim observation ({claim?.observationCount ?? 0})
             </button>
           </div>
 

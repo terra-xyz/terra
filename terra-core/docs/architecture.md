@@ -28,7 +28,7 @@ terra_registry/
 ├── fraud_governance.rs       # RFC-012 Phase 7 fraud report/committee/appeal/restriction
 ├── evidence_manifest.rs     # RFC-012 Phase 5 evidence manifest/artifacts
 ├── routing.rs               # RFC-012 Phase 6 multi-factor dynamic routing
-├── observation_v2.rs         # RFC-012 Phase 4 multi-source ObservationV2
+├── observation.rs            # RFC-012 Phase 4 multi-source Observation (canonical)
 ├── verification_task.rs      # RFC-012 Phase 3 task PDAs
 ├── cross_border.rs           # Cross-border identity binding + jurisdiction bindings (Phase 10)
 ├── spatial_asset.rs          # Vision Stage 3 Phase A: SpatialAsset + GeometryVersion (RFC-013)
@@ -147,7 +147,7 @@ terra_identity/
 
 | Account | PDA Seeds | Description |
 |---------|-----------|-------------|
-| `ObservationV2` | `["observation_v2", task_id, observer, nonce]` | Subject / capture_device / observer roles + source + provenance |
+| `Observation` | `["observation", task_id, observer, nonce]` | Subject / capture_device / observer roles + source + provenance |
 
 ### RFC-012 Phase 5 — Evidence Provenance
 

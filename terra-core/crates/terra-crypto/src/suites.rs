@@ -355,7 +355,7 @@ mod tests {
     fn ml_dsa_65_roundtrip_and_rejection() {
         let signing_key = ml_dsa::SigningKey::<ml_dsa::MlDsa65>::from_seed(&ml_dsa_seed(7));
         let public_key = signing_key.verifying_key().encode();
-        let message = b"terra.manifest.pq.v2 test";
+        let message = b"terra.manifest.pq test";
         let signature = signing_key.sign(message).encode();
         let verifier = MlDsa65Verifier;
 

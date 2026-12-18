@@ -1,11 +1,11 @@
-//! Canonical 3D geometry digest (`terra-geom-v2`) — RFC-013 full-3D roadmap,
+//! Canonical 3D geometry digest (`terra-geom`) — RFC-013 full-3D roadmap,
 //! step 1 ("3D data standard").
 //!
-//! `terra-geom-v2` is frozen: it hashes 3D geometries in EPSG:4326 and every
+//! `terra-geom` is frozen: it hashes 3D geometries in EPSG:4326 and every
 //! parcel hash in existence depends on its exact rules. This module implements
 //! v2:
 //!
-//! - The digest domain tag is `"terra-geom-v2"`, so a v2 digest of the same
+//! - The digest domain tag is `"terra-geom"`, so a v2 digest of the same
 //!   coordinates can never collide with any other digest, and consumers can
 //!   tell which canonicalization produced a hash by its version string alone.
 //! - A v2 document *without* third ordinates or metadata canonicalizes to the
@@ -14,7 +14,7 @@
 //!   to 3D changes exactly one thing you can point at: the version tag plus
 //!   the added ordinates/metadata.
 //!
-//! Rules of `terra-geom-v2`:
+//! Rules of `terra-geom`:
 //!
 //! - **Positional members** (all required): `crs` (horizontal), `elevation_ref`,
 //!   `vertical_units`, `precision`. They are emitted first, in this fixed key
@@ -51,13 +51,13 @@
 //!   forms, plus `GeometryCollection` (a versioned building = footprint shell
 //!   + roof surfaces + terrain strips in one document). Children are sorted
 //!     by their serialized canonical JSON, recursively.
-//! - The digest is `SHA-256("terra-geom-v2" ‖ canonical_document)`; the
+//! - The digest is `SHA-256("terra-geom" ‖ canonical_document)`; the
 //!   canonical document is UTF-8 JSON with fixed key order, seven fractional
 //!   digits for X/Y and five for Z (trailing zeros kept — the format is fixed
 //!   width, not shortest-round-trip).
 //!
-//! Published test vectors live in `testdata/geometry_digest_v2.json`; run
-//! `cargo test -p terra-geo -- --ignored regenerate_vectors_v2 --nocapture`
+//! Published test vectors live in `testdata/geometry_digest.json`; run
+//! `cargo test -p terra-geo -- --ignored regenerate_vectors --nocapture`
 //! to refresh them after a v-prefixed change.
 
 use anyhow::{Result, anyhow, bail};
@@ -66,7 +66,7 @@ use sha2::{Digest, Sha256};
 use std::fmt::Write as _;
 
 /// Domain-separation + version tag hashed ahead of the canonical document.
-pub const GEOMETRY_DIGEST_VERSION_V2: &str = "terra-geom-v2";
+pub const GEOMETRY_DIGEST_DOMAIN: &str = "terra-geom";
 
 /// Coordinate grids: X/Y in 1e-7 degrees (identical to v1), Z in 1e-5 units.
 const ORD_SCALE: f64 = 10_000_000.0;
@@ -106,9 +106,9 @@ impl Meta {
 // Public API
 // ---------------------------------------------------------------------------
 
-/// Hex-encoded `terra-geom-v2` digest of a GeoJSON(-3D) geometry or Feature.
-pub fn geometry_digest_hex_v2(geojson: &str) -> Result<String> {
-    let bytes = geometry_digest_v2(geojson)?;
+/// Hex-encoded `terra-geom` digest of a GeoJSON(-3D) geometry or Feature.
+pub fn geometry_digest_hex(geojson: &str) -> Result<String> {
+    let bytes = geometry_digest(geojson)?;
     let mut s = String::with_capacity(64);
     for b in bytes {
         let _ = write!(s, "{b:02x}");
@@ -116,17 +116,17 @@ pub fn geometry_digest_hex_v2(geojson: &str) -> Result<String> {
     Ok(s)
 }
 
-/// `terra-geom-v2` digest bytes (SHA-256 over the version tag + canonical doc).
-pub fn geometry_digest_v2(geojson: &str) -> Result<[u8; 32]> {
-    let canonical = canonicalize_v2(geojson)?;
+/// `terra-geom` digest bytes (SHA-256 over the version tag + canonical doc).
+pub fn geometry_digest(geojson: &str) -> Result<[u8; 32]> {
+    let canonical = canonicalize(geojson)?;
     let mut hasher = Sha256::new();
-    hasher.update(GEOMETRY_DIGEST_VERSION_V2.as_bytes());
+    hasher.update(GEOMETRY_DIGEST_DOMAIN.as_bytes());
     hasher.update(canonical.as_bytes());
     Ok(hasher.finalize().into())
 }
 
-/// Canonical `terra-geom-v2` document for a geometry (or a `Feature`).
-pub fn canonicalize_v2(geojson: &str) -> Result<String> {
+/// Canonical `terra-geom` document for a geometry (or a `Feature`).
+pub fn canonicalize(geojson: &str) -> Result<String> {
     let root: Value = serde_json::from_str(geojson).map_err(|e| anyhow!("invalid GeoJSON: {e}"))?;
 
     let geom = match root.get("type").and_then(Value::as_str) {
@@ -202,7 +202,7 @@ pub fn canonicalize_v2(geojson: &str) -> Result<String> {
         }
         other => bail!(
             "unsupported geometry type \"{other}\" \
-             (terra-geom-v2 covers Point/LineString/Polygon, their multi- forms, \
+             (terra-geom covers Point/LineString/Polygon, their multi- forms, \
              and GeometryCollection)"
         ),
     };
@@ -219,7 +219,7 @@ fn canonicalize_collection(geom: &Value, meta: &Meta) -> Result<String> {
     }
     let mut docs: Vec<String> = Vec::with_capacity(arr.len());
     for g in arr {
-        docs.push(canonicalize_value_v2(g, meta)?);
+        docs.push(canonicalize_value(g, meta)?);
     }
     docs.sort();
     docs.dedup();
@@ -239,7 +239,7 @@ fn canonicalize_collection(geom: &Value, meta: &Meta) -> Result<String> {
 
 /// Canonicalize any geometry value under an already-parsed `meta` (used for
 /// GeometryCollection children, which do not repeat the positional members).
-fn canonicalize_value_v2(geom: &Value, meta: &Meta) -> Result<String> {
+fn canonicalize_value(geom: &Value, meta: &Meta) -> Result<String> {
     check_no_crs_override(geom)?;
     let ty = geom
         .get("type")
@@ -320,7 +320,7 @@ fn check_no_crs_override(geom: &Value) -> Result<()> {
 fn parse_meta(geom: &Value) -> Result<Meta> {
     let crs_val = geom
         .get("crs")
-        .ok_or_else(|| anyhow!("terra-geom-v2 requires a positional \"crs\" member"))?;
+        .ok_or_else(|| anyhow!("terra-geom requires a positional \"crs\" member"))?;
     let name = if let Some(s) = crs_val.as_str() {
         Some(s.to_string())
     } else {
@@ -334,14 +334,14 @@ fn parse_meta(geom: &Value) -> Result<Meta> {
         .as_deref()
         .ok_or_else(|| anyhow!("crs member carries no name"))?;
     if !is_supported_crs(Some(name_s)) {
-        bail!("unsupported horizontal CRS \"{name_s}\" (terra-geom-v2 requires EPSG:4326 / CRS84)");
+        bail!("unsupported horizontal CRS \"{name_s}\" (terra-geom requires EPSG:4326 / CRS84)");
     }
 
     let elevation_ref = geom
         .get("elevation_ref")
         .and_then(Value::as_str)
         .ok_or_else(|| {
-            anyhow!("terra-geom-v2 requires an \"elevation_ref\" member (EGM2008 | WGS84-ELLIPSOID | local | unknown)")
+            anyhow!("terra-geom requires an \"elevation_ref\" member (EGM2008 | WGS84-ELLIPSOID | local | unknown)")
         })?;
     if !matches!(
         elevation_ref,
@@ -354,13 +354,13 @@ fn parse_meta(geom: &Value) -> Result<Meta> {
         Some("m") => Units::Metres,
         Some("ft") => Units::Feet,
         Some(other) => bail!("unknown vertical_units \"{other}\" (expected \"m\" or \"ft\")"),
-        None => bail!("terra-geom-v2 requires a \"vertical_units\" member (\"m\" or \"ft\")"),
+        None => bail!("terra-geom requires a \"vertical_units\" member (\"m\" or \"ft\")"),
     };
 
     let precision = geom
         .get("precision")
         .and_then(Value::as_u64)
-        .ok_or_else(|| anyhow!("terra-geom-v2 requires a positive integer \"precision\" member"))?;
+        .ok_or_else(|| anyhow!("terra-geom requires a positive integer \"precision\" member"))?;
     if precision == 0 || precision > 15 {
         bail!("precision {precision} out of range 1..=15");
     }
@@ -407,7 +407,7 @@ fn pos(v: &Value, meta: &Meta) -> Result<Pt> {
         .ok_or_else(|| anyhow!("coordinate is not an array"))?;
     if a.len() < 2 || a.len() > 3 {
         bail!(
-            "terra-geom-v2 requires [lon,lat] or [lon,lat,z] positions (found {} ordinates)",
+            "terra-geom requires [lon,lat] or [lon,lat,z] positions (found {} ordinates)",
             a.len()
         );
     }
@@ -722,18 +722,18 @@ mod tests {
     }
 
     fn load() -> Vectors {
-        serde_json::from_str(include_str!("../testdata/geometry_digest_v2.json")).unwrap()
+        serde_json::from_str(include_str!("../testdata/geometry_digest.json")).unwrap()
     }
 
     #[test]
     fn published_vectors_match() {
         let vs = load();
-        assert_eq!(vs.version, GEOMETRY_DIGEST_VERSION_V2);
+        assert_eq!(vs.version, GEOMETRY_DIGEST_DOMAIN);
         assert!(vs.vectors.len() >= 8);
         for v in &vs.vectors {
             let text = serde_json::to_string(&v.geojson).unwrap();
             assert_eq!(
-                geometry_digest_hex_v2(&text).unwrap(),
+                geometry_digest_hex(&text).unwrap(),
                 v.digest,
                 "vector {:?} digest mismatch",
                 v.name
@@ -746,8 +746,8 @@ mod tests {
         let vs = load();
         for v in &vs.vectors {
             let text = serde_json::to_string(&v.geojson).unwrap();
-            let once = canonicalize_v2(&text).unwrap();
-            let twice = canonicalize_v2(&once)
+            let once = canonicalize(&text).unwrap();
+            let twice = canonicalize(&once)
                 .unwrap_or_else(|e| panic!("{} canonical not re-parseable: {once} ({e})", v.name));
             assert_eq!(twice, once, "{} not idempotent", v.name);
         }
@@ -761,8 +761,8 @@ mod tests {
         // reversed (CW), rotated start, over-precise, key order swapped
         let variant = "{\"coordinates\":[[[8.60,47.40,401.0000],[8.50,47.40,400.0000],\n                              [8.50,47.50,403.0000],[8.60,47.50,402.0000],\n                              [8.60,47.40,401.0000]]],\n             \"type\":\"Polygon\",\"precision\":3,\"vertical_units\":\"m\",\n             \"elevation_ref\":\"EGM2008\",\"crs\":\"urn:ogc:def:crs:OGC:1.3:CRS84\"}".to_string();
         assert_eq!(
-            geometry_digest_hex_v2(&base).unwrap(),
-            geometry_digest_hex_v2(&variant).unwrap()
+            geometry_digest_hex(&base).unwrap(),
+            geometry_digest_hex(&variant).unwrap()
         );
     }
 
@@ -771,12 +771,12 @@ mod tests {
         let a = format!("{{{META}\"type\":\"Point\",\"coordinates\":[8.5,47.4,400]}}");
         let b = format!("{{{META}\"type\":\"Point\",\"coordinates\":[8.5,47.4,401]}}");
         assert_ne!(
-            geometry_digest_hex_v2(&a).unwrap(),
-            geometry_digest_hex_v2(&b).unwrap()
+            geometry_digest_hex(&a).unwrap(),
+            geometry_digest_hex(&b).unwrap()
         );
         // same XY, different Z -> canonical docs differ only in the ordinate
-        let ca = canonicalize_v2(&a).unwrap();
-        let cb = canonicalize_v2(&b).unwrap();
+        let ca = canonicalize(&a).unwrap();
+        let cb = canonicalize(&b).unwrap();
         assert!(ca.contains("[8.5000000,47.4000000,400.00000]"));
         assert!(cb.contains("[8.5000000,47.4000000,401.00000]"));
     }
@@ -784,22 +784,22 @@ mod tests {
     #[test]
     fn missing_metadata_is_rejected() {
         // no elevation_ref
-        assert!(geometry_digest_hex_v2(
+        assert!(geometry_digest_hex(
             r#"{"crs":"EPSG:4326","vertical_units":"m","precision":3,"type":"Point","coordinates":[8.5,47.4,400]}"#
         )
         .is_err());
         // no crs at all (v2 requires explicit CRS)
-        assert!(geometry_digest_hex_v2(
+        assert!(geometry_digest_hex(
             r#"{"elevation_ref":"EGM2008","vertical_units":"m","precision":3,"type":"Point","coordinates":[8.5,47.4,400]}"#
         )
         .is_err());
         // bad vertical datum mix attempt: unknown ref rejected
-        assert!(geometry_digest_hex_v2(
+        assert!(geometry_digest_hex(
             r#"{"crs":"EPSG:4326","elevation_ref":"NAVD88","vertical_units":"m","precision":3,"type":"Point","coordinates":[8.5,47.4,400]}"#
         )
         .is_err());
         // unsupported horizontal CRS rejected
-        assert!(geometry_digest_hex_v2(
+        assert!(geometry_digest_hex(
             r#"{"crs":"EPSG:3857","elevation_ref":"EGM2008","vertical_units":"m","precision":3,"type":"Point","coordinates":[8.5,47.4,400]}"#
         )
         .is_err());
@@ -807,8 +807,8 @@ mod tests {
         let p3 = r#"{"crs":"EPSG:4326","elevation_ref":"EGM2008","vertical_units":"m","precision":3,"type":"Point","coordinates":[8.5,47.4,400]}"#;
         let p2 = r#"{"crs":"EPSG:4326","elevation_ref":"EGM2008","vertical_units":"m","precision":2,"type":"Point","coordinates":[8.5,47.4,400]}"#;
         assert_ne!(
-            geometry_digest_hex_v2(p3).unwrap(),
-            geometry_digest_hex_v2(p2).unwrap()
+            geometry_digest_hex(p3).unwrap(),
+            geometry_digest_hex(p2).unwrap()
         );
     }
 
@@ -825,21 +825,21 @@ mod tests {
              {{\"type\":\"Point\",\"coordinates\":[8.6,47.5,500]}}]}}"
         );
         assert_eq!(
-            geometry_digest_hex_v2(&a).unwrap(),
-            geometry_digest_hex_v2(&b).unwrap()
+            geometry_digest_hex(&a).unwrap(),
+            geometry_digest_hex(&b).unwrap()
         );
     }
 
     #[test]
     fn rejects_out_of_range_and_bad_ordinate_count() {
         assert!(
-            geometry_digest_hex_v2(&format!(
+            geometry_digest_hex(&format!(
                 "{{{META}\"type\":\"Point\",\"coordinates\":[8.5,47.4,150000]}}"
             ))
             .is_err()
         ); // z beyond ±100000
         assert!(
-            geometry_digest_hex_v2(&format!(
+            geometry_digest_hex(&format!(
                 "{{{META}\"type\":\"Point\",\"coordinates\":[8.5,47.4,400,1]}}"
             ))
             .is_err()
@@ -850,11 +850,11 @@ mod tests {
     fn quantization_matches_v1_grid() {
         // 1e-7 degrees, half-away-from-zero: +0.000000049 rounds to 0, prints 0.0000000
         let d = format!("{{{META}\"type\":\"Point\",\"coordinates\":[0.000000049,0.0,0]}}");
-        let c = canonicalize_v2(&d).unwrap();
+        let c = canonicalize(&d).unwrap();
         assert!(c.contains("[0.0000000,0.0000000,0.00000]"), "{c}");
         let e = format!("{{{META}\"type\":\"Point\",\"coordinates\":[0.00000005,0.0,0]}}");
         assert!(
-            canonicalize_v2(&e)
+            canonicalize(&e)
                 .unwrap()
                 .contains("[0.0000001,0.0000000,0.00000]")
         );
@@ -864,11 +864,11 @@ mod tests {
     /// be refreshed after a versioned change.
     #[test]
     #[ignore]
-    fn regenerate_vectors_v2() {
+    fn regenerate_vectors() {
         let vs = load();
         for v in &vs.vectors {
             let text = serde_json::to_string(&v.geojson).unwrap();
-            println!("{} {}", v.name, geometry_digest_hex_v2(&text).unwrap());
+            println!("{} {}", v.name, geometry_digest_hex(&text).unwrap());
         }
     }
 }

@@ -2340,7 +2340,7 @@ mod tests {
     }
 
     // Exactly the GeoJSON the registration panel sends: the client anchors
-    // sha256(JSON.stringify(coordinates[0])), not a terra-geom-v2 digest.
+    // sha256(JSON.stringify(coordinates[0])), not a terra-geom digest.
     const TEST_GEOJSON: &str =
         r#"{"type":"Polygon","coordinates":[[[0,0],[1,0],[1,1],[0,1],[0,0]]]}"#;
 
