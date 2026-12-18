@@ -65,7 +65,7 @@ deployed and upgraded to **SBPFv3** (registry slot 533475873, identity slot
 534097876 for RFC-006 Rev. B; ProgramData dumps match local `.so` with
 `e_flags=3`), Supabase `qgtstweelyankeqftepx` is migrated through **0071**
 (0071 applied 2026-12-17 14:56 UTC; 26 devnet personhood/MHE accounts mirrored),
-the repo adds migration **0072** (`identity_wallet_bindings`, locally applied/tested on a throwaway Postgres 16; not yet hosted-applied) and on-chain `route_task_discovered` + requested-category coverage tests (registry 184/85/170/282/257, lib 172, BPF 319; local only, devnet not upgraded),
+the repo adds migration **0072** (`identity_wallet_bindings`, locally applied/tested on a throwaway Postgres 16; not yet hosted-applied) on-chain `route_task_discovered` + requested-category coverage tests (registry 184/85/170/282/257, lib 172, BPF 319), and the local offline identity workspace UI (`/offline`: offline presentation builder/verifier + sync queue merge; vitest 213/213, bundle 1978.1 KB gz total) — local only, devnet not upgraded,
 Render API last directly verified 2026-12-15 (`/health` 200 DB-up,
 `/mirror/audit` 15 tables; direct HTTPS re-checks 2026-12-17 blocked by
 CDN-edge TLS reset, Supabase indexer writes at 17:47 UTC confirm API running),

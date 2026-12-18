@@ -140,3 +140,4 @@ Stage 3.
 - [sprints/081-main-merge-ci-clippy-fix-render-recovery.md](sprints/081-main-merge-ci-clippy-fix-render-recovery.md) — main merge, Rust 1.100 Clippy repair, hosted Render recovery
 - [sprints/082-live-demo-data-mode-and-map-performance.md](sprints/082-live-demo-data-mode-and-map-performance.md) — explicit Live/Demo data mode, map render-on-demand performance, docs/workspace truth sync
 - [sprints/090-onchain-routing-discovery.md](sprints/090-onchain-routing-discovery.md) — on-chain protocol-side candidate discovery + requested-category coverage
+- [sprints/091-offline-identity-workspace.md](sprints/091-offline-identity-workspace.md) — offline identity workspace UI (`/offline`) + local presentation/verification + queue merge

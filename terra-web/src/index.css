@@ -8791,3 +8791,18 @@ body.atlas-immersive .compact-nav > summary span { display: none; }
   .claims-map-wrap > .globe-shell,
   .claims-map-wrap > .globe-shell > .globe-map { height: 240px; min-height: 240px; }
 }
+
+.pq-alert.ok { background: #dcfce7; color: #166534; border: 1px solid #bbf7d0; }
+.offline-json { min-height: 280px; }
+.offline-pre {
+  max-height: 280px;
+  overflow: auto;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 8px 10px;
+  font-family: ui-monospace, 'Cascadia Mono', Menlo, Consolas, monospace;
+  font-size: 10px;
+  line-height: 1.45;
+}
+.offline-reasons { margin: 0; padding-left: 18px; font-size: 10px; color: #991b1b; }
