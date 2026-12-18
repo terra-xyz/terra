@@ -1,3 +1,4 @@
+import { MomDemoShell } from '../components/mom/MomDemoShell'
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { WalletMultiButton } from '@solana/wallet-adapter-react-ui'
@@ -411,6 +412,7 @@ export default function ClaimsBoardPage() {
 
   return (
     <main className="claims-page page-container">
+      <MomDemoShell />
       <header className="claims-header">
         <div>
           <span className="welcome-section-kicker">

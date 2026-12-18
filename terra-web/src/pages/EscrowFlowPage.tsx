@@ -1,3 +1,4 @@
+import { MomDemoShell } from '../components/mom/MomDemoShell'
 import { useState, useCallback } from 'react'
 import {
   Lock,
@@ -176,6 +177,7 @@ export default function EscrowFlowPage() {
 
   return (
     <div className="escrow-flow page-container">
+      <MomDemoShell />
       {/* ---- Header: Backpack-style status banner ----
            Shows current state with color-coded badge + error toast inline ----
       */}

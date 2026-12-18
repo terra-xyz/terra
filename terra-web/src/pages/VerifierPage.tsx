@@ -1,3 +1,4 @@
+import { MomDemoShell } from '../components/mom/MomDemoShell'
 import { useEffect, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import {
@@ -156,6 +157,7 @@ export default function VerifierPage() {
 
   return (
     <div className="st-page verifier-page max-w-5xl mx-auto px-4 py-8">
+      <MomDemoShell />
       {/* Header */}
       <header className="flex items-center justify-between mb-8 pb-4 border-b border-white/10">
         <div>

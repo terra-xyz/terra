@@ -1,3 +1,4 @@
+import { MomDemoShell } from '../components/mom/MomDemoShell'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
@@ -269,6 +270,7 @@ export default function PortfolioPage() {
 
   return (
     <main className="portfolio-page">
+      <MomDemoShell />
       <header className="portfolio-page-head">
         <div>
           <span className="portfolio-eyebrow"><span className="live-dot" /> {t('landOwnerConsole')}</span>

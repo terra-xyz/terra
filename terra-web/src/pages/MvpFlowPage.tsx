@@ -1,3 +1,4 @@
+import { MomDemoShell } from '../components/mom/MomDemoShell'
 import { useCallback, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
@@ -401,6 +402,7 @@ export default function MvpFlowPage() {
 
   return (
     <div className="st-page mvp-page">
+      <MomDemoShell />
       <header className="mvp-head">
         <div className="min-w-0">
           <h1 className="mvp-title">

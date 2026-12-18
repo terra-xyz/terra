@@ -23,7 +23,7 @@ const KB = 1000
 
 // Current measured values are in the comment.
 const BUDGET = {
-  entryGzipKb: 340, // index-*.js            ~295 kB
+  entryGzipKb: 345, // index-*.js            ~340 kB (raised 340 -> 345 for the MoM-style demo shell on statically imported pages)
   initialGzipKb: 360, // entry + preloads      ~301 kB
   cesiumGzipKb: 1200, // Cesium chunk         ~1098 kB
   totalGzipKb: 2000, // every emitted JS     ~1678 kB; 1961.7 kB after Sprint 085 claims board + public parcel readback (lazy routes)

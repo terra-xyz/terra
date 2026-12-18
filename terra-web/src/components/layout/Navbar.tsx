@@ -12,14 +12,13 @@ import {
   Moon,
   Network,
   BriefcaseBusiness,
-  KeyRound,
   ShieldCheck,
   Sun,
   Terminal,
   FileCheck2,
   WifiOff,
 } from 'lucide-react'
-import TerraLogo from '../brand/TerraLogo'
+import CubeLogo from '../brand/CubeLogo'
 import { useWallet } from '../../lib/wallet'
 import { useAppStore } from '../../store/appStore'
 import { isLocale, useLocale, type TranslationKey } from '../../lib/locale'
@@ -40,7 +39,6 @@ const navigation: { to: string; label: TranslationKey; icon: typeof Compass; end
   { to: '/portfolio', label: 'portfolio', icon: BriefcaseBusiness },
   { to: '/lab', label: 'studio', icon: FlaskConical },
   { to: '/status', label: 'status', icon: ShieldCheck },
-  { to: '/pq', label: 'postQuantum', icon: KeyRound },
   { to: '/offline', label: 'offlineNav', icon: WifiOff },
   { to: '/console', label: 'console', icon: Terminal },
 ]
@@ -68,7 +66,7 @@ export default function Navbar({ theme, onToggleTheme }: Props) {
   return (
     <header className="app-header">
       <NavLink to="/welcome" className="brand-lockup" aria-label={t('terraHomeAria')}>
-        <span className="brand-mark"><TerraLogo size={34} /></span>
+        <span className="brand-mark"><CubeLogo size={34} /></span>
         <span className="brand-name">terra<span className="brand-period">.</span></span>
       </NavLink>
 

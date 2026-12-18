@@ -1,3 +1,4 @@
+import { MomDemoShell } from '../components/mom/MomDemoShell'
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
 import {
   MapPin,
@@ -175,6 +176,7 @@ export default function ParcelsMapPage() {
 
   return (
     <div className="parcels-map page-container">
+      <MomDemoShell />
       <header className="parcels-map__head">
         <div className="parcels-map__brand">
           <MapPin size={20} className="parcels-map__brand-icon" />

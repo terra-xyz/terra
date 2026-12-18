@@ -1,3 +1,4 @@
+import { MomDemoShell } from '../components/mom/MomDemoShell'
 import { useMemo, useState, type FormEvent } from 'react'
 import { Activity, AlertTriangle, ArrowUpRight, Check, CircleHelp, Code2, Database, LockKeyhole, Play, RefreshCw, ShieldCheck } from 'lucide-react'
 import { useWallet } from '../lib/wallet'
@@ -162,6 +163,7 @@ export default function ProtocolConsolePage() {
 
   return (
     <main className="backend-console">
+      <MomDemoShell />
       <header className="backend-console-head">
         <div>
           <span className="backend-kicker"><Activity size={13} /> TERRA API · {BACKEND_GROUPS.length} {t('consoleServices').toUpperCase()}</span>
