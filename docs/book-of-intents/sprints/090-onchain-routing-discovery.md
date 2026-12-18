@@ -1,6 +1,6 @@
 # Sprint 090 — On-chain protocol-side candidate discovery + requested-category coverage
 
-**Date:** 2026-12-18 · **Status:** implemented locally (committed on `dev`; not yet pushed/devnet-deployed)
+**Date:** 2026-12-18 · **Status:** implemented locally (committed on `dev` and pushed to `main`; not devnet-deployed)
 
 ## Trigger
 
