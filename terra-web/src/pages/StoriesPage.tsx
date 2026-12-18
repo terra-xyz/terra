@@ -4,7 +4,6 @@
 // creator turns ordered stops into a camera track with the same deterministic
 // builder the engine uses — no hidden animation magic.
 
-import { MomDemoShell } from '../components/mom/MomDemoShell'
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Film, History, Map as MapIcon, Plus, Trash2, Compass } from 'lucide-react'
@@ -182,7 +181,6 @@ export default function StoriesPage() {
 
   return (
     <div className="p-4 max-w-3xl mx-auto space-y-6 text-sm">
-      <MomDemoShell />
       <div>
         <h1 className="text-lg font-semibold">{t('storyListTitle')}</h1>
         <p className="text-[12px] text-muted">{t('storyListHint')}</p>

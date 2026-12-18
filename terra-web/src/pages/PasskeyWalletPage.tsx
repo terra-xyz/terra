@@ -1,4 +1,3 @@
-import { MomDemoShell } from '../components/mom/MomDemoShell'
 import { useEffect, useState, type FormEvent } from 'react'
 import { CheckCircle2, Copy, Download, Fingerprint, KeyRound, RefreshCw, ShieldAlert, XCircle } from 'lucide-react'
 import { useLocale } from '../lib/locale'
@@ -210,7 +209,6 @@ export default function PasskeyWalletPage() {
 
   return (
     <div className="st-page pq-page">
-      <MomDemoShell />
       <header className="land-head">
         <div className="min-w-0">
           <h1 className="land-title">

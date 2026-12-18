@@ -8,6 +8,7 @@
 PQ wiring into create_vault `7c3de93`; doc/physical-world alignment + test
 compilation fix `f86ddd6`.
 Sprint 096 localnet smoke fix: `tests/localnet_e2e.ts` aligned to `ClaimObservation`/`submit_claim_observation`/`claim_observation` seed; local Surfpool `1.7.0` run **9/9** with fresh Solana 3.1.14 artifacts (CI run recorded in `work/CURRENT.md`).
+**2026-12-18 local preview delta (not devnet-deployed):** Node.js/Express preview backend (`server.ts`, `server/auth.ts`) enforces Ed25519 request-signature auth, replay protection, ownership checks, fail-closed `API_AUTHORITY_PUBKEY`, honest PQ `401`, and unauthenticated PII redaction, with `GET /api/v1/auth/status` and `/api/v1/auth/whoami`; frontend adds shared `buildSignedHeaders`, fixes `x-wallet` on `signedOfflineSyncRequest`, requires connected wallet signer in `story/api.ts`, wires wallet signers into parcel/escrow/settlement UIs, and exposes a single canonical `/sign-in` route (Live + Demo modes; duplicate `/login` and `/auth` aliases removed). Verified locally: `server/auth.test.ts` **7/7**, Vitest **236/236** (31 files), live HTTP auth smoke passed, build and ESLint clean. No secrets stored in repo.
 **Method:** source inspection + test execution where machine limits allow.
 Vitest **204/204** executed 2026-12-17 (all passed; 24 files). BPF suite **316** registry + **35** identity
 `#[tokio::test]` attributes in `tests/integration.rs` (CI run `50116037579`

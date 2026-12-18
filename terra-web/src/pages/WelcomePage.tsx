@@ -1,4 +1,3 @@
-import { MomDemoShell } from '../components/mom/MomDemoShell'
 import { useEffect, useMemo, useState, type CSSProperties } from 'react'
 import { Link } from 'react-router-dom'
 import {
@@ -123,7 +122,6 @@ export default function WelcomePage() {
 
   return (
     <main className="welcome-page">
-      <MomDemoShell />
       <div className="welcome-shell">
         <section className="welcome-hero">
           <div className="welcome-copy">

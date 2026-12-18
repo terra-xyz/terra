@@ -1,0 +1,26 @@
+{
+  "name": "terra",
+  "private": true,
+  "version": "0.1.0",
+  "license": "Apache-2.0",
+  "type": "module",
+  "workspaces": [
+    "terra-web"
+  ],
+  "overrides": {
+    "@solana/wallet-adapter-react": "0.15.40"
+  },
+  "scripts": {
+    "dev": "tsx server.ts",
+    "start": "tsx server.ts",
+    "build": "npm run build --workspace=terra-web",
+    "lint": "npm run lint --workspace=terra-web",
+    "test": "npm run test --workspace=terra-web",
+    "preview": "npm run preview --workspace=terra-web"
+  },
+  "dependencies": {
+    "@types/express": "^5.0.6",
+    "express": "^5.3.0",
+    "tsx": "^4.23.16"
+  }
+}

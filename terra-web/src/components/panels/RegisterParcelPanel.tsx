@@ -60,7 +60,7 @@ export default function RegisterParcelPanel({
   onToggleSnap,
 }: Props) {
   const { t } = useLocale()
-  const { publicKey, send } = useWallet()
+  const { publicKey, send, signMessage } = useWallet()
   const refreshParcels = useAppStore((s) => s.refreshParcels)
   const refreshOffChain = useAppStore((s) => s.refreshOffChain)
   const setLastSignature = useAppStore((s) => s.setLastSignature)
@@ -217,13 +217,17 @@ export default function RegisterParcelPanel({
       // 4) Persist the parcel + geometry off-chain (PostGIS) for display,
       //    linking to the on-chain PDA via onchain_id.
       try {
-        await api.createParcel({
-          name: name.trim(),
-          holder: publicKey.toBase58(),
-          status: 'registered',
-          geometry,
-          onchain_id: pda.toBase58(),
-        })
+        const signer = signMessage ? { wallet: publicKey.toBase58(), signMessage } : undefined
+        await api.createParcel(
+          {
+            name: name.trim(),
+            holder: publicKey.toBase58(),
+            status: 'registered',
+            geometry,
+            onchain_id: pda.toBase58(),
+          },
+          signer,
+        )
         await refreshOffChain()
       } catch (e) {
         setErr(

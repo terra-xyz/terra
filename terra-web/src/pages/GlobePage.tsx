@@ -1,4 +1,3 @@
-import { MomDemoShell } from '../components/mom/MomDemoShell'
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { NavLink, useSearchParams } from 'react-router-dom'
 import type { DrawVertex, FocusTarget, ViewCommand } from '../components/map/TerraGlobe'
@@ -1427,7 +1426,6 @@ export default function GlobePage() {
 
   return (
     <div className="globe-layout">
-      <MomDemoShell />
       {/* 3D globe (2D Leaflet fallback without WebGL) */}
       <main className="flex-1 relative flex flex-col">
         {webglStatus && (

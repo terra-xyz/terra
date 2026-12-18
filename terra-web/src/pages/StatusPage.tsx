@@ -1,4 +1,3 @@
-import { MomDemoShell } from '../components/mom/MomDemoShell'
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import terraRegistry from '../idl/terra_registry.json'
@@ -52,7 +51,6 @@ export default function StatusPage() {
 
   return (
     <div className="st-page">
-      <MomDemoShell />
       <header className="land-head">
         <div className="min-w-0">
           <h1 className="land-title">

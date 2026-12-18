@@ -1,4 +1,3 @@
-import { MomDemoShell } from '../components/mom/MomDemoShell'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
@@ -234,7 +233,6 @@ export default function DemoPage() {
 
   return (
     <div className="st-page dm-page">
-      <MomDemoShell />
       <header className="land-head">
         <div className="min-w-0">
           <h1 className="land-title">

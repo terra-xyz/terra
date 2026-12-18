@@ -1,4 +1,3 @@
-import { MomDemoShell } from '../components/mom/MomDemoShell'
 import { useState, useEffect, useCallback } from 'react'
 import {
   AlertTriangle,
@@ -236,7 +235,6 @@ export default function WorkerConsolePage() {
 
   return (
     <main className="worker-console">
-      <MomDemoShell />
       <header className="worker-console-head">
         <div>
           <span className="worker-kicker"><Users size={13} /> TERRA</span>

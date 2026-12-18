@@ -1,4 +1,3 @@
-import { MomDemoShell } from '../components/mom/MomDemoShell'
 import { useEffect, useState, useCallback } from 'react'
 import {
   AlertTriangle,
@@ -191,7 +190,6 @@ export default function DisputeGovernancePage() {
 
   return (
     <div className="dispute-governance page-container">
-      <MomDemoShell />
       {/* ---- Header: Tally-style governance branding ----
            Voting power + quorum summary ----
       */}

@@ -113,7 +113,9 @@ function parseValidators(raw: string): string[] {
 
 export default function SettlementCenter() {
   const { t } = useLocale()
-  const { publicKey } = useWallet()
+  const { publicKey, signMessage } = useWallet()
+  const requestSigner =
+    publicKey && signMessage ? { wallet: publicKey.toBase58(), signMessage } : undefined
   const walletAddr = publicKey ? publicKey.toBase58() : null
 
   const [escrows, setEscrows] = useState<Escrow[]>([])
@@ -235,16 +237,19 @@ export default function SettlementCenter() {
     void run('escrow:new', async () => {
       let parcelId = eParcelId
       if (mode === 'new') {
-        const parcel = await api.createParcel({
-          name: listingName.trim(),
-          holder: seller,
-          status: 'for_sale',
-          geometry: squareGeometry(parcels.length * 0.0006),
-        })
+        const parcel = await api.createParcel(
+          {
+            name: listingName.trim(),
+            holder: seller,
+            status: 'for_sale',
+            geometry: squareGeometry(parcels.length * 0.0006),
+          },
+          requestSigner,
+        )
         parcelId = parcel.id
         setListingName('')
       }
-      await api.createEscrow({ parcel_id: parcelId, seller, buyer, amount })
+      await api.createEscrow({ parcel_id: parcelId, seller, buyer, amount }, requestSigner)
     })
   }
 
@@ -259,12 +264,16 @@ export default function SettlementCenter() {
     }
     if (!/^[0-9a-f]{64}$/i.test(caseHash)) return fail(t('stlErrHash'))
     void run('dispute:new', async () => {
-      await api.fileDispute(dParcelId, {
-        case_hash: caseHash.toLowerCase(),
-        required,
-        validators,
-        filer,
-      })
+      await api.fileDispute(
+        dParcelId,
+        {
+          case_hash: caseHash.toLowerCase(),
+          required,
+          validators,
+          filer,
+        },
+        requestSigner,
+      )
       setCaseHash(randomCaseHash())
     })
   }

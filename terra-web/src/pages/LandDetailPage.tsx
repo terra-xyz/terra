@@ -1,4 +1,3 @@
-import { MomDemoShell } from '../components/mom/MomDemoShell'
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import {
@@ -163,7 +162,6 @@ export default function LandDetailPage() {
 
   return (
     <div className="land">
-      <MomDemoShell />
       <div className="land-crumb">
         <Link className="btn btn-ghost px-2 py-1 gap-1" to="/lab?tab=vault">
           <ArrowLeft size={13} /> {t('labGeometryVault')}

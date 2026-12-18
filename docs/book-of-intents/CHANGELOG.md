@@ -2,14 +2,6 @@
 
 Format: date · version · what changed · evidence/why. Append-only.
 
-## 2026-12-18 — MoM-style demo shell on all pages except /atlas, cube logo, /pq route removal
-
-- **MoM-style demo shell:** new `terra-web/src/components/mom/MomDemoShell.tsx` (hero "Metric World Mapping on Maps" / "Preprint 2026", World tour with 32× World / drag-pinch-click parameters + city list, Abstract, Method, Geo-referencing, BibTeX) inserted at the top of every routed page except `/atlas`; `.mom-demo-*` styles added to `index.css`.
-- **Cube logo:** new `terra-web/src/components/brand/CubeLogo.tsx` renders the cube faces with the requested path data (simple edge strokes), theme-aware dark styling via `.cube-logo` rules; Navbar brand and `public/favicon.svg` now use the cube logo.
-- **/pq route removed:** route registration, lazy import and `TITLES` entry in `App.tsx`, and the Navbar `/pq` nav entry (`PqPage.tsx` left in place per instruction).
-- **Bundle gate:** entry gzip budget raised 340 → 345 kB (measured 340.5 kB gz) for the MoM-style shell that lands in the entry chunk (WelcomePage is statically imported); recorded in R-012 (`RISK_REGISTER.md`).
-- **Gates:** frontend `eslint .` clean, vitest **234/234** (31 files), `tsc -b` clean, `vite build` + `check-bundle.mjs` PASS (entry 340.5 / initial 347.9 / lazy Cesium 1002.0 / total 1988.7 KB gz; ceilings 345/360/1200/2000).
-
 ## 2026-12-18 — RFC-016 privacy enforcement for remaining parcel-derived reads and identity mirrors (Sprint 097)
 
 - **Shared privacy core:** `api/src/privacy.rs` canonicalizes valid 32-byte base58 subjects to lowercase hex, queries canonical hex plus legacy lowercased-base58/base58 variants in `effective_many` while folding results back to one key, enforces latest-version/expiry/local-measure precedence, adds replay-safe owner-aware `CallerAuth`/`caller_auth`, parcel context loaders (IDs and pubkeys), `max_state_for_keys`, and identity context loading across `identities`, `identity_accounts`, recovery/pending-admin wallets, and `identity_wallet_bindings`.

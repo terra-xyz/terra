@@ -4882,15 +4882,6 @@ body.atlas-immersive .measure-bar {
 .cube-top { fill: #a5df7355; }
 .cube-left { fill: #a5df7326; }
 .cube-right { fill: #a5df733d; }
-.cube-logo .cube-face {
-  stroke: var(--ink);
-  stroke-opacity: .6;
-  stroke-width: 1.2;
-  stroke-linejoin: round;
-}
-.cube-logo .cube-top { fill: var(--accent-soft); }
-.cube-logo .cube-left { fill: var(--accent-soft); }
-.cube-logo .cube-right { fill: var(--accent-soft); }
 .welcome-cube-shadow { fill: #00000066; }
 .welcome-cube-ring {
   fill: none;
@@ -8828,19 +8819,3 @@ body.atlas-immersive .compact-nav > summary span { display: none; }
   line-height: 1.45;
 }
 .offline-reasons { margin: 0; padding-left: 18px; font-size: 10px; color: #991b1b; }
-
-/* MoM-style demo shell (hero + World tour / Abstract / Method /
-   Geo-referencing / BibTeX) mirroring the reference demo page. */
-.mom-demo-shell { display: flex; flex-direction: column; gap: 18px; margin: 0 auto; max-width: 980px; padding: 24px 18px 40px; }
-.mom-demo-hero { text-align: center; padding: 26px 12px 10px; }
-.mom-demo-hero h1 { margin: 6px 0 2px; font-size: clamp(26px, 4vw, 44px); letter-spacing: -0.03em; font-weight: 800; }
-.mom-demo-venue { margin: 0; font-size: 11px; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
-.mom-demo-section { border: 1px solid var(--border); border-radius: 14px; padding: 16px 18px; background: var(--surface); }
-.mom-demo-section h2 { margin: 0 0 8px; font-size: 16px; font-weight: 750; }
-.mom-demo-section p { margin: 0 0 8px; color: var(--muted); line-height: 1.55; }
-.mom-demo-section p:last-child { margin-bottom: 0; }
-.mom-demo-cities { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; margin: 0 0 8px; padding: 0; }
-.mom-demo-cities li { font-size: 11px; padding: 3px 8px; border: 1px solid var(--border); border-radius: 999px; color: var(--ink); }
-.mom-demo-note { font-size: 11px; font-style: italic; }
-.mom-demo-tldr { font-weight: 600; color: var(--ink); }
-.mom-demo-bibtex { margin: 0; padding: 12px; border-radius: 10px; background: var(--bg); font-family: var(--font-mono); font-size: 11px; overflow-x: auto; white-space: pre; }

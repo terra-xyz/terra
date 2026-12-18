@@ -1,7 +1,8 @@
-import { defineConfig } from 'vite'
+import { defineConfig, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import { copyFileSync, mkdirSync, readdirSync, statSync, existsSync } from 'node:fs'
 import { dirname, join } from 'node:path'
+import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 
 // --- Cesium static asset handling -----------------------------------------
@@ -9,7 +10,8 @@ import { fileURLToPath } from 'node:url'
 // URL. We copy them from the installed package into public/cesium (gitignored)
 // so both `vite dev` and `vite build` can resolve them via CESIUM_BASE_URL.
 const root = dirname(fileURLToPath(import.meta.url))
-const cesiumPkg = join(root, 'node_modules', 'cesium', 'Build', 'Cesium')
+const require = createRequire(import.meta.url)
+const cesiumPkg = join(dirname(require.resolve('cesium/package.json')), 'Build', 'Cesium')
 const publicCesium = join(root, 'public', 'cesium')
 
 function copyDir(src: string, dest: string) {
@@ -25,7 +27,7 @@ function copyDir(src: string, dest: string) {
   }
 }
 
-function cesiumStaticPlugin(): { name: string; buildStart(): void } {
+function cesiumStaticPlugin(): Plugin {
   return {
     name: 'terra:cesium-static',
     buildStart() {
@@ -36,6 +38,37 @@ function cesiumStaticPlugin(): { name: string; buildStart(): void } {
   }
 }
 
+// @coral-xyz/anchor/dist/browser/index.js inlines cross-fetch's browser ponyfill,
+// which assigns `this.fetch = false` on an object whose prototype is `window`.
+// In strict mode, that throws `TypeError: Cannot set property fetch of #<Window>
+// which has only a getter` when Window.fetch is getter-only.
+function patchAnchorFetchPonyfill(code: string): string | null {
+  if (!code.includes('this.fetch = false')) return null
+  return code
+    .replace(
+      /\bthis\.fetch\s*=\s*false;/g,
+      "Object.defineProperty(this, 'fetch', { value: false, writable: true, configurable: true });",
+    )
+    .replace(
+      /\bthis\.DOMException\s*=\s*global\.DOMException;/g,
+      "Object.defineProperty(this, 'DOMException', { value: global.DOMException, writable: true, configurable: true });",
+    )
+}
+
+function anchorFetchFixPlugin(): Plugin {
+  return {
+    name: 'terra:anchor-fetch-fix',
+    transform(code, id) {
+      if (!id.includes('@coral-xyz/anchor') && !id.includes('cross-fetch')) return null
+      const patched = patchAnchorFetchPonyfill(code)
+      return patched === null ? null : { code: patched, map: null }
+    },
+  }
+}
+
+// Optional external Terra API proxy target when TERRA_API_TARGET is configured.
+const apiProxyTarget = process.env.TERRA_API_TARGET?.trim()
+
 // GitHub Pages serves this repository as a project site at /terra/. The deploy
 // workflow sets TERRA_BASE_PATH=/terra/; local dev and previews stay at /.
 const base = process.env.TERRA_BASE_PATH || '/'
@@ -43,23 +76,50 @@ const base = process.env.TERRA_BASE_PATH || '/'
 // https://vite.dev/config/
 export default defineConfig({
   base,
-  plugins: [react(), cesiumStaticPlugin()],
+  plugins: [react(), cesiumStaticPlugin(), anchorFetchFixPlugin()],
+  resolve: {
+    dedupe: [
+      'react',
+      'react-dom',
+      '@solana/wallet-adapter-react',
+      '@solana/wallet-adapter-react-ui',
+      '@solana/wallet-adapter-base',
+      '@solana/web3.js',
+    ],
+  },
+  optimizeDeps: {
+    rolldownOptions: {
+      plugins: [
+        {
+          name: 'terra:anchor-fetch-fix-optimize',
+          transform(code: string, id: string) {
+            if (!id.includes('@coral-xyz/anchor') && !id.includes('cross-fetch')) return null
+            const patched = patchAnchorFetchPonyfill(code)
+            return patched === null ? null : { code: patched, map: null }
+          },
+        },
+      ],
+    },
+  },
   build: {
     target: 'es2022',
     chunkSizeWarningLimit: 5000,
   },
   server: {
-    port: 5173,
-    proxy: {
-      // Terra off-chain API (Axum). Adjust target if your backend runs elsewhere.
-      '/api': {
-        target: 'http://127.0.0.1:8080',
-        changeOrigin: true,
-      },
-      '/health': {
-        target: 'http://127.0.0.1:8080',
-        changeOrigin: true,
-      },
-    },
+    host: '0.0.0.0',
+    port: 3000,
+    allowedHosts: true,
+    proxy: apiProxyTarget
+      ? {
+          '/api': {
+            target: apiProxyTarget,
+            changeOrigin: true,
+          },
+          '/health': {
+            target: apiProxyTarget,
+            changeOrigin: true,
+          },
+        }
+      : undefined,
   },
 })

@@ -1,4 +1,3 @@
-import { MomDemoShell } from '../components/mom/MomDemoShell'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import GeometryVault from '../components/lab/GeometryVault'
@@ -37,7 +36,6 @@ export default function LabPage() {
 
   return (
     <div className="lab">
-      <MomDemoShell />
       <header className="lab-head">
         <h1 className="lab-title">
           <FlaskConical size={20} /> Terra Lab

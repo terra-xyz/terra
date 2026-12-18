@@ -1,4 +1,3 @@
-import { MomDemoShell } from '../components/mom/MomDemoShell'
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import {
@@ -143,7 +142,6 @@ export default function ParcelPublicPage() {
 
   return (
     <main className="parcel-public page-container">
-      <MomDemoShell />
       <header className="claims-header">
         <div>
           <Link className="claim-link" to="/claims"><ArrowLeft size={13} /> Claims board</Link>

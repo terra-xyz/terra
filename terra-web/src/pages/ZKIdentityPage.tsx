@@ -1,4 +1,3 @@
-import { MomDemoShell } from '../components/mom/MomDemoShell'
 import { useState, useEffect, useCallback } from 'react'
 import {
   ShieldCheck,
@@ -210,7 +209,6 @@ export default function ZKIdentityPage() {
 
   return (
     <div className="zk-identity page-container">
-      <MomDemoShell />
       {/* ---- Header: SpruceID institutional identity branding ----
            Trusted issuer badges + verified status ----
       */}

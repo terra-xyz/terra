@@ -6,7 +6,6 @@
 // same logical journey and camera keyframes — not necessarily identical
 // pixels across GPUs and screen sizes.
 
-import { MomDemoShell } from '../components/mom/MomDemoShell'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { StoryPlayer, type StoryPlayerHandle } from '../components/story/StoryPlayer'
@@ -191,7 +190,6 @@ export default function StoryPage() {
 
   return (
     <div className="flex flex-col h-full min-h-0">
-      <MomDemoShell />
       <div className="story-header">
         <div className="min-w-0">
           <div className="flex items-center gap-2 flex-wrap">

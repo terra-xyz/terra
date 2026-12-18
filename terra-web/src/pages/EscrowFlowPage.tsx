@@ -1,4 +1,3 @@
-import { MomDemoShell } from '../components/mom/MomDemoShell'
 import { useState, useCallback } from 'react'
 import {
   Lock,
@@ -129,7 +128,9 @@ export default function EscrowFlowPage() {
             if (!parcelId || !buyer || !seller || !amount) {
               throw new Error(t('errMissingFields'))
             }
-            const created = await api.createEscrow({ parcel_id: parcelId, seller, buyer, amount })
+            const signer =
+              publicKey && signMessage ? { wallet: publicKey.toBase58(), signMessage } : undefined
+            const created = await api.createEscrow({ parcel_id: parcelId, seller, buyer, amount }, signer)
             setFlow((s) => ({
               ...s,
               status: created.status as EscrowStatus,
@@ -148,7 +149,9 @@ export default function EscrowFlowPage() {
             // Step 4: Transfer Title — execute settlement
             if (flow.status !== 'accepted') throw new Error(t('errNotAccepted'))
             if (!flow.txHash) throw new Error(t('errNoEscrowLocked'))
-            const settled = await api.settleEscrow(flow.txHash, buyer)
+            const signer =
+              publicKey && signMessage ? { wallet: publicKey.toBase58(), signMessage } : undefined
+            const settled = await api.settleEscrow(flow.txHash, buyer, signer)
             setFlow((s) => ({
               ...s,
               status: settled.status as EscrowStatus,
@@ -163,7 +166,7 @@ export default function EscrowFlowPage() {
       }
       setFlow((s) => ({ ...s, loading: false }))
     },
-    [flow.loading, flow.status, flow.txHash, parcelId, buyer, seller, amount, signMessage, t, handleApiError]
+    [flow.loading, flow.status, flow.txHash, parcelId, buyer, seller, amount, publicKey, signMessage, t, handleApiError]
   )
 
   const stepDone = (id: StepId): boolean => {
@@ -177,7 +180,6 @@ export default function EscrowFlowPage() {
 
   return (
     <div className="escrow-flow page-container">
-      <MomDemoShell />
       {/* ---- Header: Backpack-style status banner ----
            Shows current state with color-coded badge + error toast inline ----
       */}

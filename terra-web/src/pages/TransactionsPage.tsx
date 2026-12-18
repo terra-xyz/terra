@@ -1,4 +1,3 @@
-import { MomDemoShell } from '../components/mom/MomDemoShell'
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Connection } from '@solana/web3.js'
@@ -425,7 +424,6 @@ export default function TransactionsPage() {
 
   return (
     <div className="tx">
-      <MomDemoShell />
       <header className="lab-head">
         <h1 className="lab-title">
           <Activity size={20} /> {t('txsTitle')}

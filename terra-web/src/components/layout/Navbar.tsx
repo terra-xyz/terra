@@ -12,13 +12,15 @@ import {
   Moon,
   Network,
   BriefcaseBusiness,
+  KeyRound,
+  LogIn,
   ShieldCheck,
   Sun,
   Terminal,
   FileCheck2,
   WifiOff,
 } from 'lucide-react'
-import CubeLogo from '../brand/CubeLogo'
+import TerraLogo from '../brand/TerraLogo'
 import { useWallet } from '../../lib/wallet'
 import { useAppStore } from '../../store/appStore'
 import { isLocale, useLocale, type TranslationKey } from '../../lib/locale'
@@ -39,6 +41,7 @@ const navigation: { to: string; label: TranslationKey; icon: typeof Compass; end
   { to: '/portfolio', label: 'portfolio', icon: BriefcaseBusiness },
   { to: '/lab', label: 'studio', icon: FlaskConical },
   { to: '/status', label: 'status', icon: ShieldCheck },
+  { to: '/pq', label: 'postQuantum', icon: KeyRound },
   { to: '/offline', label: 'offlineNav', icon: WifiOff },
   { to: '/console', label: 'console', icon: Terminal },
 ]
@@ -66,7 +69,7 @@ export default function Navbar({ theme, onToggleTheme }: Props) {
   return (
     <header className="app-header">
       <NavLink to="/welcome" className="brand-lockup" aria-label={t('terraHomeAria')}>
-        <span className="brand-mark"><CubeLogo size={34} /></span>
+        <span className="brand-mark"><TerraLogo size={34} /></span>
         <span className="brand-name">terra<span className="brand-period">.</span></span>
       </NavLink>
 
@@ -104,6 +107,15 @@ export default function Navbar({ theme, onToggleTheme }: Props) {
               <Icon size={15} /> {t(label)}
             </NavLink>
           ))}
+          <NavLink
+            to="/sign-in"
+            className={({ isActive }) => `compact-nav-link${isActive ? ' active' : ''}`}
+            onClick={(event) => {
+              event.currentTarget.closest('details')?.removeAttribute('open')
+            }}
+          >
+            <LogIn size={15} /> Sign in
+          </NavLink>
         </nav>
       </details>
 
@@ -156,6 +168,11 @@ export default function Navbar({ theme, onToggleTheme }: Props) {
         >
           {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
         </button>
+        {!publicKey && (
+          <NavLink to="/sign-in" className="btn btn-ghost" title="Sign in & Auth Test">
+            <LogIn size={14} /> Sign in
+          </NavLink>
+        )}
         {publicKey ? (
           <div className="wallet-connected">
             <span className="wallet-connected-icon"><ShieldCheck size={15} /></span>

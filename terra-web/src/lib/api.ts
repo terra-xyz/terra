@@ -1,5 +1,25 @@
 import { API_BASE } from './constants'
-import { canonicalSignedPath } from './signedRequest'
+import { buildSignedHeaders, canonicalSignedPath, type WalletRequestSigner } from './signedRequest'
+
+export type { WalletRequestSigner }
+
+export interface AuthStatusView {
+  protocol: string
+  authority_configured: boolean
+  pq_configured: boolean
+  replay_window_secs: number
+  replay_cache_size: number
+  replay_cache_cap: number
+  signed_payload_format: string
+  required_headers: string[]
+  wallet_header: string
+}
+
+export interface AuthWhoamiView {
+  authenticated: boolean
+  authority: boolean
+  wallet: string | null
+}
 
 // ---- Off-chain API: /api/v1/parcels --------------------------------------
 
@@ -1064,24 +1084,36 @@ async function signedOfflineSyncRequest(
   signMessage: (message: Uint8Array) => Promise<Uint8Array>,
 ): Promise<OfflineSyncBatchResponse> {
   const body = JSON.stringify(input)
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(body))
-  const bodyHash = Array.from(new Uint8Array(digest), (byte) =>
-    byte.toString(16).padStart(2, '0'),
-  ).join('')
-  const timestamp = Math.floor(Date.now() / 1000)
-  const payload = `POST\n${canonicalSignedPath('/offline/sync')}\n${bodyHash}\n${timestamp}`
-  const signature = await signMessage(new TextEncoder().encode(payload))
-  const signatureBase64 = btoa(String.fromCharCode(...signature))
+  const signedHeaders = await buildSignedHeaders('POST', '/offline/sync', body, signMessage, input.wallet)
 
   return request<OfflineSyncBatchResponse>('/offline/sync', {
     method: 'POST',
     body,
     headers: {
       'Content-Type': 'application/json',
-      Authorization: `Signature ${signatureBase64}`,
-      'x-timestamp': String(timestamp),
-      'x-body-hash': bodyHash,
+      ...signedHeaders,
     },
+  })
+}
+
+async function maybeSignedRequest<T>(
+  method: string,
+  path: string,
+  bodyObj?: unknown,
+  signer?: WalletRequestSigner,
+): Promise<T> {
+  const body = bodyObj !== undefined ? JSON.stringify(bodyObj) : undefined
+  const headers: Record<string, string> = {}
+  if (body !== undefined) {
+    headers['Content-Type'] = 'application/json'
+  }
+  if (signer) {
+    Object.assign(headers, await buildSignedHeaders(method, path, body ?? '', signer.signMessage, signer.wallet))
+  }
+  return request<T>(path, {
+    method,
+    ...(body !== undefined ? { body } : {}),
+    ...(Object.keys(headers).length > 0 ? { headers } : {}),
   })
 }
 
@@ -1236,6 +1268,10 @@ export const api = {
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     }, 0)
   },
+  // auth
+  authStatus: () => request<AuthStatusView>('/auth/status'),
+  authWhoami: (signer?: WalletRequestSigner) => maybeSignedRequest<AuthWhoamiView>('GET', '/auth/whoami', undefined, signer),
+
   // parcels
   listParcels: (bbox?: { minx: number; miny: number; maxx: number; maxy: number }) => {
     const q = bbox
@@ -1243,10 +1279,12 @@ export const api = {
       : ''
     return request<OffChainParcel[]>(`/parcels${q}`)
   },
-  getParcel: (id: string) => request<OffChainParcel>(`/parcels/${id}`),
-  createParcel: (input: NewParcelInput) =>
-    request<OffChainParcel>(`/parcels`, { method: 'POST', body: JSON.stringify(input) }),
-  deleteParcel: (id: string) => request<void>(`/parcels/${id}`, { method: 'DELETE' }),
+  getParcel: (id: string, signer?: WalletRequestSigner) =>
+    maybeSignedRequest<OffChainParcel>('GET', `/parcels/${id}`, undefined, signer),
+  createParcel: (input: NewParcelInput, signer?: WalletRequestSigner) =>
+    maybeSignedRequest<OffChainParcel>('POST', `/parcels`, input, signer),
+  deleteParcel: (id: string, signer?: WalletRequestSigner) =>
+    maybeSignedRequest<void>('DELETE', `/parcels/${id}`, undefined, signer),
 
   // geo (in-memory OSM — only when server loaded a PBF)
   nearestRoads: (lon: number, lat: number, limit = 5) =>
@@ -1310,8 +1348,8 @@ export const api = {
   // identities + wallet passation (person->wallet binding, recovery, succession)
   bindIdentity: (input: BindIdentityInput, signMessage: (message: Uint8Array) => Promise<Uint8Array>) =>
     signedIdentityRequest<IdentityView>(input, signMessage),
-  getIdentityByWallet: (wallet: string) =>
-    request<IdentityView>(`/identities/${wallet}`),
+  getIdentityByWallet: (wallet: string, signer?: WalletRequestSigner) =>
+    maybeSignedRequest<IdentityView>('GET', `/identities/${wallet}`, undefined, signer),
   recordPqRotation: (
     wallet: string,
     input: RecordPqRotationInput,
@@ -1410,53 +1448,40 @@ export const api = {
 
   listDisputes: () => request<Dispute[]>('/disputes'),
   getDispute: (id: string) => request<Dispute>(`/disputes/${id}`),
-  fileDispute: (parcelId: string, input: FileDisputeInput) =>
-    request<Dispute>(`/parcels/${parcelId}/disputes`, {
-      method: 'POST', body: JSON.stringify(input),
-    }),
-  freezeDispute: (id: string) =>
-    request<Dispute>(`/disputes/${id}/freeze`, { method: 'POST' }),
-  adjudicateDispute: (id: string, input: AdjudicateInput) =>
-    request<Dispute>(`/disputes/${id}/adjudicate`, {
-      method: 'POST', body: JSON.stringify(input),
-    }),
-  executeJudgment: (id: string) =>
-    request<{ dispute_id: string; parcel_id: string; outcome: string; status: string }>(
-      `/disputes/${id}/execute`, { method: 'POST' },
+  fileDispute: (parcelId: string, input: FileDisputeInput, signer?: WalletRequestSigner) =>
+    maybeSignedRequest<Dispute>('POST', `/parcels/${parcelId}/disputes`, input, signer),
+  freezeDispute: (id: string, signer?: WalletRequestSigner) =>
+    maybeSignedRequest<Dispute>('POST', `/disputes/${id}/freeze`, undefined, signer),
+  adjudicateDispute: (id: string, input: AdjudicateInput, signer?: WalletRequestSigner) =>
+    maybeSignedRequest<Dispute>('POST', `/disputes/${id}/adjudicate`, input, signer),
+  executeJudgment: (id: string, signer?: WalletRequestSigner) =>
+    maybeSignedRequest<{ dispute_id: string; parcel_id: string; outcome: string; status: string }>(
+      'POST',
+      `/disputes/${id}/execute`,
+      undefined,
+      signer,
     ),
-  cancelDispute: (id: string) =>
-    request<void>(`/disputes/${id}`, { method: 'DELETE' }),
+  cancelDispute: (id: string, signer?: WalletRequestSigner) =>
+    maybeSignedRequest<void>('DELETE', `/disputes/${id}`, undefined, signer),
 
   // ---- Escrow settlement (RFC-004) ----------------------------------------
 
   listEscrows: () => request<Escrow[]>('/escrows'),
   getEscrow: (id: string) => request<Escrow>(`/escrows/${id}`),
-  createEscrow: (input: CreateEscrowInput) =>
-    request<Escrow>('/escrows', { method: 'POST', body: JSON.stringify(input) }),
-  depositEscrow: (id: string, input: DepositEscrowInput) =>
-    request<Escrow>(`/escrows/${id}/deposit`, {
-      method: 'POST', body: JSON.stringify(input),
-    }),
-  acceptEscrow: (id: string, seller: string) =>
-    request<Escrow>(`/escrows/${id}/accept`, {
-      method: 'POST', body: JSON.stringify({ seller }),
-    }),
-  settleEscrow: (id: string, settler: string) =>
-    request<Escrow>(`/escrows/${id}/settle`, {
-      method: 'POST', body: JSON.stringify({ settler }),
-    }),
-  cancelEscrow: (id: string, canceller: string, buyer: string) =>
-    request<Escrow>(`/escrows/${id}/cancel`, {
-      method: 'POST', body: JSON.stringify({ canceller, buyer }),
-    }),
-  disputeEscrow: (id: string, input: FileDisputeInput) =>
-    request<Escrow>(`/escrows/${id}/dispute`, {
-      method: 'POST', body: JSON.stringify(input),
-    }),
-  expireEscrow: (id: string, caller: string) =>
-    request<Escrow>(`/escrows/${id}/expire`, {
-      method: 'POST', body: JSON.stringify({ caller }),
-    }),
+  createEscrow: (input: CreateEscrowInput, signer?: WalletRequestSigner) =>
+    maybeSignedRequest<Escrow>('POST', '/escrows', input, signer),
+  depositEscrow: (id: string, input: DepositEscrowInput, signer?: WalletRequestSigner) =>
+    maybeSignedRequest<Escrow>('POST', `/escrows/${id}/deposit`, input, signer),
+  acceptEscrow: (id: string, seller: string, signer?: WalletRequestSigner) =>
+    maybeSignedRequest<Escrow>('POST', `/escrows/${id}/accept`, { seller }, signer),
+  settleEscrow: (id: string, settler: string, signer?: WalletRequestSigner) =>
+    maybeSignedRequest<Escrow>('POST', `/escrows/${id}/settle`, { settler }, signer),
+  cancelEscrow: (id: string, canceller: string, buyer: string, signer?: WalletRequestSigner) =>
+    maybeSignedRequest<Escrow>('POST', `/escrows/${id}/cancel`, { canceller, buyer }, signer),
+  disputeEscrow: (id: string, input: FileDisputeInput, signer?: WalletRequestSigner) =>
+    maybeSignedRequest<Escrow>('POST', `/escrows/${id}/dispute`, input, signer),
+  expireEscrow: (id: string, caller: string, signer?: WalletRequestSigner) =>
+    maybeSignedRequest<Escrow>('POST', `/escrows/${id}/expire`, { caller }, signer),
 
   // ---- Time-bound credentials (RFC-009) -----------------------------------
 

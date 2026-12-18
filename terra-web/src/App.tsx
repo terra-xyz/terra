@@ -28,8 +28,10 @@ const StoriesPage = lazy(() => import('./pages/StoriesPage'))
 const StoryPage = lazy(() => import('./pages/StoryPage'))
 const VerifierPage = lazy(() => import('./pages/VerifierPage'))
 const ZKIdentityPage = lazy(() => import('./pages/ZKIdentityPage'))
+const PqPage = lazy(() => import('./pages/PqPage'))
 const OfflineIdentityPage = lazy(() => import('./pages/OfflineIdentityPage'))
 const PasskeyWalletPage = lazy(() => import('./pages/PasskeyWalletPage'))
+const SignInPage = lazy(() => import('./pages/SignInPage'))
 
 const TITLES: Record<string, TranslationKey> = {
   '/': 'titleHome',
@@ -47,6 +49,7 @@ const TITLES: Record<string, TranslationKey> = {
   '/story': 'titleStory',
   '/worker': 'titleWorker',
   '/verify': 'titleStatus',
+  '/pq': 'titlePq',
   '/offline': 'titleOffline',
   '/passkey': 'titlePasskey',
 }
@@ -129,8 +132,10 @@ function App() {
               <Route path="/network" element={<NetworkPage />} />
               <Route path="/portfolio" element={<PortfolioPage />} />
               <Route path="/status" element={<StatusPage />} />
+              <Route path="/pq" element={<PqPage />} />
               <Route path="/offline" element={<OfflineIdentityPage />} />
               <Route path="/passkey" element={<PasskeyWalletPage />} />
+              <Route path="/sign-in" element={<SignInPage />} />
               <Route path="/transactions" element={<TransactionsPage />} />
               <Route path="/console" element={<ProtocolConsolePage />} />
               <Route path="/worker" element={<WorkerConsolePage />} />
