@@ -325,13 +325,10 @@ export interface CreatePrfWalletOptions {
   challenge?: Uint8Array
 }
 
-/**
- * Create a platform passkey with the PRF extension and wrap a fresh random
- * wallet seed with the resulting PRF output. Authentication is required.
- */
-export async function createPrfProtectedWallet(
-  options: CreatePrfWalletOptions,
-): Promise<PrfProtectedWallet> {
+async function createPasskeyPrfOutput(options: CreatePrfWalletOptions): Promise<{
+  credentialIdHex: string
+  prfOutput: Uint8Array
+}> {
   if (typeof navigator === 'undefined' || !navigator.credentials) {
     throw new Error('WebAuthn is not available in this environment.')
   }
@@ -374,12 +371,53 @@ export async function createPrfProtectedWallet(
       challenge: options.challenge,
     })
   }
+  return { credentialIdHex, prfOutput }
+}
+
+/**
+ * Create a platform passkey with the PRF extension and wrap a fresh random
+ * wallet seed with the resulting PRF output. Authentication is required.
+ */
+export async function createPrfProtectedWallet(
+  options: CreatePrfWalletOptions,
+): Promise<PrfProtectedWallet> {
+  const { credentialIdHex, prfOutput } = await createPasskeyPrfOutput(options)
   const seed = generateWalletSeed()
   const envelope = await encryptSeedWithPrf(seed, prfOutput)
   return {
     credentialIdHex,
     publicKeyHex: walletPublicKeyHex(seed),
     envelope,
+  }
+}
+
+export interface CreatePrfWalletWithRecoveryOptions extends CreatePrfWalletOptions {
+  recoverySecret: string | Uint8Array
+  recoveryIterations?: number
+}
+
+export interface PrfProtectedWalletWithRecovery extends PrfProtectedWallet {
+  recoveryEnvelope: RecoveryEncryptedSeedEnvelope
+}
+
+/**
+ * PWA-first create flow that also emits an independent PBKDF2 recovery
+ * envelope over the same random seed (never derived from PRF or biometrics).
+ */
+export async function createPrfProtectedWalletWithRecovery(
+  options: CreatePrfWalletWithRecoveryOptions,
+): Promise<PrfProtectedWalletWithRecovery> {
+  const { credentialIdHex, prfOutput } = await createPasskeyPrfOutput(options)
+  const seed = generateWalletSeed()
+  const envelope = await encryptSeedWithPrf(seed, prfOutput)
+  const recoveryEnvelope = await encryptSeedForRecovery(seed, options.recoverySecret, {
+    iterations: options.recoveryIterations,
+  })
+  return {
+    credentialIdHex,
+    publicKeyHex: walletPublicKeyHex(seed),
+    envelope,
+    recoveryEnvelope,
   }
 }
 

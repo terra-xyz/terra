@@ -450,6 +450,10 @@ export default function PortfolioPage() {
             </div>
           )}
           <div className="portfolio-activity-link">
+            <span><Fingerprint size={14} /> {t('custodyWalletLabel')}</span>
+            <Link to="/passkey">{t('custodyOpenWorkspace')} <ArrowRight size={13} /></Link>
+          </div>
+          <div className="portfolio-activity-link">
             <span><ArrowDownToLine size={14} /> {t('recentTransactions')} <b>{transactionCount}</b></span>
             <Link to="/transactions">{t('viewActivity')} <ArrowRight size={13} /></Link>
           </div>

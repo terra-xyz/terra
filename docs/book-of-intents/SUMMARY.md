@@ -141,3 +141,4 @@ Stage 3.
 - [sprints/082-live-demo-data-mode-and-map-performance.md](sprints/082-live-demo-data-mode-and-map-performance.md) — explicit Live/Demo data mode, map render-on-demand performance, docs/workspace truth sync
 - [sprints/090-onchain-routing-discovery.md](sprints/090-onchain-routing-discovery.md) — on-chain protocol-side candidate discovery + requested-category coverage
 - [sprints/091-offline-identity-workspace.md](sprints/091-offline-identity-workspace.md) — offline identity workspace UI (`/offline`) + local presentation/verification + queue merge
+- [sprints/092-passkey-wallet-custody-ui.md](sprints/092-passkey-wallet-custody-ui.md) — PWA passkey wallet custody workspace (`/passkey`) + PRF/PBKDF2 envelopes
