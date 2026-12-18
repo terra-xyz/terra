@@ -535,33 +535,47 @@ mod tests {
         let onchain_restricted = bs58::encode([0xc2u8; 32]).into_string();
         let onchain_redacted = bs58::encode([0xc3u8; 32]).into_string();
         let onchain_tombstoned = bs58::encode([0xc4u8; 32]).into_string();
+        // Use a run-unique location so parallel DB-backed route tests that
+        // share the default test parcel coordinates cannot leak into this
+        // test's near/zone aggregates.
+        let seed = Uuid::new_v4().as_u128();
+        let lon = -170.0 + (seed % 300_000) as f64 / 1000.0;
+        let lat = -70.0 + ((seed >> 64) % 140_000) as f64 / 1000.0;
 
-        let public_parcel = test_support::seed_parcel(
+        let public_parcel = test_support::seed_parcel_at(
             &pool,
             "privacy-spatial-public",
             &owner_wallet,
             &onchain_public,
+            lon,
+            lat,
         )
         .await;
-        let restricted_parcel = test_support::seed_parcel(
+        let restricted_parcel = test_support::seed_parcel_at(
             &pool,
             "privacy-spatial-restricted",
             &owner_wallet,
             &onchain_restricted,
+            lon,
+            lat,
         )
         .await;
-        let redacted_parcel = test_support::seed_parcel(
+        let redacted_parcel = test_support::seed_parcel_at(
             &pool,
             "privacy-spatial-redacted",
             &owner_wallet,
             &onchain_redacted,
+            lon,
+            lat,
         )
         .await;
-        let tombstoned_parcel = test_support::seed_parcel(
+        let tombstoned_parcel = test_support::seed_parcel_at(
             &pool,
             "privacy-spatial-tombstoned",
             &owner_wallet,
             &onchain_tombstoned,
+            lon,
+            lat,
         )
         .await;
         let parcels = [
@@ -642,8 +656,8 @@ mod tests {
         let Json(near) = parcels_near(
             State(state.clone()),
             Query(NearParams {
-                lon: 11.5005,
-                lat: 3.8005,
+                lon: lon + 0.0005,
+                lat: lat + 0.0005,
                 radius_m: 1000.0,
                 limit: 100,
             }),
@@ -667,9 +681,16 @@ mod tests {
 
         let zone_id: Uuid = sqlx::query_scalar(
             "INSERT INTO pilot_zones (name, geometry) \
-             VALUES ('privacy-zone-test', ST_SetSRID(ST_MakeEnvelope(11.495, 3.795, 11.505, 3.805, 4326), 4326)) \
+             VALUES ($1, ST_SetSRID(ST_MakeEnvelope( \
+                 $2::double precision, $3::double precision, \
+                 $4::double precision, $5::double precision, 4326), 4326)) \
              RETURNING id",
         )
+        .bind(format!("privacy-zone-{}", Uuid::new_v4()))
+        .bind(lon - 0.005)
+        .bind(lat - 0.005)
+        .bind(lon + 0.006)
+        .bind(lat + 0.006)
         .fetch_one(&pool)
         .await
         .expect("seed pilot zone");

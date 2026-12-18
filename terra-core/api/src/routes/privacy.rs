@@ -350,6 +350,19 @@ mod tests {
             .expect("connect test database");
         let subject = format!("privacy-notify-{}", Uuid::new_v4());
         let subject_hash = privacy::sha256_hex(subject.as_bytes());
+        // Pin one isolated active provider so concurrent tests deleting their
+        // own providers cannot cascade our notification rows away.
+        let test_provider_id: Uuid = sqlx::query_scalar(
+            "INSERT INTO storage_providers \
+                (provider_id, name, provider_type, base_url, is_active) \
+             VALUES ($1, 'privacy-notify-test', 'object_storage', \
+                     'https://example.invalid', TRUE) \
+             RETURNING id",
+        )
+        .bind(format!("privacy-notify-{}", Uuid::new_v4()))
+        .fetch_one(&pool)
+        .await
+        .expect("seed privacy notification provider");
 
         let created = privacy::create_local_measure(
             &pool,
@@ -375,7 +388,7 @@ mod tests {
             .expect("list pending notifications");
         let notification = pending
             .iter()
-            .find(|row| row.subject == subject)
+            .find(|row| row.subject == subject && row.provider_id == Some(test_provider_id))
             .expect("local measure notification");
         assert_eq!(notification.action, "restrict");
         assert_eq!(notification.event_kind, "local_measure_created");
@@ -429,5 +442,10 @@ mod tests {
             .execute(&pool)
             .await
             .expect("cleanup audit log");
+        sqlx::query("DELETE FROM storage_providers WHERE id = $1")
+            .bind(test_provider_id)
+            .execute(&pool)
+            .await
+            .expect("cleanup privacy notification provider");
     }
 }

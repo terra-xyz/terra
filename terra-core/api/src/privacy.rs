@@ -1151,9 +1151,13 @@ pub async fn notify_state_change(
     .fetch_one(pool)
     .await?;
 
+    // Lock the active provider rows for the duration of the enqueue so a
+    // concurrent provider deactivation/delete cannot remove a target between
+    // selection and the notification FK insert.
+    let mut tx = pool.begin().await?;
     let providers: Vec<Uuid> =
-        sqlx::query_scalar("SELECT id FROM storage_providers WHERE is_active = TRUE")
-            .fetch_all(pool)
+        sqlx::query_scalar("SELECT id FROM storage_providers WHERE is_active = TRUE FOR KEY SHARE")
+            .fetch_all(&mut *tx)
             .await?;
     let targets: Vec<Option<Uuid>> = if providers.is_empty() {
         vec![None]
@@ -1177,10 +1181,11 @@ pub async fn notify_state_change(
         .bind(previous_code)
         .bind(epoch)
         .bind(&detail)
-        .execute(pool)
+        .execute(&mut *tx)
         .await?;
         created += 1;
     }
+    tx.commit().await?;
     record_audit(
         pool,
         &subject,

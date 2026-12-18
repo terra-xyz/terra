@@ -112,7 +112,11 @@ serial suite leaves the test database empty.
 ## Verification (local, 2026-12-18)
 
 - `cargo test -p terra-api -- --test-threads=1` against throwaway Postgres 16
-  with migrations `0001`–`0073`: **366/366 passed**. New coverage includes:
+  with migrations `0001`–`0073`: **366/366 passed**, and the default parallel
+  `cargo test -p terra-api` also passed **366/366** on a clean database (route
+  tests use run-unique spatial coordinates and avoid global count assumptions;
+  `notify_state_change` locks active provider rows while enqueueing, and the
+  privacy notification test pins an isolated provider). New coverage includes:
   `privacy::tests` (canonical/legacy subject resolution, state precedence/expiry/
   local measures, `CallerAuth` wallet+authority replay safety), route regression
   tests for rights/escrows/disputes/spatial/spatial_accounts/identities, and the

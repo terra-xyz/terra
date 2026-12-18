@@ -529,7 +529,11 @@ mod tests {
         )
         .await
         .expect("anonymous list rights");
-        assert_eq!(anon_rows.len(), 2);
+        assert!(
+            !anon_rows
+                .iter()
+                .any(|row| row.id == right_ids["restricted"] || row.id == right_ids["tombstoned"])
+        );
         let anon_public = anon_rows
             .iter()
             .find(|row| row.id == right_ids["public"])
@@ -579,7 +583,13 @@ mod tests {
         )
         .await
         .expect("owner list rights");
-        assert_eq!(owner_rows.len(), 4);
+        for key in ["public", "restricted", "redacted", "tombstoned"] {
+            assert!(
+                owner_rows.iter().any(|row| row.id == right_ids[key]),
+                "owner should see the {} right",
+                key
+            );
+        }
         let owner_redacted = owner_rows
             .iter()
             .find(|row| row.id == right_ids["redacted"])

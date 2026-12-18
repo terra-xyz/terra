@@ -613,12 +613,19 @@ mod tests {
         )
         .await
         .expect("anonymous list disputes");
-        assert_eq!(anon_rows.len(), 1);
-        assert_eq!(anon_rows[0].id, dispute_ids["public"]);
-        assert_eq!(anon_rows[0].case_hash, "case-public");
-        assert!(anon_rows[0].filed_by.is_none());
-        assert!(anon_rows[0].new_owner.is_none());
-        assert!(anon_rows[0].validators.is_none());
+        assert!(
+            !anon_rows
+                .iter()
+                .any(|row| row.id == dispute_ids["restricted"])
+        );
+        let anon_public = anon_rows
+            .iter()
+            .find(|row| row.id == dispute_ids["public"])
+            .expect("public dispute visible");
+        assert_eq!(anon_public.case_hash, "case-public");
+        assert!(anon_public.filed_by.is_none());
+        assert!(anon_public.new_owner.is_none());
+        assert!(anon_public.validators.is_none());
 
         let restricted_path = format!("/api/v1/disputes/{}", dispute_ids["restricted"]);
         let error = get_dispute(
@@ -641,7 +648,13 @@ mod tests {
         )
         .await
         .expect("owner list disputes");
-        assert_eq!(owner_rows.len(), 2);
+        for key in ["public", "restricted"] {
+            assert!(
+                owner_rows.iter().any(|row| row.id == dispute_ids[key]),
+                "owner should see the {} dispute",
+                key
+            );
+        }
         let owner_restricted = owner_rows
             .iter()
             .find(|row| row.id == dispute_ids["restricted"])

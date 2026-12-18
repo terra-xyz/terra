@@ -842,7 +842,11 @@ mod tests {
         )
         .await
         .expect("anonymous list escrows");
-        assert_eq!(anon_rows.len(), 2);
+        assert!(
+            !anon_rows
+                .iter()
+                .any(|row| row.id == escrow_ids["restricted"])
+        );
         let anon_public = anon_rows
             .iter()
             .find(|row| row.id == escrow_ids["public"])
@@ -882,7 +886,13 @@ mod tests {
         )
         .await
         .expect("owner list escrows");
-        assert_eq!(owner_rows.len(), 3);
+        for key in ["public", "restricted", "redacted"] {
+            assert!(
+                owner_rows.iter().any(|row| row.id == escrow_ids[key]),
+                "owner should see the {} escrow",
+                key
+            );
+        }
         let owner_redacted = owner_rows
             .iter()
             .find(|row| row.id == escrow_ids["redacted"])

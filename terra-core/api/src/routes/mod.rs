@@ -179,15 +179,32 @@ pub(crate) mod test_support {
         holder: &str,
         onchain_id: &str,
     ) -> Uuid {
+        seed_parcel_at(pool, name, holder, onchain_id, 11.5, 3.8).await
+    }
+
+    pub(crate) async fn seed_parcel_at(
+        pool: &PgPool,
+        name: &str,
+        holder: &str,
+        onchain_id: &str,
+        lon: f64,
+        lat: f64,
+    ) -> Uuid {
         let parcel_id: Uuid = sqlx::query_scalar(
             "INSERT INTO parcels (name, status, geometry, onchain_id) \
              VALUES ($1, 'active', \
-                     ST_SetSRID(ST_GeomFromText('POLYGON((11.5 3.8, 11.501 3.8, 11.501 3.801, 11.5 3.801, 11.5 3.8))'), 4326), \
+                     ST_SetSRID(ST_MakeEnvelope( \
+                         $3::double precision, $4::double precision, \
+                         $5::double precision, $6::double precision, 4326), 4326), \
                      $2) \
              RETURNING id",
         )
         .bind(name)
         .bind(onchain_id)
+        .bind(lon)
+        .bind(lat)
+        .bind(lon + 0.001)
+        .bind(lat + 0.001)
         .fetch_one(pool)
         .await
         .expect("seed parcel");
