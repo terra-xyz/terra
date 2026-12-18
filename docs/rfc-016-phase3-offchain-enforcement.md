@@ -1,6 +1,6 @@
 # RFC-016 Phase 3 — Off-chain privacy enforcement and PQ root of trust
 
-Status: **partially implemented** on `dev` (updated 2026-12-18; privacy cache/provider notification hardening).
+Status: **partially implemented** on `dev` (updated 2026-12-18; route-family enforcement completed for parcel-derived reads and identity mirrors).
 Scope: off-chain mirror/enforcement of on-chain privacy decisions, plus an
 SLH-DSA root-of-trust checkpoint surface that keeps the expensive signature off
 the hot path.
@@ -39,9 +39,12 @@ Migration `0064_pq_root_and_privacy_enforcement.sql` adds:
 
 ### Effective state
 
-`api/src/privacy.rs` normalizes subjects (trim + lowercase), picks the latest
-version per subject, ignores expired protocol restrictions, and merges active
-local measures. Rules:
+`api/src/privacy.rs` canonicalizes subjects before evaluation: a valid 32-byte
+base58 account is normalized to lowercase hex (the on-chain/mirror subject form),
+opaque subjects are lowercased, and lookups query canonical hex plus legacy
+lowercased-base58/base58 variants while folding results back to one canonical
+key. It picks the latest version per subject, ignores expired protocol
+restrictions, and merges active local measures. Rules:
 
 1. `PUBLIC` and `RESTORED` are public.
 2. `REDACTED` allows the record but replaces protected content.
@@ -52,29 +55,60 @@ local measures. Rules:
    already restrictive protocol decision.
 6. Local measures expire within 7 days and are audited when created or lifted.
 
-When one resource links several subjects (package id, component id, physical
-entity id), the most restrictive verdict wins.
+When one resource links several subjects (parcel id, onchain id, holder, asset,
+authority, submitter/verifier/attestor, identity hash, admin/recovery/wallet
+binding, or similar), the most restrictive verdict wins. `CallerAuth` /
+`caller_auth` verify the signed authority, `x-wallet` Ed25519 wallet, or PQ
+headers once per request (replay reuse fails closed); owner comparisons use the
+same canonicalization, so base58 and hex wallet forms match.
 
 ### Route enforcement
 
 Enforcement verdicts are applied in route handlers that resolve linked
-subjects (`components`, `evidence`, `parcels`, `stories`, and `manifests`
-including signed/PQ lists and gets), while a global middleware applies a
-default privacy-safe `Cache-Control: no-store` to `/api/v1` responses unless a
-route sets a narrower policy. Public
-component artifacts use `public, max-age=0, must-revalidate` with conditional
-ETag 304 so a later privacy state invalidates cached copies. Evidence files add `private, no-store` and redact/404/403 per verdict; parcels
-and stories apply owner/authority checks via `CallerAuth`; manifests
-redact list/get metadata and suppress signed bodies when not public.
-Component enforcement:
+subjects. Covered route families:
 
-- public read blocked → owner/authority gate;
-- redacted → protected fields replaced with a placeholder;
-- tombstoned → 404;
+- **Identity & content:** `components`, `evidence`, `parcels`, `stories`,
+  `manifests` (including signed/PQ lists and gets), and privacy
+  controls/notifications.
+- **Spatial/parcel-derived reads:** `spatial` (`near`, parcel stats, zone stats,
+  zone parcels), `rights` (list/get/parcel), `escrows` (list/get), `disputes`
+  (list/get), and `spatial_accounts` (assets, versions, 3D models, snapshots,
+  point-in-time history). `zone_stats` recomputes counts and total area per
+  caller so restricted geometry/area cannot leak through aggregates (redacted
+  parcels remain countable placeholders; their area is excluded).
+- **Identity reads:** `identities/{wallet}` and the typed chain mirrors
+  (`identity`, `pq-rotation`, `wallets`, `successions`). Sensitive identity
+  fields and wallet fields are disclosed only to the API authority, the identity
+  primary admin, or the matching wallet as appropriate; payload PII is cleared
+  for non-owners.
+
+Public component artifacts use `public, max-age=0, must-revalidate` with
+conditional ETag 304 so a later privacy state invalidates cached copies. Evidence
+files add `private, no-store` and redact/404/403 per verdict; other protected
+associations are redacted at the response layer without mutating stored rows.
+
+Common semantics for covered reads:
+
+- public read blocked/restricted/private → hidden from lists or 404 on single
+  reads, except owner (parcel holder, relevant actor wallet, or identity primary
+  admin) / API authority exemptions;
+- redacted → protected fields replaced with placeholders (wallet/PII fields
+  cleared, geometry/area/hashes/amounts zeroed or marked `redacted`) while the
+  row/placeholder remains countable where documented;
+- tombstoned → omitted/404 unless authorized;
 - restricted responses use `Cache-Control: no-store`.
+- The frontend sends `x-wallet` on signed identity-mirror writes (`bindIdentity`
+  uses `primary_admin`; `recordPqRotation` uses the route wallet) so the API can
+  authenticate the owner wallet on signed reads.
 
-Other route families still rely on their existing authorization checks. Adding
-privacy enforcement to them is a follow-up, not a hidden guarantee.
+Other route modules still rely on their existing authorization checks. The
+covered list is the current claim; uncovered families include `activity`,
+`assemblies`, `authority_registry`, `cross_border`, `demo_scenarios`, `derived`,
+`fusion`, `geo`, `health`, `institutional_signing`, `mirror`, `offline`,
+`pilot_zones`, `pq`, `providers`, `reconstruction`, `recovery`, `runtime`,
+`settlement`, `staking`, `subdivision`, `threshold_credentials`, `vaults`,
+`workers`, `world_registry`, and `zk_proofs`. Adding privacy subject resolvers to
+those is a follow-up, not a hidden guarantee.
 
 ### Privacy endpoints
 
@@ -169,9 +203,17 @@ checkpoints because that is an operator/ceremony action, not a public write.
 ## 5. Honest residual gaps
 
 - Enforcement verdicts are route-specific (not a universal subject-resolving
-  middleware) and cover components, evidence, parcels, stories and manifests;
-  future route families must add subject resolvers. The global middleware
-  hardens cache headers globally.
+  middleware). Covered families are components, evidence, parcels, stories,
+  manifests, privacy controls/notifications, spatial, rights, escrows, disputes,
+  spatial accounts, and identity reads/chain mirrors. The uncovered public route
+  modules listed above still rely on existing authorization checks; future route
+  families must add subject resolvers.
+- Redaction happens at the API response layer; stored rows/bytes are not deleted,
+  and clients that already fetched protected data are not retroactively
+  scrubbed. Provider notification is poll/ack only (no outbound webhook or
+  automatic hard delete). Cache invalidation uses global `no-store` defaults,
+  per-subject cache epochs, and public artifact `max-age=0, must-revalidate` +
+  ETag 304.
 - Migration `0073_privacy_notifications_cache_epochs.sql` adds per-subject cache
   epochs (`privacy_cache_epochs`) and an append-only provider notification
   queue (`privacy_provider_notifications`). Protocol `PrivacyState` mirror
@@ -180,11 +222,8 @@ checkpoints because that is an operator/ceremony action, not a public write.
   provider (or a broadcast row when none exist); providers/authority list and
   acknowledge via `GET/POST /api/v1/privacy/notifications*` and
   `/api/v1/privacy/providers/{provider_id}/notifications*` (API authority or
-  registered provider wallet).
-- Design decision: redaction happens at the API response layer; providers are
-  notified through the poll/ack queue (no outbound webhook or automatic hard
-  delete). Cache invalidation uses global `no-store` defaults, per-subject
-  cache epochs, and public artifact `max-age=0, must-revalidate` + ETag 304.
+  registered provider wallet). Hosted Supabase applies of `0072`/`0073` remain
+  operator-gated.
 - SLH-DSA signing is publisher-side; `terra-crypto` is verify-only. The founder
   ceremony and ADR amendment are still required.
 - The keyset root is not yet published on-chain.
@@ -194,11 +233,19 @@ checkpoints because that is an operator/ceremony action, not a public write.
 
 ## 6. Verification
 
-Executed 2026-12-10:
+Executed 2026-12-18 (local):
 
-- `cargo test -p terra-api --bins` → **288/288** passed (includes 6 privacy and
-  5 PQ-root tests; the real SLH-DSA roundtrip is intentionally slow).
-- `cargo check -p terra-api --tests` → clean.
-- `pnpm test` → **143/143** at sprint close (current baseline **154/154**).
-- `pnpm build` → PASS, including the lazy `PqPage` chunk.
-- Targeted ESLint on the new/changed frontend files → clean.
+- `cargo test -p terra-api -- --test-threads=1` against throwaway Postgres 16
+  with migrations `0001`–`0073`: **366/366** passed (11 new privacy/route
+  regression tests plus updated signed identity-mirror tests; the real SLH-DSA
+  roundtrip remains intentionally slow).
+- `cargo fmt --all -- --check` and
+  `cargo clippy -p terra-api --all-targets -- -D warnings`: clean.
+- Frontend: `eslint .` clean; `vitest run` **234/234** (31 files; includes 2 new
+  `api.test.ts` tests for `x-wallet` on signed identity/PQ requests); production
+  build + `check-bundle.mjs` PASS (entry **339.1 KB gz**, initial **346.5 KB gz**,
+  lazy Cesium **1002.0 KB gz**, total **1990.7 KB gz**, within 340/360/1200/2000
+  budgets).
+- Prior commit `ec1c022` CI run `50354747115` completed success across all jobs;
+  Pages serves `assets/index-DhFwLAkk.js` (no Pages run for `ec1c022` because no
+  `terra-web/**` path changed).

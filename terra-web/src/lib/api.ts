@@ -951,6 +951,7 @@ async function signedIdentityRequest<T>(
       Authorization: `Signature ${signatureBase64}`,
       'x-timestamp': String(timestamp),
       'x-body-hash': bodyHash,
+      'x-wallet': input.primary_admin,
     },
   })
 }
@@ -982,6 +983,7 @@ async function signedPqRotationRequest(
       Authorization: `Signature ${signatureBase64}`,
       'x-timestamp': String(timestamp),
       'x-body-hash': bodyHash,
+      'x-wallet': wallet,
     },
   })
 }

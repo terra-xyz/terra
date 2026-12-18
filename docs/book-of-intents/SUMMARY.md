@@ -146,3 +146,4 @@ Stage 3.
 - [sprints/094-pwa-end-to-end-privacy-coverage-offline-sync-ux.md](sprints/094-pwa-end-to-end-privacy-coverage-offline-sync-ux.md) — PWA shell + passkey flow tests, privacy route-family coverage, offline sync server merge UX
 - [sprints/095-3d-earth-experience-upgrade.md](sprints/095-3d-earth-experience-upgrade.md) — zero-budget 3D Earth upgrade: Copernicus GLO-30 pilot + keyless terrain, atmosphere, OSM building provenance/roofs, terrain-aware navigation/loading
 - [sprints/096-localnet-e2e-claim-observation-fix.md](sprints/096-localnet-e2e-claim-observation-fix.md) — Surfpool localnet lifecycle smoke aligned with `ClaimObservation` rename (9/9)
+- [sprints/097-privacy-route-family-enforcement.md](sprints/097-privacy-route-family-enforcement.md) — RFC-016 privacy enforcement for spatial/rights/escrows/disputes/spatial-accounts reads + identity/PQ/succession mirrors; residual route coverage gaps documented

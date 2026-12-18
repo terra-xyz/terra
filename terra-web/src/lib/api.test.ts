@@ -1,5 +1,83 @@
-import { describe, it, expect } from 'vitest'
-import { parseGeoJSON } from './api'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { api, parseGeoJSON } from './api'
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
+
+describe('api — owner-signed identity writes', () => {
+  it('sends x-wallet with the primary admin when binding an identity', async () => {
+    const calls: Array<{ url: string; init?: RequestInit }> = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        calls.push({ url: String(input), init })
+        return new Response(JSON.stringify({ id: 'identity-1' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      }) as unknown as typeof fetch,
+    )
+    const payloads: string[] = []
+    const signMessage = vi.fn(async (message: Uint8Array) => {
+      payloads.push(new TextDecoder().decode(message))
+      return new Uint8Array(64).fill(9)
+    })
+    const wallet = 'PrimaryAdminWallet111111111111111111111111111'
+
+    await api.bindIdentity(
+      {
+        identity_hash: 'ab'.repeat(32),
+        primary_admin: wallet,
+        recovery: 'RecoveryWallet1111111111111111111111111111111',
+      },
+      signMessage,
+    )
+
+    expect(calls[0].url).toMatch(/\/api\/v1\/identities$/)
+    expect(calls[0].init?.method).toBe('POST')
+    const headers = new Headers(calls[0].init?.headers)
+    expect(headers.get('x-wallet')).toBe(wallet)
+    expect(headers.get('authorization')).toMatch(/^Signature /)
+    expect(payloads[0]).toMatch(/^POST\n\/api\/v1\/identities\n[0-9a-f]{64}\n\d+$/)
+  })
+
+  it('sends x-wallet with the owner wallet when recording a PQ rotation', async () => {
+    const calls: Array<{ url: string; init?: RequestInit }> = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        calls.push({ url: String(input), init })
+        return new Response(JSON.stringify({ id: 'identity-1' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      }) as unknown as typeof fetch,
+    )
+    const payloads: string[] = []
+    const signMessage = vi.fn(async (message: Uint8Array) => {
+      payloads.push(new TextDecoder().decode(message))
+      return new Uint8Array(64).fill(9)
+    })
+    const wallet = 'OwnerWallet1111111111111111111111111111111111'
+
+    await api.recordPqRotation(
+      wallet,
+      { new_root: 'cd'.repeat(32), new_epoch: 3 },
+      signMessage,
+    )
+
+    expect(calls[0].url).toMatch(
+      new RegExp(`/api/v1/identities/${wallet}/pq-rotation$`),
+    )
+    const headers = new Headers(calls[0].init?.headers)
+    expect(headers.get('x-wallet')).toBe(wallet)
+    expect(headers.get('x-body-hash')).toMatch(/^[0-9a-f]{64}$/)
+    expect(payloads[0]).toMatch(
+      new RegExp(`^POST\\n/api/v1/identities/${wallet}/pq-rotation\\n[0-9a-f]{64}\\n\\d+$`),
+    )
+  })
+})
 
 describe('api — parseGeoJSON helper', () => {
   it('returns null for null/undefined input', () => {

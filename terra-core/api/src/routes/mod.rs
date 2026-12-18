@@ -82,3 +82,162 @@ pub fn router() -> Router<AppState> {
         .nest("/demo", demo_scenarios::router())
         .nest("/activity", activity::router())
 }
+
+#[cfg(test)]
+pub(crate) mod test_support {
+    use crate::auth::{OptionalSignedRequest, SignedRequest};
+    use crate::privacy;
+    use crate::state::AppState;
+    use crate::storage::StorageBackend;
+    use axum::extract::OriginalUri;
+    use axum::http::{HeaderMap, HeaderValue};
+    use ed25519_dalek::{Signer, SigningKey};
+    use sqlx::PgPool;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicI64, Ordering};
+    use uuid::Uuid;
+
+    static NONCE: AtomicI64 = AtomicI64::new(0);
+
+    pub(crate) async fn pool() -> Option<PgPool> {
+        let Ok(database_url) = std::env::var("DATABASE_URL") else {
+            eprintln!("skipping DB-backed route privacy test: DATABASE_URL is not set");
+            return None;
+        };
+        Some(
+            PgPool::connect(&database_url)
+                .await
+                .expect("connect test database"),
+        )
+    }
+
+    pub(crate) fn state(pool: PgPool) -> AppState {
+        AppState {
+            pool,
+            geo: None,
+            api_authority: crate::auth::ApiAuthority(None),
+            api_pq_authority: None,
+            api_slh_dsa_authority: None,
+            api_root_ml_dsa_authority: None,
+            vrf_oracle_pubkey: None,
+            storage: Arc::new(StorageBackend::Local {
+                root: std::env::temp_dir().join(format!("terra-route-privacy-{}", Uuid::new_v4())),
+            }),
+            zk: None,
+        }
+    }
+
+    pub(crate) fn wallet(key: &SigningKey) -> String {
+        bs58::encode(key.verifying_key().as_bytes()).into_string()
+    }
+
+    fn signed_request(
+        key: &SigningKey,
+        method: &str,
+        path: &str,
+        wallet: Option<&str>,
+    ) -> (OptionalSignedRequest, HeaderMap) {
+        let digest = hex::encode([0x7au8; 32]);
+        let timestamp = chrono::Utc::now().timestamp() + NONCE.fetch_add(1, Ordering::Relaxed);
+        let payload = format!("{method}\n{path}\n{digest}\n{timestamp}");
+        let request = SignedRequest {
+            signature: key.sign(payload.as_bytes()),
+            timestamp,
+            body_hash_hex: digest,
+        };
+        let mut headers = HeaderMap::new();
+        if let Some(wallet) = wallet {
+            headers.insert(
+                "x-wallet",
+                HeaderValue::from_str(wallet).expect("wallet header"),
+            );
+        }
+        (OptionalSignedRequest(Some(request)), headers)
+    }
+
+    pub(crate) fn signed_wallet(
+        key: &SigningKey,
+        path: &str,
+    ) -> (OptionalSignedRequest, HeaderMap) {
+        signed_request(key, "GET", path, Some(&wallet(key)))
+    }
+
+    pub(crate) fn signed_authority(
+        key: &SigningKey,
+        path: &str,
+    ) -> (OptionalSignedRequest, HeaderMap) {
+        signed_request(key, "GET", path, None)
+    }
+
+    pub(crate) fn uri(path: &str) -> OriginalUri {
+        OriginalUri(path.parse().expect("request uri"))
+    }
+
+    pub(crate) async fn seed_parcel(
+        pool: &PgPool,
+        name: &str,
+        holder: &str,
+        onchain_id: &str,
+    ) -> Uuid {
+        let parcel_id: Uuid = sqlx::query_scalar(
+            "INSERT INTO parcels (name, status, geometry, onchain_id) \
+             VALUES ($1, 'active', \
+                     ST_SetSRID(ST_GeomFromText('POLYGON((11.5 3.8, 11.501 3.8, 11.501 3.801, 11.5 3.801, 11.5 3.8))'), 4326), \
+                     $2) \
+             RETURNING id",
+        )
+        .bind(name)
+        .bind(onchain_id)
+        .fetch_one(pool)
+        .await
+        .expect("seed parcel");
+        sqlx::query("INSERT INTO parcel_ownership (parcel_id, holder) VALUES ($1, $2)")
+            .bind(parcel_id)
+            .bind(holder)
+            .execute(pool)
+            .await
+            .expect("seed parcel ownership");
+        parcel_id
+    }
+
+    pub(crate) async fn seed_privacy_state(pool: &PgPool, subject: &str, state: i16) {
+        sqlx::query(
+            "INSERT INTO privacy_states (subject, version, state, chain_verified) \
+             VALUES ($1, 1, $2, TRUE) \
+             ON CONFLICT (subject, version) DO UPDATE SET state = EXCLUDED.state",
+        )
+        .bind(subject)
+        .bind(state)
+        .execute(pool)
+        .await
+        .expect("seed privacy state");
+    }
+
+    pub(crate) async fn cleanup(pool: &PgPool, parcels: &[Uuid], privacy_subjects: &[String]) {
+        let mut variants: Vec<String> = privacy_subjects
+            .iter()
+            .flat_map(|subject| privacy::subject_variants(subject))
+            .collect();
+        variants.sort();
+        variants.dedup();
+        if !variants.is_empty() {
+            sqlx::query("DELETE FROM privacy_local_measures WHERE subject = ANY($1)")
+                .bind(&variants)
+                .execute(pool)
+                .await
+                .expect("cleanup local measures");
+            sqlx::query("DELETE FROM privacy_states WHERE subject = ANY($1)")
+                .bind(&variants)
+                .execute(pool)
+                .await
+                .expect("cleanup privacy states");
+        }
+        if !parcels.is_empty() {
+            sqlx::query("DELETE FROM parcels WHERE id = ANY($1)")
+                .bind(parcels)
+                .execute(pool)
+                .await
+                .expect("cleanup parcels");
+        }
+    }
+}

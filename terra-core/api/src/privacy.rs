@@ -217,10 +217,50 @@ impl From<EffectivePrivacy> for PrivacyVerdict {
     }
 }
 
-/// Normalize a subject identifier. Subjects are opaque strings: a 32-byte
-/// account pubkey hex, a package UUID, a component id, an evidence hash, etc.
+/// Normalize a subject identifier to its canonical privacy key.
+///
+/// Chain-mirrored `PrivacyState` subjects are 32-byte account pubkeys stored as
+/// lowercase hex. Callers and legacy rows may still use the base58 form, so a
+/// valid 32-byte base58 payload is canonicalized to lowercase hex as well.
+/// Other opaque subjects (UUIDs, component/evidence hashes) remain lowercased.
 pub fn normalize_subject(subject: &str) -> String {
-    subject.trim().to_ascii_lowercase()
+    let trimmed = subject.trim();
+    if trimmed.is_empty() {
+        return String::new();
+    }
+    if trimmed.len() == 64 && trimmed.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return trimmed.to_ascii_lowercase();
+    }
+    if let Ok(bytes) = bs58::decode(trimmed).into_vec()
+        && bytes.len() == 32
+    {
+        return hex::encode(bytes);
+    }
+    trimmed.to_ascii_lowercase()
+}
+
+/// All stored-form variants that may represent one canonical subject.
+///
+/// The API queries `privacy_states` with these variants so canonical hex
+/// subjects and legacy lowercased base58 rows both resolve.
+pub fn subject_variants(subject: &str) -> Vec<String> {
+    let canonical = normalize_subject(subject);
+    if canonical.is_empty() {
+        return Vec::new();
+    }
+    let mut out = vec![canonical.clone()];
+    if canonical.len() == 64
+        && canonical.bytes().all(|b| b.is_ascii_hexdigit())
+        && let Ok(bytes) = hex::decode(&canonical)
+        && bytes.len() == 32
+    {
+        let base58 = bs58::encode(&bytes).into_string();
+        out.push(base58.to_ascii_lowercase());
+        out.push(base58);
+    }
+    out.sort();
+    out.dedup();
+    out
 }
 
 pub fn sha256_hex(bytes: &[u8]) -> String {
@@ -259,7 +299,25 @@ pub async fn effective_many(
     if subjects.is_empty() {
         return Ok(HashMap::new());
     }
-    let normalized: Vec<String> = subjects.iter().map(|s| normalize_subject(s)).collect();
+    let mut variant_to_key: HashMap<String, String> = HashMap::new();
+    let mut query_variants: Vec<String> = Vec::new();
+    for subject in subjects {
+        let key = normalize_subject(subject);
+        if key.is_empty() {
+            continue;
+        }
+        for variant in subject_variants(subject) {
+            variant_to_key
+                .entry(variant.clone())
+                .or_insert_with(|| key.clone());
+            query_variants.push(variant);
+        }
+    }
+    if query_variants.is_empty() {
+        return Ok(HashMap::new());
+    }
+    query_variants.sort();
+    query_variants.dedup();
 
     let protocol: Vec<ProtocolRow> = sqlx::query_as(
         "SELECT DISTINCT ON (subject) subject, version, state, expires_at, \
@@ -268,7 +326,7 @@ pub async fn effective_many(
          WHERE subject = ANY($1) \
          ORDER BY subject, version DESC",
     )
-    .bind(&normalized)
+    .bind(&query_variants)
     .fetch_all(pool)
     .await?;
 
@@ -278,12 +336,18 @@ pub async fn effective_many(
          WHERE subject = ANY($1) AND lifted_at IS NULL AND expires_at > now() \
          ORDER BY created_at DESC",
     )
-    .bind(&normalized)
+    .bind(&query_variants)
     .fetch_all(pool)
     .await?;
 
     let now = Utc::now();
     let mut out: HashMap<String, EffectivePrivacy> = HashMap::new();
+    let canonical_key = |stored: &str| {
+        variant_to_key
+            .get(stored)
+            .cloned()
+            .unwrap_or_else(|| normalize_subject(stored))
+    };
 
     for row in protocol {
         let mut state = PrivacyState::from_code(row.state)
@@ -292,35 +356,40 @@ pub async fn effective_many(
         if expired {
             state = PrivacyState::Public;
         }
-        out.insert(
-            row.subject.clone(),
-            EffectivePrivacy {
-                subject: row.subject,
-                state,
-                version: row.version,
-                protocol_backed: true,
-                chain_verified: row.chain_verified,
-                expires_at: row.expires_at,
-                local_measure_id: None,
-                reason: if expired {
-                    "protocol restriction expired".into()
-                } else if let Some(request) = row.restriction_request {
-                    format!("protocol decision ({request})")
-                } else {
-                    "protocol privacy decision".into()
-                },
+        let key = canonical_key(&row.subject);
+        let entry = EffectivePrivacy {
+            subject: key.clone(),
+            state,
+            version: row.version,
+            protocol_backed: true,
+            chain_verified: row.chain_verified,
+            expires_at: row.expires_at,
+            local_measure_id: None,
+            reason: if expired {
+                "protocol restriction expired".into()
+            } else if let Some(request) = row.restriction_request {
+                format!("protocol decision ({request})")
+            } else {
+                "protocol privacy decision".into()
             },
-        );
+        };
+        if out
+            .get(&key)
+            .is_none_or(|existing| !existing.protocol_backed || entry.version > existing.version)
+        {
+            out.insert(key, entry);
+        }
     }
 
     for row in local {
         let Some(state) = PrivacyState::from_code(row.state) else {
             continue;
         };
+        let key = canonical_key(&row.subject);
         // A recorded local measure may protect a subject whose protocol state
         // is PUBLIC/RESTORED, but it can never weaken an already restrictive
         // protocol decision. Local measures expire by construction.
-        let should_apply = match out.get(&row.subject) {
+        let should_apply = match out.get(&key) {
             None => true,
             Some(existing) => {
                 existing.state.is_public() || state.severity() > existing.state.severity()
@@ -330,9 +399,9 @@ pub async fn effective_many(
             continue;
         }
         out.insert(
-            row.subject.clone(),
+            key.clone(),
             EffectivePrivacy {
-                subject: row.subject,
+                subject: key,
                 state,
                 version: 0,
                 protocol_backed: false,
@@ -402,10 +471,20 @@ impl CallerAuth {
         if self.authority {
             return true;
         }
-        match (self.wallet.as_deref(), owner) {
-            (Some(caller), Some(owner)) => caller.eq_ignore_ascii_case(owner),
-            _ => false,
+        let (Some(caller), Some(owner)) = (self.wallet.as_deref(), owner) else {
+            return false;
+        };
+        let caller = normalize_subject(caller);
+        let owner = normalize_subject(owner);
+        !caller.is_empty() && !owner.is_empty() && caller == owner
+    }
+
+    /// True when the caller is the authority or owns any provided wallet.
+    pub fn owns_any<'a>(&self, owners: impl IntoIterator<Item = Option<&'a str>>) -> bool {
+        if self.authority {
+            return true;
         }
+        owners.into_iter().any(|owner| self.owns(owner))
     }
 }
 
@@ -429,6 +508,8 @@ pub fn caller_auth(
         if let Some(wallet) = headers
             .get("x-wallet")
             .and_then(|value| value.to_str().ok())
+            .map(str::trim)
+            .filter(|wallet| !wallet.is_empty())
             && auth.verify_wallet(wallet, method, path).is_ok()
         {
             return CallerAuth {
@@ -450,6 +531,18 @@ pub fn caller_auth(
         };
     }
     CallerAuth::default()
+}
+
+/// Most restrictive effective state across linked subject keys.
+pub fn max_state_for_keys(
+    keys: &[String],
+    map: &HashMap<String, EffectivePrivacy>,
+) -> PrivacyState {
+    keys.iter()
+        .filter_map(|key| map.get(&normalize_subject(key)))
+        .map(|entry| entry.state)
+        .max_by_key(|state| state.severity())
+        .unwrap_or(PrivacyState::Public)
 }
 
 /// Evaluate several linked subjects and return the most restrictive verdict.
@@ -477,6 +570,259 @@ pub async fn verdict_for(pool: &PgPool, subjects: &[&str]) -> Result<PrivacyVerd
         }
     }
     Ok(chosen.expect("at least one key").into())
+}
+
+/// Canonical parcel identifiers and current holder used for privacy checks.
+#[derive(Debug, Clone, Default)]
+pub struct ParcelPrivacyContext {
+    pub parcel_id: Option<Uuid>,
+    pub onchain_id: Option<String>,
+    pub holder: Option<String>,
+}
+
+impl ParcelPrivacyContext {
+    pub fn subjects(&self) -> Vec<String> {
+        let mut out = Vec::new();
+        if let Some(id) = self.parcel_id {
+            out.push(id.to_string());
+        }
+        if let Some(onchain_id) = &self.onchain_id {
+            out.push(onchain_id.clone());
+        }
+        if let Some(holder) = &self.holder {
+            out.push(holder.clone());
+        }
+        out
+    }
+
+    pub fn holder(&self) -> Option<&str> {
+        self.holder.as_deref()
+    }
+}
+
+#[derive(Debug, sqlx::FromRow)]
+struct ParcelContextRow {
+    id: Uuid,
+    onchain_id: Option<String>,
+    holder: Option<String>,
+}
+
+/// Load parcel ids/onchain ids/current holders for a batch of parcel UUIDs.
+pub async fn load_parcel_contexts_by_ids(
+    pool: &PgPool,
+    parcel_ids: &[Uuid],
+) -> Result<HashMap<Uuid, ParcelPrivacyContext>, AppError> {
+    if parcel_ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let mut ids: Vec<Uuid> = parcel_ids.to_vec();
+    ids.sort();
+    ids.dedup();
+    let rows: Vec<ParcelContextRow> = sqlx::query_as(
+        "SELECT p.id, p.onchain_id, o.holder \
+         FROM parcels p \
+         LEFT JOIN parcel_ownership o ON o.parcel_id = p.id \
+         WHERE p.id = ANY($1)",
+    )
+    .bind(&ids)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|row| {
+            (
+                row.id,
+                ParcelPrivacyContext {
+                    parcel_id: Some(row.id),
+                    onchain_id: row.onchain_id,
+                    holder: row.holder,
+                },
+            )
+        })
+        .collect())
+}
+
+/// Load parcel contexts by base58/hex parcel or onchain pubkey. The returned
+/// map is keyed by canonical subject, so a base58 caller and a hex mirror row
+/// resolve to the same entry.
+pub async fn load_parcel_contexts_by_pubkeys(
+    pool: &PgPool,
+    pubkeys: &[String],
+) -> Result<HashMap<String, ParcelPrivacyContext>, AppError> {
+    let mut query_variants: Vec<String> = pubkeys
+        .iter()
+        .flat_map(|key| subject_variants(key))
+        .map(|key| key.to_ascii_lowercase())
+        .collect();
+    query_variants.sort();
+    query_variants.dedup();
+    if query_variants.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let rows: Vec<ParcelContextRow> = sqlx::query_as(
+        "SELECT p.id, p.onchain_id, o.holder \
+         FROM parcels p \
+         LEFT JOIN parcel_ownership o ON o.parcel_id = p.id \
+         WHERE LOWER(p.onchain_id) = ANY($1)",
+    )
+    .bind(&query_variants)
+    .fetch_all(pool)
+    .await?;
+    let mut out = HashMap::new();
+    for row in rows {
+        if let Some(onchain_id) = &row.onchain_id {
+            let key = normalize_subject(onchain_id);
+            out.insert(
+                key,
+                ParcelPrivacyContext {
+                    parcel_id: Some(row.id),
+                    onchain_id: row.onchain_id.clone(),
+                    holder: row.holder,
+                },
+            );
+        }
+    }
+    Ok(out)
+}
+
+/// Resolve a context for one pubkey even when no off-chain parcel row exists
+/// yet (the onchain pubkey itself remains a privacy subject).
+pub fn parcel_context_for_pubkey(
+    contexts: &HashMap<String, ParcelPrivacyContext>,
+    pubkey: &str,
+) -> ParcelPrivacyContext {
+    contexts
+        .get(&normalize_subject(pubkey))
+        .cloned()
+        .unwrap_or_else(|| ParcelPrivacyContext {
+            parcel_id: None,
+            onchain_id: Some(pubkey.to_string()),
+            holder: None,
+        })
+}
+
+/// Identity hash plus all wallets linked to it by app/chain mirrors.
+#[derive(Debug, Clone, Default)]
+pub struct IdentityPrivacyContext {
+    pub identity_id: Option<Uuid>,
+    pub identity_hash: Option<String>,
+    pub primary_admin: Option<String>,
+    pub linked_wallets: Vec<String>,
+}
+
+impl IdentityPrivacyContext {
+    pub fn subjects(&self) -> Vec<String> {
+        let mut out = Vec::new();
+        if let Some(id) = self.identity_id {
+            out.push(id.to_string());
+        }
+        if let Some(hash) = &self.identity_hash {
+            out.push(hash.clone());
+        }
+        if let Some(admin) = &self.primary_admin {
+            out.push(admin.clone());
+        }
+        out.extend(self.linked_wallets.iter().cloned());
+        out.sort();
+        out.dedup();
+        out
+    }
+
+    pub fn owner_wallet(&self) -> Option<&str> {
+        self.primary_admin.as_deref()
+    }
+}
+
+fn push_nonempty_wallet(out: &mut Vec<String>, wallet: &str) {
+    let trimmed = wallet.trim();
+    if !trimmed.is_empty() && !is_zero_account(trimmed) {
+        out.push(trimmed.to_string());
+    }
+}
+
+fn is_zero_account(value: &str) -> bool {
+    if value.len() == 64 && value.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return hex::decode(value).is_ok_and(|bytes| bytes.iter().all(|b| *b == 0));
+    }
+    if let Ok(bytes) = bs58::decode(value).into_vec()
+        && bytes.len() == 32
+    {
+        return bytes.iter().all(|b| *b == 0);
+    }
+    false
+}
+
+/// Load identity id/hash/primary-admin plus recovery, pending admin and
+/// wallet-binding subjects from the app and chain mirrors.
+pub async fn load_identity_privacy_context(
+    pool: &PgPool,
+    identity_hash: &str,
+) -> Result<IdentityPrivacyContext, AppError> {
+    let mut variants: Vec<String> = subject_variants(identity_hash)
+        .into_iter()
+        .map(|v| v.to_ascii_lowercase())
+        .collect();
+    variants.sort();
+    variants.dedup();
+    let canonical_hash = normalize_subject(identity_hash);
+    let mut context = IdentityPrivacyContext {
+        identity_hash: (!canonical_hash.is_empty()).then_some(canonical_hash.clone()),
+        ..Default::default()
+    };
+
+    if let Some((id, stored_hash, primary_admin, recovery)) =
+        sqlx::query_as::<_, (Uuid, String, String, String)>(
+            "SELECT id, identity_hash, primary_admin, recovery \
+             FROM identities WHERE LOWER(identity_hash) = ANY($1) LIMIT 1",
+        )
+        .bind(&variants)
+        .fetch_optional(pool)
+        .await?
+    {
+        context.identity_id = Some(id);
+        context.identity_hash = Some(normalize_subject(&stored_hash));
+        push_nonempty_wallet(&mut context.linked_wallets, &primary_admin);
+        push_nonempty_wallet(&mut context.linked_wallets, &recovery);
+        if !primary_admin.trim().is_empty() {
+            context.primary_admin = Some(primary_admin);
+        }
+    }
+
+    if let Some((pda, stored_hash, primary_admin, recovery, pending_new_admin)) =
+        sqlx::query_as::<_, (String, String, String, String, String)>(
+            "SELECT pda, identity_hash, primary_admin, recovery, pending_new_admin \
+             FROM identity_accounts WHERE LOWER(identity_hash) = ANY($1) LIMIT 1",
+        )
+        .bind(&variants)
+        .fetch_optional(pool)
+        .await?
+    {
+        context.identity_hash = Some(normalize_subject(&stored_hash));
+        push_nonempty_wallet(&mut context.linked_wallets, &primary_admin);
+        push_nonempty_wallet(&mut context.linked_wallets, &recovery);
+        push_nonempty_wallet(&mut context.linked_wallets, &pending_new_admin);
+        if context.primary_admin.is_none() && !primary_admin.trim().is_empty() {
+            context.primary_admin = Some(primary_admin);
+        }
+
+        let bindings: Vec<(String, String)> = sqlx::query_as(
+            "SELECT wallet, admin FROM identity_wallet_bindings WHERE identity = $1",
+        )
+        .bind(&pda)
+        .fetch_all(pool)
+        .await?;
+        for (wallet, admin) in bindings {
+            push_nonempty_wallet(&mut context.linked_wallets, &wallet);
+            push_nonempty_wallet(&mut context.linked_wallets, &admin);
+        }
+    }
+
+    context.linked_wallets.sort();
+    context.linked_wallets.dedup();
+    if let Some(admin) = context.primary_admin.clone() {
+        context.linked_wallets.retain(|wallet| wallet != &admin);
+    }
+    Ok(context)
 }
 
 #[derive(Debug, Deserialize)]
@@ -1096,5 +1442,320 @@ mod tests {
             public_read_action(PrivacyState::Redacted, true),
             PublicReadAction::Allow
         );
+    }
+
+    async fn test_pool() -> Option<PgPool> {
+        let Ok(database_url) = std::env::var("DATABASE_URL") else {
+            eprintln!("skipping DB-backed privacy test: DATABASE_URL is not set");
+            return None;
+        };
+        Some(
+            PgPool::connect(&database_url)
+                .await
+                .expect("connect test database"),
+        )
+    }
+
+    #[test]
+    fn canonical_and_legacy_pubkey_subjects_map_to_one_key() {
+        let hex_subject = hex::encode([0xa1u8; 32]);
+        let base58 = bs58::encode([0xa1u8; 32]).into_string();
+        assert_eq!(normalize_subject(&base58), hex_subject);
+        assert_eq!(normalize_subject(&hex_subject.to_uppercase()), hex_subject);
+
+        // Base58 is case-sensitive, so a legacy lowercased row cannot be
+        // decoded on its own; subject_variants still queries that stored form.
+        let variants = subject_variants(&hex_subject);
+        assert!(variants.contains(&hex_subject));
+        assert!(variants.contains(&base58));
+        assert!(variants.contains(&base58.to_ascii_lowercase()));
+    }
+
+    #[tokio::test]
+    async fn canonical_and_legacy_mirror_rows_resolve_across_forms() {
+        let Some(pool) = test_pool().await else {
+            return;
+        };
+        let first = [0xa2u8; 32];
+        let first_hex = hex::encode(first);
+        let first_b58 = bs58::encode(first).into_string();
+        let second = [0xb3u8; 32];
+        let second_hex = hex::encode(second);
+        let second_b58 = bs58::encode(second).into_string();
+
+        sqlx::query("DELETE FROM privacy_states WHERE subject = ANY($1)")
+            .bind(subject_variants(&first_hex))
+            .execute(&pool)
+            .await
+            .expect("clean canonical subject");
+        sqlx::query("DELETE FROM privacy_states WHERE subject = ANY($1)")
+            .bind(subject_variants(&second_hex))
+            .execute(&pool)
+            .await
+            .expect("clean legacy subject");
+
+        // Canonical mirror rows store lowercase hex.
+        sqlx::query(
+            "INSERT INTO privacy_states (subject, version, state, chain_verified) \
+             VALUES ($1, 1, 3, TRUE)",
+        )
+        .bind(&first_hex)
+        .execute(&pool)
+        .await
+        .expect("seed canonical subject");
+        // Legacy rows may store the lowercased base58 form.
+        sqlx::query(
+            "INSERT INTO privacy_states (subject, version, state, chain_verified) \
+             VALUES ($1, 1, 2, TRUE)",
+        )
+        .bind(second_b58.to_ascii_lowercase())
+        .execute(&pool)
+        .await
+        .expect("seed legacy subject");
+
+        let map = effective_many(&pool, &[first_b58.clone(), second_hex.to_uppercase()])
+            .await
+            .expect("load effective states");
+        let first_state = map
+            .get(&normalize_subject(&first_b58))
+            .expect("canonical key resolves base58 query");
+        assert_eq!(first_state.state, PrivacyState::Redacted);
+        assert_eq!(first_state.subject, first_hex);
+        let second_state = map
+            .get(&normalize_subject(&second_hex))
+            .expect("hex query resolves legacy base58 row");
+        assert_eq!(second_state.state, PrivacyState::Private);
+        assert_eq!(second_state.subject, second_hex);
+
+        sqlx::query("DELETE FROM privacy_states WHERE subject = ANY($1)")
+            .bind(subject_variants(&first_hex))
+            .execute(&pool)
+            .await
+            .expect("cleanup first subject");
+        sqlx::query("DELETE FROM privacy_states WHERE subject = ANY($1)")
+            .bind(subject_variants(&second_hex))
+            .execute(&pool)
+            .await
+            .expect("cleanup second subject");
+    }
+
+    #[tokio::test]
+    async fn effective_state_precedence_expiry_and_local_measures() {
+        let Some(pool) = test_pool().await else {
+            return;
+        };
+        let local_protected = Uuid::new_v4().to_string();
+        let latest_version = Uuid::new_v4().to_string();
+        let expired = Uuid::new_v4().to_string();
+        let tombstoned = Uuid::new_v4().to_string();
+
+        for subject in [&local_protected, &latest_version, &expired, &tombstoned] {
+            sqlx::query("DELETE FROM privacy_local_measures WHERE subject = $1")
+                .bind(subject)
+                .execute(&pool)
+                .await
+                .expect("clean local measures");
+            sqlx::query("DELETE FROM privacy_states WHERE subject = $1")
+                .bind(subject)
+                .execute(&pool)
+                .await
+                .expect("clean privacy states");
+        }
+
+        sqlx::query(
+            "INSERT INTO privacy_states (subject, version, state, chain_verified) \
+             VALUES ($1, 1, 0, TRUE)",
+        )
+        .bind(&local_protected)
+        .execute(&pool)
+        .await
+        .expect("seed public protocol state");
+        sqlx::query(
+            "INSERT INTO privacy_local_measures \
+                (subject, state, reason_code, reason_hash, actor_kind, expires_at) \
+             VALUES ($1, 3, 'test_redact', 'hash', 'authority', now() + interval '1 hour')",
+        )
+        .bind(&local_protected)
+        .execute(&pool)
+        .await
+        .expect("seed local redaction");
+
+        sqlx::query(
+            "INSERT INTO privacy_states (subject, version, state, chain_verified) \
+             VALUES ($1, 1, 3, TRUE), ($1, 2, 1, TRUE)",
+        )
+        .bind(&latest_version)
+        .execute(&pool)
+        .await
+        .expect("seed protocol versions");
+        sqlx::query(
+            "INSERT INTO privacy_local_measures \
+                (subject, state, reason_code, reason_hash, actor_kind, expires_at) \
+             VALUES ($1, 3, 'test_weaker', 'hash', 'authority', now() + interval '1 hour')",
+        )
+        .bind(&latest_version)
+        .execute(&pool)
+        .await
+        .expect("seed weaker local measure");
+
+        sqlx::query(
+            "INSERT INTO privacy_states (subject, version, state, expires_at, chain_verified) \
+             VALUES ($1, 1, 2, now() - interval '1 hour', TRUE)",
+        )
+        .bind(&expired)
+        .execute(&pool)
+        .await
+        .expect("seed expired protocol state");
+
+        sqlx::query(
+            "INSERT INTO privacy_states (subject, version, state, chain_verified) \
+             VALUES ($1, 1, 7, TRUE)",
+        )
+        .bind(&tombstoned)
+        .execute(&pool)
+        .await
+        .expect("seed tombstoned protocol state");
+        sqlx::query(
+            "INSERT INTO privacy_local_measures \
+                (subject, state, reason_code, reason_hash, actor_kind, expires_at) \
+             VALUES ($1, 3, 'test_weaker', 'hash', 'authority', now() + interval '1 hour')",
+        )
+        .bind(&tombstoned)
+        .execute(&pool)
+        .await
+        .expect("seed weaker local measure on tombstone");
+
+        let subjects = vec![
+            local_protected.clone(),
+            latest_version.clone(),
+            expired.clone(),
+            tombstoned.clone(),
+        ];
+        let map = effective_many(&pool, &subjects)
+            .await
+            .expect("load effective states");
+        let local = map.get(&local_protected).expect("local measure subject");
+        assert_eq!(local.state, PrivacyState::Redacted);
+        assert!(!local.protocol_backed);
+        assert!(local.local_measure_id.is_some());
+
+        let latest = map.get(&latest_version).expect("protocol subject");
+        assert_eq!(latest.state, PrivacyState::Restricted);
+        assert_eq!(latest.version, 2);
+        assert!(latest.protocol_backed);
+
+        let expired_state = map.get(&expired).expect("expired subject");
+        assert_eq!(expired_state.state, PrivacyState::Public);
+        assert!(expired_state.reason.contains("expired"));
+
+        let tomb = map.get(&tombstoned).expect("tombstoned subject");
+        assert_eq!(tomb.state, PrivacyState::Tombstoned);
+
+        for subject in &subjects {
+            sqlx::query("DELETE FROM privacy_local_measures WHERE subject = $1")
+                .bind(subject)
+                .execute(&pool)
+                .await
+                .expect("cleanup local measure");
+            sqlx::query("DELETE FROM privacy_states WHERE subject = $1")
+                .bind(subject)
+                .execute(&pool)
+                .await
+                .expect("cleanup privacy state");
+        }
+    }
+
+    #[tokio::test]
+    async fn caller_auth_verifies_wallet_and_authority_once_without_replay() {
+        use crate::auth::{ApiAuthority, SignedRequest};
+        use crate::state::AppState;
+        use crate::storage::StorageBackend;
+        use axum::http::HeaderValue;
+        use ed25519_dalek::{Signer, SigningKey};
+        use std::sync::Arc;
+
+        let Some(pool) = test_pool().await else {
+            return;
+        };
+        let path = "/api/v1/rights";
+        let digest = hex::encode([0x5au8; 32]);
+        let timestamp = Utc::now().timestamp();
+
+        let wallet_key = SigningKey::from_bytes(&[0x44u8; 32]);
+        let wallet = bs58::encode(wallet_key.verifying_key().as_bytes()).into_string();
+        let payload = format!("GET\n{path}\n{digest}\n{timestamp}");
+        let wallet_request = SignedRequest {
+            signature: wallet_key.sign(payload.as_bytes()),
+            timestamp,
+            body_hash_hex: digest.clone(),
+        };
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            "x-wallet",
+            HeaderValue::from_str(&wallet).expect("wallet header"),
+        );
+
+        let state = AppState {
+            pool: pool.clone(),
+            geo: None,
+            api_authority: ApiAuthority(None),
+            api_pq_authority: None,
+            api_slh_dsa_authority: None,
+            api_root_ml_dsa_authority: None,
+            vrf_oracle_pubkey: None,
+            storage: Arc::new(StorageBackend::Local {
+                root: std::env::temp_dir().join(format!("terra-privacy-auth-{}", Uuid::new_v4())),
+            }),
+            zk: None,
+        };
+
+        let first = caller_auth(&state, Some(&wallet_request), &headers, "GET", path);
+        assert_eq!(first.wallet.as_deref(), Some(wallet.as_str()));
+        assert!(!first.authority);
+
+        // Reusing the same signed request must fail closed rather than
+        // authenticate again (replay cache registers on first success).
+        let replay = caller_auth(&state, Some(&wallet_request), &headers, "GET", path);
+        assert!(replay.wallet.is_none());
+        assert!(!replay.authority);
+
+        let authority_key = SigningKey::from_bytes(&[0x66u8; 32]);
+        let authority_payload = format!("GET\n{path}\n{digest}\n{timestamp}");
+        let authority_request = SignedRequest {
+            signature: authority_key.sign(authority_payload.as_bytes()),
+            timestamp,
+            body_hash_hex: digest,
+        };
+        let authority_state = AppState {
+            pool,
+            geo: None,
+            api_authority: ApiAuthority(Some(authority_key.verifying_key())),
+            api_pq_authority: None,
+            api_slh_dsa_authority: None,
+            api_root_ml_dsa_authority: None,
+            vrf_oracle_pubkey: None,
+            storage: Arc::new(StorageBackend::Local {
+                root: std::env::temp_dir()
+                    .join(format!("terra-privacy-authority-{}", Uuid::new_v4())),
+            }),
+            zk: None,
+        };
+        let verified = caller_auth(
+            &authority_state,
+            Some(&authority_request),
+            &HeaderMap::new(),
+            "GET",
+            path,
+        );
+        assert!(verified.authority);
+        assert!(verified.wallet.is_none());
+        let authority_replay = caller_auth(
+            &authority_state,
+            Some(&authority_request),
+            &HeaderMap::new(),
+            "GET",
+            path,
+        );
+        assert!(!authority_replay.authority);
     }
 }

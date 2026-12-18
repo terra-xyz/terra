@@ -1,13 +1,14 @@
 use axum::extract::{OriginalUri, Path, State};
-use axum::http::StatusCode;
+use axum::http::{HeaderMap, StatusCode};
 use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::auth::{self, RequestParts};
+use crate::auth::OptionalSignedRequest;
 use crate::error::AppError;
+use crate::privacy::{self, CallerAuth, ParcelPrivacyContext, PublicReadAction};
 use crate::routes::identities;
 use crate::state::AppState;
 
@@ -95,68 +96,141 @@ pub fn router() -> Router<AppState> {
 }
 
 impl Dispute {
-    /// Field-level read policy mirroring `parcels::disclose_holder`: wallet
-    /// fields are only serialised for the authority or the wallet itself.
-    fn redact(
-        mut self,
-        signed: &Option<crate::auth::SignedRequest>,
-        authority: Option<&ed25519_dalek::VerifyingKey>,
-        method: &str,
-        path: &str,
-    ) -> Self {
-        let disclosed = |wallet: &Option<String>| match wallet {
-            Some(w) => auth::disclose_wallet(signed, authority, w, method, path),
-            None => false,
-        };
-        if !disclosed(&self.filed_by) {
+    /// Field-level wallet policy: wallet fields are only serialised for the
+    /// API authority or the wallet itself; the validator set stays authority-only.
+    fn disclose_wallets(mut self, caller: &CallerAuth) -> Self {
+        if !caller.owns(self.filed_by.as_deref()) {
             self.filed_by = None;
         }
-        if !disclosed(&self.new_owner) {
+        if !caller.owns(self.new_owner.as_deref()) {
             self.new_owner = None;
         }
-        let is_authority = signed
-            .as_ref()
-            .is_some_and(|req| authority.is_some_and(|key| req.verify(key, method, path).is_ok()));
-        if !is_authority {
+        if !caller.authority {
             self.validators = None;
         }
         self
     }
+
+    fn redact_placeholder(mut self) -> Self {
+        self.filed_by = None;
+        self.case_hash = "redacted".into();
+        self.status = "redacted".into();
+        self.required = 0;
+        self.count = 0;
+        self.validators = None;
+        self.frozen_at = None;
+        self.adjudicated_at = None;
+        self.outcome = None;
+        self.new_owner = None;
+        self
+    }
+}
+
+fn dispute_privacy_keys(dispute: &Dispute, context: &ParcelPrivacyContext) -> Vec<String> {
+    let mut keys = vec![dispute.id.to_string(), dispute.case_hash.clone()];
+    keys.extend(context.subjects());
+    if let Some(filed_by) = &dispute.filed_by {
+        keys.push(filed_by.clone());
+    }
+    if let Some(new_owner) = &dispute.new_owner {
+        keys.push(new_owner.clone());
+    }
+    if let Some(validators) = &dispute.validators {
+        keys.extend(validators.iter().cloned());
+    }
+    keys.retain(|key| !key.trim().is_empty());
+    keys.sort();
+    keys.dedup();
+    keys
+}
+
+fn dispute_authorized(
+    dispute: &Dispute,
+    context: &ParcelPrivacyContext,
+    caller: &CallerAuth,
+) -> bool {
+    caller.owns_any([
+        context.holder(),
+        dispute.filed_by.as_deref(),
+        dispute.new_owner.as_deref(),
+    ])
 }
 
 async fn list_disputes(
     State(state): State<AppState>,
-    mut parts: RequestParts,
+    auth: OptionalSignedRequest,
+    headers: HeaderMap,
+    OriginalUri(uri): OriginalUri,
 ) -> Result<Json<Vec<Dispute>>, AppError> {
     let disputes =
         sqlx::query_as::<_, Dispute>(&format!("{DISPUTE_SELECT} ORDER BY created_at DESC"))
             .fetch_all(&state.pool)
             .await?;
-    let signed = auth::parse_signed_request(&mut parts).await.ok();
-    let authority = state.api_authority.0.as_ref();
-    let method = parts.method.as_str();
-    let path = parts.uri.path();
-    let out = disputes
-        .into_iter()
-        .map(|d| d.redact(&signed, authority, method, path))
+    let caller = privacy::caller_auth(&state, auth.0.as_ref(), &headers, "GET", uri.path());
+    let parcel_ids: Vec<Uuid> = disputes.iter().map(|dispute| dispute.parcel_id).collect();
+    let contexts = privacy::load_parcel_contexts_by_ids(&state.pool, &parcel_ids).await?;
+    let contexts: Vec<ParcelPrivacyContext> = disputes
+        .iter()
+        .map(|dispute| {
+            contexts
+                .get(&dispute.parcel_id)
+                .cloned()
+                .unwrap_or(ParcelPrivacyContext {
+                    parcel_id: Some(dispute.parcel_id),
+                    onchain_id: None,
+                    holder: None,
+                })
+        })
         .collect();
+    let mut all_keys = Vec::new();
+    for (dispute, context) in disputes.iter().zip(&contexts) {
+        all_keys.extend(dispute_privacy_keys(dispute, context));
+    }
+    let privacy_map = privacy::effective_many(&state.pool, &all_keys).await?;
+    let mut out = Vec::with_capacity(disputes.len());
+    for (dispute, context) in disputes.into_iter().zip(contexts) {
+        let keys = dispute_privacy_keys(&dispute, &context);
+        let authorized = dispute_authorized(&dispute, &context, &caller);
+        let state = privacy::max_state_for_keys(&keys, &privacy_map);
+        match privacy::public_read_action(state, authorized) {
+            PublicReadAction::Allow => out.push(dispute.disclose_wallets(&caller)),
+            PublicReadAction::Redact => out.push(dispute.redact_placeholder()),
+            PublicReadAction::NotFound => {}
+        }
+    }
     Ok(Json(out))
 }
 
 async fn get_dispute(
     State(state): State<AppState>,
     Path(id): Path<Uuid>,
-    mut parts: RequestParts,
+    auth: OptionalSignedRequest,
+    headers: HeaderMap,
+    OriginalUri(uri): OriginalUri,
 ) -> Result<Json<Dispute>, AppError> {
     let dispute = sqlx::query_as::<_, Dispute>(&format!("{DISPUTE_SELECT} WHERE id = $1"))
         .bind(id)
-        .fetch_one(&state.pool)
-        .await?;
-    let signed = auth::parse_signed_request(&mut parts).await.ok();
-    let authority = state.api_authority.0.as_ref();
-    let method = parts.method.as_str();
-    let path = parts.uri.path();
-    Ok(Json(dispute.redact(&signed, authority, method, path)))
+        .fetch_optional(&state.pool)
+        .await?
+        .ok_or_else(|| AppError::not_found("dispute not found"))?;
+    let caller = privacy::caller_auth(&state, auth.0.as_ref(), &headers, "GET", uri.path());
+    let contexts = privacy::load_parcel_contexts_by_ids(&state.pool, &[dispute.parcel_id]).await?;
+    let context = contexts
+        .get(&dispute.parcel_id)
+        .cloned()
+        .unwrap_or(ParcelPrivacyContext {
+            parcel_id: Some(dispute.parcel_id),
+            onchain_id: None,
+            holder: None,
+        });
+    let keys = dispute_privacy_keys(&dispute, &context);
+    let refs: Vec<&str> = keys.iter().map(String::as_str).collect();
+    let authorized = dispute_authorized(&dispute, &context, &caller);
+    match privacy::public_read_action_for(&state.pool, &refs, authorized).await? {
+        PublicReadAction::Allow => Ok(Json(dispute.disclose_wallets(&caller))),
+        PublicReadAction::Redact => Ok(Json(dispute.redact_placeholder())),
+        PublicReadAction::NotFound => Err(AppError::not_found("dispute not found")),
+    }
 }
 
 pub async fn file_dispute(
@@ -477,6 +551,138 @@ async fn cancel_dispute(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::routes::test_support;
+    use ed25519_dalek::SigningKey;
+
+    #[tokio::test]
+    async fn list_and_get_disputes_enforce_privacy_actions() {
+        let Some(pool) = test_support::pool().await else {
+            return;
+        };
+        let state = test_support::state(pool.clone());
+        let owner_key = SigningKey::from_bytes(&[0x71u8; 32]);
+        let owner_wallet = test_support::wallet(&owner_key);
+        let other_wallet = bs58::encode([0xb1u8; 32]).into_string();
+        let validator_wallet = bs58::encode([0xb2u8; 32]).into_string();
+        let onchain_public = bs58::encode([0x81u8; 32]).into_string();
+        let onchain_restricted = bs58::encode([0x82u8; 32]).into_string();
+
+        let public_parcel = test_support::seed_parcel(
+            &pool,
+            "privacy-dispute-public",
+            &owner_wallet,
+            &onchain_public,
+        )
+        .await;
+        let restricted_parcel = test_support::seed_parcel(
+            &pool,
+            "privacy-dispute-restricted",
+            &owner_wallet,
+            &onchain_restricted,
+        )
+        .await;
+        let parcels = [public_parcel, restricted_parcel];
+        let restricted_subject = crate::privacy::normalize_subject(&onchain_restricted);
+        test_support::seed_privacy_state(&pool, &restricted_subject, 1).await;
+
+        let mut dispute_ids = std::collections::HashMap::new();
+        for (parcel, label) in [(public_parcel, "public"), (restricted_parcel, "restricted")] {
+            let dispute_id: Uuid = sqlx::query_scalar(
+                "INSERT INTO disputes \
+                    (parcel_id, filed_by, case_hash, status, required, count, validators, new_owner) \
+                 VALUES ($1, $2, $3, 'filed', 2, 1, $4, $5) \
+                 RETURNING id",
+            )
+            .bind(parcel)
+            .bind(&owner_wallet)
+            .bind(format!("case-{label}"))
+            .bind(vec![validator_wallet.clone()])
+            .bind(&other_wallet)
+            .fetch_one(&pool)
+            .await
+            .expect("seed dispute");
+            dispute_ids.insert(label, dispute_id);
+        }
+
+        let path = "/api/v1/disputes";
+        let Json(anon_rows) = list_disputes(
+            State(state.clone()),
+            crate::auth::OptionalSignedRequest(None),
+            HeaderMap::new(),
+            test_support::uri(path),
+        )
+        .await
+        .expect("anonymous list disputes");
+        assert_eq!(anon_rows.len(), 1);
+        assert_eq!(anon_rows[0].id, dispute_ids["public"]);
+        assert_eq!(anon_rows[0].case_hash, "case-public");
+        assert!(anon_rows[0].filed_by.is_none());
+        assert!(anon_rows[0].new_owner.is_none());
+        assert!(anon_rows[0].validators.is_none());
+
+        let restricted_path = format!("/api/v1/disputes/{}", dispute_ids["restricted"]);
+        let error = get_dispute(
+            State(state.clone()),
+            Path(dispute_ids["restricted"]),
+            crate::auth::OptionalSignedRequest(None),
+            HeaderMap::new(),
+            test_support::uri(&restricted_path),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(error, AppError::NotFound(_)));
+
+        let (owner_auth, owner_headers) = test_support::signed_wallet(&owner_key, path);
+        let Json(owner_rows) = list_disputes(
+            State(state.clone()),
+            owner_auth,
+            owner_headers,
+            test_support::uri(path),
+        )
+        .await
+        .expect("owner list disputes");
+        assert_eq!(owner_rows.len(), 2);
+        let owner_restricted = owner_rows
+            .iter()
+            .find(|row| row.id == dispute_ids["restricted"])
+            .expect("owner sees restricted dispute");
+        assert_eq!(
+            owner_restricted.filed_by.as_deref(),
+            Some(owner_wallet.as_str())
+        );
+        assert!(owner_restricted.new_owner.is_none());
+        assert!(owner_restricted.validators.is_none());
+
+        let authority_key = SigningKey::from_bytes(&[0x72u8; 32]);
+        let mut authority_state = state.clone();
+        authority_state.api_authority =
+            crate::auth::ApiAuthority(Some(authority_key.verifying_key()));
+        let (authority_auth, authority_headers) =
+            test_support::signed_authority(&authority_key, &restricted_path);
+        let Json(authority_row) = get_dispute(
+            State(authority_state),
+            Path(dispute_ids["restricted"]),
+            authority_auth,
+            authority_headers,
+            test_support::uri(&restricted_path),
+        )
+        .await
+        .expect("authority reads restricted dispute");
+        assert_eq!(
+            authority_row.filed_by.as_deref(),
+            Some(owner_wallet.as_str())
+        );
+        assert_eq!(
+            authority_row.new_owner.as_deref(),
+            Some(other_wallet.as_str())
+        );
+        assert_eq!(
+            authority_row.validators.as_deref(),
+            Some([validator_wallet.clone()].as_slice())
+        );
+
+        test_support::cleanup(&pool, &parcels, &[onchain_public, onchain_restricted]).await;
+    }
 
     fn dispute_threshold_ok(required: u16, validators: usize) -> bool {
         required >= MIN_DISPUTE_VALIDATORS && (required as usize) <= validators && validators > 0

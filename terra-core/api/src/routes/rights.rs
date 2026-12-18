@@ -1,13 +1,14 @@
 use axum::extract::{OriginalUri, Path, State};
-use axum::http::StatusCode;
+use axum::http::{HeaderMap, StatusCode};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::auth::{self, RequestParts};
+use crate::auth::OptionalSignedRequest;
 use crate::error::AppError;
+use crate::privacy::{self, CallerAuth, ParcelPrivacyContext, PublicReadAction};
 use crate::state::AppState;
 
 const RIGHT_SELECT: &str = r#"
@@ -86,68 +87,132 @@ pub fn router() -> Router<AppState> {
 }
 
 impl Right {
-    /// Apply the same field-level read policy as `parcels::disclose_holder`:
-    /// wallet fields are only serialised when the caller is the authority or
-    /// the wallet itself.
-    fn redact(
-        mut self,
-        signed: &Option<crate::auth::SignedRequest>,
-        authority: Option<&ed25519_dalek::VerifyingKey>,
-        method: &str,
-        path: &str,
-    ) -> Self {
-        let disclosed = |wallet: &Option<String>| match wallet {
-            Some(w) => auth::disclose_wallet(signed, authority, w, method, path),
-            None => false,
-        };
-        if !disclosed(&self.holder) {
+    /// Field-level wallet policy: wallet fields are only serialised when the
+    /// caller is the authority or the wallet itself.
+    fn disclose_wallets(mut self, caller: &CallerAuth) -> Self {
+        if !caller.owns(self.holder.as_deref()) {
             self.holder = None;
         }
-        if !disclosed(&self.granter) {
+        if !caller.owns(self.granter.as_deref()) {
             self.granter = None;
         }
         self
     }
+
+    fn redact_placeholder(mut self) -> Self {
+        self.holder = None;
+        self.granter = None;
+        self.notes = "redacted".into();
+        self.expires_at = None;
+        self.status = "redacted".into();
+        self.grace_period_secs = 0;
+        self
+    }
+}
+
+fn right_privacy_keys(right: &Right, context: &ParcelPrivacyContext) -> Vec<String> {
+    let mut keys = vec![right.id.to_string()];
+    keys.extend(context.subjects());
+    if let Some(holder) = &right.holder {
+        keys.push(holder.clone());
+    }
+    if let Some(granter) = &right.granter {
+        keys.push(granter.clone());
+    }
+    keys
+}
+
+fn right_authorized(right: &Right, context: &ParcelPrivacyContext, caller: &CallerAuth) -> bool {
+    caller.owns_any([
+        context.holder(),
+        right.holder.as_deref(),
+        right.granter.as_deref(),
+    ])
 }
 
 async fn list_rights(
     State(state): State<AppState>,
-    mut parts: RequestParts,
+    auth: OptionalSignedRequest,
+    headers: HeaderMap,
+    OriginalUri(uri): OriginalUri,
 ) -> Result<Json<Vec<Right>>, AppError> {
     let rights = sqlx::query_as::<_, Right>(&format!("{RIGHT_SELECT} ORDER BY created_at DESC"))
         .fetch_all(&state.pool)
         .await?;
-    let signed = auth::parse_signed_request(&mut parts).await.ok();
-    let authority = state.api_authority.0.as_ref();
-    let method = parts.method.as_str();
-    let path = parts.uri.path();
-    let out = rights
-        .into_iter()
-        .map(|r| r.redact(&signed, authority, method, path))
+    let caller = privacy::caller_auth(&state, auth.0.as_ref(), &headers, "GET", uri.path());
+    let parcel_ids: Vec<Uuid> = rights.iter().map(|right| right.parcel_id).collect();
+    let contexts = privacy::load_parcel_contexts_by_ids(&state.pool, &parcel_ids).await?;
+    let contexts: Vec<ParcelPrivacyContext> = rights
+        .iter()
+        .map(|right| {
+            contexts
+                .get(&right.parcel_id)
+                .cloned()
+                .unwrap_or(ParcelPrivacyContext {
+                    parcel_id: Some(right.parcel_id),
+                    onchain_id: None,
+                    holder: None,
+                })
+        })
         .collect();
+    let mut all_keys = Vec::new();
+    for (right, context) in rights.iter().zip(&contexts) {
+        all_keys.extend(right_privacy_keys(right, context));
+    }
+    let privacy_map = privacy::effective_many(&state.pool, &all_keys).await?;
+
+    let mut out = Vec::with_capacity(rights.len());
+    for (right, context) in rights.into_iter().zip(contexts) {
+        let keys = right_privacy_keys(&right, &context);
+        let authorized = right_authorized(&right, &context, &caller);
+        let state = privacy::max_state_for_keys(&keys, &privacy_map);
+        match privacy::public_read_action(state, authorized) {
+            PublicReadAction::Allow => out.push(right.disclose_wallets(&caller)),
+            PublicReadAction::Redact => out.push(right.redact_placeholder()),
+            PublicReadAction::NotFound => {}
+        }
+    }
     Ok(Json(out))
 }
 
 async fn get_right(
     State(state): State<AppState>,
     Path(id): Path<Uuid>,
-    mut parts: RequestParts,
+    auth: OptionalSignedRequest,
+    headers: HeaderMap,
+    OriginalUri(uri): OriginalUri,
 ) -> Result<Json<Right>, AppError> {
     let right = sqlx::query_as::<_, Right>(&format!("{RIGHT_SELECT} WHERE id = $1"))
         .bind(id)
-        .fetch_one(&state.pool)
-        .await?;
-    let signed = auth::parse_signed_request(&mut parts).await.ok();
-    let authority = state.api_authority.0.as_ref();
-    let method = parts.method.as_str();
-    let path = parts.uri.path();
-    Ok(Json(right.redact(&signed, authority, method, path)))
+        .fetch_optional(&state.pool)
+        .await?
+        .ok_or_else(|| AppError::not_found("right not found"))?;
+    let caller = privacy::caller_auth(&state, auth.0.as_ref(), &headers, "GET", uri.path());
+    let contexts = privacy::load_parcel_contexts_by_ids(&state.pool, &[right.parcel_id]).await?;
+    let context = contexts
+        .get(&right.parcel_id)
+        .cloned()
+        .unwrap_or(ParcelPrivacyContext {
+            parcel_id: Some(right.parcel_id),
+            onchain_id: None,
+            holder: None,
+        });
+    let keys = right_privacy_keys(&right, &context);
+    let refs: Vec<&str> = keys.iter().map(String::as_str).collect();
+    let authorized = right_authorized(&right, &context, &caller);
+    match privacy::public_read_action_for(&state.pool, &refs, authorized).await? {
+        PublicReadAction::Allow => Ok(Json(right.disclose_wallets(&caller))),
+        PublicReadAction::Redact => Ok(Json(right.redact_placeholder())),
+        PublicReadAction::NotFound => Err(AppError::not_found("right not found")),
+    }
 }
 
 async fn list_rights_for_parcel(
     State(state): State<AppState>,
     Path(parcel_id): Path<Uuid>,
-    mut parts: RequestParts,
+    auth: OptionalSignedRequest,
+    headers: HeaderMap,
+    OriginalUri(uri): OriginalUri,
 ) -> Result<Json<Vec<Right>>, AppError> {
     let rights = sqlx::query_as::<_, Right>(&format!(
         "{RIGHT_SELECT} WHERE parcel_id = $1 ORDER BY created_at DESC"
@@ -155,14 +220,32 @@ async fn list_rights_for_parcel(
     .bind(parcel_id)
     .fetch_all(&state.pool)
     .await?;
-    let signed = auth::parse_signed_request(&mut parts).await.ok();
-    let authority = state.api_authority.0.as_ref();
-    let method = parts.method.as_str();
-    let path = parts.uri.path();
-    let out = rights
-        .into_iter()
-        .map(|r| r.redact(&signed, authority, method, path))
-        .collect();
+    let caller = privacy::caller_auth(&state, auth.0.as_ref(), &headers, "GET", uri.path());
+    let contexts = privacy::load_parcel_contexts_by_ids(&state.pool, &[parcel_id]).await?;
+    let context = contexts
+        .get(&parcel_id)
+        .cloned()
+        .unwrap_or(ParcelPrivacyContext {
+            parcel_id: Some(parcel_id),
+            onchain_id: None,
+            holder: None,
+        });
+    let mut all_keys = Vec::new();
+    for right in &rights {
+        all_keys.extend(right_privacy_keys(right, &context));
+    }
+    let privacy_map = privacy::effective_many(&state.pool, &all_keys).await?;
+    let mut out = Vec::with_capacity(rights.len());
+    for right in rights {
+        let keys = right_privacy_keys(&right, &context);
+        let authorized = right_authorized(&right, &context, &caller);
+        let state = privacy::max_state_for_keys(&keys, &privacy_map);
+        match privacy::public_read_action(state, authorized) {
+            PublicReadAction::Allow => out.push(right.disclose_wallets(&caller)),
+            PublicReadAction::Redact => out.push(right.redact_placeholder()),
+            PublicReadAction::NotFound => {}
+        }
+    }
     Ok(Json(out))
 }
 
@@ -356,6 +439,193 @@ async fn grant_conditional_right(
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+    use crate::routes::test_support;
+    use axum::http::HeaderMap;
+    use ed25519_dalek::SigningKey;
+
+    #[tokio::test]
+    async fn list_get_and_parcel_rights_enforce_privacy_actions() {
+        let Some(pool) = test_support::pool().await else {
+            return;
+        };
+        let state = test_support::state(pool.clone());
+        let owner_key = SigningKey::from_bytes(&[0x31u8; 32]);
+        let owner_wallet = test_support::wallet(&owner_key);
+        let other_wallet = bs58::encode([0x99u8; 32]).into_string();
+        let onchain_key = |seed: u8| bs58::encode([seed; 32]).into_string();
+        let onchain_public = onchain_key(0x41);
+        let onchain_restricted = onchain_key(0x42);
+        let onchain_redacted = onchain_key(0x43);
+        let onchain_tombstoned = onchain_key(0x44);
+
+        let public_parcel = test_support::seed_parcel(
+            &pool,
+            "privacy-right-public",
+            &owner_wallet,
+            &onchain_public,
+        )
+        .await;
+        let restricted_parcel = test_support::seed_parcel(
+            &pool,
+            "privacy-right-restricted",
+            &owner_wallet,
+            &onchain_restricted,
+        )
+        .await;
+        let redacted_parcel = test_support::seed_parcel(
+            &pool,
+            "privacy-right-redacted",
+            &owner_wallet,
+            &onchain_redacted,
+        )
+        .await;
+        let tombstoned_parcel = test_support::seed_parcel(
+            &pool,
+            "privacy-right-tombstoned",
+            &owner_wallet,
+            &onchain_tombstoned,
+        )
+        .await;
+        let parcels = [
+            public_parcel,
+            restricted_parcel,
+            redacted_parcel,
+            tombstoned_parcel,
+        ];
+        let hex_subject = |base58: &str| crate::privacy::normalize_subject(base58);
+        // Legacy lowercased base58 subject still matches the canonical key.
+        test_support::seed_privacy_state(&pool, &onchain_restricted.to_ascii_lowercase(), 1).await;
+        test_support::seed_privacy_state(&pool, &hex_subject(&onchain_redacted), 3).await;
+        test_support::seed_privacy_state(&pool, &hex_subject(&onchain_tombstoned), 7).await;
+
+        let mut right_ids = std::collections::HashMap::new();
+        for (parcel, label) in [
+            (public_parcel, "public"),
+            (restricted_parcel, "restricted"),
+            (redacted_parcel, "redacted"),
+            (tombstoned_parcel, "tombstoned"),
+        ] {
+            let right_id: Uuid = sqlx::query_scalar(
+                "INSERT INTO rights (parcel_id, rights_kind, holder, granter, notes) \
+                 VALUES ($1, 1, $2, $3, $4) RETURNING id",
+            )
+            .bind(parcel)
+            .bind(&owner_wallet)
+            .bind(&other_wallet)
+            .bind(format!("note-{label}"))
+            .fetch_one(&pool)
+            .await
+            .expect("seed right");
+            right_ids.insert(label, right_id);
+        }
+
+        let path = "/api/v1/rights";
+        let Json(anon_rows) = list_rights(
+            State(state.clone()),
+            crate::auth::OptionalSignedRequest(None),
+            HeaderMap::new(),
+            test_support::uri(path),
+        )
+        .await
+        .expect("anonymous list rights");
+        assert_eq!(anon_rows.len(), 2);
+        let anon_public = anon_rows
+            .iter()
+            .find(|row| row.id == right_ids["public"])
+            .expect("public right visible");
+        assert_eq!(anon_public.notes, "note-public");
+        assert!(anon_public.holder.is_none());
+        assert!(anon_public.granter.is_none());
+        let anon_redacted = anon_rows
+            .iter()
+            .find(|row| row.id == right_ids["redacted"])
+            .expect("redacted placeholder visible");
+        assert_eq!(anon_redacted.notes, "redacted");
+        assert_eq!(anon_redacted.status, "redacted");
+        assert!(anon_redacted.holder.is_none());
+        assert!(anon_redacted.granter.is_none());
+
+        let restricted_path = format!("/api/v1/rights/{}", right_ids["restricted"]);
+        let error = get_right(
+            State(state.clone()),
+            Path(right_ids["restricted"]),
+            crate::auth::OptionalSignedRequest(None),
+            HeaderMap::new(),
+            test_support::uri(&restricted_path),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(error, AppError::NotFound(_)));
+
+        let redacted_path = format!("/api/v1/rights/{}", right_ids["redacted"]);
+        let Json(redacted_row) = get_right(
+            State(state.clone()),
+            Path(right_ids["redacted"]),
+            crate::auth::OptionalSignedRequest(None),
+            HeaderMap::new(),
+            test_support::uri(&redacted_path),
+        )
+        .await
+        .expect("redacted placeholder get");
+        assert_eq!(redacted_row.notes, "redacted");
+
+        let (owner_auth, owner_headers) = test_support::signed_wallet(&owner_key, path);
+        let Json(owner_rows) = list_rights(
+            State(state.clone()),
+            owner_auth,
+            owner_headers,
+            test_support::uri(path),
+        )
+        .await
+        .expect("owner list rights");
+        assert_eq!(owner_rows.len(), 4);
+        let owner_redacted = owner_rows
+            .iter()
+            .find(|row| row.id == right_ids["redacted"])
+            .expect("owner sees redacted subject");
+        assert_eq!(owner_redacted.notes, "note-redacted");
+        assert_eq!(
+            owner_redacted.holder.as_deref(),
+            Some(owner_wallet.as_str())
+        );
+        assert!(owner_redacted.granter.is_none());
+
+        let authority_key = SigningKey::from_bytes(&[0x32u8; 32]);
+        let mut authority_state = state.clone();
+        authority_state.api_authority =
+            crate::auth::ApiAuthority(Some(authority_key.verifying_key()));
+        let (authority_auth, authority_headers) =
+            test_support::signed_authority(&authority_key, &restricted_path);
+        let Json(authority_row) = get_right(
+            State(authority_state),
+            Path(right_ids["restricted"]),
+            authority_auth,
+            authority_headers,
+            test_support::uri(&restricted_path),
+        )
+        .await
+        .expect("authority sees restricted right");
+        assert_eq!(authority_row.notes, "note-restricted");
+        assert_eq!(authority_row.holder.as_deref(), Some(owner_wallet.as_str()));
+        assert_eq!(
+            authority_row.granter.as_deref(),
+            Some(other_wallet.as_str())
+        );
+
+        test_support::cleanup(
+            &pool,
+            &parcels,
+            &[
+                onchain_public,
+                onchain_restricted,
+                onchain_redacted,
+                onchain_tombstoned,
+            ],
+        )
+        .await;
+    }
+
     #[test]
     fn right_status_values_match_constants() {
         assert_eq!("active", "active");

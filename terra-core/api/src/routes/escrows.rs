@@ -6,8 +6,9 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::auth::{self, RequestParts, SignedRequest};
+use crate::auth::{OptionalSignedRequest, SignedRequest};
 use crate::error::AppError;
+use crate::privacy::{self, CallerAuth, ParcelPrivacyContext, PublicReadAction};
 use crate::state::AppState;
 
 const ESCROW_SELECT: &str = r#"
@@ -48,31 +49,59 @@ pub struct Escrow {
 }
 
 impl Escrow {
-    /// Field-level read policy mirroring `disputes::Dispute::redact`: wallet
-    /// fields are only serialised for the API authority or for the wallet
-    /// whose field is being disclosed.
-    fn redact(
-        mut self,
-        signed: &Option<crate::auth::SignedRequest>,
-        authority: Option<&ed25519_dalek::VerifyingKey>,
-        method: &str,
-        path: &str,
-    ) -> Self {
-        let disclosed = |wallet: &str| match wallet {
-            "" => false,
-            w => auth::disclose_wallet(signed, authority, w, method, path),
-        };
-        if !disclosed(&self.seller) {
-            self.seller = String::new();
+    /// Field-level wallet policy: wallet fields are only serialised for the
+    /// API authority or the wallet whose field is being disclosed.
+    fn disclose_wallets(mut self, caller: &CallerAuth) -> Self {
+        if !caller.owns(Some(&self.seller)) {
+            self.seller.clear();
         }
-        if !disclosed(&self.buyer) {
-            self.buyer = String::new();
+        if !caller.owns(Some(&self.buyer)) {
+            self.buyer.clear();
         }
-        if !disclosed(&self.vault) {
-            self.vault = String::new();
+        if !caller.owns(Some(&self.vault)) {
+            self.vault.clear();
         }
         self
     }
+
+    fn redact_placeholder(mut self) -> Self {
+        self.seller.clear();
+        self.buyer.clear();
+        self.vault.clear();
+        self.amount = 0;
+        self.deposit_amount = 0;
+        self.status = "redacted".into();
+        self.deposited_at = None;
+        self.accepted_at = None;
+        self.settle_deadline = None;
+        self.dispute_case_hash = None;
+        self
+    }
+}
+
+fn escrow_privacy_keys(escrow: &Escrow, context: &ParcelPrivacyContext) -> Vec<String> {
+    let mut keys = vec![escrow.id.to_string()];
+    keys.extend(context.subjects());
+    keys.push(escrow.seller.clone());
+    keys.push(escrow.buyer.clone());
+    if !escrow.vault.is_empty() {
+        keys.push(escrow.vault.clone());
+    }
+    if let Some(case_hash) = &escrow.dispute_case_hash {
+        keys.push(case_hash.clone());
+    }
+    keys.retain(|key| !key.trim().is_empty());
+    keys.sort();
+    keys.dedup();
+    keys
+}
+
+fn escrow_authorized(escrow: &Escrow, context: &ParcelPrivacyContext, caller: &CallerAuth) -> bool {
+    caller.owns_any([
+        context.holder(),
+        Some(escrow.seller.as_str()),
+        Some(escrow.buyer.as_str()),
+    ])
 }
 
 #[derive(Debug, Deserialize)]
@@ -142,36 +171,78 @@ pub fn router() -> Router<AppState> {
 
 async fn list_escrows(
     State(state): State<AppState>,
-    mut parts: RequestParts,
+    auth: OptionalSignedRequest,
+    headers: HeaderMap,
+    OriginalUri(uri): OriginalUri,
 ) -> Result<Json<Vec<Escrow>>, AppError> {
     let escrows = sqlx::query_as::<_, Escrow>(&format!("{ESCROW_SELECT} ORDER BY created_at DESC"))
         .fetch_all(&state.pool)
         .await?;
-    let signed = auth::parse_signed_request(&mut parts).await.ok();
-    let authority = state.api_authority.0.as_ref();
-    let method = parts.method.as_str();
-    let path = parts.uri.path();
-    let out = escrows
-        .into_iter()
-        .map(|e| e.redact(&signed, authority, method, path))
+    let caller = privacy::caller_auth(&state, auth.0.as_ref(), &headers, "GET", uri.path());
+    let parcel_ids: Vec<Uuid> = escrows.iter().map(|escrow| escrow.parcel_id).collect();
+    let contexts = privacy::load_parcel_contexts_by_ids(&state.pool, &parcel_ids).await?;
+    let contexts: Vec<ParcelPrivacyContext> = escrows
+        .iter()
+        .map(|escrow| {
+            contexts
+                .get(&escrow.parcel_id)
+                .cloned()
+                .unwrap_or(ParcelPrivacyContext {
+                    parcel_id: Some(escrow.parcel_id),
+                    onchain_id: None,
+                    holder: None,
+                })
+        })
         .collect();
+    let mut all_keys = Vec::new();
+    for (escrow, context) in escrows.iter().zip(&contexts) {
+        all_keys.extend(escrow_privacy_keys(escrow, context));
+    }
+    let privacy_map = privacy::effective_many(&state.pool, &all_keys).await?;
+    let mut out = Vec::with_capacity(escrows.len());
+    for (escrow, context) in escrows.into_iter().zip(contexts) {
+        let keys = escrow_privacy_keys(&escrow, &context);
+        let authorized = escrow_authorized(&escrow, &context, &caller);
+        let state = privacy::max_state_for_keys(&keys, &privacy_map);
+        match privacy::public_read_action(state, authorized) {
+            PublicReadAction::Allow => out.push(escrow.disclose_wallets(&caller)),
+            PublicReadAction::Redact => out.push(escrow.redact_placeholder()),
+            PublicReadAction::NotFound => {}
+        }
+    }
     Ok(Json(out))
 }
 
 async fn get_escrow(
     State(state): State<AppState>,
     Path(id): Path<Uuid>,
-    mut parts: RequestParts,
+    auth: OptionalSignedRequest,
+    headers: HeaderMap,
+    OriginalUri(uri): OriginalUri,
 ) -> Result<Json<Escrow>, AppError> {
     let escrow = sqlx::query_as::<_, Escrow>(&format!("{ESCROW_SELECT} WHERE id = $1"))
         .bind(id)
-        .fetch_one(&state.pool)
-        .await?;
-    let signed = auth::parse_signed_request(&mut parts).await.ok();
-    let authority = state.api_authority.0.as_ref();
-    let method = parts.method.as_str();
-    let path = parts.uri.path();
-    Ok(Json(escrow.redact(&signed, authority, method, path)))
+        .fetch_optional(&state.pool)
+        .await?
+        .ok_or_else(|| AppError::not_found("escrow not found"))?;
+    let caller = privacy::caller_auth(&state, auth.0.as_ref(), &headers, "GET", uri.path());
+    let contexts = privacy::load_parcel_contexts_by_ids(&state.pool, &[escrow.parcel_id]).await?;
+    let context = contexts
+        .get(&escrow.parcel_id)
+        .cloned()
+        .unwrap_or(ParcelPrivacyContext {
+            parcel_id: Some(escrow.parcel_id),
+            onchain_id: None,
+            holder: None,
+        });
+    let keys = escrow_privacy_keys(&escrow, &context);
+    let refs: Vec<&str> = keys.iter().map(String::as_str).collect();
+    let authorized = escrow_authorized(&escrow, &context, &caller);
+    match privacy::public_read_action_for(&state.pool, &refs, authorized).await? {
+        PublicReadAction::Allow => Ok(Json(escrow.disclose_wallets(&caller))),
+        PublicReadAction::Redact => Ok(Json(escrow.redact_placeholder())),
+        PublicReadAction::NotFound => Err(AppError::not_found("escrow not found")),
+    }
 }
 
 async fn create_escrow(
@@ -694,6 +765,155 @@ async fn expire_escrow(
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+    use crate::routes::test_support;
+    use ed25519_dalek::SigningKey;
+
+    #[tokio::test]
+    async fn list_and_get_escrows_enforce_privacy_actions() {
+        let Some(pool) = test_support::pool().await else {
+            return;
+        };
+        let state = test_support::state(pool.clone());
+        let owner_key = SigningKey::from_bytes(&[0x51u8; 32]);
+        let owner_wallet = test_support::wallet(&owner_key);
+        let buyer_wallet = bs58::encode([0xa1u8; 32]).into_string();
+        let vault_wallet = bs58::encode([0xa2u8; 32]).into_string();
+        let onchain_public = bs58::encode([0x61u8; 32]).into_string();
+        let onchain_restricted = bs58::encode([0x62u8; 32]).into_string();
+        let onchain_redacted = bs58::encode([0x63u8; 32]).into_string();
+
+        let public_parcel = test_support::seed_parcel(
+            &pool,
+            "privacy-escrow-public",
+            &owner_wallet,
+            &onchain_public,
+        )
+        .await;
+        let restricted_parcel = test_support::seed_parcel(
+            &pool,
+            "privacy-escrow-restricted",
+            &owner_wallet,
+            &onchain_restricted,
+        )
+        .await;
+        let redacted_parcel = test_support::seed_parcel(
+            &pool,
+            "privacy-escrow-redacted",
+            &owner_wallet,
+            &onchain_redacted,
+        )
+        .await;
+        let parcels = [public_parcel, restricted_parcel, redacted_parcel];
+
+        let restricted_subject = crate::privacy::normalize_subject(&onchain_restricted);
+        let redacted_subject = crate::privacy::normalize_subject(&onchain_redacted);
+        test_support::seed_privacy_state(&pool, &restricted_subject, 1).await;
+        test_support::seed_privacy_state(&pool, &redacted_subject, 3).await;
+
+        let mut escrow_ids = std::collections::HashMap::new();
+        for (parcel, label) in [
+            (public_parcel, "public"),
+            (restricted_parcel, "restricted"),
+            (redacted_parcel, "redacted"),
+        ] {
+            let escrow_id: Uuid = sqlx::query_scalar(
+                "INSERT INTO escrows \
+                    (parcel_id, seller, buyer, amount, deposit_amount, vault, status, cancel_deadline) \
+                 VALUES ($1, $2, $3, 100, 10, $4, 'created', now() + interval '7 days') \
+                 RETURNING id",
+            )
+            .bind(parcel)
+            .bind(&owner_wallet)
+            .bind(&buyer_wallet)
+            .bind(&vault_wallet)
+            .fetch_one(&pool)
+            .await
+            .expect("seed escrow");
+            escrow_ids.insert(label, escrow_id);
+        }
+
+        let path = "/api/v1/escrows";
+        let Json(anon_rows) = list_escrows(
+            State(state.clone()),
+            crate::auth::OptionalSignedRequest(None),
+            HeaderMap::new(),
+            test_support::uri(path),
+        )
+        .await
+        .expect("anonymous list escrows");
+        assert_eq!(anon_rows.len(), 2);
+        let anon_public = anon_rows
+            .iter()
+            .find(|row| row.id == escrow_ids["public"])
+            .expect("public escrow visible");
+        assert_eq!(anon_public.amount, 100);
+        assert!(anon_public.seller.is_empty());
+        assert!(anon_public.buyer.is_empty());
+        assert!(anon_public.vault.is_empty());
+        let anon_redacted = anon_rows
+            .iter()
+            .find(|row| row.id == escrow_ids["redacted"])
+            .expect("redacted escrow placeholder visible");
+        assert_eq!(anon_redacted.amount, 0);
+        assert_eq!(anon_redacted.status, "redacted");
+        assert!(anon_redacted.seller.is_empty());
+        assert!(anon_redacted.buyer.is_empty());
+        assert!(anon_redacted.vault.is_empty());
+
+        let restricted_path = format!("/api/v1/escrows/{}", escrow_ids["restricted"]);
+        let error = get_escrow(
+            State(state.clone()),
+            Path(escrow_ids["restricted"]),
+            crate::auth::OptionalSignedRequest(None),
+            HeaderMap::new(),
+            test_support::uri(&restricted_path),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(error, AppError::NotFound(_)));
+
+        let (owner_auth, owner_headers) = test_support::signed_wallet(&owner_key, path);
+        let Json(owner_rows) = list_escrows(
+            State(state.clone()),
+            owner_auth,
+            owner_headers,
+            test_support::uri(path),
+        )
+        .await
+        .expect("owner list escrows");
+        assert_eq!(owner_rows.len(), 3);
+        let owner_redacted = owner_rows
+            .iter()
+            .find(|row| row.id == escrow_ids["redacted"])
+            .expect("owner sees redacted escrow");
+        assert_eq!(owner_redacted.amount, 100);
+        assert_eq!(owner_redacted.status, "created");
+        assert_eq!(owner_redacted.seller, owner_wallet);
+        assert!(owner_redacted.buyer.is_empty());
+        assert!(owner_redacted.vault.is_empty());
+
+        let (owner_auth, owner_headers) = test_support::signed_wallet(&owner_key, &restricted_path);
+        let Json(owner_restricted) = get_escrow(
+            State(state.clone()),
+            Path(escrow_ids["restricted"]),
+            owner_auth,
+            owner_headers,
+            test_support::uri(&restricted_path),
+        )
+        .await
+        .expect("owner reads restricted escrow");
+        assert_eq!(owner_restricted.seller, owner_wallet);
+        assert_eq!(owner_restricted.amount, 100);
+
+        test_support::cleanup(
+            &pool,
+            &parcels,
+            &[onchain_public, onchain_restricted, onchain_redacted],
+        )
+        .await;
+    }
+
     #[test]
     fn escrow_status_values_match_constants() {
         // Verify the API status strings match the on-chain constants.
