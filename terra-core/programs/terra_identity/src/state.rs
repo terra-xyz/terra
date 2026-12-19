@@ -143,6 +143,27 @@ pub struct InstitutionalSignature {
     pub signed_at: i64,
 }
 
+/// Per-member PQ public key (e.g. ML-DSA) for institutional identity members.
+/// Enables key rotation without removing/re-adding the member (Q-039).
+///
+/// PDA: `["member_pq_key", institutional_identity, member_wallet]`.
+#[account]
+#[derive(InitSpace)]
+pub struct MemberPqKey {
+    /// The institutional identity this member belongs to.
+    pub institutional_identity: Pubkey,
+    /// The member wallet whose PQ key this is.
+    pub member_wallet: Pubkey,
+    /// Compressed PQ public key bytes (ML-DSA, SLH-DSA, etc.).
+    #[max_len(4096)]
+    pub pq_public_key: Vec<u8>,
+    /// Key version — incremented on every rotation. Signatures reference the
+    /// version that created them so old signatures remain verifiable.
+    pub key_version: u64,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
 /// Allowlist registry for personhood credential issuers (MVP).
 ///
 /// PDA: `["personhood_registry"]`.

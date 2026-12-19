@@ -294,8 +294,8 @@ pub mod security;
 // the crate root so the `#[program]` block can name them as `Context<…>`.
 pub use security::{
     AppealDecision, AssignReviewer, CastReviewVote, CreateReviewCase, EmergencyProtect,
-    FinalizeAppeal, FinalizeDecision, RecordAuditEvent, SubmitJurisdictionalRestriction,
-    SubmitPrivacyRequest, SubmitSecurityRequest,
+    FinalizeAppeal, FinalizeDecision, RecordAuditEvent, SelectReviewersVrf,
+    SubmitJurisdictionalRestriction, SubmitPrivacyRequest, SubmitSecurityRequest,
 };
 // Routing contexts now live in `routing::` too; the `#[program]` block names
 // them unqualified, which Anchor resolves through these root re-exports.
@@ -311,8 +311,9 @@ pub(crate) use security::{
     __client_accounts_cast_review_vote, __client_accounts_create_review_case,
     __client_accounts_emergency_protect, __client_accounts_finalize_appeal,
     __client_accounts_finalize_decision, __client_accounts_record_audit_event,
-    __client_accounts_submit_jurisdictional_restriction, __client_accounts_submit_privacy_request,
-    __client_accounts_submit_security_request,
+    __client_accounts_select_reviewers_vrf,
+    __client_accounts_submit_jurisdictional_restriction,
+    __client_accounts_submit_privacy_request, __client_accounts_submit_security_request,
 };
 pub mod spatial_asset;
 pub mod spatial_snapshot;
@@ -427,7 +428,12 @@ pub struct CancelShardRotation<'info> {
         constraint = rotation.vault == vault_record.key() @ TerraError::RotationNotFound
     )]
     pub rotation: Account<'info, vault::VaultShardRotation>,
+    #[account(
+        constraint = vault_record.subject == subject.key() @ TerraError::IdentityMismatch
+    )]
     pub vault_record: Account<'info, vault::VaultRecord>,
+    /// CHECK: Identity account owned by terra_identity program.
+    pub subject: UncheckedAccount<'info>,
     #[account(mut)]
     pub canceller: Signer<'info>,
     pub system_program: Program<'info, System>,
@@ -809,6 +815,7 @@ pub struct EndorseValidatorRemove<'info> {
 }
 
 #[derive(Accounts)]
+#[instruction(pause_duration_secs: i64)]
 pub struct PauseProgram<'info> {
     #[account(mut)]
     pub registry: Account<'info, validator_registry::ValidatorRegistry>,
@@ -1639,8 +1646,11 @@ pub mod terra_registry {
         validator_registry::endorse_validator_removal(ctx)
     }
 
-    pub fn pause_program(ctx: Context<PauseProgram>) -> Result<()> {
-        validator_registry::pause_program(ctx)
+    pub fn pause_program(
+        ctx: Context<PauseProgram>,
+        pause_duration_secs: i64,
+    ) -> Result<()> {
+        validator_registry::pause_program(ctx, pause_duration_secs)
     }
 
     pub fn unpause_program(ctx: Context<UnpauseProgram>) -> Result<()> {
@@ -2986,6 +2996,19 @@ pub mod terra_registry {
         security::assign_reviewer(ctx)
     }
 
+    /// VRF-based reviewer selection (Q-014). Selects reviewers from candidates
+    /// using VRF randomness so reviewer selection cannot be controlled by one
+    /// central service.
+    pub fn select_reviewers_vrf(
+        ctx: Context<SelectReviewersVrf>,
+        candidates: Vec<Pubkey>,
+        reviewer_count: u8,
+        vrf_randomness: [u8; 32],
+        oracle_signature: [u8; 64],
+    ) -> Result<()> {
+        security::select_reviewers_vrf(ctx, candidates, reviewer_count, vrf_randomness, oracle_signature)
+    }
+
     pub fn cast_review_vote(ctx: Context<CastReviewVote>, vote: u8) -> Result<()> {
         security::cast_review_vote(ctx, vote)
     }
@@ -3339,6 +3362,13 @@ pub struct FileDispute<'info> {
         bump,
     )]
     pub registry: Account<'info, validator_registry::ValidatorRegistry>,
+
+    /// CHECK: Dispute bond vault — holds lamports only, no data deserialized.
+    #[account(
+        seeds = [b"dispute_vault", parcel.key().as_ref(), case_hash.as_ref()],
+        bump,
+    )]
+    pub dispute_vault: UncheckedAccount<'info>,
     #[account(mut)]
     pub filer: Signer<'info>,
     pub system_program: Program<'info, System>,
@@ -3371,7 +3401,7 @@ pub struct AdjudicateDispute<'info> {
     pub dispute: Account<'info, dispute::Dispute>,
     #[account(
         mut,
-        seeds = [b"parcel".as_ref(), parcel.id.as_ref()],
+        seeds = [b"parcel", parcel.id.as_ref()],
         bump,
     )]
     pub parcel: Account<'info, Parcel>,
@@ -3380,11 +3410,26 @@ pub struct AdjudicateDispute<'info> {
         bump,
     )]
     pub registry: Account<'info, validator_registry::ValidatorRegistry>,
+    /// Dispute-vault PDA holding the bond collected at filing.
+    #[account(
+        mut,
+        seeds = [b"dispute_vault", parcel.key().as_ref(), dispute.case_hash.as_ref()],
+        bump,
+    )]
+    pub dispute_vault: SystemAccount<'info>,
+    /// Recipient of a bond refund — constrained to dispute.bond_refund_to.
+    #[account(
+        mut,
+        address = dispute.bond_refund_to @ TerraError::NotDesignatedBuyer,
+    )]
+    /// CHECK: Bond refund recipient — validated by address constraint.
+    pub bond_refund_to: UncheckedAccount<'info>,
     /// Court authority or designated adjudicator — must be registry admin.
     #[account(
         constraint = authority.key() == registry.admin @ TerraError::NotAuthorized,
     )]
     pub authority: Signer<'info>,
+    pub system_program: Program<'info, System>,
 }
 
 #[derive(Accounts)]
@@ -3426,16 +3471,33 @@ pub struct CancelDispute<'info> {
     pub dispute: Account<'info, dispute::Dispute>,
     #[account(
         mut,
-        seeds = [b"parcel".as_ref(), parcel.id.as_ref()],
+        seeds = [b"parcel", parcel.id.as_ref()],
         bump,
     )]
     pub parcel: Account<'info, Parcel>,
     #[account(
-        seeds = [b"ownership".as_ref(), parcel.key().as_ref()],
+        seeds = [b"ownership", parcel.key().as_ref()],
         bump
     )]
     pub ownership: Account<'info, Rights>,
+    /// Dispute-vault PDA holding the bond collected at filing — refunded to
+    /// the filer on cancel.
+    #[account(
+        mut,
+        seeds = [b"dispute_vault", parcel.key().as_ref(), dispute.case_hash.as_ref()],
+        bump,
+    )]
+    pub dispute_vault: SystemAccount<'info>,
+    /// Recipient of the bond refund — defaults to filer, constrained to
+    /// dispute.bond_refund_to.
+    #[account(
+        mut,
+        address = dispute.bond_refund_to @ TerraError::NotDesignatedBuyer,
+    )]
+    /// CHECK: Bond refund recipient — validated by address constraint.
+    pub bond_refund_to: UncheckedAccount<'info>,
     pub signer: Signer<'info>,
+    pub system_program: Program<'info, System>,
 }
 
 // ---------------------------------------------------------------------------
@@ -3551,13 +3613,13 @@ pub struct SettleEscrow<'info> {
         bump
     )]
     pub ownership: Account<'info, Rights>,
-    /// Seller receives SOL.
+    /// Seller receives SOL; address constrained to escrow_record.seller.
     #[account(mut)]
-    /// CHECK: validated as escrow.seller in handler.
+    #[account(address = escrow_record.seller)]
     pub seller: UncheckedAccount<'info>,
-    /// Buyer receives excess deposit.
+    /// Buyer receives excess deposit; address constrained to escrow_record.buyer.
     #[account(mut)]
-    /// CHECK: validated as escrow.buyer in handler.
+    #[account(address = escrow_record.buyer)]
     pub buyer: UncheckedAccount<'info>,
     pub system_program: Program<'info, System>,
 }
@@ -3588,6 +3650,7 @@ pub struct CancelEscrow<'info> {
     pub signer: Signer<'info>,
     /// CHECK: validated as escrow.buyer in handler. Receives returned deposit.
     #[account(mut)]
+    #[account(address = escrow_record.buyer)]
     pub buyer: UncheckedAccount<'info>,
     pub system_program: Program<'info, System>,
 }
@@ -3614,12 +3677,10 @@ pub struct MutualCancelEscrow<'info> {
         bump,
     )]
     pub parcel: Account<'info, Parcel>,
-    /// CHECK: validated as escrow.seller in handler.
-    #[account(mut)]
-    pub seller: UncheckedAccount<'info>,
-    /// CHECK: validated as escrow.buyer in handler. Receives returned deposit.
-    #[account(mut)]
-    pub buyer: UncheckedAccount<'info>,
+    /// Seller must sign the cancellation.
+    pub seller: Signer<'info>,
+    /// Buyer must also sign — mutual cancellation requires both parties.
+    pub buyer: Signer<'info>,
     pub system_program: Program<'info, System>,
 }
 
@@ -3646,6 +3707,12 @@ pub struct DisputeEscrow<'info> {
         bump
     )]
     pub dispute: Account<'info, dispute::Dispute>,
+    #[account(
+        constraint = registry.validators.contains(&filer.key()),
+        seeds = [b"registry"],
+        bump,
+    )]
+    pub registry: Account<'info, validator_registry::ValidatorRegistry>,
     #[account(mut)]
     pub filer: Signer<'info>,
     pub system_program: Program<'info, System>,
@@ -4573,6 +4640,7 @@ pub struct VerifyAndSlash<'info> {
     #[account(
         mut,
         constraint = reporter.key() == slashing_report.reporter @ TerraError::NotValidator,
+        constraint = slashing_report.offender == offender_stake.validator @ TerraError::OffenderMismatch,
     )]
     /// CHECK: Reporter wallet — validated by constraint.
     pub reporter: UncheckedAccount<'info>,
@@ -4688,6 +4756,16 @@ pub struct DismissReport<'info> {
     )]
     pub slashing_report: Account<'info, staking::SlashingReport>,
     #[account(
+        mut,
+        seeds = [
+            b"validator_stake",
+            stake_pool.key().as_ref(),
+            slashing_report.offender.as_ref(),
+        ],
+        bump,
+    )]
+    pub offender_stake: Account<'info, staking::ValidatorStake>,
+    #[account(
         seeds = [b"stake_pool", region_registry.key().as_ref()],
         bump,
     )]
@@ -4698,7 +4776,8 @@ pub struct DismissReport<'info> {
     )]
     pub region_registry: Account<'info, validator_registry::ValidatorRegistry>,
     #[account(mut)]
-    /// CHECK: Reporter wallet — validated by slashing_report PDA seeds.
+    /// CHECK: Reporter wallet — must match slashing_report.reporter.
+    #[account(constraint = reporter.key() == slashing_report.reporter)]
     pub reporter: UncheckedAccount<'info>,
     #[account(
         constraint = authority.key() == region_registry.admin @ TerraError::NotAuthorized,
@@ -8127,6 +8206,8 @@ pub enum TerraError {
     UnbondingNotComplete,
     #[msg("Self-reporting is not allowed")]
     SelfReportNotAllowed,
+    #[msg("Validator is not in the registry")]
+    ValidatorNotInRegistry,
 
     // Guardian & Recovery Council (RFC-010)
     #[msg("Guardianship grace period is below the 90-day minimum")]
@@ -8267,6 +8348,8 @@ pub enum TerraError {
     // Slashing
     #[msg("Signer is not the designated offender")]
     NotDesignatedOffender,
+    #[msg("Slashing report does not name this validator as offender")]
+    OffenderMismatch,
 
     // P0-2: validator governance actions
     #[msg("Endorsement action does not match the requested governance operation")]

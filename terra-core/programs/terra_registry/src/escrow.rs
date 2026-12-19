@@ -1,6 +1,6 @@
 use anchor_lang::prelude::*;
 
-use crate::{MAX_VALIDATORS, TerraError, parcel_status};
+use crate::{MAX_VALIDATORS, TerraError, parcel_status, validator_registry::ValidatorRegistry};
 
 pub mod escrow_status {
     pub const CREATED: u8 = 0;
@@ -226,8 +226,15 @@ pub fn settle_escrow(ctx: Context<super::SettleEscrow>) -> Result<()> {
     let buyer_info = ctx.accounts.buyer.to_account_info();
 
     // Transfer SOL from vault to seller via invoke_signed.
+    // The vault must hold at least the full sale price — a shortfall means
+    // funds were drained or force-sent lamports were removed, and we must
+    // fail rather than silently underpay the seller.
     let vault_lamports = vault_info.lamports();
-    let transfer_amount = escrow.amount.min(vault_lamports);
+    require!(
+        vault_lamports >= escrow.amount,
+        TerraError::InsufficientDeposit
+    );
+    let transfer_amount = escrow.amount;
 
     let escrow_key = escrow.key();
     let (vault_pda, bump) =
@@ -485,6 +492,8 @@ pub fn dispute_escrow(
         require!(v != escrow.buyer, TerraError::ValidatorOwnsAsset);
         require!(v != escrow.seller, TerraError::ValidatorOwnsAsset);
         require!(v != filer, TerraError::ValidatorOwnsAsset);
+        // Validator must be in the registry subset (F5 sybil resistance).
+        require!(ctx.accounts.registry.validators.contains(&v), TerraError::ValidatorNotInRegistry);
     }
     require!(count > 0, TerraError::NoValidators);
     require!(

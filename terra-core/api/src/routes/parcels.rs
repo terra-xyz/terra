@@ -115,7 +115,11 @@ async fn disclose_holder(
         Ok(r) => r,
         Err(_) => return false,
     };
-    let path = parts.uri.path();
+    let path = parts
+        .uri
+        .path_and_query()
+        .map(|q| q.as_str())
+        .unwrap_or_else(|| parts.uri.path());
     let method = parts.method.as_str();
     // Authority signature always discloses.
     if req.verify(key, method, path).is_ok() {
@@ -334,7 +338,7 @@ async fn delete_parcel(
     let key = state.api_authority.0.ok_or_else(|| {
         AppError::unauthorized("privileged endpoint: API_AUTHORITY_PUBKEY not configured")
     })?;
-    auth.verify(&key, "DELETE", uri.path())?;
+    auth.verify(&key, "DELETE", uri.path_and_query().map(|p| p.as_str()).unwrap_or(uri.path()))?;
 
     let result = sqlx::query("DELETE FROM parcels WHERE id = $1")
         .bind(id)

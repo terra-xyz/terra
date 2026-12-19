@@ -171,6 +171,16 @@ pub mod terra_identity_program {
         instructions::institutional_signing::verify_institutional_signature(ctx, action_hash)
     }
 
+    /// Rotate a member's PQ public key (Q-039). Can be called by the member
+    /// themselves or by the institutional authority wallet.
+    pub fn rotate_member_pq_key(
+        ctx: Context<RotateMemberPqKey>,
+        member: Pubkey,
+        pq_public_key: Vec<u8>,
+    ) -> Result<()> {
+        instructions::institutional_signing::rotate_member_pq_key(ctx, member, pq_public_key)
+    }
+
     pub fn request_pq_rotation(
         ctx: Context<RequestPqRotation>,
         new_root: [u8; 32],
@@ -698,6 +708,37 @@ pub struct VerifyInstitutionalSignature<'info> {
         bump
     )]
     pub institutional_signature: Account<'info, state::InstitutionalSignature>,
+}
+
+#[derive(Accounts)]
+#[instruction(member: Pubkey, pq_public_key: Vec<u8>)]
+pub struct RotateMemberPqKey<'info> {
+    #[account(
+        mut,
+        seeds = [
+            b"institutional_identity".as_ref(),
+            institutional_identity.identity_hash.as_ref(),
+        ],
+        bump
+    )]
+    pub institutional_identity: Account<'info, state::InstitutionalIdentity>,
+    /// The member whose PQ key is being rotated. Must be a current member.
+    /// Can be the member themselves or the authority wallet.
+    #[account(mut)]
+    pub actor: Signer<'info>,
+    #[account(
+        init,
+        payer = actor,
+        space = 8 + state::MemberPqKey::INIT_SPACE,
+        seeds = [
+            b"member_pq_key".as_ref(),
+            institutional_identity.key().as_ref(),
+            member.as_ref(),
+        ],
+        bump
+    )]
+    pub member_pq_key: Account<'info, state::MemberPqKey>,
+    pub system_program: Program<'info, System>,
 }
 
 #[derive(Accounts)]

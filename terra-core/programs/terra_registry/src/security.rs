@@ -1,7 +1,10 @@
 use anchor_lang::prelude::*;
+use solana_program::hash::hashv;
 
+use crate::routing::{vrf_message, vrf_output, VrfAuthority};
 use crate::TerraError;
 use crate::verification::reputation::ValidatorReputation;
+use crate::world_registry::WorldRegistry;
 
 // ---------------------------------------------------------------------------
 // RFC-016 — Protocol Security, Decentralization, Privacy and Censorship
@@ -377,6 +380,38 @@ pub struct AssignReviewer<'info> {
     pub reviewer: UncheckedAccount<'info>,
     #[account(mut)]
     pub authority: Signer<'info>,
+    #[account(seeds = [b"world_registry"], bump)]
+    pub world_registry: Account<'info, WorldRegistry>,
+    pub system_program: Program<'info, System>,
+}
+
+/// VRF-based reviewer selection (Q-014).
+///
+/// Selects `reviewer_count` reviewers from `candidates` using VRF randomness
+/// as the entropy source, so reviewer selection cannot be controlled by one
+/// central service. `remaining_accounts` contains one `ValidatorReputation`
+/// PDA per candidate (same order as `candidates`).
+///
+/// PDA assignments: `["review_assignment", case, reviewer]` for each selected
+/// reviewer.
+#[derive(Accounts)]
+#[instruction(candidates: Vec<Pubkey>, reviewer_count: u8, vrf_randomness: [u8; 32], oracle_signature: [u8; 64])]
+pub struct SelectReviewersVrf<'info> {
+    #[account(mut)]
+    pub case: Account<'info, SecurityReviewCase>,
+    #[account(
+        seeds = [b"vrf_authority"],
+        bump = vrf_authority.bump,
+    )]
+    pub vrf_authority: Account<'info, VrfAuthority>,
+    /// CHECK: Oracle authority providing the VRF randomness attestation.
+    pub oracle: UncheckedAccount<'info>,
+    /// CHECK: Instructions sysvar holding the Ed25519 precompile attestation.
+    pub instructions: UncheckedAccount<'info>,
+    #[account(mut)]
+    pub authority: Signer<'info>,
+    #[account(seeds = [b"world_registry"], bump)]
+    pub world_registry: Account<'info, WorldRegistry>,
     pub system_program: Program<'info, System>,
 }
 
@@ -445,6 +480,8 @@ pub struct FinalizeDecision<'info> {
     pub privacy_state: Account<'info, PrivacyState>,
     #[account(mut)]
     pub authority: Signer<'info>,
+    #[account(seeds = [b"world_registry"], bump)]
+    pub world_registry: Account<'info, WorldRegistry>,
     pub system_program: Program<'info, System>,
 }
 
@@ -466,6 +503,15 @@ pub struct AppealDecision<'info> {
     pub appeal: Account<'info, SecurityAppeal>,
     #[account(mut)]
     pub decision: Account<'info, SecurityDecision>,
+    #[account(
+        mut,
+        seeds = [
+            b"security_request",
+            decision.request.as_ref(),
+        ],
+        bump,
+    )]
+    pub request: Account<'info, SecurityRequest>,
     #[account(mut)]
     pub appellant: Signer<'info>,
     pub system_program: Program<'info, System>,
@@ -477,6 +523,24 @@ pub struct FinalizeAppeal<'info> {
     pub appeal: Account<'info, SecurityAppeal>,
     #[account(mut)]
     pub decision: Account<'info, SecurityDecision>,
+    /// Security request that originated the decision — needed to derive the
+    /// PrivacyState PDA and to read the subject for seeding.
+    #[account(
+        address = decision.request
+    )]
+    pub request: Account<'info, SecurityRequest>,
+    /// Privacy state for the subject, updated when the appeal is finalized.
+    /// PDA: ["privacy_state", subject, version]
+    #[account(
+        mut,
+        seeds = [
+            b"privacy_state",
+            request.subject.as_ref(),
+            &[1], // privacy state version written by finalize_decision
+        ],
+        bump,
+    )]
+    pub privacy_state: Account<'info, PrivacyState>,
     #[account(
         seeds = [b"validator_reputation", authority.key().as_ref()],
         bump,
@@ -484,6 +548,8 @@ pub struct FinalizeAppeal<'info> {
     pub reviewer_reputation: Account<'info, ValidatorReputation>,
     #[account(mut)]
     pub authority: Signer<'info>,
+    #[account(seeds = [b"world_registry"], bump)]
+    pub world_registry: Account<'info, WorldRegistry>,
     pub system_program: Program<'info, System>,
 }
 
@@ -501,6 +567,20 @@ pub struct EmergencyLift<'info> {
     pub requester: Signer<'info>,
     /// CHECK: subject being emergency-protected
     pub subject: UncheckedAccount<'info>,
+    /// Privacy state for the subject, restored to RESTORED on emergency lift.
+    /// PDA: ["privacy_state", subject, version]
+    #[account(
+        mut,
+        seeds = [
+            b"privacy_state",
+            subject.key().as_ref(),
+            &[1],
+        ],
+        bump,
+    )]
+    pub privacy_state: Account<'info, PrivacyState>,
+    #[account(seeds = [b"world_registry"], bump)]
+    pub world_registry: Account<'info, WorldRegistry>,
     pub system_program: Program<'info, System>,
 }
 
@@ -523,6 +603,8 @@ pub struct RecordAuditEvent<'info> {
     pub entity: UncheckedAccount<'info>,
     #[account(mut)]
     pub actor: Signer<'info>,
+    #[account(seeds = [b"world_registry"], bump)]
+    pub world_registry: Account<'info, WorldRegistry>,
     pub system_program: Program<'info, System>,
 }
 
@@ -560,6 +642,23 @@ pub struct EmergencyProtect<'info> {
     pub requester: Signer<'info>,
     /// CHECK: subject being emergency-protected
     pub subject: UncheckedAccount<'info>,
+    /// Privacy state for the subject, set to TEMPORARILY_PROTECTED on emergency
+    /// protection and restored to RESTORED on emergency_lift.
+    /// PDA: ["privacy_state", subject, version]
+    #[account(
+        init,
+        payer = requester,
+        space = 8 + PrivacyState::INIT_SPACE,
+        seeds = [
+            b"privacy_state",
+            subject.key().as_ref(),
+            &[1],
+        ],
+        bump,
+    )]
+    pub privacy_state: Account<'info, PrivacyState>,
+    #[account(seeds = [b"world_registry"], bump)]
+    pub world_registry: Account<'info, WorldRegistry>,
     pub system_program: Program<'info, System>,
 }
 
@@ -768,6 +867,7 @@ pub fn assign_reviewer(ctx: Context<AssignReviewer>) -> Result<()> {
     let case = &mut ctx.accounts.case;
     let reviewer_reputation = &ctx.accounts.reviewer_reputation;
     let now = Clock::get()?.unix_timestamp;
+    let slot = Clock::get()?.slot;
 
     require!(
         case.decision == review_decision::PENDING,
@@ -776,6 +876,10 @@ pub fn assign_reviewer(ctx: Context<AssignReviewer>) -> Result<()> {
     require!(
         reviewer_reputation.reputation_score >= MIN_SECURITY_REPUTATION,
         TerraError::ReviewerInsufficientReputation
+    );
+    require!(
+        ctx.accounts.authority.key() == ctx.accounts.world_registry.admin,
+        TerraError::NotAuthorized
     );
 
     assignment.case = case.key();
@@ -790,6 +894,137 @@ pub fn assign_reviewer(ctx: Context<AssignReviewer>) -> Result<()> {
         case: case.key(),
         reviewer: assignment.reviewer,
         assigned_at: now,
+        selection_slot: slot,
+    });
+
+    Ok(())
+}
+
+/// VRF-based reviewer selection (Q-014).
+///
+/// Selects `reviewer_count` reviewers from `candidates` using VRF randomness
+/// as entropy, so reviewer selection cannot be controlled by one central
+/// service. `remaining_accounts` holds one `ValidatorReputation` PDA per
+/// candidate (same order as `candidates`).
+///
+/// Emits `ReviewersSelectedVrf` with the selected reviewer list and slot.
+/// The caller then invokes `assign_reviewer` per selected reviewer.
+pub fn select_reviewers_vrf(
+    ctx: Context<SelectReviewersVrf>,
+    candidates: Vec<Pubkey>,
+    reviewer_count: u8,
+    vrf_randomness: [u8; 32],
+    oracle_signature: [u8; 64],
+) -> Result<()> {
+    let case = &mut ctx.accounts.case;
+    let vrf_authority = &ctx.accounts.vrf_authority;
+    let now = Clock::get()?.unix_timestamp;
+    let slot = Clock::get()?.slot;
+
+    require!(
+        case.decision == review_decision::PENDING,
+        TerraError::CaseAlreadyDecided
+    );
+    require!(
+        ctx.accounts.authority.key() == ctx.accounts.world_registry.admin,
+        TerraError::NotAuthorized
+    );
+    require!(
+        reviewer_count > 0 && reviewer_count as usize <= candidates.len(),
+        TerraError::TooManyRouteCandidates
+    );
+    require!(
+        candidates.len() >= 2,
+        TerraError::CommitteeTooSmall
+    );
+
+    // --- VRF proof verification (same pattern as route_task) ---
+    let oracle_key = ctx.accounts.oracle.key();
+    require!(
+        !candidates.contains(&oracle_key),
+        TerraError::CandidateCannotBeOracle
+    );
+    require_keys_eq!(
+        oracle_key,
+        vrf_authority.authority,
+        TerraError::VrfAuthorityMismatch
+    );
+
+    let vrf_msg = vrf_message(&case.request.to_bytes());
+    if crate::zk::verify_precompiled_ed25519(
+        &ctx.accounts.instructions,
+        &oracle_key,
+        &vrf_msg,
+        &oracle_signature,
+    )
+    .is_err()
+    {
+        return err!(TerraError::InvalidVrfRandomness);
+    }
+    require!(
+        vrf_randomness == vrf_output(&oracle_key, &case.request.to_bytes(), &oracle_signature),
+        TerraError::InvalidVrfRandomness
+    );
+
+    // --- Filter eligible candidates ---
+    let mut eligible: Vec<Pubkey> = Vec::new();
+    for (i, cand_key) in candidates.iter().enumerate() {
+        if *cand_key == oracle_key {
+            continue;
+        }
+        if *cand_key == case.requester {
+            continue;
+        }
+        if i >= ctx.remaining_accounts.len() {
+            continue;
+        }
+        let rep_info = &ctx.remaining_accounts[i];
+        if rep_info.owner != &crate::ID {
+            continue;
+        }
+        let data = rep_info.try_borrow_data()?;
+        if data.len() < 8 {
+            continue;
+        }
+        let rep: ValidatorReputation =
+            match ValidatorReputation::try_deserialize(&mut &data[..]) {
+                Ok(r) => r,
+                Err(_) => continue,
+            };
+        if rep.reputation_score < MIN_SECURITY_REPUTATION {
+            continue;
+        }
+        eligible.push(*cand_key);
+    }
+    require!(
+        eligible.len() >= reviewer_count as usize,
+        TerraError::CommitteeTooSmall
+    );
+
+    // --- Deterministic selection from VRF randomness ---
+    let mut rng_state = vrf_randomness;
+    let mut remaining = eligible.clone();
+    let mut selected: Vec<Pubkey> = Vec::new();
+    let mut byte_idx: usize = 0;
+
+    while selected.len() < reviewer_count as usize && !remaining.is_empty() {
+        let byte = rng_state[byte_idx % 32];
+        byte_idx = byte_idx.wrapping_add(1);
+        let idx = (byte as usize) % remaining.len();
+        selected.push(remaining[idx]);
+        remaining.remove(idx);
+        rng_state = hashv(&[rng_state.as_ref(), std::slice::from_ref(&byte)]).to_bytes();
+    }
+
+    let count = selected.len() as u8;
+
+    emit!(ReviewersSelectedVrf {
+        case: case.key(),
+        selected,
+        selection_slot: slot,
+        vrf_randomness,
+        oracle: oracle_key,
+        count,
     });
 
     Ok(())
@@ -802,6 +1037,10 @@ pub fn cast_review_vote(ctx: Context<CastReviewVote>, vote: u8) -> Result<()> {
 
     require!(!assignment.voted, TerraError::AlreadyVoted);
     require!(vote <= review_decision::MAX, TerraError::InvalidReviewVote);
+    require!(
+        case.decision == review_decision::PENDING,
+        TerraError::CaseAlreadyDecided
+    );
 
     assignment.voted = true;
     assignment.vote = vote;
@@ -843,6 +1082,10 @@ pub fn finalize_decision(
     require!(
         case.votes_upheld + case.votes_dismissed >= case.committee_size,
         TerraError::SecurityQuorumNotReached
+    );
+    require!(
+        ctx.accounts.authority.key() == ctx.accounts.world_registry.admin,
+        TerraError::NotAuthorized
     );
 
     let upheld = case.votes_upheld > case.votes_dismissed;
@@ -899,11 +1142,17 @@ pub fn finalize_decision(
 pub fn appeal_decision(ctx: Context<AppealDecision>, nonce: u16, reason: String) -> Result<()> {
     let appeal = &mut ctx.accounts.appeal;
     let decision = &mut ctx.accounts.decision;
+    let request = &ctx.accounts.request;
     let now = Clock::get()?.unix_timestamp;
 
     require!(
         decision.state == privacy_state::RESTRICTED || decision.state == privacy_state::PRIVATE,
         TerraError::DecisionNotAppealable
+    );
+    require!(
+        ctx.accounts.appellant.key() == request.requester
+            || ctx.accounts.appellant.key() == request.subject,
+        TerraError::NotAuthorized
     );
     require!(reason.len() <= MAX_REASON_LEN, TerraError::ReasonTooLong);
 
@@ -928,6 +1177,7 @@ pub fn appeal_decision(ctx: Context<AppealDecision>, nonce: u16, reason: String)
 pub fn finalize_appeal(ctx: Context<FinalizeAppeal>, upheld_appeal: bool) -> Result<()> {
     let appeal = &mut ctx.accounts.appeal;
     let decision = &mut ctx.accounts.decision;
+    let privacy_state = &mut ctx.accounts.privacy_state;
     let reviewer_reputation = &ctx.accounts.reviewer_reputation;
     let now = Clock::get()?.unix_timestamp;
 
@@ -943,6 +1193,10 @@ pub fn finalize_appeal(ctx: Context<FinalizeAppeal>, upheld_appeal: bool) -> Res
         reviewer_reputation.reputation_score >= MIN_SECURITY_REPUTATION,
         TerraError::ReviewerInsufficientReputation
     );
+    require!(
+        ctx.accounts.authority.key() == ctx.accounts.world_registry.admin,
+        TerraError::NotAuthorized
+    );
 
     appeal.status = if upheld_appeal {
         appeal_status::GRANTED
@@ -952,8 +1206,11 @@ pub fn finalize_appeal(ctx: Context<FinalizeAppeal>, upheld_appeal: bool) -> Res
     appeal.resolved_at = Some(now);
 
     // If appeal granted, restore the previous state (revert restriction)
+    // in both the decision record and the on-chain PrivacyState account.
     if upheld_appeal {
         decision.state = privacy_state::RESTORED;
+        privacy_state.state = privacy_state::RESTORED;
+        privacy_state.updated_at = now;
     }
 
     emit!(AppealDecided {
@@ -975,6 +1232,10 @@ pub fn record_audit_event(
     let audit = &mut ctx.accounts.audit_event;
     let now = Clock::get()?.unix_timestamp;
 
+    require!(
+        ctx.accounts.actor.key() == ctx.accounts.world_registry.admin,
+        TerraError::NotAuthorized
+    );
     require!(reason.len() <= MAX_REASON_LEN, TerraError::ReasonTooLong);
 
     audit.entity = ctx.accounts.entity.key();
@@ -1000,6 +1261,10 @@ pub fn emergency_protect(ctx: Context<EmergencyProtect>, nonce: u16) -> Result<(
     let protection = &mut ctx.accounts.protection;
     let now = Clock::get()?.unix_timestamp;
 
+    require!(
+        ctx.accounts.requester.key() == ctx.accounts.world_registry.admin,
+        TerraError::NotAuthorized
+    );
     require!(!protection.lifted, TerraError::ProtectionAlreadyActive);
 
     protection.subject = ctx.accounts.subject.key();
@@ -1008,6 +1273,18 @@ pub fn emergency_protect(ctx: Context<EmergencyProtect>, nonce: u16) -> Result<(
     protection.expires_at = now + EMERGENCY_PROTECTION_SECS;
     protection.created_at = now;
     protection.lifted = false;
+
+    // Write the PrivacyState account so the emergency protection is reflected
+    // in the subject's privacy state and can be restored on emergency_lift.
+    let privacy_state = &mut ctx.accounts.privacy_state;
+    privacy_state.subject = ctx.accounts.subject.key();
+    privacy_state.version = 1;
+    privacy_state.state = privacy_state::TEMPORARILY_PROTECTED;
+    privacy_state.remedy = remedy_type::RESTRICT_ACCESS;
+    privacy_state.restriction_request = Some(protection.key());
+    privacy_state.expires_at = Some(protection.expires_at);
+    privacy_state.created_at = now;
+    privacy_state.updated_at = now;
 
     emit!(EmergencyProtectionStarted {
         protection: protection.key(),
@@ -1023,16 +1300,21 @@ pub fn emergency_protect(ctx: Context<EmergencyProtect>, nonce: u16) -> Result<(
 pub fn emergency_lift(ctx: Context<EmergencyLift>, nonce: u16) -> Result<()> {
     let _ = (nonce,);
     let protection = &mut ctx.accounts.protection;
+    let privacy_state = &mut ctx.accounts.privacy_state;
     let now = Clock::get()?.unix_timestamp;
 
-    require!(!protection.lifted, TerraError::ProtectionAlreadyActive);
-    require!(now < protection.expires_at, TerraError::ProtectionExpired);
     require!(
-        ctx.accounts.requester.key() == protection.requester,
+        ctx.accounts.requester.key() == ctx.accounts.world_registry.admin,
         TerraError::NotAuthorized
     );
+    require!(!protection.lifted, TerraError::ProtectionAlreadyActive);
+    require!(now < protection.expires_at, TerraError::ProtectionExpired);
 
     protection.lifted = true;
+
+    // Restore the subject's privacy state once the emergency protection is lifted.
+    privacy_state.state = privacy_state::RESTORED;
+    privacy_state.updated_at = now;
 
     emit!(EmergencyProtectionLifted {
         protection: protection.key(),
@@ -1094,6 +1376,23 @@ pub struct ReviewerAssigned {
     pub case: Pubkey,
     pub reviewer: Pubkey,
     pub assigned_at: i64,
+    /// Slot at which the reviewer was assigned — audit trail for randomization
+    /// source (VRF-based via `select_reviewers_vrf`, Q-014).
+    pub selection_slot: u64,
+}
+
+/// VRF-based reviewer selection result (Q-014).
+/// Emitted by `select_reviewers_vrf` to record which reviewers were selected
+/// from which candidate pool, using which VRF randomness and at which slot.
+#[event]
+pub struct ReviewersSelectedVrf {
+    pub case: Pubkey,
+    /// Selected reviewer public keys (deterministically chosen from VRF randomness).
+    pub selected: Vec<Pubkey>,
+    pub selection_slot: u64,
+    pub vrf_randomness: [u8; 32],
+    pub oracle: Pubkey,
+    pub count: u8,
 }
 
 #[event]

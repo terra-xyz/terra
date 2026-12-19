@@ -64,6 +64,10 @@ pub struct CreateProviderRequest {
     pub stake_bond: Option<i64>,
     /// Wallet address for bond settlement and reward payouts.
     pub wallet_address: Option<String>,
+    /// Capability token for data-plane access authorization (Q-018).
+    pub capability_token: Option<String>,
+    /// Capability token expiry in seconds from now. NULL means no expiry.
+    pub capability_ttl_seconds: Option<i64>,
     /// Preferred settlement asset (`settlement_assets.currency`). Omit to use
     /// the registry default (SOL); the provider is never forced onto USD.
     pub payout_currency: Option<String>,
@@ -131,6 +135,10 @@ pub struct ProviderRow {
     /// Preferred settlement asset (`settlement_assets.currency`); NULL uses the
     /// registry default (SOL).
     pub payout_currency: Option<String>,
+    /// Capability token for data-plane access authorization (Q-018).
+    pub capability_token: Option<String>,
+    /// Capability token expiry. NULL means no expiry.
+    pub capability_expires_at: Option<chrono::DateTime<chrono::Utc>>,
     pub created_at: chrono::DateTime<chrono::Utc>,
     pub updated_at: chrono::DateTime<chrono::Utc>,
 }
@@ -164,8 +172,13 @@ pub struct ReplicaRow {
 
 pub async fn create_provider(
     State(state): State<AppState>,
+    auth: SignedRequest,
     Json(req): Json<CreateProviderRequest>,
 ) -> Result<(axum::http::StatusCode, Json<ProviderRow>), AppError> {
+    // Wallet-signed registration: only the genuine provider may register.
+    let path = "/api/v1/providers".to_string();
+    auth.verify_wallet(req.wallet_address.as_deref().unwrap_or(""), "POST", &path)?;
+
     let capabilities = req.capabilities.unwrap_or(serde_json::json!({}));
     let geo_scope = req.geographic_scope.unwrap_or_default();
     let reliability = req.reliability_score.unwrap_or(1.0);
@@ -174,17 +187,23 @@ pub async fn create_provider(
     let wallet_address = req.wallet_address.clone();
     ensure_enabled_settlement_asset(&state, req.payout_currency.as_deref()).await?;
 
+    let capability_expires_at = req
+        .capability_ttl_seconds
+        .map(|ttl| chrono::Utc::now() + chrono::Duration::seconds(ttl));
+
     let row = sqlx::query_as::<_, ProviderRow>(
         r#"
         INSERT INTO storage_providers (
             provider_id, name, provider_type, base_url, capabilities,
             geographic_scope, reliability_score, cost_per_gb,
-            stake_bond, wallet_address, payout_currency
+            stake_bond, wallet_address, payout_currency,
+            capability_token, capability_expires_at
         )
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
         RETURNING id, provider_id, name, provider_type, base_url, capabilities,
                   geographic_scope, is_active, reliability_score, cost_per_gb,
-                  stake_bond, wallet_address, payout_currency, created_at, updated_at
+                  stake_bond, wallet_address, payout_currency,
+                  capability_token, capability_expires_at, created_at, updated_at
         "#,
     )
     .bind(&req.provider_id)
@@ -198,6 +217,8 @@ pub async fn create_provider(
     .bind(stake_bond)
     .bind(&wallet_address)
     .bind(&req.payout_currency)
+    .bind(&req.capability_token)
+    .bind(&capability_expires_at)
     .fetch_one(&state.pool)
     .await
     .map_err(|e| AppError::internal(format!("insert failed: {e}")))?;
@@ -235,7 +256,8 @@ async fn ensure_enabled_settlement_asset(
 
 const PROVIDERS_SELECT: &str = "SELECT id, provider_id, name, provider_type, \
     base_url, capabilities, geographic_scope, is_active, reliability_score, \
-    cost_per_gb, stake_bond, wallet_address, payout_currency, created_at, updated_at \
+    cost_per_gb, stake_bond, wallet_address, payout_currency, \
+    capability_token, capability_expires_at, created_at, updated_at \
     FROM storage_providers";
 
 pub async fn list_providers(
@@ -357,7 +379,8 @@ pub async fn list_providers(
 
 const PROVIDER_SELECT: &str = "SELECT id, provider_id, name, provider_type, \
     base_url, capabilities, geographic_scope, is_active, reliability_score, \
-    cost_per_gb, stake_bond, wallet_address, payout_currency, created_at, updated_at \
+    cost_per_gb, stake_bond, wallet_address, payout_currency, \
+    capability_token, capability_expires_at, created_at, updated_at \
     FROM storage_providers WHERE id = $1";
 
 pub async fn get_provider(
@@ -432,6 +455,7 @@ pub async fn set_payout_currency(
 
 pub async fn create_replica(
     State(state): State<AppState>,
+    auth: SignedRequest,
     Path(provider_id): Path<Uuid>,
     Json(req): Json<CreateReplicaRequest>,
 ) -> Result<(axum::http::StatusCode, Json<ReplicaRow>), AppError> {
@@ -448,6 +472,16 @@ pub async fn create_replica(
             "active provider {provider_id} not found"
         )));
     }
+
+    // Verify the caller is the registered provider wallet.
+    let provider_row: ProviderRow = sqlx::query_as(
+        "SELECT wallet_address FROM storage_providers WHERE id = $1",
+    )
+    .bind(provider_id)
+    .fetch_one(&state.pool)
+    .await
+    .map_err(|e| AppError::internal(format!("provider query failed: {e}")))?;
+    auth.verify_wallet(provider_row.wallet_address.as_deref().unwrap_or(""), "POST", format!("/api/v1/providers/{provider_id}/replicas").as_str())?;
 
     let row = sqlx::query_as::<_, ReplicaRow>(
         r#"
@@ -573,6 +607,7 @@ pub struct ChallengeResponse {
 
 pub async fn challenge_replica(
     State(state): State<AppState>,
+    auth: SignedRequest,
     Path((_provider_id, replica_id)): Path<(Uuid, Uuid)>,
 ) -> Result<Json<ChallengeResponse>, AppError> {
     // Verify replica exists.
@@ -582,6 +617,25 @@ pub async fn challenge_replica(
         .await
         .map_err(|e| AppError::internal(format!("query failed: {e}")))?
         .ok_or_else(|| AppError::not_found(format!("replica {replica_id} not found")))?;
+
+    // Verify the caller is the registered provider wallet for this replica.
+    // Get the provider_id from the replica's parent provider.
+    let provider_id: Uuid = sqlx::query_scalar(
+        "SELECT provider_id FROM provider_replicas WHERE id = $1",
+    )
+    .bind(replica_id)
+    .fetch_one(&state.pool)
+    .await
+    .map_err(|e| AppError::internal(format!("replica query failed: {e}")))?;
+
+    let provider_row: ProviderRow = sqlx::query_as(
+        "SELECT wallet_address FROM storage_providers WHERE id = $1",
+    )
+    .bind(provider_id)
+    .fetch_one(&state.pool)
+    .await
+    .map_err(|e| AppError::internal(format!("provider query failed: {e}")))?;
+    auth.verify_wallet(provider_row.wallet_address.as_deref().unwrap_or(""), "POST", format!("/api/v1/providers/{provider_id}/replicas/{replica_id}/challenge").as_str())?;
 
     // A challenge is only useful if the provider can answer it with an oracle
     // signature. Refuse to issue one when no oracle key is pinned.

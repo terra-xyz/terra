@@ -419,9 +419,15 @@ pub fn cancel_shard_rotation(ctx: Context<super::CancelShardRotation>) -> Result
     );
 
     let canceller_key = ctx.accounts.canceller.key();
+    // Deserialize the subject identity and check against primary_admin/recovery
+    // rather than the bare subject pubkey (which is just a stored address with
+    /// no associated signing capability). Neither the identity owner nor recovery
+    /// can sign; only the initiator or an authorized admin may cancel.
+    let subject_identity = deserialize_identity(&ctx.accounts.subject)?;
     require!(
         canceller_key == rotation.initiated_by
-            || canceller_key == ctx.accounts.vault_record.subject,
+            || canceller_key == subject_identity.primary_admin
+                || canceller_key == subject_identity.recovery,
         super::TerraError::NotAuthorizedToCancel
     );
 

@@ -291,3 +291,68 @@ pub fn verify_institutional_signature(
     );
     Ok(())
 }
+
+/// Rotate a member's PQ public key (Q-039).
+///
+/// Can be called by the member themselves or by the institutional authority
+/// wallet. Replaces the existing `MemberPqKey` account (or creates one) with
+/// the new PQ public key and an incremented key version.
+pub fn rotate_member_pq_key(
+    ctx: Context<crate::RotateMemberPqKey>,
+    member: Pubkey,
+    pq_public_key: Vec<u8>,
+) -> Result<()> {
+    require!(!pq_public_key.is_empty(), IdentityError::EmptyIdentityHash);
+    require!(
+        pq_public_key.len() <= 4096,
+        IdentityError::InvalidInstitutionalSignature
+    );
+
+    let inst = &ctx.accounts.institutional_identity;
+    require!(inst.status == 0, IdentityError::InstitutionalNotActive);
+
+    // Verify the actor is either the member or the authority wallet.
+    let actor = ctx.accounts.actor.key();
+    require!(
+        actor == member || actor == inst.authority_wallet,
+        IdentityError::NotInstitutionalMember
+    );
+
+    // Verify the member is actually a member of this institutional identity.
+    let member_count = inst.member_count as usize;
+    require!(
+        inst.members[..member_count].contains(&member),
+        IdentityError::NotInstitutionalMember
+    );
+
+    let now = Clock::get()?.unix_timestamp;
+    let member_pq_key = &mut ctx.accounts.member_pq_key;
+
+    if member_pq_key.key_version == 0 {
+        // First-time key registration.
+        member_pq_key.institutional_identity = inst.key();
+        member_pq_key.member_wallet = member;
+        member_pq_key.key_version = 1;
+        member_pq_key.created_at = now;
+    } else {
+        // Rotation — verify the account belongs to this identity/member.
+        require!(
+            member_pq_key.institutional_identity == inst.key()
+                && member_pq_key.member_wallet == member,
+            IdentityError::InvalidInstitutionalSignature
+        );
+        member_pq_key.key_version = member_pq_key.key_version.saturating_add(1);
+    }
+
+    member_pq_key.pq_public_key = pq_public_key;
+    member_pq_key.updated_at = now;
+
+    emit!(MemberPqKeyRotated {
+        institutional_identity: inst.key(),
+        member_wallet: member,
+        rotated_by: actor,
+        key_version: member_pq_key.key_version,
+    });
+
+    Ok(())
+}

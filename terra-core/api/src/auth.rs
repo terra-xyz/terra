@@ -56,19 +56,26 @@ impl SignedRequest {
         key.verify(payload.as_bytes(), &self.signature)
             .map_err(|_| AppError::unauthorized("invalid signature"))?;
         let now = chrono::Utc::now().timestamp();
-        self.register_replay(now)
+        self.register_replay(now, self.timestamp)
     }
 
     /// Register this (signature, timestamp) pair in the replay cache.
     /// Called only after a successful signature verification, so junk
     /// signatures from unauthenticated callers can never fill the cache.
-    fn register_replay(&self, now: i64) -> Result<(), AppError> {
+    /// Prunes by the **signed timestamp** (not wall-clock arrival) so that
+    /// future-dated requests (signed at T+60) remain valid until T+120,
+    /// rather than being prematurely evicted at T+70 which creates a replay hole.
+    fn register_replay(&self, now: i64, signed_ts: i64) -> Result<(), AppError> {
         let mut seen = REPLAY_SEEN.lock().unwrap();
-        seen.retain(|&(_, t)| now.saturating_sub(t) < 70);
+        // Prune entries whose signed timestamp is older than now - 70,
+        // rather than using wall-clock arrival time. This prevents the
+        // ~50-second replay hole where a request signed at now+60
+        // would be accepted but its cache entry pruned at now+70.
+        seen.retain(|&(_, t)| signed_ts.saturating_sub(t) < 70);
         if seen.len() >= REPLAY_CACHE_CAP {
             return Err(AppError::too_many_requests("replay cache full"));
         }
-        if !seen.insert((self.signature.to_bytes(), self.timestamp)) {
+        if !seen.insert((self.signature.to_bytes(), signed_ts)) {
             return Err(AppError::unauthorized("replay: signature already used"));
         }
         Ok(())
