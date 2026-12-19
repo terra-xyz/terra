@@ -2825,7 +2825,11 @@ async fn pause_and_unpause() {
                 AccountMeta::new(reg, false),
                 AccountMeta::new(payer.pubkey(), true),
             ],
-            data: discriminator("global", "pause_program").to_vec(),
+            data: {
+                let mut d = discriminator("global", "pause_program").to_vec();
+                d.extend_from_slice(&3600i64.to_le_bytes());
+                d
+            },
         },
     )
     .await
@@ -2844,7 +2848,11 @@ async fn pause_and_unpause() {
                 AccountMeta::new(reg, false),
                 AccountMeta::new(payer.pubkey(), true),
             ],
-            data: discriminator("global", "pause_program").to_vec(),
+            data: {
+                let mut d = discriminator("global", "pause_program").to_vec();
+                d.extend_from_slice(&3600i64.to_le_bytes());
+                d
+            },
         },
     )
     .await;
@@ -2909,7 +2917,11 @@ async fn pause_blocks_staking() {
                 AccountMeta::new(reg, false),
                 AccountMeta::new(payer.pubkey(), true),
             ],
-            data: discriminator("global", "pause_program").to_vec(),
+            data: {
+                let mut d = discriminator("global", "pause_program").to_vec();
+                d.extend_from_slice(&3600i64.to_le_bytes());
+                d
+            },
         },
     )
     .await
@@ -9405,7 +9417,7 @@ async fn jailed_validator_cannot_attest() {
     .await;
     assert_custom_error(
         result,
-        6144,
+        6145,
         "jailed validator should not be able to attest",
     );
 }
@@ -9517,7 +9529,7 @@ async fn p0_5_attestation_requires_reputation_account() {
         },
     )
     .await;
-    assert_custom_error(result, 6157, "attestation without reputation account");
+    assert_custom_error(result, 6159, "attestation without reputation account");
 }
 
 #[tokio::test]
@@ -9760,7 +9772,7 @@ async fn p0_5_attestation_rejects_jailed_validator() {
         },
     )
     .await;
-    assert_custom_error(result, 6144, "jailed validator attestation");
+    assert_custom_error(result, 6145, "jailed validator attestation");
 }
 
 // ===========================================================================
@@ -13348,7 +13360,7 @@ async fn report_offense_rejects_invalid_offense_kind() {
         },
     )
     .await;
-    assert_custom_error(res, 6113, "invalid offense kind");
+    assert_custom_error(res, 6114, "invalid offense kind");
 }
 
 #[tokio::test]
@@ -13519,7 +13531,7 @@ async fn dispute_slashing_rejects_appeal_window_expired() {
         },
     )
     .await;
-    assert_custom_error(res, 6155, "wrong offender disputes");
+    assert_custom_error(res, 6156, "wrong offender disputes");
 }
 
 #[tokio::test]
@@ -14710,7 +14722,7 @@ async fn subdivide_rejects_claim_not_verified() {
         },
     )
     .await;
-    assert_custom_error(res, 6131, "claim not verified");
+    assert_custom_error(res, 6132, "claim not verified");
 }
 
 /// The surveyor gate requires `claim_type == SUBDIVISION`; a VERIFIED claim of
@@ -14766,7 +14778,7 @@ async fn subdivide_rejects_wrong_claim_type() {
         },
     )
     .await;
-    assert_custom_error(res, 6129, "wrong claim type");
+    assert_custom_error(res, 6130, "wrong claim type");
 }
 
 #[tokio::test]
@@ -16062,7 +16074,7 @@ async fn cast_quorum_vote_rejects_invalid_choice() {
         cast_quorum_vote_ix(claim_pk, payer.pubkey(), rep_pk, 3u8),
     )
     .await;
-    assert_custom_error(res, 6151, "invalid vote choice");
+    assert_custom_error(res, 6152, "invalid vote choice");
 }
 
 #[tokio::test]
@@ -16178,7 +16190,7 @@ async fn finalize_quorum_rejects_quorum_not_reached() {
         },
     )
     .await;
-    assert_custom_error(res, 6137, "quorum not reached");
+    assert_custom_error(res, 6138, "quorum not reached");
 }
 
 #[tokio::test]
@@ -16261,7 +16273,7 @@ async fn finalize_quorum_rejects_claim_already_verified() {
         },
     )
     .await;
-    assert_custom_error(res, 6131, "finalize already verified");
+    assert_custom_error(res, 6132, "finalize already verified");
 }
 
 #[tokio::test]
@@ -16289,7 +16301,7 @@ async fn set_quorum_config_rejects_zero_attestations() {
         },
     )
     .await;
-    assert_custom_error(res, 6139, "zero attestations");
+    assert_custom_error(res, 6140, "zero attestations");
 }
 
 #[tokio::test]
@@ -16317,7 +16329,7 @@ async fn set_quorum_config_rejects_confidence_over_100() {
         },
     )
     .await;
-    assert_custom_error(res, 6135, "confidence over 100");
+    assert_custom_error(res, 6136, "confidence over 100");
 }
 
 #[tokio::test]
@@ -16484,7 +16496,7 @@ async fn suspend_observer_rejects_already_suspended() {
         },
     )
     .await;
-    assert_custom_error(res, 6145, "already suspended");
+    assert_custom_error(res, 6146, "already suspended");
 }
 
 #[tokio::test]
@@ -16535,7 +16547,7 @@ async fn reactivate_observer_rejects_not_suspended() {
         },
     )
     .await;
-    assert_custom_error(res, 6146, "reactivate not suspended");
+    assert_custom_error(res, 6147, "reactivate not suspended");
 }
 
 #[tokio::test]
@@ -16650,7 +16662,7 @@ async fn record_attestation_outcome_rejects_jailed_validator() {
         },
     )
     .await;
-    assert_custom_error(res, 6141, "record on jailed validator");
+    assert_custom_error(res, 6142, "record on jailed validator");
 }
 
 #[tokio::test]
@@ -16690,7 +16702,7 @@ async fn slash_validator_rejects_jailed_validator() {
         },
     )
     .await;
-    assert_custom_error(res, 6141, "slash jailed validator");
+    assert_custom_error(res, 6142, "slash jailed validator");
 }
 
 #[tokio::test]
@@ -16751,7 +16763,7 @@ async fn record_audit_entry_rejects_invalid_action() {
         },
     )
     .await;
-    assert_custom_error(res, 6150, "invalid audit action");
+    assert_custom_error(res, 6151, "invalid audit action");
 }
 
 #[tokio::test]
@@ -16915,7 +16927,11 @@ async fn pause_program_rejects_non_admin() {
                 AccountMeta::new(registry, false),
                 AccountMeta::new(intruder.pubkey(), true),
             ],
-            data: discriminator("global", "pause_program").to_vec(),
+            data: {
+                let mut d = discriminator("global", "pause_program").to_vec();
+                d.extend_from_slice(&3600i64.to_le_bytes());
+                d
+            },
         },
     )
     .await;
@@ -16939,7 +16955,7 @@ async fn unpause_program_rejects_not_paused() {
         },
     )
     .await;
-    assert_custom_error(res, 6125, "unpause when not paused");
+    assert_custom_error(res, 6126, "unpause when not paused");
 }
 
 #[tokio::test]
@@ -17169,7 +17185,7 @@ async fn allocate_country_rejects_invalid_country_code() {
         },
     )
     .await;
-    assert_custom_error(res, 6118, "invalid country code");
+    assert_custom_error(res, 6119, "invalid country code");
 }
 
 #[tokio::test]
@@ -17230,7 +17246,7 @@ async fn allocate_country_rejects_duplicate() {
         },
     )
     .await;
-    assert_custom_error(res, 6119, "duplicate country allocation");
+    assert_custom_error(res, 6120, "duplicate country allocation");
 }
 
 #[tokio::test]
@@ -17322,7 +17338,7 @@ async fn request_genesis_rejects_unallocated_country() {
         },
     )
     .await;
-    assert_custom_error(res, 6120, "unallocated country genesis");
+    assert_custom_error(res, 6121, "unallocated country genesis");
 }
 
 // =========================================================================
@@ -17675,7 +17691,7 @@ async fn guardian_create_rejects_invalid_guardian_type() {
         },
     )
     .await;
-    assert_custom_error(res, 6147, "invalid guardian type");
+    assert_custom_error(res, 6148, "invalid guardian type");
 }
 
 #[tokio::test]
@@ -17835,7 +17851,7 @@ async fn guardian_resolve_rejects_already_resolved() {
         },
     )
     .await;
-    assert_custom_error(res, 6148, "resolve already resolved");
+    assert_custom_error(res, 6149, "resolve already resolved");
 }
 
 #[tokio::test]
@@ -17927,7 +17943,7 @@ async fn guardian_dispute_rejects_already_disputed() {
         },
     )
     .await;
-    assert_custom_error(res, 6148, "dispute already disputed");
+    assert_custom_error(res, 6149, "dispute already disputed");
 }
 
 // =========================================================================
@@ -18127,7 +18143,7 @@ async fn verify_cross_border_rejects_not_pending() {
         },
     )
     .await;
-    assert_custom_error(res, 6149, "verify non-pending");
+    assert_custom_error(res, 6150, "verify non-pending");
 }
 
 #[tokio::test]
@@ -18324,7 +18340,7 @@ async fn revoke_cross_border_rejects_already_revoked() {
         },
     )
     .await;
-    assert_custom_error(res, 6149, "revoke already revoked");
+    assert_custom_error(res, 6150, "revoke already revoked");
 }
 
 // =========================================================================
@@ -18472,7 +18488,7 @@ async fn create_claim_rejects_empty_claim_id() {
         },
     )
     .await;
-    assert_custom_error(res, 6128, "empty claim id");
+    assert_custom_error(res, 6129, "empty claim id");
 }
 
 #[tokio::test]
@@ -18504,7 +18520,7 @@ async fn create_claim_rejects_invalid_claim_type() {
         },
     )
     .await;
-    assert_custom_error(res, 6129, "invalid claim type");
+    assert_custom_error(res, 6130, "invalid claim type");
 }
 
 #[tokio::test]
@@ -18536,7 +18552,7 @@ async fn create_claim_rejects_empty_statement_hash() {
         },
     )
     .await;
-    assert_custom_error(res, 6130, "empty statement hash");
+    assert_custom_error(res, 6131, "empty statement hash");
 }
 
 // --- Session error (6128 EmptyClaimId) ---
@@ -18597,7 +18613,7 @@ async fn open_session_rejects_empty_session_id() {
         },
     )
     .await;
-    assert_custom_error(res, 6128, "empty session id");
+    assert_custom_error(res, 6129, "empty session id");
 }
 
 // --- ZK ownership proof errors (6107, 6109, 6110, 6111, 6112) ---
@@ -18660,7 +18676,7 @@ async fn zk_generate_root_rejects_zero_commitments() {
         },
     )
     .await;
-    assert_custom_error(res, 6109, "zero commitments");
+    assert_custom_error(res, 6110, "zero commitments");
 }
 
 #[tokio::test]
@@ -18762,7 +18778,7 @@ async fn zk_verify_rejects_empty_proof_data() {
         },
     )
     .await;
-    assert_custom_error(res, 6111, "empty proof data");
+    assert_custom_error(res, 6112, "empty proof data");
 }
 
 #[tokio::test]
@@ -18863,7 +18879,7 @@ async fn zk_verify_rejects_invalid_disclosure_type() {
         },
     )
     .await;
-    assert_custom_error(res, 6112, "invalid disclosure type");
+    assert_custom_error(res, 6113, "invalid disclosure type");
 }
 
 #[tokio::test]
@@ -18964,7 +18980,7 @@ async fn zk_verify_rejects_invalid_proof_purpose() {
         },
     )
     .await;
-    assert_custom_error(res, 6110, "invalid proof purpose");
+    assert_custom_error(res, 6111, "invalid proof purpose");
 }
 
 #[tokio::test]
@@ -19065,7 +19081,7 @@ async fn zk_verify_rejects_root_version_mismatch() {
         },
     )
     .await;
-    assert_custom_error(res, 6107, "root version mismatch");
+    assert_custom_error(res, 6108, "root version mismatch");
 }
 
 // --- Vault errors (6049 AlreadyEndorsedRotation, 6050 SelfEndorsementNotAllowed, 6052 PingIntervalNotElapsed) ---
@@ -19529,7 +19545,7 @@ async fn cast_quorum_vote_rejects_after_resolution() {
         ),
     )
     .await;
-    assert_custom_error(res, 6152, "quorum already resolved");
+    assert_custom_error(res, 6153, "quorum already resolved");
 }
 
 // --- World registry error (6121 ConfirmersNotDiverseEnough) ---
@@ -19627,7 +19643,7 @@ async fn confirm_genesis_rejects_same_country() {
         },
     )
     .await;
-    assert_custom_error(res, 6121, "confirmer from same country");
+    assert_custom_error(res, 6122, "confirmer from same country");
 }
 
 // =========================================================================
@@ -24454,7 +24470,7 @@ async fn p0_2_add_endorsement_cannot_authorize_removal() {
         },
     )
     .await;
-    assert_custom_error(res, 6156, "ADD endorsement cannot authorize a removal");
+    assert_custom_error(res, 6158, "ADD endorsement cannot authorize a removal");
 }
 
 // P0-2 Test 2: propose_validator_removal stamps the REMOVE action.
@@ -34199,7 +34215,7 @@ async fn publish_pq_root_anchor_is_admin_only_and_monotonic() {
 
     // A zero root is rejected.
     let res = process(&mut ctx, &payer, publish(payer.pubkey(), 1, [0u8; 32])).await;
-    assert_custom_error(res, 6276, "zero root rejected");
+    assert_custom_error(res, 6278, "zero root rejected");
 
     // First publication succeeds.
     process(&mut ctx, &payer, publish(payer.pubkey(), 1, [7u8; 32]))
@@ -34212,7 +34228,7 @@ async fn publish_pq_root_anchor_is_admin_only_and_monotonic() {
 
     // The epoch must strictly increase.
     let res = process(&mut ctx, &payer, publish(payer.pubkey(), 1, [8u8; 32])).await;
-    assert_custom_error(res, 6277, "non-increasing epoch rejected");
+    assert_custom_error(res, 6279, "non-increasing epoch rejected");
 
     process(&mut ctx, &payer, publish(payer.pubkey(), 2, [8u8; 32]))
         .await
