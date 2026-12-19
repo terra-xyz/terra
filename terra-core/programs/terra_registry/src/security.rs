@@ -2,6 +2,7 @@ use anchor_lang::prelude::*;
 
 use crate::TerraError;
 use crate::verification::reputation::ValidatorReputation;
+use crate::world_registry::WorldRegistry;
 
 // ---------------------------------------------------------------------------
 // RFC-016 — Protocol Security, Decentralization, Privacy and Censorship
@@ -377,6 +378,8 @@ pub struct AssignReviewer<'info> {
     pub reviewer: UncheckedAccount<'info>,
     #[account(mut)]
     pub authority: Signer<'info>,
+    #[account(seeds = [b"world_registry"], bump)]
+    pub world_registry: Account<'info, WorldRegistry>,
     pub system_program: Program<'info, System>,
 }
 
@@ -445,6 +448,8 @@ pub struct FinalizeDecision<'info> {
     pub privacy_state: Account<'info, PrivacyState>,
     #[account(mut)]
     pub authority: Signer<'info>,
+    #[account(seeds = [b"world_registry"], bump)]
+    pub world_registry: Account<'info, WorldRegistry>,
     pub system_program: Program<'info, System>,
 }
 
@@ -466,6 +471,15 @@ pub struct AppealDecision<'info> {
     pub appeal: Account<'info, SecurityAppeal>,
     #[account(mut)]
     pub decision: Account<'info, SecurityDecision>,
+    #[account(
+        mut,
+        seeds = [
+            b"security_request",
+            decision.request.as_ref(),
+        ],
+        bump,
+    )]
+    pub request: Account<'info, SecurityRequest>,
     #[account(mut)]
     pub appellant: Signer<'info>,
     pub system_program: Program<'info, System>,
@@ -484,6 +498,8 @@ pub struct FinalizeAppeal<'info> {
     pub reviewer_reputation: Account<'info, ValidatorReputation>,
     #[account(mut)]
     pub authority: Signer<'info>,
+    #[account(seeds = [b"world_registry"], bump)]
+    pub world_registry: Account<'info, WorldRegistry>,
     pub system_program: Program<'info, System>,
 }
 
@@ -523,6 +539,8 @@ pub struct RecordAuditEvent<'info> {
     pub entity: UncheckedAccount<'info>,
     #[account(mut)]
     pub actor: Signer<'info>,
+    #[account(seeds = [b"world_registry"], bump)]
+    pub world_registry: Account<'info, WorldRegistry>,
     pub system_program: Program<'info, System>,
 }
 
@@ -560,6 +578,8 @@ pub struct EmergencyProtect<'info> {
     pub requester: Signer<'info>,
     /// CHECK: subject being emergency-protected
     pub subject: UncheckedAccount<'info>,
+    #[account(seeds = [b"world_registry"], bump)]
+    pub world_registry: Account<'info, WorldRegistry>,
     pub system_program: Program<'info, System>,
 }
 
@@ -777,6 +797,10 @@ pub fn assign_reviewer(ctx: Context<AssignReviewer>) -> Result<()> {
         reviewer_reputation.reputation_score >= MIN_SECURITY_REPUTATION,
         TerraError::ReviewerInsufficientReputation
     );
+    require!(
+        ctx.accounts.authority.key() == ctx.accounts.world_registry.admin,
+        TerraError::NotAuthorized
+    );
 
     assignment.case = case.key();
     assignment.reviewer = ctx.accounts.reviewer.key();
@@ -802,6 +826,10 @@ pub fn cast_review_vote(ctx: Context<CastReviewVote>, vote: u8) -> Result<()> {
 
     require!(!assignment.voted, TerraError::AlreadyVoted);
     require!(vote <= review_decision::MAX, TerraError::InvalidReviewVote);
+    require!(
+        case.decision == review_decision::PENDING,
+        TerraError::CaseAlreadyDecided
+    );
 
     assignment.voted = true;
     assignment.vote = vote;
@@ -843,6 +871,10 @@ pub fn finalize_decision(
     require!(
         case.votes_upheld + case.votes_dismissed >= case.committee_size,
         TerraError::SecurityQuorumNotReached
+    );
+    require!(
+        ctx.accounts.authority.key() == ctx.accounts.world_registry.admin,
+        TerraError::NotAuthorized
     );
 
     let upheld = case.votes_upheld > case.votes_dismissed;
@@ -899,11 +931,17 @@ pub fn finalize_decision(
 pub fn appeal_decision(ctx: Context<AppealDecision>, nonce: u16, reason: String) -> Result<()> {
     let appeal = &mut ctx.accounts.appeal;
     let decision = &mut ctx.accounts.decision;
+    let request = &ctx.accounts.request;
     let now = Clock::get()?.unix_timestamp;
 
     require!(
         decision.state == privacy_state::RESTRICTED || decision.state == privacy_state::PRIVATE,
         TerraError::DecisionNotAppealable
+    );
+    require!(
+        ctx.accounts.appellant.key() == request.requester
+            || ctx.accounts.appellant.key() == request.subject,
+        TerraError::NotAuthorized
     );
     require!(reason.len() <= MAX_REASON_LEN, TerraError::ReasonTooLong);
 
@@ -943,6 +981,10 @@ pub fn finalize_appeal(ctx: Context<FinalizeAppeal>, upheld_appeal: bool) -> Res
         reviewer_reputation.reputation_score >= MIN_SECURITY_REPUTATION,
         TerraError::ReviewerInsufficientReputation
     );
+    require!(
+        ctx.accounts.authority.key() == ctx.accounts.world_registry.admin,
+        TerraError::NotAuthorized
+    );
 
     appeal.status = if upheld_appeal {
         appeal_status::GRANTED
@@ -975,6 +1017,10 @@ pub fn record_audit_event(
     let audit = &mut ctx.accounts.audit_event;
     let now = Clock::get()?.unix_timestamp;
 
+    require!(
+        ctx.accounts.actor.key() == ctx.accounts.world_registry.admin,
+        TerraError::NotAuthorized
+    );
     require!(reason.len() <= MAX_REASON_LEN, TerraError::ReasonTooLong);
 
     audit.entity = ctx.accounts.entity.key();
@@ -1000,6 +1046,10 @@ pub fn emergency_protect(ctx: Context<EmergencyProtect>, nonce: u16) -> Result<(
     let protection = &mut ctx.accounts.protection;
     let now = Clock::get()?.unix_timestamp;
 
+    require!(
+        ctx.accounts.requester.key() == ctx.accounts.world_registry.admin,
+        TerraError::NotAuthorized
+    );
     require!(!protection.lifted, TerraError::ProtectionAlreadyActive);
 
     protection.subject = ctx.accounts.subject.key();
