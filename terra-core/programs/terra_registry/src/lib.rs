@@ -294,8 +294,8 @@ pub mod security;
 // the crate root so the `#[program]` block can name them as `Context<…>`.
 pub use security::{
     AppealDecision, AssignReviewer, CastReviewVote, CreateReviewCase, EmergencyProtect,
-    FinalizeAppeal, FinalizeDecision, RecordAuditEvent, SubmitJurisdictionalRestriction,
-    SubmitPrivacyRequest, SubmitSecurityRequest,
+    FinalizeAppeal, FinalizeDecision, RecordAuditEvent, SelectReviewersVrf,
+    SubmitJurisdictionalRestriction, SubmitPrivacyRequest, SubmitSecurityRequest,
 };
 // Routing contexts now live in `routing::` too; the `#[program]` block names
 // them unqualified, which Anchor resolves through these root re-exports.
@@ -311,6 +311,7 @@ pub(crate) use security::{
     __client_accounts_cast_review_vote, __client_accounts_create_review_case,
     __client_accounts_emergency_protect, __client_accounts_finalize_appeal,
     __client_accounts_finalize_decision, __client_accounts_record_audit_event,
+    __client_accounts_select_reviewers_vrf,
     __client_accounts_submit_jurisdictional_restriction, __client_accounts_submit_privacy_request,
     __client_accounts_submit_security_request,
 };
@@ -2989,6 +2990,19 @@ pub mod terra_registry {
 
     pub fn assign_reviewer(ctx: Context<AssignReviewer>) -> Result<()> {
         security::assign_reviewer(ctx)
+    }
+
+    /// VRF-based reviewer selection (Q-014). Selects reviewers from candidates
+    /// using VRF randomness so reviewer selection cannot be controlled by one
+    /// central service.
+    pub fn select_reviewers_vrf(
+        ctx: Context<SelectReviewersVrf>,
+        candidates: Vec<Pubkey>,
+        reviewer_count: u8,
+        vrf_randomness: [u8; 32],
+        oracle_signature: [u8; 64],
+    ) -> Result<()> {
+        security::select_reviewers_vrf(ctx, candidates, reviewer_count, vrf_randomness, oracle_signature)
     }
 
     pub fn cast_review_vote(ctx: Context<CastReviewVote>, vote: u8) -> Result<()> {
