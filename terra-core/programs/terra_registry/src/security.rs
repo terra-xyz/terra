@@ -491,6 +491,24 @@ pub struct FinalizeAppeal<'info> {
     pub appeal: Account<'info, SecurityAppeal>,
     #[account(mut)]
     pub decision: Account<'info, SecurityDecision>,
+    /// Security request that originated the decision — needed to derive the
+    /// PrivacyState PDA and to read the subject for seeding.
+    #[account(
+        address = decision.request
+    )]
+    pub request: Account<'info, SecurityRequest>,
+    /// Privacy state for the subject, updated when the appeal is finalized.
+    /// PDA: ["privacy_state", subject, version]
+    #[account(
+        mut,
+        seeds = [
+            b"privacy_state",
+            request.subject.as_ref(),
+            &[1], // privacy state version written by finalize_decision
+        ],
+        bump,
+    )]
+    pub privacy_state: Account<'info, PrivacyState>,
     #[account(
         seeds = [b"validator_reputation", authority.key().as_ref()],
         bump,
@@ -517,6 +535,20 @@ pub struct EmergencyLift<'info> {
     pub requester: Signer<'info>,
     /// CHECK: subject being emergency-protected
     pub subject: UncheckedAccount<'info>,
+    /// Privacy state for the subject, restored to RESTORED on emergency lift.
+    /// PDA: ["privacy_state", subject, version]
+    #[account(
+        mut,
+        seeds = [
+            b"privacy_state",
+            subject.key().as_ref(),
+            &[1],
+        ],
+        bump,
+    )]
+    pub privacy_state: Account<'info, PrivacyState>,
+    #[account(seeds = [b"world_registry"], bump)]
+    pub world_registry: Account<'info, WorldRegistry>,
     pub system_program: Program<'info, System>,
 }
 
@@ -578,6 +610,21 @@ pub struct EmergencyProtect<'info> {
     pub requester: Signer<'info>,
     /// CHECK: subject being emergency-protected
     pub subject: UncheckedAccount<'info>,
+    /// Privacy state for the subject, set to TEMPORARILY_PROTECTED on emergency
+    /// protection and restored to RESTORED on emergency_lift.
+    /// PDA: ["privacy_state", subject, version]
+    #[account(
+        init,
+        payer = requester,
+        space = 8 + PrivacyState::INIT_SPACE,
+        seeds = [
+            b"privacy_state",
+            subject.key().as_ref(),
+            &[1],
+        ],
+        bump,
+    )]
+    pub privacy_state: Account<'info, PrivacyState>,
     #[account(seeds = [b"world_registry"], bump)]
     pub world_registry: Account<'info, WorldRegistry>,
     pub system_program: Program<'info, System>,
@@ -788,6 +835,7 @@ pub fn assign_reviewer(ctx: Context<AssignReviewer>) -> Result<()> {
     let case = &mut ctx.accounts.case;
     let reviewer_reputation = &ctx.accounts.reviewer_reputation;
     let now = Clock::get()?.unix_timestamp;
+    let slot = Clock::get()?.slot;
 
     require!(
         case.decision == review_decision::PENDING,
@@ -814,6 +862,7 @@ pub fn assign_reviewer(ctx: Context<AssignReviewer>) -> Result<()> {
         case: case.key(),
         reviewer: assignment.reviewer,
         assigned_at: now,
+        selection_slot: slot,
     });
 
     Ok(())
@@ -966,6 +1015,7 @@ pub fn appeal_decision(ctx: Context<AppealDecision>, nonce: u16, reason: String)
 pub fn finalize_appeal(ctx: Context<FinalizeAppeal>, upheld_appeal: bool) -> Result<()> {
     let appeal = &mut ctx.accounts.appeal;
     let decision = &mut ctx.accounts.decision;
+    let privacy_state = &mut ctx.accounts.privacy_state;
     let reviewer_reputation = &ctx.accounts.reviewer_reputation;
     let now = Clock::get()?.unix_timestamp;
 
@@ -994,8 +1044,11 @@ pub fn finalize_appeal(ctx: Context<FinalizeAppeal>, upheld_appeal: bool) -> Res
     appeal.resolved_at = Some(now);
 
     // If appeal granted, restore the previous state (revert restriction)
+    // in both the decision record and the on-chain PrivacyState account.
     if upheld_appeal {
         decision.state = privacy_state::RESTORED;
+        privacy_state.state = privacy_state::RESTORED;
+        privacy_state.updated_at = now;
     }
 
     emit!(AppealDecided {
@@ -1059,6 +1112,18 @@ pub fn emergency_protect(ctx: Context<EmergencyProtect>, nonce: u16) -> Result<(
     protection.created_at = now;
     protection.lifted = false;
 
+    // Write the PrivacyState account so the emergency protection is reflected
+    // in the subject's privacy state and can be restored on emergency_lift.
+    let privacy_state = &mut ctx.accounts.privacy_state;
+    privacy_state.subject = ctx.accounts.subject.key();
+    privacy_state.version = 1;
+    privacy_state.state = privacy_state::TEMPORARILY_PROTECTED;
+    privacy_state.remedy = remedy_type::RESTRICT_ACCESS;
+    privacy_state.restriction_request = Some(protection.key());
+    privacy_state.expires_at = Some(protection.expires_at);
+    privacy_state.created_at = now;
+    privacy_state.updated_at = now;
+
     emit!(EmergencyProtectionStarted {
         protection: protection.key(),
         subject: protection.subject,
@@ -1073,16 +1138,21 @@ pub fn emergency_protect(ctx: Context<EmergencyProtect>, nonce: u16) -> Result<(
 pub fn emergency_lift(ctx: Context<EmergencyLift>, nonce: u16) -> Result<()> {
     let _ = (nonce,);
     let protection = &mut ctx.accounts.protection;
+    let privacy_state = &mut ctx.accounts.privacy_state;
     let now = Clock::get()?.unix_timestamp;
 
-    require!(!protection.lifted, TerraError::ProtectionAlreadyActive);
-    require!(now < protection.expires_at, TerraError::ProtectionExpired);
     require!(
-        ctx.accounts.requester.key() == protection.requester,
+        ctx.accounts.requester.key() == ctx.accounts.world_registry.admin,
         TerraError::NotAuthorized
     );
+    require!(!protection.lifted, TerraError::ProtectionAlreadyActive);
+    require!(now < protection.expires_at, TerraError::ProtectionExpired);
 
     protection.lifted = true;
+
+    // Restore the subject's privacy state once the emergency protection is lifted.
+    privacy_state.state = privacy_state::RESTORED;
+    privacy_state.updated_at = now;
 
     emit!(EmergencyProtectionLifted {
         protection: protection.key(),
@@ -1144,6 +1214,9 @@ pub struct ReviewerAssigned {
     pub case: Pubkey,
     pub reviewer: Pubkey,
     pub assigned_at: i64,
+    /// Slot at which the reviewer was assigned — audit trail for randomization
+    /// source (currently authority-selected; VRF slot substitution planned per Q-014).
+    pub selection_slot: u64,
 }
 
 #[event]
