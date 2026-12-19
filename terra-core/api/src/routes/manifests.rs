@@ -1091,7 +1091,7 @@ mod tests {
         }
     }
 
-    fn signed_manifest() -> SignedManifest {
+    fn signed_manifest(region_id: &str) -> SignedManifest {
         let cell = QuadCell::from_point(11.5, 3.85, 8).unwrap();
         let object = ManifestObject {
             object_id: "parcel-1".to_string(),
@@ -1104,7 +1104,7 @@ mod tests {
             validation_state: ValidationState::TechnicallyValid,
         };
         let payload = ManifestPayload::new(
-            "cm-centre",
+            region_id,
             "Centre, Cameroon",
             cell,
             1,
@@ -1116,7 +1116,7 @@ mod tests {
 
     #[tokio::test]
     async fn verify_endpoint_accepts_signed_manifest() {
-        let manifest = signed_manifest();
+        let manifest = signed_manifest("cm-centre");
         let expected = manifest.content_address().unwrap().to_string();
         let Json(resp) = verify_manifest(Json(manifest)).await.unwrap();
         assert!(resp.valid);
@@ -1128,7 +1128,7 @@ mod tests {
 
     #[tokio::test]
     async fn verify_endpoint_rejects_tampered_manifest() {
-        let mut manifest = signed_manifest();
+        let mut manifest = signed_manifest("cm-centre");
         manifest.payload.version = 2;
         let err = verify_manifest(Json(manifest)).await.unwrap_err();
         assert!(matches!(err, AppError::BadRequest(_)));
@@ -1136,7 +1136,7 @@ mod tests {
 
     #[tokio::test]
     async fn store_endpoint_rejects_tampered_manifest_before_persisting() {
-        let mut manifest = signed_manifest();
+        let mut manifest = signed_manifest("cm-centre");
         manifest.payload.version = 2;
         let err = store_signed_manifest(
             State(test_state()),
@@ -1217,7 +1217,7 @@ mod tests {
             zk: None,
         };
 
-        let manifest = signed_manifest();
+        let manifest = signed_manifest("cm-centre-roundtrip");
         let address = manifest.content_address().unwrap().to_string();
 
         let (status, Json(stored)) = store_signed_manifest(
@@ -1258,7 +1258,7 @@ mod tests {
         let Json(listed) = list_signed_manifests(
             State(state.clone()),
             Query(ListSignedManifestsParams {
-                region_id: Some("cm-centre".to_string()),
+                region_id: Some("cm-centre-roundtrip".to_string()),
                 cell: Some(manifest.payload.region_cell.to_string()),
                 limit: 10,
             }),
@@ -1303,7 +1303,7 @@ mod tests {
 
     #[test]
     fn pq_verify_accepts_valid_envelope() {
-        let payload = signed_manifest().payload;
+        let payload = signed_manifest("cm-centre").payload;
         let wire = pq_envelope_for(&payload, 21, 3);
         let envelope = verify_pq_manifest(&payload, &wire).expect("valid pq envelope");
         assert_eq!(envelope.keyset_epoch, 3);
@@ -1311,7 +1311,7 @@ mod tests {
 
     #[test]
     fn pq_verify_rejects_tampered_payload() {
-        let payload = signed_manifest().payload;
+        let payload = signed_manifest("cm-centre").payload;
         let wire = pq_envelope_for(&payload, 21, 3);
         let mut tampered = payload.clone();
         tampered.version += 1;
@@ -1321,7 +1321,7 @@ mod tests {
 
     #[test]
     fn pq_verify_rejects_epoch_tamper_after_signing() {
-        let payload = signed_manifest().payload;
+        let payload = signed_manifest("cm-centre").payload;
         let mut wire = pq_envelope_for(&payload, 21, 3);
         wire.keyset_epoch += 1;
         let err = verify_pq_manifest(&payload, &wire).unwrap_err();
@@ -1333,7 +1333,7 @@ mod tests {
         use terra_crypto::suites::ml_dsa_65_sign_from_seed;
         use terra_crypto::{AlgorithmId, PqKeysetEntry, pq_keyset_root};
 
-        let payload = signed_manifest().payload;
+        let payload = signed_manifest("cm-centre").payload;
         let mut wire = pq_envelope_for(&payload, 21, 3);
         let (other_public_key, _) =
             ml_dsa_65_sign_from_seed(&[22u8; 32], b"probe").expect("other probe sign");
@@ -1352,7 +1352,7 @@ mod tests {
         use terra_crypto::suites::ml_dsa_44_sign_from_seed;
         use terra_crypto::{AlgorithmId, PqKeysetEntry, pq_keyset_root};
 
-        let payload = signed_manifest().payload;
+        let payload = signed_manifest("cm-centre").payload;
         let canonical = payload.to_bytes().expect("canonical payload bytes");
         let (public_key, _) = ml_dsa_44_sign_from_seed(&[23u8; 32], b"probe").expect("probe 44");
         let entry = PqKeysetEntry {
@@ -1420,7 +1420,7 @@ mod tests {
             zk: None,
         };
 
-        let payload = signed_manifest().payload;
+        let payload = signed_manifest("cm-centre-pq-roundtrip").payload;
         let wire = pq_envelope_for(&payload, 24, 1);
         let address = wire.content_address.clone();
 
@@ -1469,7 +1469,7 @@ mod tests {
         let Json(listed) = list_signed_manifests_pq(
             State(state.clone()),
             Query(ListSignedManifestsParams {
-                region_id: Some("cm-centre".to_string()),
+                region_id: Some("cm-centre-pq-roundtrip".to_string()),
                 cell: Some(payload.region_cell.to_string()),
                 limit: 10,
             }),
@@ -1519,7 +1519,7 @@ mod tests {
             zk: None,
         };
 
-        let payload = signed_manifest().payload;
+        let payload = signed_manifest("cm-centre").payload;
         let wire = pq_envelope_for(&payload, 26, 2);
         let address = wire.content_address.clone();
         let identity_hash = hex::encode([26u8; 32]);
