@@ -65,7 +65,7 @@ impl SignedRequest {
     /// Prunes by the **signed timestamp** (not wall-clock arrival) so that
     /// future-dated requests (signed at T+60) remain valid until T+120,
     /// rather than being prematurely evicted at T+70 which creates a replay hole.
-    fn register_replay(&self, now: i64, signed_ts: i64) -> Result<(), AppError> {
+    fn register_replay(&self, _now: i64, signed_ts: i64) -> Result<(), AppError> {
         let mut seen = REPLAY_SEEN.lock().unwrap();
         // Prune entries whose signed timestamp is older than now - 70,
         // rather than using wall-clock arrival time. This prevents the

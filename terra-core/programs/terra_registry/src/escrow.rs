@@ -1,6 +1,6 @@
 use anchor_lang::prelude::*;
 
-use crate::{MAX_VALIDATORS, TerraError, parcel_status, validator_registry::ValidatorRegistry};
+use crate::{MAX_VALIDATORS, TerraError, parcel_status};
 
 pub mod escrow_status {
     pub const CREATED: u8 = 0;
@@ -493,7 +493,10 @@ pub fn dispute_escrow(
         require!(v != escrow.seller, TerraError::ValidatorOwnsAsset);
         require!(v != filer, TerraError::ValidatorOwnsAsset);
         // Validator must be in the registry subset (F5 sybil resistance).
-        require!(ctx.accounts.registry.validators.contains(&v), TerraError::ValidatorNotInRegistry);
+        require!(
+            ctx.accounts.registry.validators.contains(&v),
+            TerraError::ValidatorNotInRegistry
+        );
     }
     require!(count > 0, TerraError::NoValidators);
     require!(

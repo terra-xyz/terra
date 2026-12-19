@@ -311,8 +311,7 @@ pub(crate) use security::{
     __client_accounts_cast_review_vote, __client_accounts_create_review_case,
     __client_accounts_emergency_protect, __client_accounts_finalize_appeal,
     __client_accounts_finalize_decision, __client_accounts_record_audit_event,
-    __client_accounts_select_reviewers_vrf,
-    __client_accounts_submit_jurisdictional_restriction,
+    __client_accounts_select_reviewers_vrf, __client_accounts_submit_jurisdictional_restriction,
     __client_accounts_submit_privacy_request, __client_accounts_submit_security_request,
 };
 pub mod spatial_asset;
@@ -1646,10 +1645,7 @@ pub mod terra_registry {
         validator_registry::endorse_validator_removal(ctx)
     }
 
-    pub fn pause_program(
-        ctx: Context<PauseProgram>,
-        pause_duration_secs: i64,
-    ) -> Result<()> {
+    pub fn pause_program(ctx: Context<PauseProgram>, pause_duration_secs: i64) -> Result<()> {
         validator_registry::pause_program(ctx, pause_duration_secs)
     }
 
@@ -3006,7 +3002,13 @@ pub mod terra_registry {
         vrf_randomness: [u8; 32],
         oracle_signature: [u8; 64],
     ) -> Result<()> {
-        security::select_reviewers_vrf(ctx, candidates, reviewer_count, vrf_randomness, oracle_signature)
+        security::select_reviewers_vrf(
+            ctx,
+            candidates,
+            reviewer_count,
+            vrf_randomness,
+            oracle_signature,
+        )
     }
 
     pub fn cast_review_vote(ctx: Context<CastReviewVote>, vote: u8) -> Result<()> {

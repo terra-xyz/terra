@@ -308,14 +308,17 @@ pub fn adjudicate_dispute(
         if filer_won {
             // Refund the bond from the dispute vault to the filer.
             let case_hash = dispute.case_hash;
-            let (vault_pda, bump) =
-                Pubkey::find_program_address(
-                    &[b"dispute_vault", parcel_key.as_ref(), case_hash.as_ref()],
-                    &crate::ID,
-                );
+            let (vault_pda, bump) = Pubkey::find_program_address(
+                &[b"dispute_vault", parcel_key.as_ref(), case_hash.as_ref()],
+                &crate::ID,
+            );
             let bump_seed = [bump];
-            let signer_seeds: &[&[u8]] =
-                &[b"dispute_vault", parcel_key.as_ref(), case_hash.as_ref(), &bump_seed];
+            let signer_seeds: &[&[u8]] = &[
+                b"dispute_vault",
+                parcel_key.as_ref(),
+                case_hash.as_ref(),
+                &bump_seed,
+            ];
 
             let transfer_ix = anchor_lang::solana_program::system_instruction::transfer(
                 &vault_pda,
@@ -462,14 +465,17 @@ pub fn cancel_dispute(ctx: Context<super::CancelDispute>) -> Result<()> {
     if dispute.bond_lamports > 0 && !dispute.bond_resolved {
         dispute.bond_resolved = true;
         let case_hash = dispute.case_hash;
-        let (vault_pda, bump) =
-            Pubkey::find_program_address(
-                &[b"dispute_vault", parcel_key.as_ref(), case_hash.as_ref()],
-                &crate::ID,
-            );
+        let (vault_pda, bump) = Pubkey::find_program_address(
+            &[b"dispute_vault", parcel_key.as_ref(), case_hash.as_ref()],
+            &crate::ID,
+        );
         let bump_seed = [bump];
-        let signer_seeds: &[&[u8]] =
-            &[b"dispute_vault", parcel_key.as_ref(), case_hash.as_ref(), &bump_seed];
+        let signer_seeds: &[&[u8]] = &[
+            b"dispute_vault",
+            parcel_key.as_ref(),
+            case_hash.as_ref(),
+            &bump_seed,
+        ];
 
         let transfer_ix = anchor_lang::solana_program::system_instruction::transfer(
             &vault_pda,

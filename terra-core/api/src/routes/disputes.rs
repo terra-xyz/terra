@@ -315,7 +315,13 @@ async fn freeze_parcel(
     let key = state.api_authority.0.ok_or_else(|| {
         AppError::unauthorized("privileged endpoint: API_AUTHORITY_PUBKEY not configured")
     })?;
-    auth.verify(&key, "POST", uri.path_and_query().map(|p| p.as_str()).unwrap_or(uri.path()))?;
+    auth.verify(
+        &key,
+        "POST",
+        uri.path_and_query()
+            .map(|p| p.as_str())
+            .unwrap_or(uri.path()),
+    )?;
 
     let mut tx = state.pool.begin().await?;
 
@@ -369,7 +375,13 @@ async fn adjudicate_dispute(
     let key = state.api_authority.0.ok_or_else(|| {
         AppError::unauthorized("privileged endpoint: API_AUTHORITY_PUBKEY not configured")
     })?;
-    auth.verify(&key, "POST", uri.path_and_query().map(|p| p.as_str()).unwrap_or(uri.path()))?;
+    auth.verify(
+        &key,
+        "POST",
+        uri.path_and_query()
+            .map(|p| p.as_str())
+            .unwrap_or(uri.path()),
+    )?;
 
     if req.outcome != "owner_wins" && req.outcome != "owner_loses" {
         return Err(AppError::bad_request(
@@ -441,7 +453,13 @@ async fn execute_judgment(
     let key = state.api_authority.0.ok_or_else(|| {
         AppError::unauthorized("privileged endpoint: API_AUTHORITY_PUBKEY not configured")
     })?;
-    auth.verify(&key, "POST", uri.path_and_query().map(|p| p.as_str()).unwrap_or(uri.path()))?;
+    auth.verify(
+        &key,
+        "POST",
+        uri.path_and_query()
+            .map(|p| p.as_str())
+            .unwrap_or(uri.path()),
+    )?;
 
     let mut tx = state.pool.begin().await?;
 

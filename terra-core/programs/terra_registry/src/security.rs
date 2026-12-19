@@ -1,8 +1,8 @@
 use anchor_lang::prelude::*;
 use solana_program::hash::hashv;
 
-use crate::routing::{vrf_message, vrf_output, VrfAuthority};
 use crate::TerraError;
+use crate::routing::{VrfAuthority, vrf_message, vrf_output};
 use crate::verification::reputation::ValidatorReputation;
 use crate::world_registry::WorldRegistry;
 
@@ -918,7 +918,6 @@ pub fn select_reviewers_vrf(
 ) -> Result<()> {
     let case = &mut ctx.accounts.case;
     let vrf_authority = &ctx.accounts.vrf_authority;
-    let now = Clock::get()?.unix_timestamp;
     let slot = Clock::get()?.slot;
 
     require!(
@@ -933,10 +932,7 @@ pub fn select_reviewers_vrf(
         reviewer_count > 0 && reviewer_count as usize <= candidates.len(),
         TerraError::TooManyRouteCandidates
     );
-    require!(
-        candidates.len() >= 2,
-        TerraError::CommitteeTooSmall
-    );
+    require!(candidates.len() >= 2, TerraError::CommitteeTooSmall);
 
     // --- VRF proof verification (same pattern as route_task) ---
     let oracle_key = ctx.accounts.oracle.key();
@@ -986,11 +982,10 @@ pub fn select_reviewers_vrf(
         if data.len() < 8 {
             continue;
         }
-        let rep: ValidatorReputation =
-            match ValidatorReputation::try_deserialize(&mut &data[..]) {
-                Ok(r) => r,
-                Err(_) => continue,
-            };
+        let rep: ValidatorReputation = match ValidatorReputation::try_deserialize(&mut &data[..]) {
+            Ok(r) => r,
+            Err(_) => continue,
+        };
         if rep.reputation_score < MIN_SECURITY_REPUTATION {
             continue;
         }

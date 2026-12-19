@@ -338,7 +338,13 @@ async fn delete_parcel(
     let key = state.api_authority.0.ok_or_else(|| {
         AppError::unauthorized("privileged endpoint: API_AUTHORITY_PUBKEY not configured")
     })?;
-    auth.verify(&key, "DELETE", uri.path_and_query().map(|p| p.as_str()).unwrap_or(uri.path()))?;
+    auth.verify(
+        &key,
+        "DELETE",
+        uri.path_and_query()
+            .map(|p| p.as_str())
+            .unwrap_or(uri.path()),
+    )?;
 
     let result = sqlx::query("DELETE FROM parcels WHERE id = $1")
         .bind(id)

@@ -28,6 +28,7 @@ use crate::state::AppState;
 
 /// Request extension key for the enforced privacy verdict.
 #[derive(Clone)]
+#[allow(dead_code)]
 pub struct EnforcedPrivacyVerdict(pub Option<privacy::PrivacyVerdict>);
 
 /// Paths that should not be subject to privacy enforcement (management,
@@ -62,12 +63,31 @@ fn extract_subjects_from_path(path: &str) -> Vec<String> {
             return subjects;
         }
         match resource {
-            "parcels" | "identities" | "components" | "evidence" | "vaults"
-            | "stories" | "manifests" | "rights" | "escrows" | "disputes"
-            | "assemblies" | "runtime" | "spatial" | "subdivision" | "fusion"
-            | "pilot-zones" | "geo" | "reconstruction" | "recovery"
-            | "credentials" | "offline" | "derived" | "activity"
-            | "threshold-credentials" | "institutional" => {
+            "parcels"
+            | "identities"
+            | "components"
+            | "evidence"
+            | "vaults"
+            | "stories"
+            | "manifests"
+            | "rights"
+            | "escrows"
+            | "disputes"
+            | "assemblies"
+            | "runtime"
+            | "spatial"
+            | "subdivision"
+            | "fusion"
+            | "pilot-zones"
+            | "geo"
+            | "reconstruction"
+            | "recovery"
+            | "credentials"
+            | "offline"
+            | "derived"
+            | "activity"
+            | "threshold-credentials"
+            | "institutional" => {
                 subjects.push(id.to_string());
             }
             _ => {}
@@ -81,8 +101,8 @@ fn extract_subjects_from_path(path: &str) -> Vec<String> {
 /// Requires reading the request body to compute/verify the body hash.
 fn parse_signed_request(
     headers: &HeaderMap,
-    method: &str,
-    path: &str,
+    _method: &str,
+    _path: &str,
     body_bytes: &[u8],
 ) -> Option<SignedRequest> {
     let auth_header = headers.get(header::AUTHORIZATION)?.to_str().ok()?;
@@ -90,7 +110,9 @@ fn parse_signed_request(
         return None;
     }
     let sig_b64 = auth_header["Signature ".len()..].trim();
-    let sig_bytes = base64::engine::general_purpose::STANDARD.decode(sig_b64).ok()?;
+    let sig_bytes = base64::engine::general_purpose::STANDARD
+        .decode(sig_b64)
+        .ok()?;
     if sig_bytes.len() != 64 {
         return None;
     }
@@ -113,6 +135,7 @@ fn parse_signed_request(
 
 /// Build `CallerAuth` from request headers, attempting signature verification
 /// against the API authority when an Authorization header is present.
+#[allow(clippy::collapsible_if)]
 fn build_caller_auth(
     state: &AppState,
     headers: &HeaderMap,
@@ -144,6 +167,7 @@ fn build_caller_auth(
                 };
             }
         }
+
         if let Some(wallet) = headers
             .get("x-wallet")
             .and_then(|v| v.to_str().ok())
@@ -204,7 +228,10 @@ pub async fn enforce_privacy(
     let method = parts.method.to_string();
 
     // Skip exempt paths
-    if EXEMPT_PREFIXES.iter().any(|prefix| path.starts_with(*prefix)) {
+    if EXEMPT_PREFIXES
+        .iter()
+        .any(|prefix| path.starts_with(*prefix))
+    {
         let req = Request::from_parts(parts, Body::from(body_bytes));
         return next.run(req).await;
     }
@@ -245,7 +272,9 @@ pub async fn enforce_privacy(
     match action {
         privacy::PublicReadAction::Allow => {
             // Store verdict in extensions for handlers to reuse
-            parts.extensions.insert(EnforcedPrivacyVerdict(Some(verdict)));
+            parts
+                .extensions
+                .insert(EnforcedPrivacyVerdict(Some(verdict)));
             let req = Request::from_parts(parts, Body::from(body_bytes));
             next.run(req).await
         }
@@ -262,11 +291,9 @@ pub async fn enforce_privacy(
                 .body(Body::from(body_json))
                 .unwrap()
         }
-        privacy::PublicReadAction::NotFound => {
-            Response::builder()
-                .status(StatusCode::NOT_FOUND)
-                .body(Body::empty())
-                .unwrap()
-        }
+        privacy::PublicReadAction::NotFound => Response::builder()
+            .status(StatusCode::NOT_FOUND)
+            .body(Body::empty())
+            .unwrap(),
     }
 }

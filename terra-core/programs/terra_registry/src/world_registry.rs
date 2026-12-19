@@ -225,10 +225,7 @@ pub fn confirm_genesis(
     let confirmer = ctx.accounts.confirmer.key();
 
     // The admin who requested genesis cannot confirm their own request.
-    require!(
-        confirmer != request.requested_by,
-        TerraError::NotAuthorized
-    );
+    require!(confirmer != request.requested_by, TerraError::NotAuthorized);
 
     // Confirmer must be from a different country than the one being genesis'd.
     require!(

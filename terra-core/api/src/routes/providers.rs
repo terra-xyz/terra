@@ -218,7 +218,7 @@ pub async fn create_provider(
     .bind(&wallet_address)
     .bind(&req.payout_currency)
     .bind(&req.capability_token)
-    .bind(&capability_expires_at)
+    .bind(capability_expires_at)
     .fetch_one(&state.pool)
     .await
     .map_err(|e| AppError::internal(format!("insert failed: {e}")))?;
@@ -474,14 +474,17 @@ pub async fn create_replica(
     }
 
     // Verify the caller is the registered provider wallet.
-    let provider_row: ProviderRow = sqlx::query_as(
-        "SELECT wallet_address FROM storage_providers WHERE id = $1",
-    )
-    .bind(provider_id)
-    .fetch_one(&state.pool)
-    .await
-    .map_err(|e| AppError::internal(format!("provider query failed: {e}")))?;
-    auth.verify_wallet(provider_row.wallet_address.as_deref().unwrap_or(""), "POST", format!("/api/v1/providers/{provider_id}/replicas").as_str())?;
+    let provider_row: ProviderRow =
+        sqlx::query_as("SELECT wallet_address FROM storage_providers WHERE id = $1")
+            .bind(provider_id)
+            .fetch_one(&state.pool)
+            .await
+            .map_err(|e| AppError::internal(format!("provider query failed: {e}")))?;
+    auth.verify_wallet(
+        provider_row.wallet_address.as_deref().unwrap_or(""),
+        "POST",
+        format!("/api/v1/providers/{provider_id}/replicas").as_str(),
+    )?;
 
     let row = sqlx::query_as::<_, ReplicaRow>(
         r#"
@@ -620,22 +623,24 @@ pub async fn challenge_replica(
 
     // Verify the caller is the registered provider wallet for this replica.
     // Get the provider_id from the replica's parent provider.
-    let provider_id: Uuid = sqlx::query_scalar(
-        "SELECT provider_id FROM provider_replicas WHERE id = $1",
-    )
-    .bind(replica_id)
-    .fetch_one(&state.pool)
-    .await
-    .map_err(|e| AppError::internal(format!("replica query failed: {e}")))?;
+    let provider_id: Uuid =
+        sqlx::query_scalar("SELECT provider_id FROM provider_replicas WHERE id = $1")
+            .bind(replica_id)
+            .fetch_one(&state.pool)
+            .await
+            .map_err(|e| AppError::internal(format!("replica query failed: {e}")))?;
 
-    let provider_row: ProviderRow = sqlx::query_as(
-        "SELECT wallet_address FROM storage_providers WHERE id = $1",
-    )
-    .bind(provider_id)
-    .fetch_one(&state.pool)
-    .await
-    .map_err(|e| AppError::internal(format!("provider query failed: {e}")))?;
-    auth.verify_wallet(provider_row.wallet_address.as_deref().unwrap_or(""), "POST", format!("/api/v1/providers/{provider_id}/replicas/{replica_id}/challenge").as_str())?;
+    let provider_row: ProviderRow =
+        sqlx::query_as("SELECT wallet_address FROM storage_providers WHERE id = $1")
+            .bind(provider_id)
+            .fetch_one(&state.pool)
+            .await
+            .map_err(|e| AppError::internal(format!("provider query failed: {e}")))?;
+    auth.verify_wallet(
+        provider_row.wallet_address.as_deref().unwrap_or(""),
+        "POST",
+        format!("/api/v1/providers/{provider_id}/replicas/{replica_id}/challenge").as_str(),
+    )?;
 
     // A challenge is only useful if the provider can answer it with an oracle
     // signature. Refuse to issue one when no oracle key is pinned.

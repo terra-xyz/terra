@@ -124,7 +124,10 @@ async fn main() -> Result<()> {
         .layer(cors)
         .layer(middleware::from_fn(body_hash_guard))
         .layer(middleware::from_fn(privacy::enforce_privacy_cache_headers))
-        .layer(middleware::from_fn_with_state(state.clone(), privacy_middleware::enforce_privacy))
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            privacy_middleware::enforce_privacy,
+        ))
         .layer(TraceLayer::new_for_http())
         .layer(middleware::from_fn(security_headers))
         .layer(RequestBodyLimitLayer::new(config.max_body_bytes))
