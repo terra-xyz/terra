@@ -147,6 +147,14 @@ pub struct InstitutionalIdentityRevoked {
 }
 
 #[event]
+pub struct MemberPqKeyRotated {
+    pub institutional_identity: Pubkey,
+    pub member_wallet: Pubkey,
+    pub rotated_by: Pubkey,
+    pub key_version: u64,
+}
+
+#[event]
 pub struct PqRotationRequested {
     pub identity: Pubkey,
     pub new_root: [u8; 32],
