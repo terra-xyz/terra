@@ -79,6 +79,11 @@ pub struct ValidatorRegistry {
     /// individual owners are unaffected — the admin stops processing via
     /// off-chain policy.
     pub paused: bool,
+    /// Optional expiry for the pause. When set, the pause automatically lapses
+    /// at this timestamp so an emergency pause cannot become permanent
+    /// (RFC-016: emergency mechanisms cannot become permanent global shutdown
+    /// controls). None means pause lasts until manually unpaused.
+    pub pause_expires_at: Option<i64>,
     /// Monotonic counter bumped on each change.
     pub version: u32,
     pub created_at: i64,
@@ -114,6 +119,7 @@ pub fn create_registry(ctx: Context<super::CreateRegistry>) -> Result<()> {
     registry.validators = Vec::new();
     registry.required_endorsements = 0;
     registry.paused = false;
+    registry.pause_expires_at = None;
     registry.version = 0;
     registry.created_at = clock.unix_timestamp;
     registry.updated_at = clock.unix_timestamp;
@@ -127,11 +133,13 @@ pub fn create_registry(ctx: Context<super::CreateRegistry>) -> Result<()> {
 }
 
 /// Emergency pause. Admin-only. Freezes all pausable subsystem instructions
-/// (staking, cross-border, guardian, zk, escrow, dispute) until unpaused.
-/// Core parcel/identity operations continue — admin stops processing via
+/// (staking, cross-border, guardian, zk, escrow, dispute) until unpaused or
+/// until `pause_duration_secs` elapses (bounded pause, RFC-016). Core
+/// parcel/identity operations continue — admin stops processing via
 /// off-chain policy.
-pub fn pause_program(ctx: Context<super::PauseProgram>) -> Result<()> {
+pub fn pause_program(ctx: Context<super::PauseProgram>, pause_duration_secs: i64) -> Result<()> {
     let registry = &mut ctx.accounts.registry;
+    let now = Clock::get()?.unix_timestamp;
     require!(
         ctx.accounts.admin.key() == registry.admin,
         super::TerraError::NotAuthorized
@@ -139,8 +147,13 @@ pub fn pause_program(ctx: Context<super::PauseProgram>) -> Result<()> {
     require!(!registry.paused, super::TerraError::ProgramAlreadyPaused);
 
     registry.paused = true;
+    registry.pause_expires_at = if pause_duration_secs > 0 {
+        Some(now + pause_duration_secs)
+    } else {
+        None
+    };
     registry.version = registry.version.saturating_add(1);
-    registry.updated_at = Clock::get()?.unix_timestamp;
+    registry.updated_at = now;
 
     emit!(super::ProgramPaused {
         registry: registry.key(),
@@ -222,9 +235,19 @@ pub fn accept_admin(ctx: Context<super::AcceptAdmin>) -> Result<()> {
 }
 
 /// Guard: reject if the registry is paused. Call at the top of every
-/// pausable instruction handler.
+/// pausable instruction handler. A pause with `pause_expires_at` in the past
+/// is treated as lapsed (bounded pause, RFC-016).
 pub fn require_not_paused(registry: &ValidatorRegistry) -> Result<()> {
-    require!(!registry.paused, super::TerraError::ProgramPaused);
+    if registry.paused {
+        if let Some(expires_at) = registry.pause_expires_at {
+            let now = Clock::get()?.unix_timestamp;
+            if now >= expires_at {
+                // Pause has lapsed automatically — allow the operation.
+                return Ok(());
+            }
+        }
+        require!(false, super::TerraError::ProgramPaused);
+    }
     Ok(())
 }
 

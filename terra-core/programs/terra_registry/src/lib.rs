@@ -312,8 +312,8 @@ pub(crate) use security::{
     __client_accounts_emergency_protect, __client_accounts_finalize_appeal,
     __client_accounts_finalize_decision, __client_accounts_record_audit_event,
     __client_accounts_select_reviewers_vrf,
-    __client_accounts_submit_jurisdictional_restriction, __client_accounts_submit_privacy_request,
-    __client_accounts_submit_security_request,
+    __client_accounts_submit_jurisdictional_restriction,
+    __client_accounts_submit_privacy_request, __client_accounts_submit_security_request,
 };
 pub mod spatial_asset;
 pub mod spatial_snapshot;
@@ -815,6 +815,7 @@ pub struct EndorseValidatorRemove<'info> {
 }
 
 #[derive(Accounts)]
+#[instruction(pause_duration_secs: i64)]
 pub struct PauseProgram<'info> {
     #[account(mut)]
     pub registry: Account<'info, validator_registry::ValidatorRegistry>,
@@ -1645,8 +1646,11 @@ pub mod terra_registry {
         validator_registry::endorse_validator_removal(ctx)
     }
 
-    pub fn pause_program(ctx: Context<PauseProgram>) -> Result<()> {
-        validator_registry::pause_program(ctx)
+    pub fn pause_program(
+        ctx: Context<PauseProgram>,
+        pause_duration_secs: i64,
+    ) -> Result<()> {
+        validator_registry::pause_program(ctx, pause_duration_secs)
     }
 
     pub fn unpause_program(ctx: Context<UnpauseProgram>) -> Result<()> {
