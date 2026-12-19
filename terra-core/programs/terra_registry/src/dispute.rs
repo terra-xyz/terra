@@ -143,6 +143,25 @@ pub fn file_dispute(
         TerraError::InvalidStatus
     );
 
+    // Transfer the anti-grief bond into on-chain vault custody.
+    // This is the key fix: previously the bond was merely recorded (no transfer),
+    // allowing anyone to grief any REGISTERED parcel for free. Now the bond
+    // is transferred to a dispute-vault PDA and can only be refunded/slashed
+    // via on-chain governance flow.
+    let ix = anchor_lang::solana_program::system_instruction::transfer(
+        &ctx.accounts.filer.key(),
+        &ctx.accounts.dispute_vault.key(),
+        bond_lamports,
+    );
+    anchor_lang::solana_program::program::invoke(
+        &ix,
+        &[
+            ctx.accounts.filer.to_account_info(),
+            ctx.accounts.dispute_vault.to_account_info(),
+            ctx.accounts.system_program.to_account_info(),
+        ],
+    )?;
+
     let now = Clock::get()?.unix_timestamp;
     let dispute = &mut ctx.accounts.dispute;
     dispute.parcel = ctx.accounts.parcel.key();
@@ -236,7 +255,14 @@ pub fn adjudicate_dispute(
         TerraError::InvalidDisputeOutcome
     );
 
-    let dispute = &ctx.accounts.dispute;
+    // Extract account infos before borrowing dispute mutably (avoids borrow
+    // conflicts when accessing other ctx.accounts fields inside the bond block).
+    let dispute_vault_info = ctx.accounts.dispute_vault.to_account_info();
+    let bond_refund_to_info = ctx.accounts.bond_refund_to.to_account_info();
+    let system_program_info = ctx.accounts.system_program.to_account_info();
+    let parcel_key = ctx.accounts.parcel.key();
+
+    let dispute = &mut ctx.accounts.dispute;
     require!(
         dispute.status == dispute_status::FROZEN,
         TerraError::InvalidDisputeStatus
@@ -265,17 +291,51 @@ pub fn adjudicate_dispute(
     }
 
     // Bond resolution: refund if the filer's position prevails (OWNER_LOSES
-    // means the challenger won), slash if the filer loses (OWNER_WINS),
-    // refund for partial remedies (no one fully lost).
-    let _filer_won = matches!(
-        outcome,
-        dispute_outcome::OWNER_LOSES
-            | dispute_outcome::BOUNDARY_ADJUSTED
-            | dispute_outcome::OVERLAP_SPLIT
-            | dispute_outcome::EASEMENT_RECOGNIZED
-            | dispute_outcome::COEXISTENCE
-    );
-    let dispute = &mut ctx.accounts.dispute;
+    // means the challenger won), slash if the filer loses (OWNER_WINS — the
+    // bond stays locked in dispute_vault), refund for partial remedies
+    // (no one fully lost).
+    if dispute.bond_lamports > 0 && !dispute.bond_resolved {
+        dispute.bond_resolved = true;
+        let is_partial_remedy = matches!(
+            outcome,
+            dispute_outcome::BOUNDARY_ADJUSTED
+                | dispute_outcome::OVERLAP_SPLIT
+                | dispute_outcome::EASEMENT_RECOGNIZED
+                | dispute_outcome::COEXISTENCE
+        );
+        let filer_won = is_partial_remedy || outcome == dispute_outcome::OWNER_LOSES;
+
+        if filer_won {
+            // Refund the bond from the dispute vault to the filer.
+            let case_hash = dispute.case_hash;
+            let (vault_pda, bump) =
+                Pubkey::find_program_address(
+                    &[b"dispute_vault", parcel_key.as_ref(), case_hash.as_ref()],
+                    &crate::ID,
+                );
+            let bump_seed = [bump];
+            let signer_seeds: &[&[u8]] =
+                &[b"dispute_vault", parcel_key.as_ref(), case_hash.as_ref(), &bump_seed];
+
+            let transfer_ix = anchor_lang::solana_program::system_instruction::transfer(
+                &vault_pda,
+                &bond_refund_to_info.key(),
+                dispute.bond_lamports,
+            );
+            anchor_lang::solana_program::program::invoke_signed(
+                &transfer_ix,
+                &[
+                    dispute_vault_info.clone(),
+                    bond_refund_to_info.clone(),
+                    system_program_info.clone(),
+                ],
+                &[signer_seeds],
+            )?;
+        }
+        // If the filer lost (OWNER_WINS), the bond is slashed: it remains
+        // locked in dispute_vault and is unrecoverable.
+    }
+
     dispute.status = dispute_status::ADJUDICATED;
     dispute.adjudicated_at = now;
     dispute.outcome = outcome;
@@ -283,13 +343,6 @@ pub fn adjudicate_dispute(
     dispute.remedy_geometry_version = remedy_geometry_version;
     dispute.present_validators = present_validators;
     dispute.present_count = present.min(MAX_VALIDATORS as u8);
-    if dispute.bond_lamports > 0 && !dispute.bond_resolved {
-        dispute.bond_resolved = true;
-        // Bond lamports are recorded at filing but not yet collected into
-        // custody on-chain (no bond-vault PDA exists); settlement is
-        // tracked by this flag only. Collecting and refunding real
-        // lamports is tracked as follow-up work — see Sprint 067 notes.
-    }
 
     let parcel = &mut ctx.accounts.parcel;
     parcel.status = parcel_status::ADJUDICATED;
@@ -370,6 +423,13 @@ pub fn execute_judgment(ctx: Context<super::ExecuteJudgment>) -> Result<()> {
 }
 
 pub fn cancel_dispute(ctx: Context<super::CancelDispute>) -> Result<()> {
+    // Extract account infos before borrowing dispute mutably (avoids borrow
+    // conflicts when accessing other ctx.accounts fields inside the bond block).
+    let dispute_vault_info = ctx.accounts.dispute_vault.to_account_info();
+    let bond_refund_to_info = ctx.accounts.bond_refund_to.to_account_info();
+    let system_program_info = ctx.accounts.system_program.to_account_info();
+    let parcel_key = ctx.accounts.parcel.key();
+
     let dispute = &ctx.accounts.dispute;
     require!(
         dispute.status == dispute_status::FILED,
@@ -379,7 +439,7 @@ pub fn cancel_dispute(ctx: Context<super::CancelDispute>) -> Result<()> {
     let signer = ctx.accounts.signer.key();
     let holder_ok = crate::is_authorized_holder(
         &ctx.accounts.ownership,
-        ctx.accounts.parcel.key(),
+        parcel_key,
         ctx.remaining_accounts,
         ctx.accounts.signer.key(),
     );
@@ -398,11 +458,33 @@ pub fn cancel_dispute(ctx: Context<super::CancelDispute>) -> Result<()> {
 
     let dispute = &mut ctx.accounts.dispute;
     dispute.status = dispute_status::CANCELLED;
-    // Marks the recorded bond resolved. No lamports were collected at
-    // filing, so there is nothing to refund here; the account itself is
-    // closed by the `close = signer` constraint (rent → signer).
+    // Refund the bond from the dispute vault to the filer on cancel.
     if dispute.bond_lamports > 0 && !dispute.bond_resolved {
         dispute.bond_resolved = true;
+        let case_hash = dispute.case_hash;
+        let (vault_pda, bump) =
+            Pubkey::find_program_address(
+                &[b"dispute_vault", parcel_key.as_ref(), case_hash.as_ref()],
+                &crate::ID,
+            );
+        let bump_seed = [bump];
+        let signer_seeds: &[&[u8]] =
+            &[b"dispute_vault", parcel_key.as_ref(), case_hash.as_ref(), &bump_seed];
+
+        let transfer_ix = anchor_lang::solana_program::system_instruction::transfer(
+            &vault_pda,
+            &bond_refund_to_info.key(),
+            dispute.bond_lamports,
+        );
+        anchor_lang::solana_program::program::invoke_signed(
+            &transfer_ix,
+            &[
+                dispute_vault_info.clone(),
+                bond_refund_to_info.clone(),
+                system_program_info.clone(),
+            ],
+            &[signer_seeds],
+        )?;
     }
 
     emit!(DisputeCancelled {

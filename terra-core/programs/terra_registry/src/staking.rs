@@ -534,8 +534,6 @@ pub fn report_validator_offense(
 
     {
         let offender_stake = &mut ctx.accounts.offender_stake;
-        offender_stake.offenses[offense_kind as usize] =
-            offender_stake.offenses[offense_kind as usize].saturating_add(1);
         offender_stake.updated_at = now;
     }
 
@@ -601,6 +599,11 @@ pub fn verify_and_slash(ctx: Context<super::VerifyAndSlash>) -> Result<()> {
 
     let stake = &mut ctx.accounts.offender_stake;
     let pool = &mut ctx.accounts.stake_pool;
+
+    // Increment offense counter at slash time (not report time),
+    // so dismissed reports never poison the offender's tier.
+    stake.offenses[report_offense_kind as usize] =
+        stake.offenses[report_offense_kind as usize].saturating_add(1);
 
     // Determine slash percentage based on offense pattern.
     let slash_bps = compute_pattern_slash_bps(&stake.offenses, report_offense_kind)?;
@@ -824,6 +827,7 @@ pub fn dismiss_report(ctx: Context<super::DismissReport>) -> Result<()> {
     let reporter_key;
     let stake_pool_key;
     let offender_key;
+    let offense_kind;
     {
         let report = &ctx.accounts.slashing_report;
         require!(
@@ -834,6 +838,7 @@ pub fn dismiss_report(ctx: Context<super::DismissReport>) -> Result<()> {
         reporter_key = report.reporter;
         stake_pool_key = report.stake_pool;
         offender_key = report.offender;
+        offense_kind = report.offense_type;
     }
 
     let now = Clock::get()?.unix_timestamp;
@@ -843,18 +848,22 @@ pub fn dismiss_report(ctx: Context<super::DismissReport>) -> Result<()> {
         report.resolved_at = now;
     }
 
-    // Return bond to reporter.
+    // Decrement the offense counter that was incremented at slash time.
+    // This prevents false-report poisoning of the offender's slashing tier.
+    let stake = &mut ctx.accounts.offender_stake;
+    stake.offenses[offense_kind as usize] = stake.offenses[offense_kind as usize].saturating_sub(1);
+
+    // slash the reporter's bond on dismiss — previously it was always refunded,
+    // enabling "report-and-dismiss" attacks: file 4 false reports (1% bond each,
+    // all refunded on dismiss) → victim permanently at 100% slash tier.
+    // Now the reporter loses their bond when the admin dismisses the report.
     if reporter_bond > 0 {
         **ctx
             .accounts
             .slashing_report
             .to_account_info()
             .try_borrow_mut_lamports()? -= reporter_bond;
-        **ctx
-            .accounts
-            .reporter
-            .to_account_info()
-            .try_borrow_mut_lamports()? += reporter_bond;
+        // bond is confiscated; not returned to reporter
     }
 
     emit!(ReportDismissed {

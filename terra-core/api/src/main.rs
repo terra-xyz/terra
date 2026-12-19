@@ -44,7 +44,19 @@ async fn main() -> Result<()> {
         .init();
 
     let config = config::Config::from_env()?;
-    tracing::info!(database_url = %config.database_url, "connecting to database");
+    // Log only host/db name — never credentials (user:password@).
+    let db_display = config
+        .database_url
+        .split("://")
+        .nth(1)
+        .unwrap_or(&config.database_url)
+        .split('@')
+        .nth(1)
+        .unwrap_or("")
+        .split('?')
+        .next()
+        .unwrap_or("");
+    tracing::info!("connecting to database {db_display}");
     let pool = db::connect(&config.database_url).await?;
     tracing::info!("migrations applied, database ready");
 
