@@ -64,6 +64,10 @@ pub struct CreateProviderRequest {
     pub stake_bond: Option<i64>,
     /// Wallet address for bond settlement and reward payouts.
     pub wallet_address: Option<String>,
+    /// Capability token for data-plane access authorization (Q-018).
+    pub capability_token: Option<String>,
+    /// Capability token expiry in seconds from now. NULL means no expiry.
+    pub capability_ttl_seconds: Option<i64>,
     /// Preferred settlement asset (`settlement_assets.currency`). Omit to use
     /// the registry default (SOL); the provider is never forced onto USD.
     pub payout_currency: Option<String>,
@@ -131,6 +135,10 @@ pub struct ProviderRow {
     /// Preferred settlement asset (`settlement_assets.currency`); NULL uses the
     /// registry default (SOL).
     pub payout_currency: Option<String>,
+    /// Capability token for data-plane access authorization (Q-018).
+    pub capability_token: Option<String>,
+    /// Capability token expiry. NULL means no expiry.
+    pub capability_expires_at: Option<chrono::DateTime<chrono::Utc>>,
     pub created_at: chrono::DateTime<chrono::Utc>,
     pub updated_at: chrono::DateTime<chrono::Utc>,
 }
@@ -179,17 +187,23 @@ pub async fn create_provider(
     let wallet_address = req.wallet_address.clone();
     ensure_enabled_settlement_asset(&state, req.payout_currency.as_deref()).await?;
 
+    let capability_expires_at = req
+        .capability_ttl_seconds
+        .map(|ttl| chrono::Utc::now() + chrono::Duration::seconds(ttl));
+
     let row = sqlx::query_as::<_, ProviderRow>(
         r#"
         INSERT INTO storage_providers (
             provider_id, name, provider_type, base_url, capabilities,
             geographic_scope, reliability_score, cost_per_gb,
-            stake_bond, wallet_address, payout_currency
+            stake_bond, wallet_address, payout_currency,
+            capability_token, capability_expires_at
         )
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
         RETURNING id, provider_id, name, provider_type, base_url, capabilities,
                   geographic_scope, is_active, reliability_score, cost_per_gb,
-                  stake_bond, wallet_address, payout_currency, created_at, updated_at
+                  stake_bond, wallet_address, payout_currency,
+                  capability_token, capability_expires_at, created_at, updated_at
         "#,
     )
     .bind(&req.provider_id)
@@ -203,6 +217,8 @@ pub async fn create_provider(
     .bind(stake_bond)
     .bind(&wallet_address)
     .bind(&req.payout_currency)
+    .bind(&req.capability_token)
+    .bind(&capability_expires_at)
     .fetch_one(&state.pool)
     .await
     .map_err(|e| AppError::internal(format!("insert failed: {e}")))?;
@@ -240,7 +256,8 @@ async fn ensure_enabled_settlement_asset(
 
 const PROVIDERS_SELECT: &str = "SELECT id, provider_id, name, provider_type, \
     base_url, capabilities, geographic_scope, is_active, reliability_score, \
-    cost_per_gb, stake_bond, wallet_address, payout_currency, created_at, updated_at \
+    cost_per_gb, stake_bond, wallet_address, payout_currency, \
+    capability_token, capability_expires_at, created_at, updated_at \
     FROM storage_providers";
 
 pub async fn list_providers(
@@ -362,7 +379,8 @@ pub async fn list_providers(
 
 const PROVIDER_SELECT: &str = "SELECT id, provider_id, name, provider_type, \
     base_url, capabilities, geographic_scope, is_active, reliability_score, \
-    cost_per_gb, stake_bond, wallet_address, payout_currency, created_at, updated_at \
+    cost_per_gb, stake_bond, wallet_address, payout_currency, \
+    capability_token, capability_expires_at, created_at, updated_at \
     FROM storage_providers WHERE id = $1";
 
 pub async fn get_provider(
