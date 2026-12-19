@@ -169,7 +169,7 @@ pub async fn create_provider(
 ) -> Result<(axum::http::StatusCode, Json<ProviderRow>), AppError> {
     // Wallet-signed registration: only the genuine provider may register.
     let path = "/api/v1/providers".to_string();
-    auth.verify_wallet(&req.wallet_address, "POST", &path)?;
+    auth.verify_wallet(req.wallet_address.as_deref().unwrap_or(""), "POST", &path)?;
 
     let capabilities = req.capabilities.unwrap_or(serde_json::json!({}));
     let geo_scope = req.geographic_scope.unwrap_or_default();
@@ -463,7 +463,7 @@ pub async fn create_replica(
     .fetch_one(&state.pool)
     .await
     .map_err(|e| AppError::internal(format!("provider query failed: {e}")))?;
-    auth.verify_wallet(&provider_row.wallet_address, "POST", format!("/api/v1/providers/{provider_id}/replicas").as_str())?;
+    auth.verify_wallet(provider_row.wallet_address.as_deref().unwrap_or(""), "POST", format!("/api/v1/providers/{provider_id}/replicas").as_str())?;
 
     let row = sqlx::query_as::<_, ReplicaRow>(
         r#"
@@ -617,7 +617,7 @@ pub async fn challenge_replica(
     .fetch_one(&state.pool)
     .await
     .map_err(|e| AppError::internal(format!("provider query failed: {e}")))?;
-    auth.verify_wallet(&provider_row.wallet_address, "POST", format!("/api/v1/providers/{provider_id}/replicas/{replica_id}/challenge").as_str())?;
+    auth.verify_wallet(provider_row.wallet_address.as_deref().unwrap_or(""), "POST", format!("/api/v1/providers/{provider_id}/replicas/{replica_id}/challenge").as_str())?;
 
     // A challenge is only useful if the provider can answer it with an oracle
     // signature. Refuse to issue one when no oracle key is pinned.
