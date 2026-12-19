@@ -466,6 +466,21 @@ async fn assign_reviewer_ok() {
     };
     process_with(&mut ctx, &payer, &[&payer], ix).await.unwrap();
 
+    // Create world registry with payer as admin (required by assign_reviewer)
+    let (world_registry_pda, _) =
+        Pubkey::find_program_address(&[b"world_registry"], &PROGRAM_ID);
+    let data = discriminator("global", "create_world_registry").to_vec();
+    let ix = Instruction {
+        program_id: PROGRAM_ID,
+        accounts: vec![
+            AccountMeta::new(world_registry_pda, false),
+            AccountMeta::new(payer.pubkey(), true),
+            AccountMeta::new_readonly(solana_sdk_ids::system_program::id(), false),
+        ],
+        data,
+    };
+    process_with(&mut ctx, &payer, &[&payer], ix).await.unwrap();
+
     // Assign reviewer
     let data = discriminator("global", "assign_reviewer").to_vec();
 
@@ -477,6 +492,7 @@ async fn assign_reviewer_ok() {
             AccountMeta::new(reviewer_reputation_pda, false),
             AccountMeta::new_readonly(reviewer, false),
             AccountMeta::new(payer.pubkey(), true),
+            AccountMeta::new_readonly(world_registry_pda, false),
             AccountMeta::new_readonly(solana_sdk_ids::system_program::id(), false),
         ],
         data,
@@ -496,11 +512,28 @@ async fn assign_reviewer_ok() {
 async fn emergency_protect_ok() {
     let (mut ctx, payer) = setup().await;
 
+    // Create world registry with payer as admin (required by emergency_protect)
+    let (world_registry_pda, _) =
+        Pubkey::find_program_address(&[b"world_registry"], &PROGRAM_ID);
+    let data = discriminator("global", "create_world_registry").to_vec();
+    let ix = Instruction {
+        program_id: PROGRAM_ID,
+        accounts: vec![
+            AccountMeta::new(world_registry_pda, false),
+            AccountMeta::new(payer.pubkey(), true),
+            AccountMeta::new_readonly(solana_sdk_ids::system_program::id(), false),
+        ],
+        data,
+    };
+    process_with(&mut ctx, &payer, &[&payer], ix).await.unwrap();
+
     let requester = payer.pubkey();
     let subject = payer.pubkey();
     let nonce: u16 = 1;
 
     let (protection_pda, _) = emergency_protection_pda(&subject, nonce);
+    let (privacy_state_pda, _) =
+        Pubkey::find_program_address(&[b"privacy_state", subject.as_ref(), &[1]], &PROGRAM_ID);
 
     let mut data = discriminator("global", "emergency_protect").to_vec();
     data.extend_from_slice(&nonce.to_le_bytes());
@@ -511,6 +544,8 @@ async fn emergency_protect_ok() {
             AccountMeta::new(protection_pda, false),
             AccountMeta::new(requester, true),
             AccountMeta::new_readonly(subject, false),
+            AccountMeta::new(privacy_state_pda, false),
+            AccountMeta::new_readonly(world_registry_pda, false),
             AccountMeta::new_readonly(solana_sdk_ids::system_program::id(), false),
         ],
         data,
@@ -530,6 +565,21 @@ async fn emergency_protect_ok() {
 async fn record_audit_event_ok() {
     let (mut ctx, payer) = setup().await;
 
+    // Create world registry with payer as admin (required by record_audit_event)
+    let (world_registry_pda, _) =
+        Pubkey::find_program_address(&[b"world_registry"], &PROGRAM_ID);
+    let data = discriminator("global", "create_world_registry").to_vec();
+    let ix = Instruction {
+        program_id: PROGRAM_ID,
+        accounts: vec![
+            AccountMeta::new(world_registry_pda, false),
+            AccountMeta::new(payer.pubkey(), true),
+            AccountMeta::new_readonly(solana_sdk_ids::system_program::id(), false),
+        ],
+        data,
+    };
+    process_with(&mut ctx, &payer, &[&payer], ix).await.unwrap();
+
     let actor = payer.pubkey();
     let entity = payer.pubkey();
     let sequence: u32 = 1;
@@ -545,6 +595,7 @@ async fn record_audit_event_ok() {
             AccountMeta::new(audit_event_pda(&entity, sequence).0, false),
             AccountMeta::new_readonly(entity, false),
             AccountMeta::new(actor, true),
+            AccountMeta::new_readonly(world_registry_pda, false),
             AccountMeta::new_readonly(solana_sdk_ids::system_program::id(), false),
         ],
         data,
