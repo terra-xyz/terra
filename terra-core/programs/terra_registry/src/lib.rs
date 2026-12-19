@@ -427,7 +427,12 @@ pub struct CancelShardRotation<'info> {
         constraint = rotation.vault == vault_record.key() @ TerraError::RotationNotFound
     )]
     pub rotation: Account<'info, vault::VaultShardRotation>,
+    #[account(
+        constraint = vault_record.subject == subject.key() @ TerraError::IdentityMismatch
+    )]
     pub vault_record: Account<'info, vault::VaultRecord>,
+    /// CHECK: Identity account owned by terra_identity program.
+    pub subject: UncheckedAccount<'info>,
     #[account(mut)]
     pub canceller: Signer<'info>,
     pub system_program: Program<'info, System>,
@@ -3340,13 +3345,12 @@ pub struct FileDispute<'info> {
     )]
     pub registry: Account<'info, validator_registry::ValidatorRegistry>,
 
+    /// CHECK: Dispute bond vault — holds lamports only, no data deserialized.
     #[account(
-        init,
-        payer = filer,
         seeds = [b"dispute_vault", parcel.key().as_ref(), case_hash.as_ref()],
         bump,
     )]
-    pub dispute_vault: SystemAccount<'info>,
+    pub dispute_vault: UncheckedAccount<'info>,
     #[account(mut)]
     pub filer: Signer<'info>,
     pub system_program: Program<'info, System>,
@@ -3686,11 +3690,11 @@ pub struct DisputeEscrow<'info> {
     )]
     pub dispute: Account<'info, dispute::Dispute>,
     #[account(
-        constraint = registry.validators.contains(&filer),
+        constraint = registry.validators.contains(&filer.key()),
         seeds = [b"registry"],
         bump,
     )]
-    pub registry: Account<'info, Registry>,
+    pub registry: Account<'info, validator_registry::ValidatorRegistry>,
     #[account(mut)]
     pub filer: Signer<'info>,
     pub system_program: Program<'info, System>,
@@ -4733,6 +4737,16 @@ pub struct DismissReport<'info> {
         bump,
     )]
     pub slashing_report: Account<'info, staking::SlashingReport>,
+    #[account(
+        mut,
+        seeds = [
+            b"validator_stake",
+            stake_pool.key().as_ref(),
+            slashing_report.offender.as_ref(),
+        ],
+        bump,
+    )]
+    pub offender_stake: Account<'info, staking::ValidatorStake>,
     #[account(
         seeds = [b"stake_pool", region_registry.key().as_ref()],
         bump,
@@ -8174,6 +8188,8 @@ pub enum TerraError {
     UnbondingNotComplete,
     #[msg("Self-reporting is not allowed")]
     SelfReportNotAllowed,
+    #[msg("Validator is not in the registry")]
+    ValidatorNotInRegistry,
 
     // Guardian & Recovery Council (RFC-010)
     #[msg("Guardianship grace period is below the 90-day minimum")]
