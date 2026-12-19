@@ -8732,6 +8732,7 @@ mod prep_hook_tests {
             validators: vec![validator],
             required_endorsements: 0,
             paused: false,
+            pause_expires_at: None,
             version: 0,
             created_at: 0,
             updated_at: 0,

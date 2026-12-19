@@ -1077,9 +1077,11 @@ mod tests {
 
     fn test_signed_request(method: &str, path: &str) -> SignedRequest {
         use ed25519_dalek::Signer;
+        use std::sync::atomic::{AtomicI64, Ordering};
+        static TS: AtomicI64 = AtomicI64::new(1_700_000_000);
         let signing_key = ed25519_dalek::SigningKey::from_bytes(&[7u8; 32]);
         let body_hash_hex = "00".repeat(32);
-        let timestamp = 1_700_000_000;
+        let timestamp = TS.fetch_add(1, Ordering::Relaxed);
         let payload = format!("{method}\n{path}\n{body_hash_hex}\n{timestamp}");
         let signature = signing_key.sign(payload.as_bytes());
         SignedRequest {

@@ -1075,7 +1075,7 @@ mod tests {
         let provider_a = sqlx::query_as::<_, ProviderRow>(
             "INSERT INTO storage_providers (id, provider_id, name, provider_type, base_url, capabilities, geographic_scope, reliability_score, cost_per_gb) \
              VALUES ($1, $2, $3, 'object_storage', $4, $5, $6, 1.0, NULL) \
-             RETURNING id, provider_id, name, provider_type, base_url, capabilities, geographic_scope, is_active, reliability_score, cost_per_gb, stake_bond, wallet_address, payout_currency, created_at, updated_at",
+             RETURNING id, provider_id, name, provider_type, base_url, capabilities, geographic_scope, is_active, reliability_score, cost_per_gb, stake_bond, wallet_address, payout_currency, capability_token, capability_expires_at, created_at, updated_at",
         )
         .bind(provider_a_id)
         .bind(&provider_a_pid)
@@ -1090,7 +1090,7 @@ mod tests {
         let provider_b = sqlx::query_as::<_, ProviderRow>(
             "INSERT INTO storage_providers (id, provider_id, name, provider_type, base_url, capabilities, geographic_scope, reliability_score, cost_per_gb) \
              VALUES ($1, $2, $3, 'ipfs', $4, $5, $6, 1.0, NULL) \
-             RETURNING id, provider_id, name, provider_type, base_url, capabilities, geographic_scope, is_active, reliability_score, cost_per_gb, stake_bond, wallet_address, payout_currency, created_at, updated_at",
+             RETURNING id, provider_id, name, provider_type, base_url, capabilities, geographic_scope, is_active, reliability_score, cost_per_gb, stake_bond, wallet_address, payout_currency, capability_token, capability_expires_at, created_at, updated_at",
         )
         .bind(provider_b_id)
         .bind(&provider_b_pid)
@@ -1233,7 +1233,7 @@ mod tests {
         let provider = sqlx::query_as::<_, ProviderRow>(
             "INSERT INTO storage_providers (id, provider_id, name, provider_type, base_url, capabilities, geographic_scope, reliability_score, cost_per_gb) \
              VALUES ($1, $2, $3, 'object_storage', $4, $5, $6, 1.0, NULL) \
-              RETURNING id, provider_id, name, provider_type, base_url, capabilities, geographic_scope, is_active, reliability_score, cost_per_gb, stake_bond, wallet_address, payout_currency, created_at, updated_at",
+              RETURNING id, provider_id, name, provider_type, base_url, capabilities, geographic_scope, is_active, reliability_score, cost_per_gb, stake_bond, wallet_address, payout_currency, capability_token, capability_expires_at, created_at, updated_at",
         )
         .bind(provider_id)
         .bind(&provider_pid)
