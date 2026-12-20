@@ -152,7 +152,7 @@ pub struct AuditDecryptResponse {
     pub audit_id: i64,
 }
 
-    async fn require_pq_or_api_authority(
+async fn require_pq_or_api_authority(
     state: &AppState,
     auth: &SignedRequest,
     headers: &axum::http::HeaderMap,
@@ -194,9 +194,13 @@ async fn register_key(
             "algorithm_id must be 1 (ML-KEM-512) or 2 (ML-KEM-768)",
         ));
     }
-    let public_key =
-        hex::decode(&payload.public_key).map_err(|_| AppError::bad_request("public_key must be hex"))?;
-    let expected_len = if payload.algorithm_id == 1 { 800usize } else { 1184usize };
+    let public_key = hex::decode(&payload.public_key)
+        .map_err(|_| AppError::bad_request("public_key must be hex"))?;
+    let expected_len = if payload.algorithm_id == 1 {
+        800usize
+    } else {
+        1184usize
+    };
     if public_key.len() != expected_len {
         return Err(AppError::bad_request(format!(
             "ML-KEM public key must be {expected_len} bytes, got {}",
@@ -252,24 +256,20 @@ async fn list_keys(
 ) -> Result<Json<ListKeysResponse>, AppError> {
     require_pq_or_api_authority(&state, &auth, &headers, "GET", uri.path()).await?;
     let query = match &params.status {
-        Some(status) => {
-            sqlx::query_as::<_, KeyRow>(
-                "SELECT id, key_id, algorithm_id, public_key, owner_wallet, status,
+        Some(status) => sqlx::query_as::<_, KeyRow>(
+            "SELECT id, key_id, algorithm_id, public_key, owner_wallet, status,
                         created_at, rotated_at, revoked_at, decrypt_count
                  FROM pq_decapsulation_keys
                  WHERE status = $1
                  ORDER BY created_at DESC",
-            )
-            .bind(status)
-        }
-        None => {
-            sqlx::query_as::<_, KeyRow>(
-                "SELECT id, key_id, algorithm_id, public_key, owner_wallet, status,
+        )
+        .bind(status),
+        None => sqlx::query_as::<_, KeyRow>(
+            "SELECT id, key_id, algorithm_id, public_key, owner_wallet, status,
                         created_at, rotated_at, revoked_at, decrypt_count
                  FROM pq_decapsulation_keys
                  ORDER BY created_at DESC",
-            )
-        }
+        ),
     };
     let rows = query.fetch_all(&state.pool).await?;
     let keys = rows
@@ -338,9 +338,13 @@ async fn rotate_key(
             "algorithm_id must be 1 (ML-KEM-512) or 2 (ML-KEM-768)",
         ));
     }
-    let new_public_key =
-        hex::decode(&payload.new_public_key).map_err(|_| AppError::bad_request("new_public_key must be hex"))?;
-    let expected_len = if payload.algorithm_id == 1 { 800usize } else { 1184usize };
+    let new_public_key = hex::decode(&payload.new_public_key)
+        .map_err(|_| AppError::bad_request("new_public_key must be hex"))?;
+    let expected_len = if payload.algorithm_id == 1 {
+        800usize
+    } else {
+        1184usize
+    };
     if new_public_key.len() != expected_len {
         return Err(AppError::bad_request(format!(
             "ML-KEM public key must be {expected_len} bytes, got {}",
@@ -359,12 +363,16 @@ async fn rotate_key(
     .fetch_optional(&state.pool)
     .await?;
     let Some((current_id, current_key_id, current_epoch, current_public_key)) = current else {
-        return Err(AppError::not_found("no active custody key for this key_id/owner"));
+        return Err(AppError::not_found(
+            "no active custody key for this key_id/owner",
+        ));
     };
 
     // Reject re-registering the same bytes.
     if current_public_key == new_public_key {
-        return Err(AppError::bad_request("new key is identical to the current active key"));
+        return Err(AppError::bad_request(
+            "new key is identical to the current active key",
+        ));
     }
 
     let new_epoch = current_epoch + 1;
@@ -461,8 +469,8 @@ async fn audit_decrypt(
             "algorithm_id must be 1 (ML-KEM-512) or 2 (ML-KEM-768)",
         ));
     }
-    let ciphertext_hash =
-        hex::decode(&payload.ciphertext_hash).map_err(|_| AppError::bad_request("ciphertext_hash must be hex"))?;
+    let ciphertext_hash = hex::decode(&payload.ciphertext_hash)
+        .map_err(|_| AppError::bad_request("ciphertext_hash must be hex"))?;
     if ciphertext_hash.len() != 32 {
         return Err(AppError::bad_request("ciphertext_hash must be 32 bytes"));
     }
@@ -470,12 +478,11 @@ async fn audit_decrypt(
     // Verify the key exists and is not revoked (revoked keys can still decrypt
     // historical ciphertexts, so we allow rotat­ing/revoked too — but not
     // unknown keys).
-    let key_exists: Option<(String,)> = sqlx::query_as(
-        "SELECT key_id FROM pq_decapsulation_keys WHERE key_id = $1",
-    )
-    .bind(&payload.key_id)
-    .fetch_optional(&state.pool)
-    .await?;
+    let key_exists: Option<(String,)> =
+        sqlx::query_as("SELECT key_id FROM pq_decapsulation_keys WHERE key_id = $1")
+            .bind(&payload.key_id)
+            .fetch_optional(&state.pool)
+            .await?;
     if key_exists.is_none() {
         return Err(AppError::not_found("custody key not found"));
     }
@@ -563,10 +570,18 @@ mod tests {
             Some(p) => p,
             None => return,
         };
-        sqlx::migrate!()
-            .run(&pool)
+        sqlx::migrate!().run(&pool).await.expect("run migrations");
+        // Clean up any leftover test data from prior runs.
+        sqlx::query("DELETE FROM pq_decapsulation_audit WHERE key_id LIKE $1")
+            .bind("ml-kem-512-%")
+            .execute(&pool)
             .await
-            .expect("run migrations");
+            .expect("clean audit prior runs");
+        sqlx::query("DELETE FROM pq_decapsulation_keys WHERE key_id LIKE $1")
+            .bind("ml-kem-512-%")
+            .execute(&pool)
+            .await
+            .expect("clean keys prior runs");
         let key = SigningKey::from_bytes(&[91u8; 32]);
         let mut state = crate::routes::test_support::state(pool.clone());
         state.api_authority = crate::auth::ApiAuthority(Some(key.verifying_key()));
@@ -625,12 +640,17 @@ mod tests {
         assert_eq!(list.keys[0].key_id, "ml-kem-512-v1");
 
         // Get key.
-        let auth4 = make_auth(&key, "GET", "/api/v1/pq/custody/keys/1");
+        let get_path = format!("/api/v1/pq/custody/keys/{}", reg.id);
+        let auth4 = make_auth(&key, "GET", &get_path);
         let Json(got) = get_key(
             State(state.clone()),
             auth4,
             HeaderMap::new(),
-            OriginalUri(format!("/api/v1/pq/custody/keys/{}", reg.id).parse().unwrap()),
+            OriginalUri(
+                format!("/api/v1/pq/custody/keys/{}", reg.id)
+                    .parse()
+                    .unwrap(),
+            ),
             Path(reg.id),
         )
         .await
@@ -645,7 +665,9 @@ mod tests {
             auth5,
             HeaderMap::new(),
             OriginalUri(
-                format!("/api/v1/pq/custody/keys/{}/rotate", reg.key_id).parse().unwrap(),
+                format!("/api/v1/pq/custody/keys/{}/rotate", reg.key_id)
+                    .parse()
+                    .unwrap(),
             ),
             Path(reg.key_id.clone()),
             Json(RotateKeyRequest {
@@ -666,7 +688,9 @@ mod tests {
             auth6,
             HeaderMap::new(),
             OriginalUri(
-                format!("/api/v1/pq/custody/keys/{}/revoke", reg.key_id).parse().unwrap(),
+                format!("/api/v1/pq/custody/keys/{}/revoke", reg.key_id)
+                    .parse()
+                    .unwrap(),
             ),
             Path(reg.key_id.clone()),
             Json(RevokeKeyRequest {
