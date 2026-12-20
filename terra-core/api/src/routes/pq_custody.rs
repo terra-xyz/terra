@@ -587,6 +587,8 @@ mod tests {
         state.api_authority = crate::auth::ApiAuthority(Some(key.verifying_key()));
         let owner_wallet = bs58::encode(key.verifying_key().as_bytes()).into_string();
 
+        let key_id_suffix = chrono::Utc::now().timestamp_nanos_opt().unwrap_or(0);
+        let key_id = format!("ml-kem-512-test-{key_id_suffix}");
         let pk = hex::encode([0x42u8; 800]); // ML-KEM-512 public key
         let auth = make_auth(&key, "POST", "/api/v1/pq/custody/keys");
         let Json(reg) = register_key(
@@ -595,7 +597,7 @@ mod tests {
             HeaderMap::new(),
             OriginalUri("/api/v1/pq/custody/keys".parse().unwrap()),
             Json(RegisterKeyRequest {
-                key_id: "ml-kem-512-v1".to_string(),
+                key_id: key_id.clone(),
                 algorithm_id: 1,
                 public_key: pk.clone(),
                 owner_wallet: owner_wallet.clone(),
@@ -609,13 +611,14 @@ mod tests {
 
         // Cannot register a second active key for the same owner.
         let auth2 = make_auth(&key, "POST", "/api/v1/pq/custody/keys");
+        let key_id_v2 = format!("ml-kem-512-test-{}", key_id_suffix + 1);
         let err = register_key(
             State(state.clone()),
             auth2,
             HeaderMap::new(),
             OriginalUri("/api/v1/pq/custody/keys".parse().unwrap()),
             Json(RegisterKeyRequest {
-                key_id: "ml-kem-512-v2".to_string(),
+                key_id: key_id_v2.clone(),
                 algorithm_id: 1,
                 public_key: hex::encode([0x43u8; 800]),
                 owner_wallet: reg.owner_wallet.clone(),
@@ -637,7 +640,7 @@ mod tests {
         .await
         .expect("list keys");
         assert_eq!(list.keys.len(), 1);
-        assert_eq!(list.keys[0].key_id, "ml-kem-512-v1");
+        assert_eq!(list.keys[0].key_id, key_id);
 
         // Get key.
         let get_path = format!("/api/v1/pq/custody/keys/{}", reg.id);
@@ -655,11 +658,15 @@ mod tests {
         )
         .await
         .expect("get key");
-        assert_eq!(got.key_id, "ml-kem-512-v1");
+        assert_eq!(got.key_id, key_id);
 
         // Rotate to ML-KEM-768.
         let new_pk = hex::encode([0x44u8; 1184]);
-        let auth5 = make_auth(&key, "POST", "/api/v1/pq/custody/keys/ml-kem-512-v1/rotate");
+        let auth5 = make_auth(
+            &key,
+            "POST",
+            &format!("/api/v1/pq/custody/keys/{key_id}/rotate"),
+        );
         let Json(rot) = rotate_key(
             State(state.clone()),
             auth5,
@@ -682,7 +689,11 @@ mod tests {
         assert_ne!(rot.new_public_key_digest, sha256_hex(&[0x42u8; 800]));
 
         // Revoke.
-        let auth6 = make_auth(&key, "POST", "/api/v1/pq/custody/keys/ml-kem-512-v1/revoke");
+        let auth6 = make_auth(
+            &key,
+            "POST",
+            &format!("/api/v1/pq/custody/keys/{key_id}/revoke"),
+        );
         let Json(rev) = revoke_key(
             State(state.clone()),
             auth6,
