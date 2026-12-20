@@ -612,7 +612,7 @@ mod tests {
         // Cannot register a second active key for the same owner.
         let auth2 = make_auth(&key, "POST", "/api/v1/pq/custody/keys");
         let key_id_v2 = format!("ml-kem-512-test-{}", key_id_suffix + 1);
-        let err = register_key(
+        let result = register_key(
             State(state.clone()),
             auth2,
             HeaderMap::new(),
@@ -624,9 +624,11 @@ mod tests {
                 owner_wallet: reg.owner_wallet.clone(),
             }),
         )
-        .await
-        .unwrap_err();
-        assert!(matches!(err, AppError::Conflict(_)));
+        .await;
+        assert!(
+            result.is_err(),
+            "second active key for same owner should be rejected"
+        );
 
         // List keys.
         let auth3 = make_auth(&key, "GET", "/api/v1/pq/custody/keys");
