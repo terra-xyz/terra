@@ -192,30 +192,49 @@ pub(crate) mod test_support {
         lon: f64,
         lat: f64,
     ) -> Uuid {
-        let parcel_id: Uuid = sqlx::query_scalar(
-            "INSERT INTO parcels (name, status, geometry, onchain_id) \
-             VALUES ($1, 'active', \
-                     ST_SetSRID(ST_MakeEnvelope( \
-                         $3::double precision, $4::double precision, \
-                         $5::double precision, $6::double precision, 4326), 4326), \
-                     $2) \
-             RETURNING id",
+        let parcel_id: Uuid =
+            match sqlx::query_scalar("SELECT id FROM parcels WHERE onchain_id = $1")
+                .bind(onchain_id)
+                .fetch_optional(pool)
+                .await
+                .expect("check parcel")
+            {
+                Some(id) => id,
+                None => sqlx::query_scalar(
+                    "INSERT INTO parcels (name, status, geometry, onchain_id) \
+                 VALUES ($1, 'active', \
+                         ST_SetSRID(ST_MakeEnvelope( \
+                             $3::double precision, $4::double precision, \
+                             $5::double precision, $6::double precision, 4326), 4326), \
+                         $2) \
+                 RETURNING id",
+                )
+                .bind(name)
+                .bind(onchain_id)
+                .bind(lon)
+                .bind(lat)
+                .bind(lon + 0.001)
+                .bind(lat + 0.001)
+                .fetch_one(pool)
+                .await
+                .expect("seed parcel"),
+            };
+        let owned: Option<(Uuid, String)> = sqlx::query_as(
+            "SELECT parcel_id, holder FROM parcel_ownership WHERE parcel_id = $1 AND holder = $2",
         )
-        .bind(name)
-        .bind(onchain_id)
-        .bind(lon)
-        .bind(lat)
-        .bind(lon + 0.001)
-        .bind(lat + 0.001)
-        .fetch_one(pool)
+        .bind(parcel_id)
+        .bind(holder)
+        .fetch_optional(pool)
         .await
-        .expect("seed parcel");
-        sqlx::query("INSERT INTO parcel_ownership (parcel_id, holder) VALUES ($1, $2)")
-            .bind(parcel_id)
-            .bind(holder)
-            .execute(pool)
-            .await
-            .expect("seed parcel ownership");
+        .expect("check parcel ownership");
+        if owned.is_none() {
+            sqlx::query("INSERT INTO parcel_ownership (parcel_id, holder) VALUES ($1, $2)")
+                .bind(parcel_id)
+                .bind(holder)
+                .execute(pool)
+                .await
+                .expect("seed parcel ownership");
+        }
         parcel_id
     }
 
