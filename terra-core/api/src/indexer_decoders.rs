@@ -3740,6 +3740,7 @@ pub struct ParsedValidatorRegistry {
     pub validators: Vec<[u8; 32]>,
     pub required_endorsements: u8,
     pub paused: bool,
+    pub pause_expires_at: Option<i64>,
     pub version: u32,
     pub created_at: i64,
     pub updated_at: i64,
@@ -3763,6 +3764,11 @@ fn read_validator_registry(mut r: &mut Reader) -> Option<ParsedValidatorRegistry
         },
         required_endorsements: r.u8()?,
         paused: r.boolean()?,
+        pause_expires_at: match r.u8()? {
+            0 => None,
+            1 => Some(r.i64()?),
+            _ => return None,
+        },
         version: r.u32()?,
         created_at: r.i64()?,
         updated_at: r.i64()?,
@@ -7574,8 +7580,8 @@ mod idl_acceptance_tests {
             7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7,
             7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7,
             7, 7, 7, 7, 7, 7, 1, 0, 0, 0, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7,
-            7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 1, 7, 0, 0, 0, 7, 0, 0, 0, 0, 0, 0, 0, 7, 0,
-            0, 0, 0, 0, 0, 0,
+            7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 1, 1, 7, 0, 0, 0, 0, 0, 0, 0, 7, 0, 0, 0, 7,
+            0, 0, 0, 0, 0, 0, 0, 7, 0, 0, 0, 0, 0, 0, 0,
         ]);
         let parsed =
             parse_validator_registry(&data).expect("ValidatorRegistry IDL fixture must decode");
@@ -7584,13 +7590,14 @@ mod idl_acceptance_tests {
             decode_any(&data).expect("decode_any must classify ValidatorRegistry");
         assert_eq!(decoded_name, "ValidatorRegistry");
         let object = json.as_object().expect("JSON object");
-        assert_eq!(object.len(), 8);
+        assert_eq!(object.len(), 9);
         for field in [
             "admin",
             "pending_admin",
             "validators",
             "required_endorsements",
             "paused",
+            "pause_expires_at",
             "version",
             "created_at",
             "updated_at",
