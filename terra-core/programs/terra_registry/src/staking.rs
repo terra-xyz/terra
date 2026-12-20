@@ -856,14 +856,19 @@ pub fn dismiss_report(ctx: Context<super::DismissReport>) -> Result<()> {
     // slash the reporter's bond on dismiss — previously it was always refunded,
     // enabling "report-and-dismiss" attacks: file 4 false reports (1% bond each,
     // all refunded on dismiss) → victim permanently at 100% slash tier.
-    // Now the reporter loses their bond when the admin dismisses the report.
+    // Now the reporter loses their bond when the admin dismisses the report;
+    // the confiscated bond is paid into the treasury PDA.
     if reporter_bond > 0 {
         **ctx
             .accounts
             .slashing_report
             .to_account_info()
             .try_borrow_mut_lamports()? -= reporter_bond;
-        // bond is confiscated; not returned to reporter
+        **ctx
+            .accounts
+            .treasury
+            .to_account_info()
+            .try_borrow_mut_lamports()? += reporter_bond;
     }
 
     emit!(ReportDismissed {
