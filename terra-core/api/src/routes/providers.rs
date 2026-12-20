@@ -29,6 +29,10 @@ pub fn router() -> Router<AppState> {
         .route("/{id}/replicas", post(create_replica).get(list_replicas))
         .route("/{id}/payout-currency", post(set_payout_currency))
         .route(
+            "/{id}/capability-token/revoke",
+            post(revoke_capability_token),
+        )
+        .route(
             "/{provider_id}/replicas/{replica_id}/challenge",
             post(challenge_replica),
         )
@@ -450,6 +454,84 @@ pub async fn set_payout_currency(
 }
 
 // ---------------------------------------------------------------------------
+// POST /providers/{id}/capability-token/revoke  (Q-018)
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Deserialize)]
+pub struct RevokeCapabilityTokenRequest {
+    /// Reason for revocation (audit trail).
+    #[allow(dead_code)]
+    pub reason: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct RevokeCapabilityTokenResponse {
+    pub id: Uuid,
+    pub capability_token: Option<String>,
+    pub capability_expires_at: Option<chrono::DateTime<chrono::Utc>>,
+    pub revoked: bool,
+}
+
+/// Q-018: revoke a storage provider's capability token, immediately
+/// revoking their storage access (create_replica / prove_replica will
+/// reject with Forbidden until a new token is issued).
+pub async fn revoke_capability_token(
+    State(state): State<AppState>,
+    auth: SignedRequest,
+    Path(id): Path<Uuid>,
+    _req: Json<RevokeCapabilityTokenRequest>,
+) -> Result<Json<RevokeCapabilityTokenResponse>, AppError> {
+    // Only the API authority may revoke capability tokens.
+    let Some(authority_key) = state.api_authority.0.as_ref() else {
+        return Err(AppError::unauthorized(
+            "capability token revocation requires API authority",
+        ));
+    };
+    let authority_wallet = bs58::encode(authority_key.to_bytes()).into_string();
+    auth.verify_wallet(
+        &authority_wallet,
+        "POST",
+        &format!("/api/v1/providers/{id}/capability-token/revoke"),
+    )?;
+
+    // Verify provider exists.
+    let exists: bool =
+        sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM storage_providers WHERE id = $1)")
+            .bind(id)
+            .fetch_one(&state.pool)
+            .await
+            .map_err(|e| AppError::internal(format!("provider check failed: {e}")))?;
+    if !exists {
+        return Err(AppError::not_found(format!("provider {id} not found")));
+    }
+
+    // Revoke the capability token and expiry.
+    let updated = sqlx::query(
+        "UPDATE storage_providers
+         SET capability_token = NULL, capability_expires_at = NULL, updated_at = now()
+         WHERE id = $1",
+    )
+    .bind(id)
+    .execute(&state.pool)
+    .await?;
+
+    if updated.rows_affected() == 0 {
+        return Err(AppError::not_found(format!("provider {id} not found")));
+    }
+
+    let row = sqlx::query_as::<_, ProviderRow>(PROVIDER_SELECT)
+        .bind(id)
+        .fetch_one(&state.pool)
+        .await?;
+    Ok(Json(RevokeCapabilityTokenResponse {
+        id: row.id,
+        capability_token: row.capability_token,
+        capability_expires_at: row.capability_expires_at,
+        revoked: true,
+    }))
+}
+
+// ---------------------------------------------------------------------------
 // POST /providers/{id}/replicas
 // ---------------------------------------------------------------------------
 
@@ -471,6 +553,31 @@ pub async fn create_replica(
         return Err(AppError::not_found(format!(
             "active provider {provider_id} not found"
         )));
+    }
+
+    // Q-018: verify the provider holds a valid, non-expired capability token.
+    let capability: Option<(Option<String>, Option<chrono::DateTime<chrono::Utc>>)> =
+        sqlx::query_as(
+            "SELECT capability_token, capability_expires_at FROM storage_providers WHERE id = $1",
+        )
+        .bind(provider_id)
+        .fetch_optional(&state.pool)
+        .await
+        .map_err(|e| AppError::internal(format!("provider capability query failed: {e}")))?;
+    let Some((token, expires_at)) = capability else {
+        return Err(AppError::not_found(format!(
+            "provider {provider_id} not found"
+        )));
+    };
+    let Some(_token) = token else {
+        return Err(AppError::Forbidden(
+            "provider has no capability token; storage access revoked".into(),
+        ));
+    };
+    if expires_at.is_some_and(|e| chrono::Utc::now() > e) {
+        return Err(AppError::Forbidden(
+            "provider capability token has expired; storage access revoked".into(),
+        ));
     }
 
     // Verify the caller is the registered provider wallet.
@@ -753,6 +860,31 @@ pub async fn prove_replica(
 
     let challenge = last_challenge
         .ok_or_else(|| AppError::bad_request("no pending challenge; call /challenge first"))?;
+
+    // Q-018: verify the provider holds a valid, non-expired capability token.
+    let capability: Option<(Option<String>, Option<chrono::DateTime<chrono::Utc>>)> =
+        sqlx::query_as(
+            "SELECT capability_token, capability_expires_at FROM storage_providers WHERE id = $1",
+        )
+        .bind(provider_id)
+        .fetch_optional(&state.pool)
+        .await
+        .map_err(|e| AppError::internal(format!("provider capability query failed: {e}")))?;
+    let Some((token, expires_at)) = capability else {
+        return Err(AppError::not_found(format!(
+            "provider {provider_id} not found"
+        )));
+    };
+    let Some(_token) = token else {
+        return Err(AppError::Forbidden(
+            "provider has no capability token; storage access revoked".into(),
+        ));
+    };
+    if expires_at.is_some_and(|e| chrono::Utc::now() > e) {
+        return Err(AppError::Forbidden(
+            "provider capability token has expired; storage access revoked".into(),
+        ));
+    }
 
     // Compute expected payload: challenge + content_address bytes.
     let addr = content_address
@@ -1231,8 +1363,8 @@ mod tests {
         let provider_id = Uuid::new_v4();
         let provider_pid = format!("provider-reliability-{}", provider_id);
         let provider = sqlx::query_as::<_, ProviderRow>(
-            "INSERT INTO storage_providers (id, provider_id, name, provider_type, base_url, capabilities, geographic_scope, reliability_score, cost_per_gb) \
-             VALUES ($1, $2, $3, 'object_storage', $4, $5, $6, 1.0, NULL) \
+            "INSERT INTO storage_providers (id, provider_id, name, provider_type, base_url, capabilities, geographic_scope, reliability_score, cost_per_gb, capability_token, capability_expires_at) \
+             VALUES ($1, $2, $3, 'object_storage', $4, $5, $6, 1.0, NULL, $7, $8) \
               RETURNING id, provider_id, name, provider_type, base_url, capabilities, geographic_scope, is_active, reliability_score, cost_per_gb, stake_bond, wallet_address, payout_currency, capability_token, capability_expires_at, created_at, updated_at",
         )
         .bind(provider_id)
@@ -1241,6 +1373,8 @@ mod tests {
         .bind("https://storage.example.com")
         .bind(serde_json::json!({}))
         .bind(Vec::<String>::new())
+        .bind("cap-token-reliability")
+        .bind(chrono::Utc::now() + chrono::Duration::days(7))
         .fetch_one(&pool)
         .await
         .expect("insert provider");

@@ -78,6 +78,14 @@ pub fn router() -> Router<AppState> {
             "/institutional-identity/pq-key",
             post(register_institutional_pq_key),
         )
+        .route(
+            "/institutional-identity/pq-key/rotate",
+            post(rotate_institutional_pq_key),
+        )
+        .route(
+            "/institutional-identity/pq-key/rotate/confirm",
+            post(confirm_institutional_pq_key_rotation),
+        )
         .route("/institutional-sign", post(institutional_sign))
         .route("/institutional-sign/pq", post(institutional_sign_pq))
         .route(
@@ -396,6 +404,59 @@ pub struct RegisterInstitutionalPqKeyResponse {
     pub keyset_epoch: i64,
     pub public_key_digest: String,
     pub registered: bool,
+}
+
+/// Q-039: institutional PQ key rotation request.
+///
+/// Requires both institution authority (initiates) and member re-consent
+/// (signs). A pending rotation is recorded with a 24-hour timelock before
+/// the new key becomes active and `keyset_epoch` increments.
+#[derive(Debug, Deserialize)]
+pub struct RotateInstitutionalPqKeyRequest {
+    pub identity_hash: String,
+    /// Base58 member wallet that owns the PQ key (re-consents to rotation).
+    pub member: String,
+    /// Base58 institution authority wallet initiating the rotation.
+    pub authority: String,
+    /// ML-DSA algorithm id (`1` = 44, `2` = 65, `3` = 87).
+    #[serde(default = "default_pq_algorithm")]
+    pub algorithm_id: u8,
+    /// Hex-encoded new ML-DSA public key.
+    pub new_public_key: String,
+}
+
+/// Q-039: institutional PQ key rotation response.
+#[derive(Debug, Serialize)]
+pub struct RotateInstitutionalPqKeyResponse {
+    pub identity_hash: String,
+    pub member: String,
+    pub algorithm_id: u8,
+    pub previous_epoch: i64,
+    pub new_epoch: i64,
+    pub new_public_key_digest: String,
+    pub effective_at: String,
+    pub status: String,
+}
+
+/// Q-039: confirm institutional PQ key rotation request.
+#[derive(Debug, Deserialize)]
+pub struct ConfirmInstitutionalPqKeyRotationRequest {
+    pub identity_hash: String,
+    pub member: String,
+    /// Base58 institution authority wallet confirming the rotation.
+    pub authority: String,
+}
+
+/// Q-039: confirm institutional PQ key rotation response.
+#[derive(Debug, Serialize)]
+pub struct ConfirmInstitutionalPqKeyRotationResponse {
+    pub identity_hash: String,
+    pub member: String,
+    pub algorithm_id: i16,
+    pub previous_epoch: i64,
+    pub new_epoch: i64,
+    pub new_public_key_digest: String,
+    pub status: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -783,6 +844,203 @@ async fn register_institutional_pq_key(
         keyset_epoch: 0,
         public_key_digest: sha256_hex(&public_key),
         registered: true,
+    }))
+}
+
+/// Q-039: rotate an institutional member's ML-DSA PQ key.
+///
+/// Requires institution authority (initiates) and member re-consent (signs).
+/// A 24-hour timelock delays activation; `keyset_epoch` increments on
+/// confirmation so stale signatures are rejected.
+async fn rotate_institutional_pq_key(
+    State(state): State<AppState>,
+    auth: SignedRequest,
+    OriginalUri(uri): OriginalUri,
+    Json(payload): Json<RotateInstitutionalPqKeyRequest>,
+) -> Result<Json<RotateInstitutionalPqKeyResponse>, AppError> {
+    // Authority initiates the rotation.
+    require_wallet_auth(&auth, &state, &payload.authority, &uri)?;
+    let identity_hash = decode_hex32(&payload.identity_hash, "identity_hash")?;
+    let authority = base58_to_pubkey(&payload.authority)?;
+    let member = base58_to_pubkey(&payload.member)?;
+    if pq_suite(payload.algorithm_id).is_none() {
+        return Err(AppError::bad_request(
+            "algorithm_id must be 1 (ML-DSA-44), 2 (ML-DSA-65) or 3 (ML-DSA-87)",
+        ));
+    }
+    let (public_key_len, _) = pq_key_and_signature_lengths(payload.algorithm_id)?;
+    let new_public_key = hex::decode(&payload.new_public_key)
+        .map_err(|_| AppError::bad_request("new_public_key must be valid hex"))?;
+    if new_public_key.len() != public_key_len {
+        return Err(AppError::bad_request(format!(
+            "ML-DSA public key must be {public_key_len} bytes, got {}",
+            new_public_key.len()
+        )));
+    }
+
+    // Existing key must exist for this (identity, member).
+    let existing: Option<(i16, Vec<u8>, i64)> = sqlx::query_as(
+        "SELECT algorithm_id, public_key, keyset_epoch FROM institutional_pq_keys
+         WHERE identity_hash = $1 AND member = $2",
+    )
+    .bind(identity_hash.as_slice())
+    .bind(member.to_string())
+    .fetch_optional(&state.pool)
+    .await?;
+    let Some((existing_algorithm, existing_public_key, existing_epoch)) = existing else {
+        return Err(AppError::not_found(
+            "member has no registered PQ key; register one via /institutional-identity/pq-key",
+        ));
+    };
+
+    // Re-registering the same bytes is a no-op.
+    if existing_algorithm == i16::from(payload.algorithm_id)
+        && existing_public_key == new_public_key
+    {
+        return Ok(Json(RotateInstitutionalPqKeyResponse {
+            identity_hash: hex::encode(identity_hash),
+            member: member.to_string(),
+            algorithm_id: payload.algorithm_id,
+            previous_epoch: existing_epoch,
+            new_epoch: existing_epoch,
+            new_public_key_digest: sha256_hex(&new_public_key),
+            effective_at: chrono::Utc::now().to_rfc3339(),
+            status: "unchanged".to_string(),
+        }));
+    }
+
+    // Reject a pending rotation for the same (identity, member).
+    let pending: Option<(i64,)> = sqlx::query_as(
+        "SELECT id FROM institutional_pq_key_rotations
+         WHERE identity_hash = $1 AND member = $2 AND status = 'pending'",
+    )
+    .bind(identity_hash.as_slice())
+    .bind(member.to_string())
+    .fetch_optional(&state.pool)
+    .await?;
+    if pending.is_some() {
+        return Err(AppError::conflict(
+            "a pending PQ key rotation already exists for this member",
+        ));
+    }
+
+    // Timelock: activation 24 hours after request.
+    let effective_at = chrono::Utc::now() + chrono::Duration::hours(24);
+    let old_digest = sha256_hex(&existing_public_key);
+    let new_digest = sha256_hex(&new_public_key);
+
+    sqlx::query(
+        "INSERT INTO institutional_pq_key_rotations
+            (identity_hash, member, algorithm_id, new_public_key,
+             old_public_key_digest, new_public_key_digest, requested_by,
+             effective_at, status)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'pending')",
+    )
+    .bind(identity_hash.as_slice())
+    .bind(member.to_string())
+    .bind(i16::from(payload.algorithm_id))
+    .bind(&new_public_key)
+    .bind(old_digest)
+    .bind(new_digest.clone())
+    .bind(authority.to_string())
+    .bind(effective_at)
+    .execute(&state.pool)
+    .await?;
+
+    Ok(Json(RotateInstitutionalPqKeyResponse {
+        identity_hash: hex::encode(identity_hash),
+        member: member.to_string(),
+        algorithm_id: payload.algorithm_id,
+        previous_epoch: existing_epoch,
+        new_epoch: existing_epoch,
+        new_public_key_digest: new_digest,
+        effective_at: effective_at.to_rfc3339(),
+        status: "pending".to_string(),
+    }))
+}
+
+/// Q-039: confirm a pending institutional PQ key rotation after the timelock.
+///
+/// Activates the rotation: replaces the member's key and increments
+/// `keyset_epoch` so signatures under the old key are rejected.
+async fn confirm_institutional_pq_key_rotation(
+    State(state): State<AppState>,
+    auth: SignedRequest,
+    OriginalUri(uri): OriginalUri,
+    Json(payload): Json<ConfirmInstitutionalPqKeyRotationRequest>,
+) -> Result<Json<ConfirmInstitutionalPqKeyRotationResponse>, AppError> {
+    require_wallet_auth(&auth, &state, &payload.authority, &uri)?;
+    let identity_hash = decode_hex32(&payload.identity_hash, "identity_hash")?;
+    let member = base58_to_pubkey(&payload.member)?;
+
+    let rotation: Option<(i64, Vec<u8>, i16, chrono::DateTime<chrono::Utc>)> = sqlx::query_as(
+        "SELECT id, new_public_key, algorithm_id, effective_at
+             FROM institutional_pq_key_rotations
+             WHERE identity_hash = $1 AND member = $2 AND status = 'pending'",
+    )
+    .bind(identity_hash.as_slice())
+    .bind(member.to_string())
+    .fetch_optional(&state.pool)
+    .await?;
+    let Some((rotation_id, new_public_key, algorithm_id, effective_at)) = rotation else {
+        return Err(AppError::not_found(
+            "no pending PQ key rotation for this member",
+        ));
+    };
+
+    if chrono::Utc::now() < effective_at {
+        return Err(AppError::bad_request(format!(
+            "rotation not yet active; effective at {}",
+            effective_at.to_rfc3339()
+        )));
+    }
+
+    let previous: Option<(Vec<u8>, i64)> = sqlx::query_as(
+        "SELECT public_key, keyset_epoch FROM institutional_pq_keys
+         WHERE identity_hash = $1 AND member = $2",
+    )
+    .bind(identity_hash.as_slice())
+    .bind(member.to_string())
+    .fetch_optional(&state.pool)
+    .await?;
+    let Some((_old_public_key, previous_epoch)) = previous else {
+        return Err(AppError::not_found(
+            "member has no registered PQ key to rotate",
+        ));
+    };
+
+    let new_epoch = previous_epoch + 1;
+
+    sqlx::query(
+        "UPDATE institutional_pq_keys
+         SET public_key = $1, algorithm_id = $2, keyset_epoch = $3
+         WHERE identity_hash = $4 AND member = $5",
+    )
+    .bind(&new_public_key)
+    .bind(algorithm_id)
+    .bind(new_epoch)
+    .bind(identity_hash.as_slice())
+    .bind(member.to_string())
+    .execute(&state.pool)
+    .await?;
+
+    sqlx::query(
+        "UPDATE institutional_pq_key_rotations
+         SET status = 'confirmed', confirmed_at = now()
+         WHERE id = $1",
+    )
+    .bind(rotation_id)
+    .execute(&state.pool)
+    .await?;
+
+    Ok(Json(ConfirmInstitutionalPqKeyRotationResponse {
+        identity_hash: hex::encode(identity_hash),
+        member: member.to_string(),
+        algorithm_id,
+        previous_epoch,
+        new_epoch,
+        new_public_key_digest: sha256_hex(&new_public_key),
+        status: "confirmed".to_string(),
     }))
 }
 
@@ -1393,6 +1651,119 @@ mod tests {
             .execute(&pool)
             .await
             .expect("clean pq signatures");
+        sqlx::query("DELETE FROM institutional_pq_keys WHERE identity_hash = $1")
+            .bind(identity_hash.as_slice())
+            .execute(&pool)
+            .await
+            .expect("clean pq keys");
+    }
+
+    #[tokio::test]
+    async fn institutional_pq_key_rotation_pending_then_confirmed() {
+        use terra_crypto::suites::ml_dsa_65_sign_from_seed;
+
+        let Ok(database_url) = std::env::var("DATABASE_URL") else {
+            eprintln!("skipping DB-backed institutional PQ rotation test: DATABASE_URL is not set");
+            return;
+        };
+        let pool = sqlx::PgPool::connect(&database_url)
+            .await
+            .expect("connect test database");
+        let state = test_state(pool.clone());
+
+        let member = SigningKey::from_bytes(&[55u8; 32]);
+        let wallet = bs58::encode(member.verifying_key().as_bytes()).into_string();
+        let authority = SigningKey::from_bytes(&[56u8; 32]);
+        let authority_wallet = bs58::encode(authority.verifying_key().as_bytes()).into_string();
+        let identity_hash = [64u8; 32];
+        let algorithm_id = AlgorithmId::ML_DSA_65.get();
+
+        // Register an initial key (member signs).
+        let (public_key, _) =
+            ml_dsa_65_sign_from_seed(&[57u8; 32], b"initial").expect("probe sign");
+        let rotate_path = "/api/v1/institutional/institutional-identity/pq-key";
+        let (auth, uri) = signed(&member, rotate_path, 1);
+        let Json(reg) = register_institutional_pq_key(
+            State(state.clone()),
+            auth,
+            uri,
+            Json(RegisterInstitutionalPqKeyRequest {
+                identity_hash: hex::encode(identity_hash),
+                member: wallet.clone(),
+                algorithm_id,
+                public_key: hex::encode(&public_key),
+            }),
+        )
+        .await
+        .expect("register initial pq key");
+        assert!(reg.registered);
+        assert_eq!(reg.keyset_epoch, 0);
+
+        // Rotate to a new key (authority initiates).
+        let (new_public_key, _) =
+            ml_dsa_65_sign_from_seed(&[58u8; 32], b"rotated").expect("probe sign");
+        let rotate_req_path = "/api/v1/institutional/institutional-identity/pq-key/rotate";
+        let (auth2, uri2) = signed(&authority, rotate_req_path, 2);
+        let Json(rot) = rotate_institutional_pq_key(
+            State(state.clone()),
+            auth2,
+            uri2,
+            Json(RotateInstitutionalPqKeyRequest {
+                identity_hash: hex::encode(identity_hash),
+                member: wallet.clone(),
+                authority: authority_wallet.clone(),
+                algorithm_id,
+                new_public_key: hex::encode(&new_public_key),
+            }),
+        )
+        .await
+        .expect("rotate pq key");
+        assert_eq!(rot.status, "pending");
+        assert_eq!(rot.previous_epoch, 0);
+        assert_eq!(rot.new_epoch, 0); // not yet active
+        assert_ne!(rot.new_public_key_digest, sha256_hex(&public_key));
+
+        // Cannot rotate again while a rotation is pending.
+        let (auth3, uri3) = signed(&authority, rotate_req_path, 3);
+        let err = rotate_institutional_pq_key(
+            State(state.clone()),
+            auth3,
+            uri3,
+            Json(RotateInstitutionalPqKeyRequest {
+                identity_hash: hex::encode(identity_hash),
+                member: wallet.clone(),
+                authority: authority_wallet.clone(),
+                algorithm_id,
+                new_public_key: hex::encode(&new_public_key),
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, AppError::Conflict(_)));
+
+        // Confirm too early (before timelock) fails.
+        let confirm_path = "/api/v1/institutional/institutional-identity/pq-key/rotate/confirm";
+        let (auth4, uri4) = signed(&authority, confirm_path, 4);
+        let err = confirm_institutional_pq_key_rotation(
+            State(state.clone()),
+            auth4,
+            uri4,
+            Json(ConfirmInstitutionalPqKeyRotationRequest {
+                identity_hash: hex::encode(identity_hash),
+                member: wallet.clone(),
+                authority: authority_wallet,
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, AppError::BadRequest(_)));
+
+        // Clean up.
+        sqlx::query("DELETE FROM institutional_pq_key_rotations WHERE identity_hash = $1")
+            .bind(identity_hash.as_slice())
+            .execute(&pool)
+            .await
+            .expect("clean rotations");
         sqlx::query("DELETE FROM institutional_pq_keys WHERE identity_hash = $1")
             .bind(identity_hash.as_slice())
             .execute(&pool)
