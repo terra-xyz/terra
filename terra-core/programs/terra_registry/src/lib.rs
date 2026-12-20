@@ -3365,6 +3365,7 @@ pub struct FileDispute<'info> {
 
     /// CHECK: Dispute bond vault — holds lamports only, no data deserialized.
     #[account(
+        mut,
         seeds = [b"dispute_vault", parcel.key().as_ref(), case_hash.as_ref()],
         bump,
     )]
@@ -3709,7 +3710,7 @@ pub struct DisputeEscrow<'info> {
     pub dispute: Account<'info, dispute::Dispute>,
     #[account(
         constraint = registry.validators.contains(&filer.key()),
-        seeds = [b"registry"],
+        seeds = [b"validator_registry"],
         bump,
     )]
     pub registry: Account<'info, validator_registry::ValidatorRegistry>,
@@ -4775,6 +4776,14 @@ pub struct DismissReport<'info> {
         bump,
     )]
     pub region_registry: Account<'info, validator_registry::ValidatorRegistry>,
+    /// Treasury PDA receiving confiscated reporter bonds. Derived deterministically
+    /// from the authority registry so funds cannot be redirected arbitrarily.
+    #[account(
+        mut,
+        seeds = [b"treasury", region_registry.key().as_ref()],
+        bump,
+    )]
+    pub treasury: SystemAccount<'info>,
     #[account(mut)]
     /// CHECK: Reporter wallet — must match slashing_report.reporter.
     #[account(constraint = reporter.key() == slashing_report.reporter)]

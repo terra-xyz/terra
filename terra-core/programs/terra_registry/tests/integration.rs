@@ -217,6 +217,17 @@ fn dispute_pda(parcel: &Pubkey, case_hash: &[u8; 32]) -> (Pubkey, u8) {
     )
 }
 
+fn dispute_vault_pda(parcel: &Pubkey, case_hash: &[u8; 32]) -> (Pubkey, u8) {
+    Pubkey::find_program_address(
+        &[
+            b"dispute_vault".as_ref(),
+            parcel.as_ref(),
+            case_hash.as_ref(),
+        ],
+        &PROGRAM_ID,
+    )
+}
+
 fn escrow_pda(parcel: &Pubkey) -> (Pubkey, u8) {
     Pubkey::find_program_address(&[b"escrow", parcel.as_ref()], &PROGRAM_ID)
 }
@@ -2596,26 +2607,38 @@ async fn slash_and_dismiss_require_admin() {
     .await
     .expect("offender deposit failed");
 
-    // Reporter (payer) files against the offender; bond is really moved.
+    // Reporter (separate keypair) files against the offender; bond is really moved.
+    let reporter = Keypair::new();
+    process(
+        &mut ctx,
+        &payer,
+        fund_ix(&payer.pubkey(), &reporter.pubkey(), 200_000_000),
+    )
+    .await
+    .expect("fund reporter failed");
     let evidence = [61u8; 32];
     let (report, _) = {
         Pubkey::find_program_address(
             &[
                 b"slashing_report".as_ref(),
                 pool.as_ref(),
-                payer.pubkey().as_ref(),
+                reporter.pubkey().as_ref(),
                 evidence.as_ref(),
             ],
             &PROGRAM_ID,
         )
     };
-    let reporter_before = ctx.banks_client.get_balance(payer.pubkey()).await.unwrap();
+    let reporter_before = ctx
+        .banks_client
+        .get_balance(reporter.pubkey())
+        .await
+        .unwrap();
     let mut data = discriminator("global", "report_equivocation").to_vec();
     data.extend_from_slice(&evidence);
     data.extend_from_slice(&[62u8; 64]);
     process(
         &mut ctx,
-        &payer,
+        &reporter,
         Instruction {
             program_id: PROGRAM_ID,
             accounts: vec![
@@ -2623,7 +2646,7 @@ async fn slash_and_dismiss_require_admin() {
                 AccountMeta::new_readonly(registry, false),
                 AccountMeta::new_readonly(off_stake, false),
                 AccountMeta::new(report, false),
-                AccountMeta::new(payer.pubkey(), true),
+                AccountMeta::new(reporter.pubkey(), true),
                 AccountMeta::new_readonly(system_program_id(), false),
             ],
             data,
@@ -2631,14 +2654,21 @@ async fn slash_and_dismiss_require_admin() {
     )
     .await
     .expect("report failed");
-    let reporter_after = ctx.banks_client.get_balance(payer.pubkey()).await.unwrap();
+    let reporter_after = ctx
+        .banks_client
+        .get_balance(reporter.pubkey())
+        .await
+        .unwrap();
     // 1% bond on 2 SOL = 20M lamports (+fees/rent) really left the reporter.
     assert!(
         reporter_before > reporter_after + 20_000_000,
         "reporter bond was not collected"
     );
 
-    // Intruder (non-admin) can neither slash nor dismiss: 6010 NotAuthorized.
+    let (treasury, _) =
+        Pubkey::find_program_address(&[b"treasury", registry.as_ref()], &PROGRAM_ID);
+
+    // Intruder (non-admin) cannot slash: 6010 NotAuthorized.
     let intruder = Keypair::new();
     process(
         &mut ctx,
@@ -2647,8 +2677,6 @@ async fn slash_and_dismiss_require_admin() {
     )
     .await
     .expect("fund intruder failed");
-    let (treasury, _) =
-        Pubkey::find_program_address(&[b"treasury", registry.as_ref()], &PROGRAM_ID);
     let slash_ix = |signer: &Pubkey| Instruction {
         program_id: PROGRAM_ID,
         accounts: vec![
@@ -2656,7 +2684,7 @@ async fn slash_and_dismiss_require_admin() {
             AccountMeta::new(off_stake, false),
             AccountMeta::new(pool, false),
             AccountMeta::new_readonly(registry, false),
-            AccountMeta::new(payer.pubkey(), false),
+            AccountMeta::new(reporter.pubkey(), false),
             AccountMeta::new(treasury, false),
             AccountMeta::new(*signer, true),
         ],
@@ -2670,28 +2698,45 @@ async fn slash_and_dismiss_require_admin() {
     )
     .await;
     assert_custom_error(res, 6010, "intruder slash");
+
+    // Intruder cannot dismiss: 6010 NotAuthorized.
     let dismiss_ix = |signer: &Pubkey| Instruction {
         program_id: PROGRAM_ID,
         accounts: vec![
             AccountMeta::new(report, false),
+            AccountMeta::new(off_stake, false),
             AccountMeta::new_readonly(pool, false),
             AccountMeta::new_readonly(registry, false),
-            AccountMeta::new(payer.pubkey(), false),
-            AccountMeta::new_readonly(*signer, true),
+            AccountMeta::new(treasury, false),
+            AccountMeta::new(reporter.pubkey(), false),
+            AccountMeta::new(*signer, true),
         ],
         data: discriminator("global", "dismiss_report").to_vec(),
     };
     let res = process_with(
         &mut ctx,
-        &intruder,
-        &[&intruder],
+        &payer,
+        &[&payer, &intruder],
         dismiss_ix(&intruder.pubkey()),
     )
     .await;
     assert_custom_error(res, 6010, "intruder dismiss");
 
     // Admin dismiss succeeds and resolves the report.
-    process(&mut ctx, &payer, dismiss_ix(&payer.pubkey()))
+    let admin_ix = |signer: &Pubkey| Instruction {
+        program_id: PROGRAM_ID,
+        accounts: vec![
+            AccountMeta::new(report, false),
+            AccountMeta::new(off_stake, false),
+            AccountMeta::new_readonly(pool, false),
+            AccountMeta::new_readonly(registry, false),
+            AccountMeta::new(treasury, false),
+            AccountMeta::new(reporter.pubkey(), false),
+            AccountMeta::new(*signer, true),
+        ],
+        data: discriminator("global", "dismiss_report").to_vec(),
+    };
+    process_with(&mut ctx, &payer, &[&payer], admin_ix(&payer.pubkey()))
         .await
         .expect("admin dismiss failed");
     let rep: staking::SlashingReport = read_account(&ctx, report).await;
@@ -4350,6 +4395,7 @@ async fn dispute_lifecycle_owner_wins() {
                 AccountMeta::new(parcel_pk, false),
                 AccountMeta::new_readonly(ownership_pda(&parcel_pk), false),
                 AccountMeta::new_readonly(registry, false),
+                AccountMeta::new(dispute_vault_pda(&parcel_pk, &case_hash).0, false),
                 AccountMeta::new(owner.pubkey(), true),
                 AccountMeta::new_readonly(system_program_id(), false),
             ],
@@ -4395,8 +4441,11 @@ async fn dispute_lifecycle_owner_wins() {
             AccountMeta::new(dispute_pda, false),
             AccountMeta::new(parcel_pk, false),
             AccountMeta::new_readonly(registry, false),
+            AccountMeta::new(dispute_vault_pda(&parcel_pk, &case_hash).0, false),
+            AccountMeta::new(owner.pubkey(), false),
             // Adjudicator must be the registry admin.
             AccountMeta::new(payer.pubkey(), true),
+            AccountMeta::new_readonly(system_program_id(), false),
             // remaining_accounts: validator signers
             AccountMeta::new_readonly(val1.pubkey(), true),
             AccountMeta::new_readonly(val2.pubkey(), true),
@@ -4508,6 +4557,7 @@ async fn dispute_cancel_by_filer() {
                 AccountMeta::new(parcel_pk, false),
                 AccountMeta::new_readonly(ownership_pda(&parcel_pk), false),
                 AccountMeta::new_readonly(registry, false),
+                AccountMeta::new(dispute_vault_pda(&parcel_pk, &case_hash).0, false),
                 AccountMeta::new(owner.pubkey(), true),
                 AccountMeta::new_readonly(system_program_id(), false),
             ],
@@ -4530,7 +4580,10 @@ async fn dispute_cancel_by_filer() {
                 AccountMeta::new(dispute_pda, false),
                 AccountMeta::new(parcel_pk, false),
                 AccountMeta::new_readonly(ownership_pda(&parcel_pk), false),
+                AccountMeta::new(dispute_vault_pda(&parcel_pk, &case_hash).0, false),
+                AccountMeta::new(owner.pubkey(), false),
                 AccountMeta::new(owner.pubkey(), true),
+                AccountMeta::new_readonly(system_program_id(), false),
             ],
             data: discriminator("global", "cancel_dispute").to_vec(),
         },
@@ -4561,6 +4614,7 @@ async fn escrow_lifecycle_create_deposit_accept() {
     use terra_registry::escrow::{EscrowRecord, escrow_status};
 
     let (mut ctx, payer) = setup().await;
+    create_registry_ok(&mut ctx, &payer).await;
 
     // Register parcel and set FOR_SALE.
     let seller = Keypair::new();
@@ -4612,12 +4666,13 @@ async fn escrow_lifecycle_create_deposit_accept() {
     )
     .await
     .expect("fund buyer");
+    add_validator_ok(&mut ctx, &payer, &buyer.pubkey()).await;
 
-    let amount: u64 = 200_000_000; // 0.2 SOL
+    let amount: u64 = 200_000_000;
     let (escrow_pda, _) = escrow_pda(&parcel_pk);
     let (escrow_vault, _) = escrow_vault_pda(&escrow_pda);
 
-    // 1. Create escrow — seller creates.
+    // Create escrow.
     let mut create_data = discriminator("global", "create_escrow").to_vec();
     create_data.extend_from_slice(&amount.to_le_bytes());
     create_data.extend_from_slice(&buyer.pubkey().to_bytes());
@@ -5067,7 +5122,7 @@ async fn report_offense_files_slashing_report() {
     assert_eq!(report.status, 0); // PENDING
 
     let stake_acc: staking::ValidatorStake = read_account(&ctx, stake).await;
-    assert_eq!(stake_acc.offenses[1], 1); // one offense of type 1
+    assert_eq!(stake_acc.offenses[1], 0); // offense counter increments at slash time, not report time
 }
 
 // Batch 9: grant_conditional_right
@@ -5457,9 +5512,10 @@ async fn mutual_cancel_escrow_refunds_buyer() {
     assert_eq!(vault_balance_before, amount);
 
     // Mutual cancel — both parties agree. Refund via invoke_signed (the fixed bug).
-    process(
+    process_with(
         &mut ctx,
         &seller,
+        &[&seller, &buyer],
         Instruction {
             program_id: PROGRAM_ID,
             accounts: vec![
@@ -5467,7 +5523,7 @@ async fn mutual_cancel_escrow_refunds_buyer() {
                 AccountMeta::new(escrow_vault, false),
                 AccountMeta::new(parcel_pk, false),
                 AccountMeta::new(seller.pubkey(), true),
-                AccountMeta::new(buyer.pubkey(), false),
+                AccountMeta::new(buyer.pubkey(), true),
                 AccountMeta::new_readonly(system_program_id(), false),
             ],
             data: discriminator("global", "mutual_cancel_escrow").to_vec(),
@@ -5810,6 +5866,7 @@ async fn cancel_shard_rotation_by_initiator() {
             accounts: vec![
                 AccountMeta::new(rotation_pk, false),
                 AccountMeta::new_readonly(vault_pk, false),
+                AccountMeta::new_readonly(identity, false),
                 AccountMeta::new(payer.pubkey(), true),
                 AccountMeta::new_readonly(system_program_id(), false),
             ],
@@ -6064,6 +6121,7 @@ async fn sweep_permanent_right_rejected() {
 #[tokio::test]
 async fn expire_escrow_rejects_before_deadline() {
     let (mut ctx, payer) = setup().await;
+    let _registry = create_registry_ok(&mut ctx, &payer).await;
 
     let seller = Keypair::new();
     process(
@@ -6073,12 +6131,12 @@ async fn expire_escrow_rejects_before_deadline() {
     )
     .await
     .expect("fund seller");
-    let parcel_id: [u8; 32] = [66u8; 32];
+    let parcel_id: [u8; 32] = [67u8; 32];
     let (parcel_pk, _) = parcel_pda(&parcel_id);
     process(
         &mut ctx,
         &seller,
-        register_ix(&parcel_id, "Expire Parcel", &[3u8; 32], &seller.pubkey()),
+        register_ix(&parcel_id, "Dispute Parcel", &[3u8; 32], &seller.pubkey()),
     )
     .await
     .expect("register_parcel");
@@ -6110,7 +6168,9 @@ async fn expire_escrow_rejects_before_deadline() {
     .await
     .expect("fund buyer");
 
-    let amount: u64 = 100_000_000;
+    add_validator_ok(&mut ctx, &payer, &buyer.pubkey()).await;
+
+    let amount: u64 = 200_000_000;
     let (escrow_pda, _) = escrow_pda(&parcel_pk);
     let (escrow_vault, _) = escrow_vault_pda(&escrow_pda);
 
@@ -6165,6 +6225,7 @@ async fn dispute_escrow_creates_dispute_record() {
     use terra_registry::escrow::{EscrowRecord, escrow_status};
 
     let (mut ctx, payer) = setup().await;
+    let registry = create_registry_ok(&mut ctx, &payer).await;
 
     let seller = Keypair::new();
     process(
@@ -6210,6 +6271,7 @@ async fn dispute_escrow_creates_dispute_record() {
     )
     .await
     .expect("fund buyer");
+    add_validator_ok(&mut ctx, &payer, &buyer.pubkey()).await;
 
     let amount: u64 = 200_000_000;
     let (escrow_pda, _) = escrow_pda(&parcel_pk);
@@ -6219,6 +6281,7 @@ async fn dispute_escrow_creates_dispute_record() {
     let mut create_data = discriminator("global", "create_escrow").to_vec();
     create_data.extend_from_slice(&amount.to_le_bytes());
     create_data.extend_from_slice(&buyer.pubkey().to_bytes());
+
     process(
         &mut ctx,
         &seller,
@@ -6237,7 +6300,6 @@ async fn dispute_escrow_creates_dispute_record() {
     )
     .await
     .expect("create_escrow");
-
     // Buyer deposits.
     let mut dep_data = discriminator("global", "deposit_escrow").to_vec();
     dep_data.extend_from_slice(&amount.to_le_bytes());
@@ -6264,6 +6326,8 @@ async fn dispute_escrow_creates_dispute_record() {
     let (dispute_pk, _) = dispute_pda(&parcel_pk, &case_hash);
     let validator1 = Keypair::new();
     let validator2 = Keypair::new();
+    add_validator_ok(&mut ctx, &payer, &validator1.pubkey()).await;
+    add_validator_ok(&mut ctx, &payer, &validator2.pubkey()).await;
 
     let mut disp_data = discriminator("global", "dispute_escrow").to_vec();
     disp_data.extend_from_slice(&case_hash);
@@ -6284,6 +6348,7 @@ async fn dispute_escrow_creates_dispute_record() {
                 AccountMeta::new(escrow_pda, false),
                 AccountMeta::new(parcel_pk, false),
                 AccountMeta::new(dispute_pk, false),
+                AccountMeta::new_readonly(registry, false),
                 AccountMeta::new(buyer.pubkey(), true),
                 AccountMeta::new_readonly(system_program_id(), false),
             ],
@@ -13607,6 +13672,8 @@ async fn dismiss_report_rejects_slashed_status() {
     .await
     .expect("report filed");
 
+    let (treasury_pda, _) =
+        Pubkey::find_program_address(&[b"treasury", registry.as_ref()], &PROGRAM_ID);
     // Non-admin dismiss must fail with NotAuthorized (6010).
     let res = process(
         &mut ctx,
@@ -13615,10 +13682,12 @@ async fn dismiss_report_rejects_slashed_status() {
             program_id: PROGRAM_ID,
             accounts: vec![
                 AccountMeta::new(report, false),
+                AccountMeta::new(off_stake, false),
                 AccountMeta::new_readonly(pool, false),
                 AccountMeta::new_readonly(registry, false),
+                AccountMeta::new(treasury_pda, false),
                 AccountMeta::new(payer.pubkey(), false),
-                AccountMeta::new_readonly(intruder.pubkey(), true),
+                AccountMeta::new(intruder.pubkey(), true),
             ],
             data: discriminator("global", "dismiss_report").to_vec(),
         },
@@ -14310,6 +14379,7 @@ async fn cancel_escrow_rejects_wrong_buyer_on_deposited() {
 #[tokio::test]
 async fn dispute_escrow_rejects_non_party() {
     let (mut ctx, payer) = setup().await;
+    let registry = create_registry_ok(&mut ctx, &payer).await;
     let parcel_id: [u8; 32] = [220u8; 32];
     let buyer = Keypair::new();
     process(
@@ -14332,6 +14402,7 @@ async fn dispute_escrow_rejects_non_party() {
     )
     .await
     .expect("fund");
+    add_validator_ok(&mut ctx, &payer, &random.pubkey()).await;
     let case_hash = [99u8; 32];
     let (dispute_pk, _) = dispute_pda(&parcel_pk, &case_hash);
     let validators = [Pubkey::default(); 8];
@@ -14351,6 +14422,7 @@ async fn dispute_escrow_rejects_non_party() {
                 AccountMeta::new(escrow_pk, false),
                 AccountMeta::new(parcel_pk, false),
                 AccountMeta::new(dispute_pk, false),
+                AccountMeta::new_readonly(registry, false),
                 AccountMeta::new(random.pubkey(), true),
                 AccountMeta::new_readonly(system_program_id(), false),
             ],
@@ -16971,7 +17043,11 @@ async fn unpause_program_rejects_non_admin() {
                 AccountMeta::new(registry, false),
                 AccountMeta::new(payer.pubkey(), true),
             ],
-            data: discriminator("global", "pause_program").to_vec(),
+            data: {
+                let mut d = discriminator("global", "pause_program").to_vec();
+                d.extend_from_slice(&3600i64.to_le_bytes());
+                d
+            },
         },
     )
     .await
@@ -20690,6 +20766,7 @@ async fn ownership_invariant_o14_dispute_cannot_bypass_ownership() {
                 AccountMeta::new(parcel_pk, false),
                 AccountMeta::new_readonly(ownership_pda(&parcel_pk), false),
                 AccountMeta::new_readonly(registry_pk, false),
+                AccountMeta::new(dispute_vault_pda(&parcel_pk, &case_hash).0, false),
                 AccountMeta::new(payer.pubkey(), true),
                 AccountMeta::new_readonly(system_program_id(), false),
             ],
@@ -22221,6 +22298,7 @@ async fn edge_case_c3_dispute_sets_disputed_status() {
                 AccountMeta::new(parcel_pk, false),
                 AccountMeta::new_readonly(ownership_pda(&parcel_pk), false),
                 AccountMeta::new_readonly(registry_pk, false),
+                AccountMeta::new(dispute_vault_pda(&parcel_pk, &case_hash).0, false),
                 AccountMeta::new(payer.pubkey(), true),
                 AccountMeta::new_readonly(system_program_id(), false),
             ],
@@ -22303,6 +22381,7 @@ async fn edge_case_c4_double_dispute_same_case_hash_rejected() {
                 AccountMeta::new(parcel_pk, false),
                 AccountMeta::new_readonly(ownership_pda(&parcel_pk), false),
                 AccountMeta::new_readonly(registry_pk, false),
+                AccountMeta::new(dispute_vault_pda(&parcel_pk, &case_hash).0, false),
                 AccountMeta::new(payer.pubkey(), true),
                 AccountMeta::new_readonly(system_program_id(), false),
             ],
@@ -22356,6 +22435,7 @@ async fn edge_case_c4_double_dispute_same_case_hash_rejected() {
                 AccountMeta::new(parcel_pk, false),
                 AccountMeta::new_readonly(ownership_pda(&parcel_pk), false),
                 AccountMeta::new_readonly(registry_pk, false),
+                AccountMeta::new(dispute_vault_pda(&parcel_pk, &case_hash).0, false),
                 AccountMeta::new(payer.pubkey(), true),
                 AccountMeta::new_readonly(system_program_id(), false),
             ],
@@ -22523,6 +22603,7 @@ async fn edge_case_c6_empty_case_hash_rejected() {
                 AccountMeta::new(parcel_pk, false),
                 AccountMeta::new_readonly(ownership_pda(&parcel_pk), false),
                 AccountMeta::new_readonly(registry_pk, false),
+                AccountMeta::new(dispute_vault_pda(&parcel_pk, &empty_hash).0, false),
                 AccountMeta::new(payer.pubkey(), true),
                 AccountMeta::new_readonly(system_program_id(), false),
             ],
@@ -22964,6 +23045,7 @@ async fn cross_module_d3_dispute_lifecycle() {
                 AccountMeta::new(parcel_pk, false),
                 AccountMeta::new_readonly(ownership_pda(&parcel_pk), false),
                 AccountMeta::new_readonly(registry, false),
+                AccountMeta::new(dispute_vault_pda(&parcel_pk, &case_hash).0, false),
                 AccountMeta::new(payer.pubkey(), true),
                 AccountMeta::new_readonly(system_program_id(), false),
             ],
@@ -23447,6 +23529,7 @@ async fn negative_e3_threshold_bypass_rejected() {
                 AccountMeta::new(parcel_pk, false),
                 AccountMeta::new_readonly(ownership_pda(&parcel_pk), false),
                 AccountMeta::new_readonly(registry_pk, false),
+                AccountMeta::new(dispute_vault_pda(&parcel_pk, &case_hash).0, false),
                 AccountMeta::new(payer.pubkey(), true),
                 AccountMeta::new_readonly(system_program_id(), false),
             ],
@@ -23759,6 +23842,7 @@ async fn e2e_f1_full_parcel_lifecycle() {
                 AccountMeta::new(parcel_pk, false),
                 AccountMeta::new_readonly(ownership_pda(&parcel_pk), false),
                 AccountMeta::new_readonly(registry, false),
+                AccountMeta::new(dispute_vault_pda(&parcel_pk, &case_hash).0, false),
                 AccountMeta::new(buyer.pubkey(), true),
                 AccountMeta::new_readonly(system_program_id(), false),
             ],
@@ -33929,6 +34013,7 @@ async fn file_dispute_rejects_unregistered_validators() {
             AccountMeta::new(parcel, false),
             AccountMeta::new_readonly(ownership_pda(&parcel), false),
             AccountMeta::new_readonly(registry, false),
+            AccountMeta::new(dispute_vault_pda(&parcel, &case_hash).0, false),
             AccountMeta::new(owner.pubkey(), true),
             AccountMeta::new_readonly(system_program_id(), false),
         ],
