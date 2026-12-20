@@ -21,6 +21,7 @@ pub mod offline;
 pub mod parcels;
 pub mod pilot_zones;
 pub mod pq;
+pub mod pq_custody;
 pub mod privacy;
 pub mod providers;
 pub mod reconstruction;
@@ -71,6 +72,7 @@ pub fn router() -> Router<AppState> {
         .nest("/fusion", fusion::router())
         .nest("/pilot-zones", pilot_zones::router())
         .nest("/pq", pq::router())
+        .nest("/pq-custody", pq_custody::router())
         .nest("/privacy", privacy::router())
         .nest("/world-registry", world_registry::router())
         .nest("/recovery", recovery::router())
