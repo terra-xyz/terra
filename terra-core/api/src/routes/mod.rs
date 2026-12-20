@@ -219,22 +219,15 @@ pub(crate) mod test_support {
                 .await
                 .expect("seed parcel"),
             };
-        let owned: Option<(Uuid, String)> = sqlx::query_as(
-            "SELECT parcel_id, holder FROM parcel_ownership WHERE parcel_id = $1 AND holder = $2",
+        sqlx::query(
+            "INSERT INTO parcel_ownership (parcel_id, holder) VALUES ($1, $2) \
+             ON CONFLICT (parcel_id) DO UPDATE SET holder = EXCLUDED.holder, updated_at = now()",
         )
         .bind(parcel_id)
         .bind(holder)
-        .fetch_optional(pool)
+        .execute(pool)
         .await
-        .expect("check parcel ownership");
-        if owned.is_none() {
-            sqlx::query("INSERT INTO parcel_ownership (parcel_id, holder) VALUES ($1, $2)")
-                .bind(parcel_id)
-                .bind(holder)
-                .execute(pool)
-                .await
-                .expect("seed parcel ownership");
-        }
+        .expect("seed parcel ownership");
         parcel_id
     }
 
