@@ -467,8 +467,7 @@ async fn assign_reviewer_ok() {
     process_with(&mut ctx, &payer, &[&payer], ix).await.unwrap();
 
     // Create world registry with payer as admin (required by assign_reviewer)
-    let (world_registry_pda, _) =
-        Pubkey::find_program_address(&[b"world_registry"], &PROGRAM_ID);
+    let (world_registry_pda, _) = Pubkey::find_program_address(&[b"world_registry"], &PROGRAM_ID);
     let data = discriminator("global", "create_world_registry").to_vec();
     let ix = Instruction {
         program_id: PROGRAM_ID,
@@ -513,8 +512,7 @@ async fn emergency_protect_ok() {
     let (mut ctx, payer) = setup().await;
 
     // Create world registry with payer as admin (required by emergency_protect)
-    let (world_registry_pda, _) =
-        Pubkey::find_program_address(&[b"world_registry"], &PROGRAM_ID);
+    let (world_registry_pda, _) = Pubkey::find_program_address(&[b"world_registry"], &PROGRAM_ID);
     let data = discriminator("global", "create_world_registry").to_vec();
     let ix = Instruction {
         program_id: PROGRAM_ID,
@@ -566,8 +564,7 @@ async fn record_audit_event_ok() {
     let (mut ctx, payer) = setup().await;
 
     // Create world registry with payer as admin (required by record_audit_event)
-    let (world_registry_pda, _) =
-        Pubkey::find_program_address(&[b"world_registry"], &PROGRAM_ID);
+    let (world_registry_pda, _) = Pubkey::find_program_address(&[b"world_registry"], &PROGRAM_ID);
     let data = discriminator("global", "create_world_registry").to_vec();
     let ix = Instruction {
         program_id: PROGRAM_ID,
