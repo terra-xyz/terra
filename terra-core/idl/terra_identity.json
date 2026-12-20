@@ -3017,6 +3017,122 @@
       ]
     },
     {
+      "name": "rotate_member_pq_key",
+      "docs": [
+        "Rotate a member's PQ public key (Q-039). Can be called by the member",
+        "themselves or by the institutional authority wallet."
+      ],
+      "discriminator": [
+        23,
+        83,
+        173,
+        75,
+        156,
+        181,
+        197,
+        38
+      ],
+      "accounts": [
+        {
+          "name": "institutional_identity",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  105,
+                  110,
+                  115,
+                  116,
+                  105,
+                  116,
+                  117,
+                  116,
+                  105,
+                  111,
+                  110,
+                  97,
+                  108,
+                  95,
+                  105,
+                  100,
+                  101,
+                  110,
+                  116,
+                  105,
+                  116,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "institutional_identity.identity_hash",
+                "account": "InstitutionalIdentity"
+              }
+            ]
+          }
+        },
+        {
+          "name": "actor",
+          "docs": [
+            "The member whose PQ key is being rotated. Must be a current member.",
+            "Can be the member themselves or the authority wallet."
+          ],
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "member_pq_key",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  109,
+                  101,
+                  109,
+                  98,
+                  101,
+                  114,
+                  95,
+                  112,
+                  113,
+                  95,
+                  107,
+                  101,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "institutional_identity"
+              },
+              {
+                "kind": "arg",
+                "path": "member"
+              }
+            ]
+          }
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "member",
+          "type": "pubkey"
+        },
+        {
+          "name": "pq_public_key",
+          "type": "bytes"
+        }
+      ]
+    },
+    {
       "name": "set_institutional_threshold",
       "docs": [
         "Authority-only: change how many distinct member signatures an",
@@ -4107,6 +4223,19 @@
       ]
     },
     {
+      "name": "MemberPqKey",
+      "discriminator": [
+        167,
+        201,
+        113,
+        84,
+        41,
+        85,
+        95,
+        196
+      ]
+    },
+    {
       "name": "PersonhoodAdminTransfer",
       "discriminator": [
         41,
@@ -4470,6 +4599,19 @@
         173,
         101,
         199
+      ]
+    },
+    {
+      "name": "MemberPqKeyRotated",
+      "discriminator": [
+        94,
+        130,
+        186,
+        197,
+        145,
+        197,
+        178,
+        165
       ]
     },
     {
@@ -5781,6 +5923,81 @@
           {
             "name": "rejected_at",
             "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "MemberPqKey",
+      "docs": [
+        "Per-member PQ public key (e.g. ML-DSA) for institutional identity members.",
+        "Enables key rotation without removing/re-adding the member (Q-039).",
+        "",
+        "PDA: `[\"member_pq_key\", institutional_identity, member_wallet]`."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "institutional_identity",
+            "docs": [
+              "The institutional identity this member belongs to."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "member_wallet",
+            "docs": [
+              "The member wallet whose PQ key this is."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "pq_public_key",
+            "docs": [
+              "Compressed PQ public key bytes (ML-DSA, SLH-DSA, etc.)."
+            ],
+            "type": "bytes"
+          },
+          {
+            "name": "key_version",
+            "docs": [
+              "Key version — incremented on every rotation. Signatures reference the",
+              "version that created them so old signatures remain verifiable."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "created_at",
+            "type": "i64"
+          },
+          {
+            "name": "updated_at",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "MemberPqKeyRotated",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "institutional_identity",
+            "type": "pubkey"
+          },
+          {
+            "name": "member_wallet",
+            "type": "pubkey"
+          },
+          {
+            "name": "rotated_by",
+            "type": "pubkey"
+          },
+          {
+            "name": "key_version",
+            "type": "u64"
           }
         ]
       }
