@@ -1,9 +1,17 @@
-// Illustrative demo geography for /network. Country limits are simplified
-// polygons for the routing-network visualisation — never cadastral limits.
-// Live jurisdictions come from the API; these backing shapes let the map show
-// where a registered jurisdiction sits when its country is represented.
+// Shared geography/domain helpers for the interactive /network map.
+// Spatial records are loaded from static public JSON assets so the JS bundle
+// stays light; these types describe their shape.
 
 export type JurisdictionProtocolStatus = 'signed' | 'unsigned'
+
+export interface DemoCase {
+  id: string
+  title: string
+  kind: string
+  status: string
+  quorum: string
+  rule: string
+}
 
 export interface DemoJurisdiction {
   code: string
@@ -18,6 +26,26 @@ export interface DemoJurisdiction {
   status: JurisdictionProtocolStatus
   authorityOrg: string
   registryMode: 'peer-consensus' | 'bootstrap' | 'external'
+  legalFramework: string
+  rules: string[]
+  restrictions: string[]
+  cases: DemoCase[]
+}
+
+export interface CountryFeature {
+  type: 'Feature'
+  properties: { code: string; name: string; continent?: string }
+  geometry: { type: string; coordinates: unknown }
+}
+
+export interface CountriesCollection {
+  type: 'FeatureCollection'
+  features: CountryFeature[]
+}
+
+export interface DemoTaskRecord {
+  tasks: unknown[]
+  bindings: Array<{ from: string; to: string; status: 'ACTIVE' }>
 }
 
 export const JURISDICTION_STATUS_LABEL: Record<JurisdictionProtocolStatus, string> = {
@@ -33,6 +61,28 @@ export const ACTIVITY_KINDS = [
   { id: 'transfer', label: 'Rights transfer', color: '#f59e0b' },
 ] as const
 
+export type ValidatorHealthKey = 'good' | 'busy' | 'probation' | 'offline' | 'suspended'
+
+export const VALIDATOR_HEALTH_META: Array<{
+  key: ValidatorHealthKey
+  label: string
+  color: string
+}> = [
+  { key: 'good', label: 'Good standing', color: '#10b981' },
+  { key: 'busy', label: 'Busy / under agreement', color: '#f59e0b' },
+  { key: 'probation', label: 'Probationary', color: '#8b5cf6' },
+  { key: 'offline', label: 'Offline', color: '#94a3b8' },
+  { key: 'suspended', label: 'Suspended', color: '#ef4444' },
+]
+
+export function validatorHealth(availability: number, tier: number): ValidatorHealthKey {
+  if (availability === 5) return 'suspended'
+  if (availability === 3) return 'offline'
+  if (availability === 2 || availability === 4) return 'busy'
+  if (tier <= 1) return 'probation'
+  return 'good'
+}
+
 export function activityForValidator(tasksCompleted: number, accuracyBps: number) {
   const quality = Math.max(0.6, Math.min(1.15, accuracyBps / 10_000))
   return {
@@ -42,4 +92,36 @@ export function activityForValidator(tasksCompleted: number, accuracyBps: number
     attestation: Math.max(1, Math.round(tasksCompleted * 0.19 * quality)),
     transfer: Math.max(1, Math.round(tasksCompleted * 0.1 * quality)),
   }
+}
+
+/** Compute [minLon, minLat, maxLon, maxLat] from a GeoJSON Polygon/MultiPolygon. */
+export function countryFeatureBounds(
+  feature: CountryFeature | undefined,
+): [number, number, number, number] | null {
+  if (!feature?.geometry) return null
+  let minLon = 180
+  let minLat = 90
+  let maxLon = -180
+  let maxLat = -90
+  const walk = (value: unknown) => {
+    if (!Array.isArray(value)) return
+    if (typeof value[0] === 'number' && typeof value[1] === 'number') {
+      minLon = Math.min(minLon, value[0])
+      maxLon = Math.max(maxLon, value[0])
+      minLat = Math.min(minLat, value[1])
+      maxLat = Math.max(maxLat, value[1])
+      return
+    }
+    for (const item of value) walk(item)
+  }
+  walk(feature.geometry.coordinates)
+  if (!Number.isFinite(minLon) || minLon > maxLon) return null
+  return [minLon, minLat, maxLon, maxLat]
+}
+
+export function boundsLabel(bounds: [number, number, number, number]) {
+  const [minLon, minLat, maxLon, maxLat] = bounds
+  const lat = (n: number) => `${Math.abs(n).toFixed(1)}°${n >= 0 ? 'N' : 'S'}`
+  const lon = (n: number) => `${Math.abs(n).toFixed(1)}°${n >= 0 ? 'E' : 'W'}`
+  return `${lat(minLat)}–${lat(maxLat)}, ${lon(minLon)}–${lon(maxLon)}`
 }

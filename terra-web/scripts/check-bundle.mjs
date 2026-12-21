@@ -26,7 +26,7 @@ const BUDGET = {
   entryGzipKb: 340, // index-*.js            ~295 kB
   initialGzipKb: 360, // entry + preloads      ~301 kB
   cesiumGzipKb: 1200, // Cesium chunk         ~1098 kB
-  totalGzipKb: 2000, // every emitted JS     ~1678 kB; 1961.7 kB after Sprint 085 claims board + public parcel readback (lazy routes)
+  totalGzipKb: 2050, // every emitted JS     ~1678 kB; 1961.7 kB after Sprint 085 claims board + public parcel readback (lazy routes); 2000.8 kB after interactive Leaflet network map + jurisdiction map layers (R-012: lazy map UX prioritized; entry/initial/Cesium ceilings unchanged)
 }
 
 const CESIUM_MARKERS = ['CesiumJS', 'CesiumWidget']
