@@ -66,6 +66,12 @@ export const DEMO_SCENARIOS: DemoScenarioMeta[] = [
     method: 'POST',
     path: '/demo/scenarios/recovery',
   },
+  {
+    name: 'field-observation',
+    description: 'external AR field client observation → evidence → hash → manifest → quorum → immutable record',
+    method: 'POST',
+    path: '/demo/scenarios/field-observation',
+  },
 ]
 
 const B58 = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz'
@@ -388,6 +394,64 @@ function buildRecovery(seed: string): Record<string, unknown> {
   }
 }
 
+function buildFieldObservation(seed: string): Record<string, unknown> {
+  const s = new StoryBuilder('field-observation', seed)
+  const parcel = s.rng.hashId()
+  const observation = s.rng.hashId()
+  const evidence = s.rng.hashId()
+  const manifest = s.rng.hashId()
+  const spatial = s.rng.hashId()
+  s.push(
+    'EXTERNAL_OBSERVATION_SUBMITTED',
+    'external AR field client — boundary observation captured',
+    observation,
+  )
+  s.push(
+    'EVIDENCE_SUBMITTED',
+    'field evidence package assembled: photo, location, timestamp, device',
+    evidence,
+  )
+  s.push(
+    'EVIDENCE_COMMITTED',
+    'SHA-256 digest of the field evidence committed',
+    evidence,
+  )
+  s.push(
+    'EVIDENCE_MANIFEST_SUBMITTED',
+    'submit_evidence_manifest — field observation linked',
+    manifest,
+  )
+  const attestations = s.attestors(3)
+  attestations.forEach((a, i) => {
+    s.push(
+      'ATTESTATION_SUBMITTED',
+      `submit_verification_attestation ${i}/3 — independent validator`,
+      a.validator,
+    )
+  })
+  s.push('QUORUM_REACHED', '3/3 independent validators — quorum satisfied', manifest)
+  s.push('CLAIM_VERIFIED', 'verify_claim — status VERIFIED', parcel)
+  s.push(
+    'GEOMETRY_VERSION_APPENDED',
+    'append_geometry_version — spatial record updated',
+    spatial,
+  )
+  return {
+    ...envelope('field-observation', seed),
+    result: 'CLAIM_VERIFIED',
+    badge: 'Imported · external AR field client (simulation)',
+    parcel: { id: parcel, status: 'ACTIVE' },
+    observation: { id: observation, client: 'external_ar_field_client' },
+    evidence: { id: evidence, hash_algo: 'sha256' },
+    manifest: { id: manifest, items: 1 },
+    spatial_asset: { id: spatial, geometry_version: 1 },
+    validators: attestations.map((a) => a.validator),
+    attestations,
+    quorum: { required: 3, received: 3 },
+    events: s.events,
+  }
+}
+
 export function runDemoScenario(name: string, seed = 'default'): Record<string, unknown> | null {
   switch (name) {
     case 'parcel-registration':
@@ -406,6 +470,8 @@ export function runDemoScenario(name: string, seed = 'default'): Record<string, 
       return buildFraudReview(seed)
     case 'recovery':
       return buildRecovery(seed)
+    case 'field-observation':
+      return buildFieldObservation(seed)
     default:
       return null
   }

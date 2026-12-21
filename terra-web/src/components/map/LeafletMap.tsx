@@ -15,16 +15,18 @@ import 'leaflet/dist/leaflet.css'
 import { DEFAULT_FOCUS } from '../../lib/constants'
 import {
   parseGeoJSON,
+  VERIFICATION_STATE_COLORS,
   type OffChainParcel,
   type RoadRow,
   type PoiRow,
   type OsmBuildingFootprint,
+  type VerificationState,
 } from '../../lib/api'
 import { buildingVisual, roadStyle, type PlannedRoad } from '../../lib/atlasLayers'
-import { sanitizeRing } from '../../lib/geo'
+import { geometryVersionHash, sanitizeRing, type LonLat } from '../../lib/geo'
 import { heightFromLeafletZoom, leafletZoomFromHeight } from '../../lib/lod'
 import { useLocale } from '../../lib/locale'
-import type { DrawVertex } from './TerraGlobe'
+import type { DrawVertex, TimeGeometryOverlay } from './TerraGlobe'
 
 export interface LeafletMapProps {
   offChainParcels: OffChainParcel[]
@@ -53,6 +55,10 @@ export interface LeafletMapProps {
   resizeKey?: number
   /** Tier-capped native tile depth, mirroring the 3D globe's imagery budget. */
   imageryMaxLevel?: number
+  /** Verification states keyed by geometry version hash. */
+  verificationStates?: Record<string, VerificationState>
+  /** Exact anchored geometry-version overlay from the 4D timeline. */
+  timeGeometry?: TimeGeometryOverlay | null
 }
 
 const TILE_STYLES = {
@@ -275,6 +281,8 @@ export default function LeafletMap({
   resizeKey = 0,
   showLabels = true,
   imageryMaxLevel,
+  verificationStates = {},
+  timeGeometry = null,
 }: LeafletMapProps) {
   const { t } = useLocale()
   const tiles = TILE_STYLES[basemap]
@@ -445,15 +453,22 @@ export default function LeafletMap({
         />
       ))}
 
-      {mapZoom >= 15 && parcels.map(({ parcel, ring }) => (
+      {mapZoom >= 15 && parcels.map(({ parcel, ring }) => {
+        const ringLonLat: LonLat[] = ring.map(([lat, lon]) => [lon, lat] as LonLat)
+        const gvHash = geometryVersionHash(sanitizeRing(ringLonLat))
+        const state = verificationStates[gvHash]
+        const style = state ? VERIFICATION_STATE_COLORS[state] : VERIFICATION_STATE_COLORS.estimated
+        const superseded = state === 'superseded'
+        return (
         <Polygon
           key={parcel.id}
           positions={ring}
           pathOptions={{
-            color: '#e7c86e',
-            fillColor: '#8dcc98',
-            fillOpacity: 0.12,
-            weight: 2,
+            color: style.outline,
+            fillColor: style.fill,
+            fillOpacity: superseded ? 0.05 : 0.14,
+            weight: superseded ? 2 : 2.5,
+            dashArray: superseded ? '8 8' : undefined,
           }}
           eventHandlers={{
             click: () => {
@@ -465,7 +480,29 @@ export default function LeafletMap({
         >
           <Tooltip>{parcel.name}</Tooltip>
         </Polygon>
-      ))}
+        )
+      })}
+
+      {timeGeometry && timeGeometry.ring.length >= 3 && (() => {
+        const style = VERIFICATION_STATE_COLORS[timeGeometry.state]
+        const ring = sanitizeRing(timeGeometry.ring)
+        if (ring.length < 3) return null
+        return (
+          <Polygon
+            {...{
+              positions: ring.map(([lon, lat]) => [lat, lon] as [number, number]),
+              pathOptions: {
+                color: style.outline,
+                fillColor: style.fill,
+                fillOpacity: 0.28,
+                weight: 3,
+                dashArray: timeGeometry.state === 'superseded' ? '10 8' : undefined,
+              },
+              interactive: false,
+            }}
+          />
+        )
+      })()}
 
       {drawKind === 'parcel' && drawVertices.length >= 3 && drawValidity !== 'invalid' && (
         <Polygon

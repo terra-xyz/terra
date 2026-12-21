@@ -12,7 +12,6 @@ import {
   Moon,
   Network,
   BriefcaseBusiness,
-  KeyRound,
   LogIn,
   ShieldCheck,
   Sun,
@@ -30,21 +29,54 @@ interface Props {
   onToggleTheme: () => void
 }
 
+const hubs: {
+  to: string
+  label: TranslationKey
+  icon: typeof Compass
+  match: (pathname: string) => boolean
+}[] = [
+  {
+    to: '/atlas',
+    label: 'hubExplore',
+    icon: Compass,
+    match: (pathname) =>
+      pathname === '/atlas' ||
+      pathname.startsWith('/parcels-map') ||
+      pathname.startsWith('/map'),
+  },
+  {
+    to: '/claims',
+    label: 'hubVerify',
+    icon: FileCheck2,
+    match: (pathname) =>
+      pathname.startsWith('/claims') || pathname.startsWith('/parcel/'),
+  },
+  {
+    to: '/demo',
+    label: 'hubLearn',
+    icon: BookOpen,
+    match: (pathname) =>
+      pathname.startsWith('/demo') || pathname.startsWith('/stories'),
+  },
+]
+
 const navigation: { to: string; label: TranslationKey; icon: typeof Compass; end?: boolean }[] = [
   { to: '/welcome', label: 'home', icon: Compass, end: true },
-  { to: '/atlas', label: 'explore', icon: Compass },
-  { to: '/claims', label: 'claimsNav', icon: FileCheck2 },
-  { to: '/transactions', label: 'activity', icon: Activity },
-  { to: '/demo', label: 'demo', icon: ShieldCheck },
+  { to: '/atlas', label: 'hubExplore', icon: Compass },
+  { to: '/claims', label: 'hubVerify', icon: FileCheck2 },
+  { to: '/demo', label: 'hubLearn', icon: BookOpen },
   { to: '/stories', label: 'stories', icon: BookOpen },
+  { to: '/transactions', label: 'activity', icon: Activity },
   { to: '/network', label: 'network', icon: Network },
   { to: '/portfolio', label: 'portfolio', icon: BriefcaseBusiness },
   { to: '/lab', label: 'studio', icon: FlaskConical },
-  { to: '/status', label: 'status', icon: ShieldCheck },
-  { to: '/pq', label: 'postQuantum', icon: KeyRound },
-  { to: '/offline', label: 'offlineNav', icon: WifiOff },
   { to: '/console', label: 'console', icon: Terminal },
+  { to: '/offline', label: 'offlineNav', icon: WifiOff },
 ]
+
+const secondaryNavigation = navigation.filter(
+  (item) => item.to !== '/welcome' && item.to !== '/atlas' && item.to !== '/claims' && item.to !== '/demo',
+)
 
 export default function Navbar({ theme, onToggleTheme }: Props) {
   const { publicKey, walletName, isLocalSigner, disconnect } = useWallet()
@@ -74,20 +106,41 @@ export default function Navbar({ theme, onToggleTheme }: Props) {
       </NavLink>
 
       <nav className="primary-nav" aria-label={t('menu')}>
-        {navigation.map(({ to, label, icon: Icon, end }) => (
-          <NavLink
-            key={to}
-            to={to}
-            end={end}
-            onClick={() => {
-              if (to === '/demo') switchDataMode('demo')
-            }}
-            className={({ isActive }) => `primary-nav-link${isActive ? ' active' : ''}`}
-          >
-            <Icon size={15} strokeWidth={1.8} />
-            {t(label)}
-          </NavLink>
-        ))}
+        {hubs.map(({ to, label, icon: Icon, match }) => {
+          const active = match(location.pathname)
+          return (
+            <NavLink
+              key={to}
+              to={to}
+              onClick={() => {
+                if (to === '/demo') switchDataMode('demo')
+              }}
+              className={() => `primary-nav-link${active ? ' active' : ''}`}
+            >
+              <Icon size={15} strokeWidth={1.8} />
+              {t(label)}
+            </NavLink>
+          )
+        })}
+        <details className="more-nav">
+          <summary aria-label={t('hubMore')} title={t('hubMore')}>
+            {t('hubMore')}
+          </summary>
+          <div className="compact-nav-panel more-nav-panel">
+            {secondaryNavigation.map(({ to, label, icon: Icon }) => (
+              <NavLink
+                key={to}
+                to={to}
+                className={({ isActive }) => `compact-nav-link${isActive ? ' active' : ''}`}
+                onClick={(event) => {
+                  event.currentTarget.closest('details')?.removeAttribute('open')
+                }}
+              >
+                <Icon size={15} /> {t(label)}
+              </NavLink>
+            ))}
+          </div>
+        </details>
       </nav>
 
       <details className="compact-nav">

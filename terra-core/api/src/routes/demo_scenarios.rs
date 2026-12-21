@@ -98,6 +98,10 @@ const SCENARIOS: &[(&str, &str)] = &[
         "recovery",
         "heartbeats → validator offline → quorum check → injection → restored",
     ),
+    (
+        "field-observation",
+        "external AR field client observation → evidence → hash → manifest → quorum → immutable record",
+    ),
 ];
 
 fn build_scenario(name: &str, seed: &str) -> Option<Value> {
@@ -110,6 +114,7 @@ fn build_scenario(name: &str, seed: &str) -> Option<Value> {
         "spatial-update" => Some(build_spatial_update(seed)),
         "fraud-review" => Some(build_fraud_review(seed)),
         "recovery" => Some(build_recovery(seed)),
+        "field-observation" => Some(build_field_observation(seed)),
         _ => None,
     }
 }
@@ -680,6 +685,74 @@ fn build_recovery(seed: &str) -> Value {
     )
 }
 
+fn build_field_observation(seed: &str) -> Value {
+    let mut s = Story::new("field-observation", seed);
+    let parcel = s.rng.hash_id();
+    let observation = s.rng.hash_id();
+    let evidence = s.rng.hash_id();
+    let manifest = s.rng.hash_id();
+    let spatial = s.rng.hash_id();
+    s.push(
+        "EXTERNAL_OBSERVATION_SUBMITTED",
+        "external AR field client — boundary observation captured",
+        &observation,
+    );
+    s.push(
+        "EVIDENCE_SUBMITTED",
+        "field evidence package assembled: photo, location, timestamp, device",
+        &evidence,
+    );
+    s.push(
+        "EVIDENCE_COMMITTED",
+        "SHA-256 digest of the field evidence committed",
+        &evidence,
+    );
+    s.push(
+        "EVIDENCE_MANIFEST_SUBMITTED",
+        "submit_evidence_manifest — field observation linked",
+        &manifest,
+    );
+    let attestations = s.attestors(3);
+    for (i, a) in attestations.iter().enumerate() {
+        s.push(
+            "ATTESTATION_SUBMITTED",
+            &format!("submit_verification_attestation {i}/3 — independent validator"),
+            a["validator"].as_str().unwrap_or(&manifest),
+        );
+    }
+    s.push(
+        "QUORUM_REACHED",
+        "3/3 independent validators — quorum satisfied",
+        &manifest,
+    );
+    s.push("CLAIM_VERIFIED", "verify_claim — status VERIFIED", &parcel);
+    s.push(
+        "GEOMETRY_VERSION_APPENDED",
+        "append_geometry_version — spatial record updated",
+        &spatial,
+    );
+    let validators: Vec<Value> = attestations
+        .iter()
+        .map(|a| a["validator"].clone())
+        .collect();
+    with(
+        envelope("field-observation", seed),
+        json!({
+            "result": "CLAIM_VERIFIED",
+            "badge": "Imported · external AR field client (simulation)",
+            "parcel": { "id": parcel, "status": "ACTIVE" },
+            "observation": { "id": observation, "client": "external_ar_field_client" },
+            "evidence": { "id": evidence, "hash_algo": "sha256" },
+            "manifest": { "id": manifest, "items": 1 },
+            "spatial_asset": { "id": spatial, "geometry_version": 1 },
+            "validators": validators,
+            "attestations": attestations,
+            "quorum": { "required": 3, "received": 3 },
+            "events": s.events,
+        }),
+    )
+}
+
 // ---------------------------------------------------------------------------
 // Tests
 // ---------------------------------------------------------------------------
@@ -749,6 +822,62 @@ mod tests {
         assert_eq!(v["quorum"]["received"], 3);
         assert_eq!(v["claim"]["status"], "VERIFIED");
         assert_eq!(v["attestations"].as_array().expect("atts").len(), 3);
+    }
+
+    #[test]
+    fn field_observation_scenario_reaches_quorum_with_external_badge() {
+        let v = build_field_observation("default");
+        assert_eq!(v["demo"], true);
+        assert_eq!(v["deterministic"], true);
+        assert_eq!(v["scenario"], "field-observation");
+        assert_eq!(v["result"], "CLAIM_VERIFIED");
+        assert_eq!(
+            v["badge"],
+            "Imported · external AR field client (simulation)"
+        );
+        assert_eq!(v["quorum"]["required"], 3);
+        assert_eq!(v["quorum"]["received"], 3);
+        assert_eq!(v["parcel"]["status"], "ACTIVE");
+        assert_eq!(v["observation"]["client"], "external_ar_field_client");
+        assert_eq!(v["evidence"]["hash_algo"], "sha256");
+        assert_eq!(v["manifest"]["items"], 1);
+        assert_eq!(v["spatial_asset"]["geometry_version"], 1);
+
+        let attestations = v["attestations"].as_array().expect("attestations");
+        assert_eq!(attestations.len(), 3);
+        let validators = v["validators"].as_array().expect("validators");
+        assert_eq!(validators.len(), 3);
+        let unique: std::collections::HashSet<&str> = validators
+            .iter()
+            .filter_map(|entry| entry.as_str())
+            .collect();
+        assert_eq!(unique.len(), 3);
+
+        let events = v["events"].as_array().expect("events");
+        assert_eq!(events.len(), 10);
+        let kinds: Vec<&str> = events
+            .iter()
+            .filter_map(|event| event["kind"].as_str())
+            .collect();
+        assert_eq!(
+            kinds,
+            vec![
+                "EXTERNAL_OBSERVATION_SUBMITTED",
+                "EVIDENCE_SUBMITTED",
+                "EVIDENCE_COMMITTED",
+                "EVIDENCE_MANIFEST_SUBMITTED",
+                "ATTESTATION_SUBMITTED",
+                "ATTESTATION_SUBMITTED",
+                "ATTESTATION_SUBMITTED",
+                "QUORUM_REACHED",
+                "CLAIM_VERIFIED",
+                "GEOMETRY_VERSION_APPENDED",
+            ]
+        );
+
+        let repeat = build_field_observation("default");
+        assert_eq!(v, repeat);
+        assert_ne!(v, build_field_observation("other-seed"));
     }
 
     #[test]

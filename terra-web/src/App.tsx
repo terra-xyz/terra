@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import Navbar from './components/layout/Navbar'
-import WelcomePage from './pages/WelcomePage'
+import MobileTabBar from './components/layout/MobileTabBar'
 import Toasts from './components/Toasts'
 import { useWallet } from './lib/wallet'
 import { useAppStore } from './store/appStore'
@@ -9,6 +9,7 @@ import { isDemoRoute } from './lib/dataMode'
 import { LocaleProvider, useLocale, type TranslationKey } from './lib/locale'
 
 const AtlasPage = lazy(() => import('./components/atlas/AtlasPage'))
+const WelcomePage = lazy(() => import('./pages/WelcomePage'))
 const ClaimsBoardPage = lazy(() => import('./pages/ClaimsBoardPage'))
 const DemoPage = lazy(() => import('./pages/DemoPage'))
 const DisputeGovernancePage = lazy(() => import('./pages/DisputeGovernancePage'))
@@ -20,7 +21,6 @@ const NetworkPage = lazy(() => import('./pages/NetworkPage'))
 const ParcelsMapPage = lazy(() => import('./pages/ParcelsMapPage'))
 const ParcelPublicPage = lazy(() => import('./pages/ParcelPublicPage'))
 const PortfolioPage = lazy(() => import('./pages/PortfolioPage'))
-const StatusPage = lazy(() => import('./pages/StatusPage'))
 const TransactionsPage = lazy(() => import('./pages/TransactionsPage'))
 const ProtocolConsolePage = lazy(() => import('./pages/ProtocolConsolePage'))
 const WorkerConsolePage = lazy(() => import('./pages/WorkerConsolePage'))
@@ -28,7 +28,6 @@ const StoriesPage = lazy(() => import('./pages/StoriesPage'))
 const StoryPage = lazy(() => import('./pages/StoryPage'))
 const VerifierPage = lazy(() => import('./pages/VerifierPage'))
 const ZKIdentityPage = lazy(() => import('./pages/ZKIdentityPage'))
-const PqPage = lazy(() => import('./pages/PqPage'))
 const OfflineIdentityPage = lazy(() => import('./pages/OfflineIdentityPage'))
 const PasskeyWalletPage = lazy(() => import('./pages/PasskeyWalletPage'))
 const SignInPage = lazy(() => import('./pages/SignInPage'))
@@ -41,7 +40,6 @@ const TITLES: Record<string, TranslationKey> = {
   '/lab': 'titleLab',
   '/transactions': 'titleTransactions',
   '/portfolio': 'titlePortfolio',
-  '/status': 'titleStatus',
   '/network': 'titleNetwork',
   '/demo': 'titleDemo',
   '/console': 'titleConsole',
@@ -49,7 +47,6 @@ const TITLES: Record<string, TranslationKey> = {
   '/story': 'titleStory',
   '/worker': 'titleWorker',
   '/verify': 'titleStatus',
-  '/pq': 'titlePq',
   '/offline': 'titleOffline',
   '/passkey': 'titlePasskey',
 }
@@ -121,18 +118,22 @@ function App() {
             <Routes>
               <Route path="/" element={<Navigate to="/welcome" replace />} />
               <Route path="/welcome" element={<WelcomePage />} />
+              <Route path="/home" element={<Navigate to="/welcome" replace />} />
+              <Route path="/explore" element={<Navigate to="/atlas" replace />} />
+              <Route path="/map" element={<Navigate to="/atlas" replace />} />
               <Route path="/atlas" element={<AtlasPage />} />
               <Route path="/claims" element={<ClaimsBoardPage />} />
               <Route path="/parcel/:address" element={<ParcelPublicPage />} />
               <Route path="/lab/land" element={<LandDetailPage />} />
               <Route path="/lab" element={<LabPage />} />
               <Route path="/demo" element={<DemoPage />} />
+              <Route path="/learn" element={<Navigate to="/demo" replace />} />
               <Route path="/mvp" element={<MvpFlowPage />} />
               <Route path="/verify" element={<VerifierPage />} />
               <Route path="/network" element={<NetworkPage />} />
               <Route path="/portfolio" element={<PortfolioPage />} />
-              <Route path="/status" element={<StatusPage />} />
-              <Route path="/pq" element={<PqPage />} />
+              <Route path="/status" element={<Navigate to="/welcome#advancement" replace />} />
+              <Route path="/pq" element={<Navigate to="/console" replace />} />
               <Route path="/offline" element={<OfflineIdentityPage />} />
               <Route path="/passkey" element={<PasskeyWalletPage />} />
               <Route path="/sign-in" element={<SignInPage />} />
@@ -148,6 +149,7 @@ function App() {
               <Route path="*" element={<Navigate to="/welcome" replace />} />
             </Routes>
           </Suspense>
+          <MobileTabBar />
           <Toasts />
         </div>
       </BrowserRouter>

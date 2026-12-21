@@ -1,16 +1,46 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Connection } from '@solana/web3.js'
-import { Activity, ChevronDown, Radio, RotateCcw, Search } from 'lucide-react'
+import {
+  Activity,
+  ChevronDown,
+  Coins,
+  ExternalLink,
+  Gauge,
+  Layers,
+  ListChecks,
+  Radio,
+  RotateCcw,
+  Scale,
+  Search,
+  ShieldCheck,
+  Sparkles,
+} from 'lucide-react'
 import type { DemoTx } from '../lib/txStore'
 import { reportTx, useTxStore } from '../lib/txStore'
-import { useLabVault, GEOMETRY_SOURCES, SPATIAL_DIMENSIONS, MAX_GEOMETRY_VERSIONS } from '../lib/labStore'
+import {
+  useLabVault,
+  GEOMETRY_SOURCES,
+  SPATIAL_DIMENSIONS,
+  MAX_GEOMETRY_VERSIONS,
+} from '../lib/labStore'
 import { TERRA_RPC_URL } from '../lib/constants'
 import { api } from '../lib/api'
 import { useWallet } from '../lib/wallet'
 import IsoLandSkeleton from '../components/lab/IsoLandSkeleton'
 import SettlementCenter from '../components/settlement/SettlementCenter'
 import { useLocale, type TranslationKey } from '../lib/locale'
+import {
+  AnimatedNumber,
+  Field,
+  PageHead,
+  Pill,
+  ScoreCard,
+  ScoreStrip,
+  Segmented,
+  SelectControl,
+  Toggle,
+} from '../components/ui/DesignKit'
 
 const COMPOSE: Array<{ id: string; label: string; fail: { code: string | null; name: string } | null }> = [
   { id: 'init_spatial_asset', label: 'init_spatial_asset', fail: { code: '6231', name: 'InvalidSpatialDimension' } },
@@ -22,13 +52,15 @@ const COMPOSE: Array<{ id: string; label: string; fail: { code: string | null; n
   { id: 'transfer_rights', label: 'transfer_rights', fail: { code: null, name: 'BlockhashNotFound' } },
 ]
 
-const STATUS_FILTERS = [
-  { id: 'all', label: 'All' },
-  { id: 'confirmed', label: 'Confirmed' },
-  { id: 'failed', label: 'Failed' },
-] as const
+type StatusFilter = 'all' | 'confirmed' | 'failed'
+type Phase = 'signing' | 'broadcasting' | 'confirming' | null
+type Probe = 'checking' | 'online' | 'offline'
 
-type StatusFilter = (typeof STATUS_FILTERS)[number]['id']
+const STATUS_OPTIONS: Array<{ value: StatusFilter; label: string }> = [
+  { value: 'all', label: 'All' },
+  { value: 'confirmed', label: 'Confirmed' },
+  { value: 'failed', label: 'Failed' },
+]
 
 const FILTER_KEYS: Record<StatusFilter, TranslationKey> = {
   all: 'txFilterAll',
@@ -41,13 +73,14 @@ const PHASE_KEYS: Record<'signing' | 'broadcasting' | 'confirming', TranslationK
   broadcasting: 'phaseBroadcasting',
   confirming: 'phaseConfirming',
 }
-type Phase = 'signing' | 'broadcasting' | 'confirming' | null
-type Probe = 'checking' | 'online' | 'offline'
 
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
-  return Promise.race([p, new Promise<T>((_, rej) => setTimeout(() => rej(new Error('timeout')), ms))])
+  return Promise.race([
+    p,
+    new Promise<T>((_, reject) => setTimeout(() => reject(new Error('timeout')), ms)),
+  ])
 }
 
 function shortSig(sig: string) {
@@ -73,7 +106,7 @@ function fmtIso(iso: string | null): string {
 
 function durationBetween(a: string, b: string): string {
   const ms = new Date(b).getTime() - new Date(a).getTime()
-  if (!isFinite(ms) || ms < 0) return ''
+  if (!Number.isFinite(ms) || ms < 0) return ''
   const s = Math.round(ms / 1000)
   if (s < 60) return `+${s}s`
   const m = Math.floor(s / 60)
@@ -85,36 +118,34 @@ function isLogError(line: string) {
   return /Error|failed|simulation/i.test(line) && !/success/i.test(line)
 }
 
-/** Best-effort devnet confirmation for wallet-signed txs (fails soft offline). */
 function LiveStatus({ sig }: { sig: string }) {
   const { t } = useLocale()
-  const [st, setSt] = useState<string>(() => t('liveChecking'))
+  const [status, setStatus] = useState<string>(() => t('liveChecking'))
   useEffect(() => {
     let cancel = false
-    ;(async () => {
+    void (async () => {
       try {
         const conn = new Connection(TERRA_RPC_URL, 'confirmed')
-        const r = await withTimeout(
+        const result = await withTimeout(
           conn.getSignatureStatuses([sig], { searchTransactionHistory: true }),
           5000,
         )
         if (cancel) return
-        const s = r.value[0]
-        if (!s) setSt(t('liveNotFound'))
-        else if (s.err) setSt(t('liveFailed'))
-        else setSt(t('liveDevnetStatus', { status: s.confirmationStatus ?? 'confirmed' }))
+        const entry = result.value[0]
+        if (!entry) setStatus(t('liveNotFound'))
+        else if (entry.err) setStatus(t('liveFailed'))
+        else setStatus(t('liveDevnetStatus', { status: entry.confirmationStatus ?? 'confirmed' }))
       } catch {
-        if (!cancel) setSt(t('liveUnreachable'))
+        if (!cancel) setStatus(t('liveUnreachable'))
       }
     })()
     return () => {
       cancel = true
     }
   }, [sig, t])
-  return <span className="tx-live-status">{t('devnetStatusPrefix')}{st}</span>
+  return <span className="tx2-live-status">{t('devnetStatusPrefix')}{status}</span>
 }
 
-/** Realtime pills: off-chain validator API + devnet RPC + wallet identity. */
 function StatusPills() {
   const { t } = useLocale()
   const { publicKey } = useWallet()
@@ -127,25 +158,25 @@ function StatusPills() {
     let cancel = false
     const probe = async () => {
       try {
-        const p = await withTimeout(api.listParcels(), 5000)
+        const parcels = await withTimeout(api.listParcels(), 5000)
         if (cancel) return
         setApiSt('online')
-        setApiCount(p.length)
+        setApiCount(parcels.length)
       } catch {
         if (!cancel) setApiSt('offline')
       }
       try {
         const conn = new Connection(TERRA_RPC_URL, 'confirmed')
-        const s = await withTimeout(conn.getSlot('confirmed'), 5000)
+        const currentSlot = await withTimeout(conn.getSlot('confirmed'), 5000)
         if (cancel) return
         setRpcSt('online')
-        setSlot(s)
+        setSlot(currentSlot)
       } catch {
         if (!cancel) setRpcSt('offline')
       }
     }
-    probe()
-    const timer = setInterval(probe, 20000)
+    void probe()
+    const timer = setInterval(() => void probe(), 20000)
     return () => {
       cancel = true
       clearInterval(timer)
@@ -153,25 +184,25 @@ function StatusPills() {
   }, [])
 
   return (
-    <div className="tx-pills">
-      <span className={`tx-pill probe-${apiSt}`} title={t('offChainFeedTitle')}>
-        <span className="tx-pill-dot" />
+    <div className="tx2-pills">
+      <span className={`tx2-pill probe-${apiSt}`} title={t('offChainFeedTitle')}>
+        <i aria-hidden="true" />
         {apiSt === 'checking'
           ? t('checkingValidatorApi')
           : apiSt === 'online'
             ? t('validatorApiLive', { n: apiCount ?? 0 })
             : t('apiOfflineDemoMode')}
       </span>
-      <span className={`tx-pill probe-${rpcSt}`} title={t('devnetRpcTitle')}>
-        <span className="tx-pill-dot" />
+      <span className={`tx2-pill probe-${rpcSt}`} title={t('devnetRpcTitle')}>
+        <i aria-hidden="true" />
         {rpcSt === 'checking'
           ? t('checkingDevnet')
           : rpcSt === 'online'
             ? t('devnetSlot', { slot: slot ?? 0 })
             : t('rpcUnreachable')}
       </span>
-      <span className={`tx-pill ${publicKey ? 'probe-online' : ''}`} title={t('terraWalletTitle')}>
-        <span className="tx-pill-dot" />
+      <span className={`tx2-pill ${publicKey ? 'probe-online' : ''}`} title={t('terraWalletTitle')}>
+        <i aria-hidden="true" />
         {publicKey ? t('terraWalletShort', { sig: shortSig(publicKey.toBase58()) }) : t('noWalletDemoSigner')}
       </span>
     </div>
@@ -181,74 +212,67 @@ function StatusPills() {
 function TxDetail({ tx }: { tx: DemoTx }) {
   const { t } = useLocale()
   return (
-    <div className="tx-detail">
-      <div className="tx-meta-grid">
+    <div className="tx2-detail">
+      <div className="tx2-meta-grid">
         <div>
-          <span className="tx-meta-label">{t('txSignature')}</span>
-          <span className="font-mono text-[11px] break-all">{tx.sig}</span>
+          <span className="tx2-meta-label">{t('txSignature')}</span>
+          <code>{tx.sig}</code>
         </div>
         <div>
-          <span className="tx-meta-label">{t('txBlockTime')}</span>
-          <span className="font-mono text-[11px]">{new Date(tx.blockTime).toISOString().replace('.000Z', 'Z')}</span>
+          <span className="tx2-meta-label">{t('txBlockTime')}</span>
+          <code>{new Date(tx.blockTime).toISOString().replace('.000Z', 'Z')}</code>
         </div>
         <div>
-          <span className="tx-meta-label">{t('txSlotLabel')}</span>
-          <span className="font-mono text-[11px]">{tx.slot}</span>
+          <span className="tx2-meta-label">{t('txSlotLabel')}</span>
+          <code>{tx.slot}</code>
         </div>
         <div>
-          <span className="tx-meta-label">{t('txFeeCompute')}</span>
-          <span className="font-mono text-[11px]">
-            {tx.feeLamports} lamports · {tx.computeUnits} CU
-          </span>
+          <span className="tx2-meta-label">{t('txFeeCompute')}</span>
+          <code>{tx.feeLamports} lamports · {tx.computeUnits} CU</code>
         </div>
         <div>
-          <span className="tx-meta-label">{t('txSource')}</span>
-          <span className="font-mono text-[11px]">
-            {tx.source === 'wallet' ? t('walletSigned') : t('demoSimulated')}
-          </span>
+          <span className="tx2-meta-label">{t('txSource')}</span>
+          <code>{tx.source === 'wallet' ? t('walletSigned') : t('demoSimulated')}</code>
         </div>
       </div>
 
       {tx.source === 'wallet' && (
-        <div className="tx-live">
-<span className="lab-badge lab-badge-info">{t('txLiveDevnet')}</span>
+        <div className="tx2-live">
+          <Pill tone="info">{t('txLiveDevnet')}</Pill>
           <a
-            className="tx-live-link"
+            className="tx2-inline-link"
             href={`https://explorer.solana.com/tx/${tx.sig}?cluster=devnet`}
             target="_blank"
             rel="noreferrer"
           >
-            {t('viewOnExplorer')}
+            {t('viewOnExplorer')} <ExternalLink size={11} />
           </a>
           <LiveStatus sig={tx.sig} />
         </div>
       )}
 
       {tx.error && (
-        <div className="tx-error-card">
-          <b>
-            {tx.error.name}
-            {tx.error.code ? ` (${tx.error.code})` : ''}
-          </b>
+        <div className="tx2-error-card">
+          <strong>{tx.error.name}{tx.error.code ? ` (${tx.error.code})` : ''}</strong>
           <span>{tx.summary}</span>
         </div>
       )}
 
-<div className="tx-section-label">{t('txAccounts')}</div>
-      <div className="tx-accts">
-        {tx.accounts.map((a, i) => (
-          <div className="tx-acct" key={a.pubkey + i}>
-            <span className="font-mono text-[11px] break-all">{a.pubkey}</span>
-            <span className={`tx-role role-${a.role}`}>{a.role}</span>
+      <div className="tx2-section-label">{t('txAccounts')}</div>
+      <div className="tx2-accts">
+        {tx.accounts.map((account, index) => (
+          <div className="tx2-acct" key={account.pubkey + index}>
+            <code>{account.pubkey}</code>
+            <span className={`tx-role role-${account.role}`}>{account.role}</span>
           </div>
         ))}
       </div>
 
-<div className="tx-section-label">{t('txProgramLogs')}</div>
-      <pre className="tx-logs">
-        {tx.logs.map((l, i) => (
-          <div key={i} className={isLogError(l) ? 'e' : /success/i.test(l) ? 's' : ''}>
-            {l}
+      <div className="tx2-section-label">{t('txProgramLogs')}</div>
+      <pre className="tx2-logs">
+        {tx.logs.map((line, index) => (
+          <div key={index} className={isLogError(line) ? 'e' : /success/i.test(line) ? 's' : ''}>
+            {line}
           </div>
         ))}
       </pre>
@@ -258,29 +282,26 @@ function TxDetail({ tx }: { tx: DemoTx }) {
 
 function VersionField({ label, value, mono }: { label: string; value: string; mono?: boolean }) {
   return (
-    <div className="txv-field">
-      <span className="txv-field-label">{label}</span>
-      <span className={mono ? 'font-mono text-[11px] break-all' : 'text-[12px]'}>{value}</span>
+    <div className="tx2-version-field">
+      <span>{label}</span>
+      <strong className={mono ? 'nx-mono' : undefined}>{value}</strong>
     </div>
   )
 }
 
-/** Land version history: every anchored geometry version through time, each
- *  with its state (anchored → verified) and a WebGL-free 3D skeleton. */
 function LandVersionsView() {
   const { t } = useLocale()
   const versions = useLabVault((s) => s.versions)
   const latest = versions.length ? versions[versions.length - 1].version : -1
-  const verified = versions.filter((v) => v.verified).length
+  const verified = versions.filter((version) => version.verified).length
 
   if (versions.length === 0) {
     return (
-      <div className="lab-card txv-empty">
-<h3 className="text-[13px] font-semibold mb-1">{t('noLandVersions')}</h3>
-        <p className="text-[12px] text-muted mb-3">
-          {t('txvEmptyBody')}
-        </p>
-        <Link className="btn btn-primary" to="/lab?tab=vault">
+      <div className="nx-panel nx-panel-body nx-empty">
+        <Layers size={24} />
+        <h3>{t('noLandVersions')}</h3>
+        <p>{t('txvEmptyBody')}</p>
+        <Link className="nx-btn nx-btn-primary" to="/lab?tab=vault">
           {t('openGeometryVault')}
         </Link>
       </div>
@@ -288,62 +309,64 @@ function LandVersionsView() {
   }
 
   return (
-    <div>
-      <div className="txv-summary">
+    <div className="tx2-versions">
+      <div className="tx2-versions-head">
         <span>
-          {t('txvSummary', { anchored: versions.length, verified, cap: MAX_GEOMETRY_VERSIONS })}
+          <strong>{versions.length}</strong> anchored · <strong>{verified}</strong> verified · cap {MAX_GEOMETRY_VERSIONS}
         </span>
-        <Link className="btn btn-secondary px-2 py-1 text-[11px]" to="/lab?tab=vault">
+        <Link className="nx-btn nx-btn-secondary nx-btn-sm" to="/lab?tab=vault">
           {t('anchorNewVersion')}
         </Link>
       </div>
-
-      <div className="txv-list">
-        {versions.map((v) => {
-          const src = GEOMETRY_SOURCES[v.source]
-          const dim = SPATIAL_DIMENSIONS[v.dimension]
-          const who = (s: string) => (s.length > 12 ? shortSig(s) : s)
+      <div className="tx2-version-list">
+        {versions.map((version, index) => {
+          const source = GEOMETRY_SOURCES[version.source]
+          const dim = SPATIAL_DIMENSIONS[version.dimension]
+          const who = (value: string) => (value.length > 12 ? shortSig(value) : value)
           return (
-            <div className="txv-item" key={v.version}>
-              <div className="txv-rail" aria-hidden>
-                <span className={`txv-node ${v.verified ? 'ok' : 'pending'}`} />
-                {v.version !== latest && <span className="txv-line" />}
+            <article
+              key={version.version}
+              className="tx2-version-card"
+              style={{ animationDelay: `${index * 55}ms` }}
+            >
+              <div className="tx2-version-rail" aria-hidden="true">
+                <span className={`tx2-version-node${version.verified ? ' ok' : ' pending'}`} />
+                {version.version !== latest && <span className="tx2-version-line" />}
               </div>
-              <div className="txv-card lab-card">
-                <div className="txv-card-head">
-                  <span className="txv-ver">v{v.version}</span>
-                  <span className={`lab-badge ${v.verified ? 'lab-badge-ok' : 'lab-badge-warn'}`}>
-                    {v.verified ? t('verifiedWord') : t('anchoredWord')}
+              <div className="nx-panel tx2-version-body">
+                <div className="tx2-version-top">
+                  <span className="tx2-version-number">v{version.version}</span>
+                  <Pill tone={version.verified ? 'ok' : 'warn'}>
+                    {version.verified ? t('verifiedWord') : t('anchoredWord')}
+                  </Pill>
+                  <span className="tx2-version-pos">
+                    {version.version === latest ? t('latestWord') : t('supersededBy', { n: version.version + 1 })}
                   </span>
-                  <span className="txv-pos">
-                    {v.version === latest ? t('latestWord') : t('supersededBy', { n: v.version + 1 })}
-                  </span>
-                  <span className="flex-1" />
-                  <span className="txv-time">{fmtIso(v.submittedAt)}</span>
+                  <span className="tx2-version-time">{fmtIso(version.submittedAt)}</span>
                 </div>
-                <div className="txv-body">
-                  <div className="txv-fields">
+                <div className="tx2-version-content">
+                  <div className="tx2-version-fields">
                     <VersionField
                       label={t('fieldVerifiedAt')}
                       value={
-                        v.verified && v.verifiedAt
-                          ? `${fmtIso(v.verifiedAt)} (${durationBetween(v.submittedAt, v.verifiedAt)})`
+                        version.verified && version.verifiedAt
+                          ? `${fmtIso(version.verifiedAt)} (${durationBetween(version.submittedAt, version.verifiedAt)})`
                           : t('pendingWord')
                       }
                     />
-                    <VersionField label={t('fieldSource')} value={`${src?.id ?? v.source} — ${src?.label ?? '?'}`} />
-                    <VersionField label={t('fieldDimension')} value={dim?.label ?? String(v.dimension)} />
-                    <VersionField label={t('fieldSubmittedBy')} value={who(v.submittedBy)} />
-                    <VersionField label={t('fieldVerifiedBy')} value={v.verifiedBy ? who(v.verifiedBy) : '—'} />
-                    <VersionField label={t('fieldStorageRef')} value={v.storageReference} />
-                    <VersionField label={t('fieldDigest')} value={`${v.geometryHash.slice(0, 24)}…`} mono />
+                    <VersionField label={t('fieldSource')} value={`${source?.id ?? version.source} — ${source?.label ?? '?'}`} />
+                    <VersionField label={t('fieldDimension')} value={dim?.label ?? String(version.dimension)} />
+                    <VersionField label={t('fieldSubmittedBy')} value={who(version.submittedBy)} />
+                    <VersionField label={t('fieldVerifiedBy')} value={version.verifiedBy ? who(version.verifiedBy) : '—'} />
+                    <VersionField label={t('fieldStorageRef')} value={version.storageReference} />
+                    <VersionField label={t('fieldDigest')} value={`${version.geometryHash.slice(0, 24)}…`} mono />
                   </div>
-<div className="txv-iso" title={t('versionSkeletonTitle')}>
-                    <IsoLandSkeleton ring={v.ring} compact />
+                  <div className="tx2-version-iso" title={t('versionSkeletonTitle')}>
+                    <IsoLandSkeleton ring={version.ring} compact />
                   </div>
                 </div>
               </div>
-            </div>
+            </article>
           )
         })}
       </div>
@@ -357,7 +380,6 @@ export default function TransactionsPage() {
   const clear = useTxStore((s) => s.clear)
   const reseed = useTxStore((s) => s.reseed)
   const { publicKey } = useWallet()
-
   const [view, setView] = useState<'feed' | 'versions' | 'settlement'>(() => {
     const viewParam = new URLSearchParams(window.location.search).get('view')
     return viewParam === 'versions' || viewParam === 'settlement' ? viewParam : 'feed'
@@ -365,40 +387,40 @@ export default function TransactionsPage() {
   const [status, setStatus] = useState<StatusFilter>('all')
   const [query, setQuery] = useState('')
   const [openSig, setOpenSig] = useState<string | null>(null)
-
   const [composeIx, setComposeIx] = useState(COMPOSE[0].id)
   const [injectFail, setInjectFail] = useState(false)
   const [phase, setPhase] = useState<Phase>(null)
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase()
-    return txs.filter((t) => {
-      if (status !== 'all' && t.status !== status) return false
+    return txs.filter((tx) => {
+      if (status !== 'all' && tx.status !== status) return false
       if (!q) return true
       return (
-        t.sig.toLowerCase().includes(q) ||
-        t.instruction.toLowerCase().includes(q) ||
-        t.summary.toLowerCase().includes(q)
+        tx.sig.toLowerCase().includes(q) ||
+        tx.instruction.toLowerCase().includes(q) ||
+        tx.summary.toLowerCase().includes(q)
       )
     })
   }, [txs, status, query])
 
   const stats = useMemo(() => {
     const total = txs.length
-    const confirmed = txs.filter((t) => t.status === 'confirmed').length
-    const fees = txs.reduce((s, t) => s + t.feeLamports, 0)
-    const cu = total ? Math.round(txs.reduce((s, t) => s + t.computeUnits, 0) / total) : 0
+    const confirmed = txs.filter((tx) => tx.status === 'confirmed').length
+    const fees = txs.reduce((sum, tx) => sum + tx.feeLamports, 0)
+    const cu = total ? Math.round(txs.reduce((sum, tx) => sum + tx.computeUnits, 0) / total) : 0
     return {
       total,
       rate: total ? Math.round((confirmed / total) * 100) : 0,
-      fees: (fees / 1e9).toFixed(5),
+      fees: fees / 1e9,
       cu,
     }
   }, [txs])
 
   const send = async () => {
     if (phase) return
-    const opt = COMPOSE.find((c) => c.id === composeIx)!
+    const option = COMPOSE.find((item) => item.id === composeIx)
+    if (!option) return
     const signer = publicKey?.toBase58()
     try {
       setPhase('signing')
@@ -407,218 +429,247 @@ export default function TransactionsPage() {
       await sleep(450)
       setPhase('confirming')
       await sleep(650)
-      if (injectFail && opt.fail) {
+      if (injectFail && option.fail) {
         reportTx(
-          opt.id,
+          option.id,
           false,
-          `${opt.fail.name} (${opt.fail.code}): demo failure injected by the composer`,
+          `${option.fail.name} (${option.fail.code}): demo failure injected by the composer`,
           { signer },
         )
       } else {
-        reportTx(opt.id, true, `${opt.label} — demo broadcast confirmed (recent blockhash)`, { signer })
+        reportTx(option.id, true, `${option.label} — demo broadcast confirmed (recent blockhash)`, { signer })
       }
     } finally {
       setPhase(null)
     }
   }
 
-  return (
-    <div className="tx">
-      <header className="lab-head">
-        <h1 className="lab-title">
-          <Activity size={20} /> {t('txsTitle')}
-        </h1>
-        <p className="lab-sub">
-          {t('txsSubtitle')}
-        </p>
-        <StatusPills />
-      </header>
+  const failTarget = COMPOSE.find((item) => item.id === composeIx)?.fail
 
-<nav className="lab-tabs" aria-label={t('txsViewsNav')}>
-        <button
-          className={`lab-tab ${view === 'feed' ? 'active' : ''}`}
-          onClick={() => setView('feed')}
-        >
-          {t('txFeedTab')}
-          <span className="lab-tab-hint">{t('txFeedHint')}</span>
-        </button>
-        <button
-          className={`lab-tab ${view === 'versions' ? 'active' : ''}`}
-          onClick={() => setView('versions')}
-        >
-          {t('landVersionsTab')}
-          <span className="lab-tab-hint">{t('landVersionsHint')}</span>
-        </button>
-        <button
-          className={`lab-tab ${view === 'settlement' ? 'active' : ''}`}
-          onClick={() => setView('settlement')}
-        >
-          {t('txSettlementTab')}
-          <span className="lab-tab-hint">{t('txSettlementHint')}</span>
-        </button>
+  const setViewWithUrl = (next: 'feed' | 'versions' | 'settlement') => {
+    setView(next)
+    const url = new URL(window.location.href)
+    if (next === 'feed') url.searchParams.delete('view')
+    else url.searchParams.set('view', next)
+    window.history.replaceState(null, '', url)
+  }
+
+  return (
+    <main className="nx-page tx2-page">
+      <PageHead
+        eyebrow="Activity · transaction observability"
+        title="Activity & transactions"
+        icon={Activity}
+        description={t('txsSubtitle')}
+        badges={
+          <>
+            <Pill tone="warn" dot>Demo chain · live wallet txs separated</Pill>
+            <Pill tone="info">Exact error codes</Pill>
+          </>
+        }
+        actions={<StatusPills />}
+      />
+
+      <ScoreStrip label="Transaction score">
+        <ScoreCard
+          label={t('txCountLabel')}
+          value={<AnimatedNumber value={stats.total} />}
+          sub="Demo + wallet-signed records"
+          icon={ListChecks}
+          tone="neutral"
+          delay={0}
+        />
+        <ScoreCard
+          label={t('txConfirmationRate')}
+          value={<AnimatedNumber value={stats.rate} suffix="%" />}
+          sub={`${txs.filter((tx) => tx.status === 'failed').length} failed record(s)`}
+          icon={ShieldCheck}
+          tone={stats.rate >= 80 ? 'ok' : 'warn'}
+          progress={stats.rate}
+          delay={1}
+        />
+        <ScoreCard
+          label={t('txFeesPaid')}
+          value={<AnimatedNumber value={stats.fees} decimals={5} suffix=" SOL" />}
+          sub="Total demo + wallet fees"
+          icon={Coins}
+          tone="info"
+          delay={2}
+        />
+        <ScoreCard
+          label={t('txAvgCompute')}
+          value={<AnimatedNumber value={stats.cu} suffix=" CU" />}
+          sub="Average compute units per transaction"
+          icon={Gauge}
+          tone="accent"
+          delay={3}
+        />
+      </ScoreStrip>
+
+      <nav className="tx2-tabs" aria-label={t('txsViewsNav')}>
+        {[
+          { id: 'feed' as const, label: t('txFeedTab'), hint: t('txFeedHint'), icon: Activity },
+          { id: 'versions' as const, label: t('landVersionsTab'), hint: t('landVersionsHint'), icon: Layers },
+          { id: 'settlement' as const, label: t('txSettlementTab'), hint: t('txSettlementHint'), icon: Scale },
+        ].map(({ id, label, hint, icon: Icon }) => (
+          <button
+            key={id}
+            type="button"
+            className={`tx2-tab${view === id ? ' is-active' : ''}`}
+            aria-pressed={view === id}
+            onClick={() => setViewWithUrl(id)}
+          >
+            <span className="tx2-tab-icon"><Icon size={15} /></span>
+            <span className="tx2-tab-copy">
+              <strong>{label}</strong>
+              <small>{hint}</small>
+            </span>
+          </button>
+        ))}
       </nav>
 
       {view === 'feed' && (
-        <>
-          <div className="tx-stats">
-            <div className="tx-stat">
-              <span className="tx-stat-label">{t('txCountLabel')}</span>
-              <b>{stats.total}</b>
+        <div className="tx2-feed">
+          <section className="nx-panel tx2-composer">
+            <div className="nx-panel-head">
+              <span className="nx-panel-title"><Radio size={14} /> {t('broadcastDemoTx')}</span>
+              <Pill tone="warn">DEMO · local signer</Pill>
             </div>
-            <div className="tx-stat">
-              <span className="tx-stat-label">{t('txConfirmationRate')}</span>
-              <b>{stats.rate}%</b>
-            </div>
-            <div className="tx-stat">
-              <span className="tx-stat-label">{t('txFeesPaid')}</span>
-              <b>{stats.fees} SOL</b>
-            </div>
-            <div className="tx-stat">
-              <span className="tx-stat-label">{t('txAvgCompute')}</span>
-              <b>{stats.cu} CU</b>
-            </div>
-          </div>
-
-          <section className="lab-card tx-composer">
-            <div className="flex items-center gap-1.5 mb-2">
-              <Radio size={14} />
-              <h3 className="text-[13px] font-semibold">{t('broadcastDemoTx')}</h3>
-            </div>
-            <div className="tx-composer-row">
-              <label className="text-[11px] text-muted">
-                {t('instructionLabel')}
-                <select
-                  className="select-input"
-                  value={composeIx}
-                  onChange={(e) => setComposeIx(e.target.value)}
-                  disabled={!!phase}
-                >
-                  {COMPOSE.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="tx-fail-toggle">
-                <input
-                  type="checkbox"
+            <div className="nx-panel-body">
+              <div className="tx2-composer-grid">
+                <Field label={t('instructionLabel')}>
+                  <SelectControl
+                    ariaLabel={t('instructionLabel')}
+                    value={composeIx}
+                    onChange={setComposeIx}
+                    disabled={Boolean(phase)}
+                    options={COMPOSE.map((item) => ({ value: item.id, label: item.label }))}
+                  />
+                </Field>
+                <Toggle
                   checked={injectFail}
-                  onChange={(e) => setInjectFail(e.target.checked)}
-                  disabled={!!phase}
+                  onChange={setInjectFail}
+                  disabled={Boolean(phase)}
+                  label={t('injectFailure')}
+                  hint={failTarget ? `${failTarget.name} (${failTarget.code})` : t('runtimeError')}
                 />
-                {t('injectFailure')}
-                <span className="font-mono text-[10px] text-muted">
-                  {(() => {
-                    const f = COMPOSE.find((c) => c.id === composeIx)?.fail
-                    return f ? `${f.name} (${f.code})` : t('runtimeError')
-                  })()}
-                </span>
-              </label>
-              <button className="btn btn-primary" onClick={send} disabled={!!phase}>
-                {phase ? `${t(PHASE_KEYS[phase])}…` : t('signAndSend')}
-              </button>
-            </div>
-            <div className="tx-stepper" aria-hidden>
-              {(['signing', 'broadcasting', 'confirming'] as const).map((p, i) => (
-                <span key={p} className={`tx-step ${phase === p ? 'on' : ''} ${phase ? '' : 'idle'}`}>
-                  {i > 0 && <span className="tx-step-arrow">→</span>}
-                  {t(PHASE_KEYS[p])}
-                </span>
-              ))}
+                <button
+                  type="button"
+                  className="nx-btn nx-btn-primary tx2-send-btn"
+                  onClick={() => void send()}
+                  disabled={Boolean(phase)}
+                >
+                  <Radio size={14} /> {phase ? `${t(PHASE_KEYS[phase])}…` : t('signAndSend')}
+                </button>
+              </div>
+              <div className="tx2-stepper" aria-hidden="true">
+                {(['signing', 'broadcasting', 'confirming'] as const).map((step, index) => {
+                  const order = { signing: 0, broadcasting: 1, confirming: 2 }
+                  const activeIndex = phase ? order[phase] : -1
+                  const state = phase && index <= activeIndex ? (index === activeIndex ? ' is-active' : ' is-done') : ''
+                  return (
+                    <div key={step} className={`tx2-step${state}`}>
+                      <span className="tx2-step-dot">{index < activeIndex ? '✓' : index + 1}</span>
+                      <span>{t(PHASE_KEYS[step])}</span>
+                      {index < 2 && <span className="tx2-step-line" />}
+                    </div>
+                  )
+                })}
+              </div>
             </div>
           </section>
 
-          <div className="tx-toolbar">
-            <div className="tx-chips">
-              {STATUS_FILTERS.map((f) => (
-                <button
-                  key={f.id}
-                  className={`tx-chip ${status === f.id ? 'active' : ''}`}
-                  onClick={() => setStatus(f.id)}
-                >
-                  {t(FILTER_KEYS[f.id])}
-                </button>
-              ))}
-            </div>
-            <label className="tx-search">
-              <Search size={13} />
+          <section className="tx2-toolbar nx-panel">
+            <Segmented
+              ariaLabel={t('txsViewsNav')}
+              value={status}
+              onChange={setStatus}
+              options={STATUS_OPTIONS.map((option) => ({ value: option.value, label: t(FILTER_KEYS[option.value]) }))}
+            />
+            <label className="tx2-search">
+              <Search size={14} />
               <input
-                className="text-input"
+                className="nx-input"
                 placeholder={t('txSearchPlaceholder')}
                 value={query}
-                onChange={(e) => setQuery(e.target.value)}
+                onChange={(event) => setQuery(event.target.value)}
               />
             </label>
             <button
-              className="btn btn-secondary px-2 py-1 text-[11px] gap-1"
+              type="button"
+              className="nx-btn nx-btn-secondary nx-btn-sm"
               onClick={() => (txs.length ? clear() : reseed())}
             >
-              <RotateCcw size={12} /> {txs.length ? t('clearFeed') : t('restoreFeed')}
+              <RotateCcw size={13} /> {txs.length ? t('clearFeed') : t('restoreFeed')}
             </button>
-          </div>
+          </section>
 
-          <div className="tx-list">
+          <div className="tx2-list">
             {filtered.length === 0 && (
-              <div className="tx-empty">
-                {txs.length === 0
-                  ? t('txFeedCleared')
-                  : t('txNoMatch')}
+              <div className="nx-panel nx-panel-body nx-empty">
+                <Activity size={22} />
+                {txs.length === 0 ? t('txFeedCleared') : t('txNoMatch')}
               </div>
             )}
-            {filtered.map((tx) => {
+            {filtered.map((tx, index) => {
               const isOpen = openSig === tx.sig
               return (
-                <div key={tx.sig} className="tx-row-wrap">
+                <div
+                  key={tx.sig}
+                  className={`nx-panel tx2-row-wrap${isOpen ? ' is-open' : ''}`}
+                  style={{ animationDelay: `${Math.min(index, 10) * 35}ms` }}
+                >
                   <button
-                    className="tx-row"
+                    type="button"
+                    className="tx2-row"
                     onClick={() => setOpenSig(isOpen ? null : tx.sig)}
                     aria-expanded={isOpen}
                   >
-                    <span className={`tx-dot ${tx.status}`} />
-                    <span className="tx-main">
-                      <span className="tx-row-top">
-                        <span className="tx-ix">{tx.instruction}</span>
-                        <span
-                          className={`lab-badge ${tx.status === 'confirmed' ? 'lab-badge-ok' : 'lab-badge-err'}`}
-                        >
+                    <span className={`tx2-dot ${tx.status}`} aria-hidden="true" />
+                    <span className="tx2-row-main">
+                      <span className="tx2-row-top">
+                        <span className="tx2-ix">{tx.instruction}</span>
+                        <Pill tone={tx.status === 'confirmed' ? 'ok' : 'err'}>
                           {t(tx.status === 'confirmed' ? 'confirmedWord' : 'failedWord')}
-                        </span>
-                        {tx.source === 'wallet' && <span className="lab-badge lab-badge-info">LIVE</span>}
+                        </Pill>
+                        {tx.source === 'wallet' && <Pill tone="info">LIVE</Pill>}
                         {tx.error && (
-                          <span className="tx-errcode">
-                            {tx.error.name}
-                            {tx.error.code ? ` (${tx.error.code})` : ''}
+                          <span className="tx2-errcode">
+                            {tx.error.name}{tx.error.code ? ` (${tx.error.code})` : ''}
                           </span>
                         )}
                       </span>
-                      <span className="tx-sum">{tx.summary}</span>
-                      <span className="tx-meta">
-                        <span className="font-mono">{shortSig(tx.sig)}</span> · slot {tx.slot} ·{' '}
-                        {tx.feeLamports} lamports · {timeAgo(tx.blockTime, t)}
+                      <span className="tx2-sum">{tx.summary}</span>
+                      <span className="tx2-meta">
+                        <code>{shortSig(tx.sig)}</code> · slot {tx.slot} · {tx.feeLamports} lamports · {timeAgo(tx.blockTime, t)}
                       </span>
                     </span>
-                    <ChevronDown size={14} className={`tx-caret ${isOpen ? 'open' : ''}`} />
+                    <ChevronDown size={15} className={`tx2-caret${isOpen ? ' is-open' : ''}`} />
                   </button>
                   {isOpen && <TxDetail tx={tx} />}
                 </div>
               )
             })}
           </div>
-        </>
+        </div>
       )}
 
       {view === 'versions' && <LandVersionsView />}
 
-      {view === 'settlement' && <SettlementCenter />}
+      {view === 'settlement' && (
+        <div className="tx2-settlement">
+          <SettlementCenter />
+        </div>
+      )}
 
-      <footer className="lab-foot">
-        {t('txsFooterA')}{' '}
-        <span className="font-mono">devnet</span>{t('txsFooterB')}{' '}
-        <span className="font-mono">6000 + variant index</span>{' '}
-        {t('txsFooterC')}{' '}
-        <span className="font-mono">TerraError</span>{t('txsFooterD')}
+      <footer className="tx2-foot">
+        <Sparkles size={13} />
+        <p>
+          {t('txsFooterA')} <span className="nx-mono">devnet</span>{t('txsFooterB')}{' '}
+          <span className="nx-mono">6000 + variant index</span> {t('txsFooterC')}{' '}
+          <span className="nx-mono">TerraError</span>{t('txsFooterD')}
+        </p>
       </footer>
-    </div>
+    </main>
   )
 }

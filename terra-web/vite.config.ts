@@ -104,6 +104,50 @@ export default defineConfig({
   build: {
     target: 'es2022',
     chunkSizeWarningLimit: 5000,
+    rollupOptions: {
+      output: {
+        // R-012 bundle-discipline tuning: grouping the icon set, verification
+        // modules, and a few small lazy route families removes per-chunk gzip
+        // overhead without raising the existing budgets. Lazy route and Cesium
+        // isolation stay intact because dependencies are not pulled in
+        // recursively (includeDependenciesRecursively: false).
+        codeSplitting: {
+          includeDependenciesRecursively: false,
+          groups: [
+            {
+              name: 'icons',
+              test: /node_modules[\\/]lucide-react[\\/]/,
+              priority: 10,
+            },
+            {
+              name: 'verification',
+              test: /src[\\/](?:lib[\\/](?:verificationState|useVerificationStates|proofSnapshot|urlState)|components[\\/](?:verification|claims[\\/]ClaimEvidenceList|ui[\\/]DesignKit))/,
+              priority: 9,
+            },
+            {
+              name: 'atlas-panels',
+              test: /src[\\/]components[\\/]atlas[\\/](?:AssetInspector|LayersPanel|InvestorTour|ProvenancePanel|WalletPanel)\.tsx$/,
+              priority: 8,
+            },
+            {
+              name: 'lab-visuals',
+              test: /src[\\/]components[\\/]lab[\\/](?:ElevationCrossSection|IsoLandSkeleton|LandViewer)\.tsx$/,
+              priority: 7,
+            },
+            {
+              name: 'lab-core',
+              test: /src[\\/]lib[\\/](?:labStore|lifecyclePlan|mvpVerifier|runtime)\.ts$/,
+              priority: 7,
+            },
+            {
+              name: 'secondary-pages',
+              test: /src[\\/]pages[\\/](?:DisputeGovernancePage|ParcelsMapPage|WorkerConsolePage|ZKIdentityPage|EscrowFlowPage|LandDetailPage|PqPage|VerifierPage|SignInPage|PasskeyWalletPage|MvpFlowPage|NetworkPage)\.tsx$/,
+              priority: 6,
+            },
+          ],
+        },
+      },
+    },
   },
   server: {
     host: '0.0.0.0',

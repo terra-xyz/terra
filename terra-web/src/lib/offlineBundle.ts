@@ -16,6 +16,143 @@ export const DEFAULT_STATUS_MAX_AGE_SECS: Record<OfflineSensitivity, number> = {
   high: 3600,
 }
 
+// ---------------------------------------------------------------------------
+// Offline verification packs (map/geometry cached presentation)
+// ---------------------------------------------------------------------------
+//
+// An offline pack is what a device can still show without network: a cached
+// visualization PLUS the manifest hash and a staleness TTL. It is explicitly
+// NOT verified geometry — the badge must travel with every render and the
+// pack expires on the same sensitivity TTL scale as status snapshots.
+
+export const CACHED_VISUALIZATION_BADGE = 'Cached visualization — not verified geometry'
+
+export interface OfflineVerificationPack {
+  version: 1
+  parcelId: string
+  parcelName: string
+  /** Geometry version hash key (not parcel id). */
+  geometryVersionHash: string
+  /** SHA-256 of the canonical manifest that was cached. */
+  manifestHash: string
+  /** Epoch seconds when the pack was assembled. */
+  capturedAt: number
+  /** Staleness TTL in seconds chosen from the sensitivity profile. */
+  ttlSeconds: number
+  sensitivity: OfflineSensitivity
+  /** Last-known verification state label (not a chain read while offline). */
+  state: string
+  provenance: 'demo' | 'live-cache'
+  presentationHash?: string | null
+  note: string
+}
+
+export interface OfflineVerificationPackInput {
+  parcelId: string
+  parcelName: string
+  geometryVersionHash: string
+  /** Manifest (or evidence summary) document to hash. */
+  manifest: unknown
+  capturedAt?: number
+  sensitivity?: OfflineSensitivity
+  ttlSeconds?: number
+  state?: string
+  provenance?: 'demo' | 'live-cache'
+  presentationHash?: string | null
+}
+
+export async function createOfflineVerificationPack(
+  input: OfflineVerificationPackInput,
+): Promise<OfflineVerificationPack> {
+  const sensitivity = input.sensitivity ?? 'medium'
+  const manifestHash = bytesToHex(
+    await sha256(enc.encode(canonicalJson(input.manifest ?? null))),
+  )
+  const ttlSeconds =
+    input.ttlSeconds !== undefined && Number.isFinite(input.ttlSeconds) && input.ttlSeconds > 0
+      ? Math.floor(input.ttlSeconds)
+      : DEFAULT_STATUS_MAX_AGE_SECS[sensitivity]
+  return {
+    version: 1,
+    parcelId: input.parcelId,
+    parcelName: input.parcelName,
+    geometryVersionHash: input.geometryVersionHash,
+    manifestHash,
+    capturedAt: input.capturedAt ?? Math.floor(Date.now() / 1000),
+    ttlSeconds,
+    sensitivity,
+    state: input.state ?? 'estimated',
+    provenance: input.provenance ?? 'live-cache',
+    presentationHash: input.presentationHash ?? null,
+    note: 'Offline pack: cached visualization only. Re-verify geometry and quorum online before relying on it.',
+  }
+}
+
+export interface OfflinePackFreshness {
+  fresh: boolean
+  expired: boolean
+  ageSeconds: number
+  ttlSeconds: number
+  expiresAt: number
+  badge: string
+  reason: string | null
+}
+
+export function offlinePackFreshness(
+  pack: Pick<OfflineVerificationPack, 'capturedAt' | 'ttlSeconds'>,
+  nowSeconds: number,
+): OfflinePackFreshness {
+  const ttlSeconds = Math.max(0, Math.floor(pack.ttlSeconds))
+  const ageSeconds = Math.max(0, Math.floor(nowSeconds - pack.capturedAt))
+  const expiresAt = pack.capturedAt + ttlSeconds
+  const expired = nowSeconds > expiresAt || ttlSeconds === 0
+  return {
+    fresh: !expired && nowSeconds >= pack.capturedAt,
+    expired,
+    ageSeconds,
+    ttlSeconds,
+    expiresAt,
+    badge: CACHED_VISUALIZATION_BADGE,
+    reason: expired ? 'offline pack TTL expired — cached visualization is stale' : null,
+  }
+}
+
+export interface OfflinePackVerifyResult {
+  valid: boolean
+  fresh: boolean
+  reasons: string[]
+  badge: string
+  manifestHash: string
+}
+
+export function verifyOfflineVerificationPack(
+  pack: OfflineVerificationPack,
+  nowSeconds: number,
+): OfflinePackVerifyResult {
+  const reasons: string[] = []
+  if (pack.version !== 1) reasons.push('unsupported offline pack version')
+  if (!pack.parcelId) reasons.push('missing parcel id')
+  if (!/^[0-9a-f]{64}$/i.test(pack.manifestHash ?? '')) reasons.push('invalid manifest hash')
+  if (!/^[0-9a-f]{8,}$/i.test(pack.geometryVersionHash ?? '')) {
+    reasons.push('invalid geometry version hash')
+  }
+  if (!Number.isFinite(pack.capturedAt) || pack.capturedAt <= 0) {
+    reasons.push('invalid capture timestamp')
+  }
+  if (!Number.isFinite(pack.ttlSeconds) || pack.ttlSeconds <= 0) {
+    reasons.push('invalid staleness TTL')
+  }
+  const freshness = offlinePackFreshness(pack, nowSeconds)
+  if (freshness.expired) reasons.push('offline pack TTL expired')
+  return {
+    valid: reasons.length === 0,
+    fresh: freshness.fresh,
+    reasons,
+    badge: CACHED_VISUALIZATION_BADGE,
+    manifestHash: pack.manifestHash,
+  }
+}
+
 export interface OfflineIssuerKey {
   issuer: string
   publicKeyHex: string

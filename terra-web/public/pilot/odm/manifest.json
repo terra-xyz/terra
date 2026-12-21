@@ -1,0 +1,66 @@
+{
+  "version": 1,
+  "demo_fixture": true,
+  "pilot_parcel_id": "a11e0001d50c0a9f6b2e4c7d8f3a5b1c0d2e3f4a5b6c7d8e9f0a1b2c3d4e5f60",
+  "claim_address": "5TCC6Ruf6Z9GKWNCQftTEUUzKA2daFFFze7GHMLW8rbK",
+  "name": "Soa Pilot Parcel (OpenDroneMap reconstruction)",
+  "short_name": "Soa Pilot Parcel",
+  "region": "Soa / Yaoundé, Cameroon",
+  "source": "opendronemap",
+  "attribution": "OpenDroneMap (ODM) photogrammetry · base context © OpenStreetMap contributors (ODbL)",
+  "license": "ODbL-1.0 for OpenStreetMap base context; ODM output retains its input data terms",
+  "pipeline": {
+    "tool": "OpenDroneMap (ODM)",
+    "stage": "photogrammetry → georeferenced bounds → canonical parcel ring",
+    "outputs": [
+      "odm_orthophoto/odm_orthophoto.tif",
+      "odm_texturing/odm_textured_model_geo.obj",
+      "odm_georeferencing/odm_georeferenced_model.bounds.gpkg"
+    ],
+    "export": "ogr2ogr -f GeoJSON parcel-odm.geojson odm_georeferencing/odm_georeferenced_model.bounds.gpkg",
+    "fixture": true,
+    "source_geojson_sha256": "d03563cdd8de7ddee5ef92a1db943b553e3096d8d9c551fb07e2db570f1e81dd"
+  },
+  "files": {
+    "geojson": "parcel-odm.geojson",
+    "geojson_sha256": "d03563cdd8de7ddee5ef92a1db943b553e3096d8d9c551fb07e2db570f1e81dd"
+  },
+  "geometry": {
+    "type": "Polygon",
+    "vertices": 4,
+    "geometry_version": 1,
+    "geometry_version_hash": "348d7b9a",
+    "geometry_sha256": "04bf59e05716edf1c31947ab602d26f7891e6950662106035701998ca8a7c8d2",
+    "area_m2": 850.741,
+    "bounds": {
+      "west": 11.501,
+      "south": 3.847,
+      "east": 11.50126,
+      "north": 3.84731
+    },
+    "center": [
+      11.50113,
+      3.847155
+    ],
+    "ring": [
+      [
+        11.501,
+        3.847
+      ],
+      [
+        11.50126,
+        3.8470248
+      ],
+      [
+        11.501239199999999,
+        3.84731
+      ],
+      [
+        11.5010208,
+        3.8472914
+      ]
+    ]
+  },
+  "anchored_at": "2026-09-14T10:30:00Z",
+  "note": "Demo-only OpenDroneMap pilot fixture. Not a cadastral survey; Live mode reads authoritative GeometryVersion mirrors."
+}

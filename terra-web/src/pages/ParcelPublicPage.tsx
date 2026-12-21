@@ -1,13 +1,26 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import {
   ArrowLeft,
+  BadgeCheck,
   CheckCircle2,
+  ChevronRight,
+  Copy,
+  CreditCard,
+  Download,
   ExternalLink,
   FileCheck2,
+  FileText,
+  Fingerprint,
+  Hash,
+  History,
+  Layers,
   Loader2,
+  Printer,
   RefreshCw,
+  Share2,
   ShieldCheck,
+  Users,
   XCircle,
 } from 'lucide-react'
 import {
@@ -24,9 +37,60 @@ import {
 import { connection } from '../lib/wallet'
 import { useAppStore } from '../store/appStore'
 import ClaimEvidenceList from '../components/claims/ClaimEvidenceList'
+import {
+  demoStateForAddress,
+  demoVerificationSummary,
+  deriveFromClaimBundle,
+} from '../lib/verificationState'
+import {
+  buildProofCardModel,
+  downloadBlob,
+  drawProofCard,
+  proofCardBlob,
+  proofCardFilename,
+  proofCardText,
+  shareProofCard,
+} from '../lib/proofSnapshot'
+import { DEMO_PARCELS } from '../lib/demoData'
+import { parseGeoJSON } from '../lib/api'
+import { VERIFICATION_STATE_COLORS, type VerificationState } from '../lib/api'
+import type { LonLat } from '../lib/geo'
+import {
+  AnimatedNumber,
+  Pill,
+  ScoreCard,
+  ScoreStrip,
+  SidePanel,
+} from '../components/ui/DesignKit'
+
+type MetricId = 'verification' | 'quorum' | 'evidence' | 'validators' | 'geometry' | 'claim' | 'transactions'
 
 function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
+}
+
+function hex(bytes: Uint8Array | undefined): string {
+  if (!bytes) return '—'
+  return Array.from(bytes).map((b) => b.toString(16).padStart(2, '0')).join('')
+}
+
+function demoRingForAddress(address: string): LonLat[] {
+  const parcel = DEMO_PARCELS.find((item) => item.id === address) ?? DEMO_PARCELS[0]
+  if (!parcel) return []
+  const geo = parseGeoJSON<{ type: string; coordinates: number[][][] }>(parcel.geometry)
+  if (!geo || geo.type !== 'Polygon' || !geo.coordinates[0]) return []
+  return geo.coordinates[0].map(([lon, lat]) => [lon, lat] as LonLat)
+}
+
+/** Indicative UI score derived strictly from the on-chain verification state. */
+const STATE_SCORE: Record<VerificationState, number> = {
+  'validator-verified': 100,
+  'evidence-backed': 68,
+  observed: 42,
+  superseded: 45,
+  disputed: 32,
+  frozen: 18,
+  estimated: 15,
 }
 
 export default function ParcelPublicPage() {
@@ -38,6 +102,13 @@ export default function ParcelPublicPage() {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [verifiedAt, setVerifiedAt] = useState<number | null>(null)
+  const [selectedMetric, setSelectedMetric] = useState<MetricId | null>(null)
+  const [cardOpen, setCardOpen] = useState(false)
+  const [exporting, setExporting] = useState(false)
+  const [exportNote, setExportNote] = useState<string | null>(null)
+  const [addressCopied, setAddressCopied] = useState(false)
+  const [previewCapturedAt, setPreviewCapturedAt] = useState(() => Math.floor(Date.now() / 1000))
+  const previewCanvasRef = useRef<HTMLCanvasElement | null>(null)
 
   const load = useCallback(async () => {
     if (demoMode) return
@@ -74,226 +145,874 @@ export default function ParcelPublicPage() {
     }
   }, [load])
 
-  if (demoMode) {
+  useEffect(() => {
+    if (!exportNote) return
+    const timer = window.setTimeout(() => setExportNote(null), 4500)
+    return () => window.clearTimeout(timer)
+  }, [exportNote])
+
+  const bundleSummary = useMemo(
+    () => (bundle ? deriveFromClaimBundle(bundle).summary : null),
+    [bundle],
+  )
+
+  const demoParcelName = DEMO_PARCELS.find((parcel) => parcel.id === address)?.name ?? 'Demo parcel fixture'
+  const demoSummary = useMemo(
+    () =>
+      demoVerificationSummary(demoStateForAddress(address || 'demo'), {
+        claimAddress: address || null,
+        geometryVersion: 1,
+      }),
+    [address],
+  )
+  const activeSummary = demoMode ? demoSummary : bundleSummary
+  const activeParcelName = demoMode
+    ? demoParcelName
+    : bundle?.parcel?.name ?? (bundle ? `Claim ${shortAddress(bundle.claim.address, 8, 6)}` : undefined)
+
+  const demoRing = useMemo(() => (demoMode ? demoRingForAddress(address) : []), [address, demoMode])
+  const txLinks = useMemo(() => (bundle ? claimTxExplorerLinks(bundle) : []), [bundle])
+  const reviews = bundle?.reviews ?? []
+  const attestations = bundle?.attestations ?? []
+  const evidence = bundle?.evidence ?? []
+  const claim = bundle?.claim ?? null
+  const parcel = bundle?.parcel ?? null
+  const validatorsCount = reviews.length + attestations.length
+  const stateStyle = activeSummary ? VERIFICATION_STATE_COLORS[activeSummary.state] : VERIFICATION_STATE_COLORS.estimated
+  const quorumProgress = activeSummary
+    ? Math.min(100, Math.round((activeSummary.attestationCount / Math.max(1, activeSummary.requiredApprovals)) * 100))
+    : 0
+  const score = activeSummary ? STATE_SCORE[activeSummary.state] : 0
+  const evidenceProgress = activeSummary ? Math.min(100, Math.round((activeSummary.evidenceCount / 3) * 100)) : 0
+  const validatorProgress = activeSummary ? Math.min(100, Math.round((validatorsCount / 3) * 100)) : 0
+  const claimStatusIndex = claim ? claim.status : 0
+  const displayAddress = address || activeSummary?.claimAddress || 'demo-parcel'
+
+  const statementHashHex = hex(claim?.statementHash)
+  const geometryHashHex = hex(parcel?.geometryHash)
+
+  const previewModel = useMemo(() => {
+    if (!activeSummary) return null
+    return buildProofCardModel({
+      parcelName: activeParcelName ?? 'Parcel claim',
+      parcelId: displayAddress,
+      state: activeSummary.state,
+      quorum: `${activeSummary.attestationCount}/${activeSummary.requiredApprovals}`,
+      evidenceCount: activeSummary.evidenceCount,
+      geometryVersion: activeSummary.geometryVersion ?? 1,
+      accuracyClass: activeSummary.accuracyClass,
+      network: demoMode ? 'Demo mode · local fixture' : 'Solana devnet',
+      capturedAt: previewCapturedAt,
+      link: window.location.href,
+    })
+  }, [activeParcelName, activeSummary, demoMode, displayAddress, previewCapturedAt])
+
+  useEffect(() => {
+    if (!cardOpen || !previewModel || !previewCanvasRef.current) return
+    drawProofCard(previewCanvasRef.current, previewModel, {
+      ring: demoMode ? demoRing : null,
+    })
+  }, [cardOpen, demoMode, demoRing, previewModel])
+
+  const openCardPreview = () => {
+    setPreviewCapturedAt(Math.floor(Date.now() / 1000))
+    setCardOpen(true)
+  }
+
+  const exportProof = useCallback(
+    async (share: boolean, capturedAt = Math.floor(Date.now() / 1000)) => {
+      if (!activeSummary) return
+      setExporting(true)
+      try {
+        const model = buildProofCardModel({
+          parcelName: activeParcelName ?? 'Parcel claim',
+          parcelId: displayAddress,
+          state: activeSummary.state,
+          quorum: `${activeSummary.attestationCount}/${activeSummary.requiredApprovals}`,
+          evidenceCount: activeSummary.evidenceCount,
+          geometryVersion: activeSummary.geometryVersion ?? 1,
+          accuracyClass: activeSummary.accuracyClass,
+          network: demoMode ? 'Demo mode · local fixture' : 'Solana devnet',
+          capturedAt,
+          link: window.location.href,
+        })
+        const blob = await proofCardBlob(model, { ring: demoMode ? demoRing : null })
+        const filename = proofCardFilename(displayAddress || 'parcel', capturedAt)
+        if (share) {
+          const outcome = await shareProofCard(blob, filename, proofCardText(model), window.location.href)
+          setExportNote(
+            outcome === 'shared'
+              ? 'Land card shared.'
+              : outcome === 'cancelled'
+                ? 'Share cancelled.'
+                : 'Land card downloaded.',
+          )
+        } else {
+          downloadBlob(blob, filename)
+          setExportNote('Land card downloaded (PNG).')
+        }
+      } catch (err) {
+        setExportNote(errorText(err))
+      } finally {
+        setExporting(false)
+      }
+    },
+    [activeParcelName, activeSummary, demoMode, demoRing, displayAddress],
+  )
+
+  const copyAddress = async () => {
+    try {
+      await navigator.clipboard?.writeText(displayAddress)
+      setAddressCopied(true)
+      window.setTimeout(() => setAddressCopied(false), 1400)
+    } catch {
+      setAddressCopied(false)
+    }
+  }
+
+  if (!demoMode && loading && !bundle) {
     return (
-      <main className="parcel-public page-container">
-        <header className="claims-header">
-          <div>
-            <span className="welcome-section-kicker">Public readback</span>
-            <h1>Parcel claim</h1>
-          </div>
-        </header>
-        <section className="lab-card claims-demo-notice">
-          <h2>Public claim readback uses Live data mode</h2>
-          <p>
-            Demo mode is fully local and does not query the chain. Switch to Live
-            data to inspect on-chain claims, evidence hashes and validator transactions
-            without connecting a wallet.
-          </p>
-          <button type="button" className="btn btn-primary px-3 py-2" onClick={() => setDataMode('live')}>
-            Switch to Live data
-          </button>
-        </section>
+      <main className="nx-page parcelx-page">
+        <div className="nx-panel nx-panel-body nx-empty">
+          <Loader2 size={20} className="spin" />
+          Loading public claim record…
+        </div>
       </main>
     )
   }
 
-  if (loading && !bundle) {
+  if (!demoMode && (error || !bundle || !activeSummary)) {
     return (
-      <main className="parcel-public page-container">
-        <div className="claims-empty"><Loader2 size={18} className="spin" /> Loading public claim record…</div>
-      </main>
-    )
-  }
-
-  if (error || !bundle) {
-    return (
-      <main className="parcel-public page-container">
-        <header className="claims-header">
-          <div>
-            <Link className="claim-link" to="/claims"><ArrowLeft size={13} /> Claims board</Link>
-            <span className="welcome-section-kicker">Public readback · no wallet required</span>
-            <h1>Parcel claim</h1>
-          </div>
+      <main className="nx-page parcelx-page">
+        <header className="parcelx-topbar">
+          <Link className="nx-btn nx-btn-ghost nx-btn-sm" to="/claims">
+            <ArrowLeft size={14} /> Claims board
+          </Link>
         </header>
-        <section className="lab-card claims-connect-card">
-          <XCircle size={26} />
+        <section className="nx-panel nx-panel-body nx-empty">
+          <XCircle size={28} />
           <h2>Claim could not be loaded</h2>
           <p>{error ?? 'Unknown error.'}</p>
-          <p className="claims-address-line">
-            <code>{address}</code>
+          <p className="nx-mono nx-wrap-any">{address}</p>
+          <div className="offx-actions">
+            <button type="button" className="nx-btn nx-btn-secondary" onClick={() => void load()}>
+              <RefreshCw size={14} /> Retry
+            </button>
             {address && (
-              <a className="claim-link" href={explorerAddressUrl(address)} target="_blank" rel="noreferrer">
-                Check on Explorer <ExternalLink size={11} />
+              <a className="nx-btn nx-btn-ghost" href={explorerAddressUrl(address)} target="_blank" rel="noreferrer">
+                Check on Explorer <ExternalLink size={12} />
               </a>
             )}
-          </p>
-          <button type="button" className="btn btn-secondary px-3 py-2 gap-1" onClick={() => void load()}>
-            <RefreshCw size={14} /> Retry
-          </button>
+          </div>
         </section>
       </main>
     )
   }
 
-  const { claim, parcel, evidence, attestations, reviews } = bundle
-  const txLinks = claimTxExplorerLinks(bundle)
-  const quorumProgress = Math.min(100, Math.round((claim.attestationCount / Math.max(1, claim.requiredAttestations)) * 100))
+  const summary = activeSummary!
+
+  const renderMetricDetail = () => {
+    if (!selectedMetric) return null
+    if (demoMode) {
+      return (
+        <div className="parcelx-detail-stack">
+          <div className="nx-alert nx-alert-warn">
+            <ShieldCheck size={15} />
+            <span>
+              This is a local demo fixture — not chain state. Switch to Live data to inspect on-chain claim records.
+            </span>
+          </div>
+          {selectedMetric === 'verification' && (
+            <div className="parcelx-detail-block">
+              <span className="parcelx-detail-label">State</span>
+              <strong style={{ color: stateStyle.fill }}>{stateStyle.label}</strong>
+              <p>{summary.accuracyLabel}</p>
+              <ul className="parcelx-reasons">{summary.reasons.map((reason) => <li key={reason}>{reason}</li>)}</ul>
+            </div>
+          )}
+          {(selectedMetric === 'quorum' || selectedMetric === 'validators') && (
+            <div className="parcelx-detail-block">
+              <span className="parcelx-detail-label">Quorum fixture</span>
+              <strong>{summary.attestationCount} / {summary.requiredApprovals} approvals</strong>
+              <p>Demo validators and approval counts are synthetic placeholders for the scoring interface.</p>
+            </div>
+          )}
+          <button type="button" className="nx-btn nx-btn-primary" onClick={() => setDataMode('live')}>
+            Switch to Live data
+          </button>
+        </div>
+      )
+    }
+
+    if (selectedMetric === 'verification') {
+      return (
+        <div className="parcelx-detail-stack">
+          <div className="parcelx-detail-block">
+            <span className="parcelx-detail-label">Verification state</span>
+            <strong style={{ color: stateStyle.fill }}>{stateStyle.label}</strong>
+            <p>{summary.accuracyLabel}</p>
+          </div>
+          <div className="parcelx-detail-block">
+            <span className="parcelx-detail-label">Why this state</span>
+            <ul className="parcelx-reasons">
+              {summary.reasons.map((reason) => <li key={reason}>{reason}</li>)}
+            </ul>
+          </div>
+          <div className="parcelx-detail-block">
+            <span className="parcelx-detail-label">State index</span>
+            <div className="parcelx-big-score"><AnimatedNumber value={score} /> <small>/ 100 indicative UI index</small></div>
+            <p>Derived directly from the on-chain verification state, never a probability or a cadastral guarantee.</p>
+          </div>
+        </div>
+      )
+    }
+
+    if (selectedMetric === 'quorum') {
+      return (
+        <div className="parcelx-detail-stack">
+          <div className="parcelx-detail-block">
+            <span className="parcelx-detail-label">Independent approvals</span>
+            <div className="parcelx-big-score">
+              <AnimatedNumber value={summary.attestationCount} /> <small>/ {summary.requiredApprovals} required</small>
+            </div>
+            <div className="parcelx-bar"><i style={{ width: `${quorumProgress}%` }} /></div>
+          </div>
+          <div className="parcelx-detail-block">
+            <span className="parcelx-detail-label">Validation rule</span>
+            <p>
+              Quorum requires distinct non-submitter <span className="nx-mono">ClaimReview</span> approvals
+              (decision 0). Owner self-reviews and rejections never count toward quorum.
+            </p>
+          </div>
+          {reviews.length > 0 && (
+            <div className="parcelx-detail-block">
+              <span className="parcelx-detail-label">Claim reviews ({reviews.length})</span>
+              <div className="parcelx-list">
+                {reviews.map((review) => (
+                  <div key={review.address} className="parcelx-list-row">
+                    <div>
+                      <strong>{review.decision === 0 ? 'Approve' : 'Reject'}</strong>
+                      <code title={review.reviewer}>{shortAddress(review.reviewer, 10, 6)}</code>
+                    </div>
+                    <Pill tone={review.decision === 0 ? 'ok' : 'err'}>
+                      {review.decision === 0 ? 'approve' : 'reject'}
+                    </Pill>
+                    <p>{review.reason || 'No reason recorded.'}</p>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+          {attestations.length > 0 && (
+            <div className="parcelx-detail-block">
+              <span className="parcelx-detail-label">Legacy attestations ({attestations.length})</span>
+              <div className="parcelx-list">
+                {attestations.map((att) => (
+                  <div key={att.address} className="parcelx-list-row">
+                    <div>
+                      <strong>{att.vcType}</strong>
+                      <code title={att.validator}>{shortAddress(att.validator, 10, 6)}</code>
+                    </div>
+                    <Pill tone="info">attested</Pill>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      )
+    }
+
+    if (selectedMetric === 'evidence') {
+      return (
+        <div className="parcelx-detail-stack">
+          <div className="parcelx-detail-block">
+            <span className="parcelx-detail-label">Evidence summary</span>
+            <strong>{evidence.length} item(s) · {summary.manifestCount} manifest(s) · {summary.artifactCount} artifact(s)</strong>
+            <p>Each anchor carries an on-chain SHA-256 digest, storage reference and live hash re-check.</p>
+          </div>
+          <ClaimEvidenceList evidence={evidence} emptyText="No evidence has been anchored for this claim yet." />
+        </div>
+      )
+    }
+
+    if (selectedMetric === 'validators') {
+      return (
+        <div className="parcelx-detail-stack">
+          <div className="parcelx-detail-block">
+            <span className="parcelx-detail-label">Validators involved</span>
+            <div className="parcelx-big-score"><AnimatedNumber value={validatorsCount} /> <small>review / attestation records</small></div>
+          </div>
+          {validatorsCount === 0 && <p className="nx-panel-note">No validators have reviewed this claim yet.</p>}
+          {reviews.map((review) => (
+            <article key={review.address} className="parcelx-list-row">
+              <div>
+                <strong>Claim reviewer</strong>
+                <code title={review.reviewer}>{review.reviewer}</code>
+                <small>Review PDA · {shortAddress(review.address, 10, 6)}</small>
+              </div>
+              <Pill tone={review.decision === 0 ? 'ok' : 'err'}>
+                {review.decision === 0 ? 'approve' : 'reject'}
+              </Pill>
+              <p>Reason: {review.reason || '—'}</p>
+              <div className="parcelx-link-row">
+                <a className="parcelx-inline-link" href={explorerAddressUrl(review.reviewer)} target="_blank" rel="noreferrer">
+                  Explorer <ExternalLink size={10} />
+                </a>
+                {review.signatures.map((sig) => (
+                  <a key={sig} className="parcelx-inline-link" href={explorerTxUrl(sig)} target="_blank" rel="noreferrer">
+                    tx {shortAddress(sig, 6, 4)} <ExternalLink size={10} />
+                  </a>
+                ))}
+              </div>
+            </article>
+          ))}
+          {attestations.map((att) => (
+            <article key={att.address} className="parcelx-list-row">
+              <div>
+                <strong>Legacy VC validator</strong>
+                <code title={att.validator}>{att.validator}</code>
+                <small>Attestation PDA · {shortAddress(att.address, 10, 6)}</small>
+              </div>
+              <Pill tone="info">{att.vcType}</Pill>
+              <div className="parcelx-link-row">
+                <a className="parcelx-inline-link" href={explorerAddressUrl(att.validator)} target="_blank" rel="noreferrer">
+                  Explorer <ExternalLink size={10} />
+                </a>
+                {att.signatures.map((sig) => (
+                  <a key={sig} className="parcelx-inline-link" href={explorerTxUrl(sig)} target="_blank" rel="noreferrer">
+                    tx {shortAddress(sig, 6, 4)} <ExternalLink size={10} />
+                  </a>
+                ))}
+              </div>
+            </article>
+          ))}
+        </div>
+      )
+    }
+
+    if (selectedMetric === 'geometry') {
+      return (
+        <div className="parcelx-detail-stack">
+          <div className="parcelx-detail-block">
+            <span className="parcelx-detail-label">Geometry version hash</span>
+            <code className="nx-code">{geometryHashHex}</code>
+            <p>Verification state is keyed to the geometry version hash, not the parcel id.</p>
+          </div>
+          <div className="parcelx-detail-block">
+            <span className="parcelx-detail-label">Statement hash</span>
+            <code className="nx-code">{statementHashHex}</code>
+          </div>
+          <dl className="nx-kv">
+            <dt>Parcel account</dt>
+            <dd><code>{claim?.parcel ?? '—'}</code></dd>
+            <dt>Parcel status</dt>
+            <dd>{parcel ? parcel.status : '—'}</dd>
+            <dt>Geometry version</dt>
+            <dd>v{summary.geometryVersion ?? 1}</dd>
+            <dt>Accuracy class</dt>
+            <dd>{summary.accuracyLabel}</dd>
+          </dl>
+          {claim?.parcel && (
+            <a className="nx-btn nx-btn-secondary" href={explorerAddressUrl(claim.parcel)} target="_blank" rel="noreferrer">
+              Open parcel account <ExternalLink size={12} />
+            </a>
+          )}
+        </div>
+      )
+    }
+
+    if (selectedMetric === 'claim') {
+      return (
+        <div className="parcelx-detail-stack">
+          <div className="parcelx-detail-block">
+            <span className="parcelx-detail-label">Claim lifecycle</span>
+            <strong>{claim ? claimStatusLabel(claim.status) : '—'}</strong>
+            <p>
+              {claim ? `Status code ${claim.status} · ${claimStatusName(claim.status)}` : 'No claim data.'}
+            </p>
+          </div>
+          <dl className="nx-kv">
+            <dt>Claim address</dt>
+            <dd><code>{claim?.address ?? displayAddress}</code></dd>
+            <dt>Submitter</dt>
+            <dd><code>{claim?.submittedBy ?? '—'}</code></dd>
+            <dt>Claim type</dt>
+            <dd>{claim ? (claim.claimType === 1 ? 'Boundary' : `Type ${claim.claimType}`) : '—'}</dd>
+            <dt>Version</dt>
+            <dd>v{claim?.version ?? 1}</dd>
+            <dt>Created</dt>
+            <dd>{claim?.createdAt ? new Date(claim.createdAt * 1000).toLocaleString() : '—'}</dd>
+            <dt>Updated</dt>
+            <dd>{claim?.updatedAt ? new Date(claim.updatedAt * 1000).toLocaleString() : '—'}</dd>
+            <dt>Evidence count</dt>
+            <dd>{claim?.evidenceCount ?? 0}</dd>
+            <dt>Observations</dt>
+            <dd>{claim?.observationCount ?? 0}</dd>
+            <dt>Attestations</dt>
+            <dd>{claim?.attestationCount ?? 0} / {claim?.requiredAttestations ?? summary.requiredApprovals}</dd>
+          </dl>
+        </div>
+      )
+    }
+
+    if (selectedMetric === 'transactions') {
+      return (
+        <div className="parcelx-detail-stack">
+          <div className="parcelx-detail-block">
+            <span className="parcelx-detail-label">Indexed transactions</span>
+            <div className="parcelx-big-score"><AnimatedNumber value={txLinks.length} /> <small>unique signatures</small></div>
+            <p>Every claim, evidence and review transaction indexed for this record.</p>
+          </div>
+          {txLinks.length === 0 ? (
+            <p className="nx-panel-note">RPC returned no transaction history for these accounts yet.</p>
+          ) : (
+            <div className="parcelx-tx-list">
+              {txLinks.map(({ signature, url }) => (
+                <a key={signature} className="parcelx-tx-row" href={url} target="_blank" rel="noreferrer">
+                  <code>{signature}</code>
+                  <ExternalLink size={11} />
+                </a>
+              ))}
+            </div>
+          )}
+        </div>
+      )
+    }
+    return null
+  }
+
+  const metricTitle: Record<MetricId, string> = {
+    verification: 'Verification state',
+    quorum: 'Quorum score',
+    evidence: 'Anchored evidence',
+    validators: 'Validators',
+    geometry: 'Geometry & hashes',
+    claim: 'Claim record',
+    transactions: 'Transactions',
+  }
 
   return (
-    <main className="parcel-public page-container">
-      <header className="claims-header">
-        <div>
-          <Link className="claim-link" to="/claims"><ArrowLeft size={13} /> Claims board</Link>
-          <span className="welcome-section-kicker">Public readback · no wallet required</span>
-          <h1>{parcel?.name || `Claim ${shortAddress(claim.address, 8, 6)}`}</h1>
-          <p className="claims-address-line">
-            <code>{claim.address}</code>
-            <a className="claim-link" href={explorerAddressUrl(claim.address)} target="_blank" rel="noreferrer">
-              Solana Explorer <ExternalLink size={11} />
-            </a>
-          </p>
+    <main className="nx-page parcelx-page parcel-public">
+      <header className="parcelx-head">
+        <div className="parcelx-head-copy">
+          <div className="parcelx-crumbs">
+            <Link className="parcelx-back" to="/claims"><ArrowLeft size={13} /> Claims board</Link>
+            <span>/</span>
+            <span>{demoMode ? 'Demo fixture · public scoring view' : 'Public readback · no wallet required'}</span>
+          </div>
+          <div className="parcelx-title-row">
+            <h1>{activeParcelName ?? 'Parcel claim'}</h1>
+            <span className="parcelx-state-chip" style={{ color: stateStyle.fill, borderColor: stateStyle.outline }}>
+              <i style={{ background: stateStyle.fill }} />
+              {stateStyle.label}
+            </span>
+          </div>
+          <div className="parcelx-address-row">
+            <code title={displayAddress}>{displayAddress}</code>
+            <button type="button" className="parcelx-mini-btn" onClick={() => void copyAddress()} aria-label="Copy address">
+              {addressCopied ? <CheckCircle2 size={12} /> : <Copy size={12} />} {addressCopied ? 'Copied' : 'Copy'}
+            </button>
+            {!demoMode && (
+              <a
+                className="parcelx-mini-btn"
+                href={explorerAddressUrl(displayAddress)}
+                target="_blank"
+                rel="noreferrer"
+              >
+                Explorer <ExternalLink size={11} />
+              </a>
+            )}
+            <span className="parcelx-refresh-note">
+              {demoMode
+                ? 'Local fixture'
+                : `${rpcLabel()}${verifiedAt ? ` · refreshed ${new Date(verifiedAt).toLocaleTimeString()}` : ''}`}
+            </span>
+          </div>
         </div>
-        <div className="claims-header-actions">
-          <span className={`claim-badge status-${claimStatusName(claim.status).toLowerCase()}`}>
-            {claimStatusLabel(claim.status)}
-          </span>
-          <button type="button" className="btn btn-secondary px-2 py-1.5 gap-1" onClick={() => void load()} disabled={loading}>
-            <RefreshCw size={13} className={loading ? 'spin' : ''} /> Refresh
+        <div className="parcelx-head-actions">
+          <button type="button" className="nx-btn nx-btn-primary nx-btn-lg parcelx-card-cta" onClick={openCardPreview}>
+            <CreditCard size={16} /> Generate land card
           </button>
+          <button
+            type="button"
+            className="nx-btn nx-btn-secondary"
+            onClick={() => void exportProof(false)}
+            disabled={exporting}
+            title="Download the PNG proof snapshot"
+          >
+            <Download size={14} /> Proof PNG
+          </button>
+          <button
+            type="button"
+            className="nx-btn nx-btn-secondary"
+            onClick={() => void exportProof(true)}
+            disabled={exporting}
+          >
+            <Share2 size={14} /> Share
+          </button>
+          <button type="button" className="nx-btn nx-btn-secondary" onClick={() => window.print()} title="Print or save as PDF">
+            <Printer size={14} /> Print / PDF
+          </button>
+          {!demoMode && (
+            <button
+              type="button"
+              className="nx-icon-btn"
+              onClick={() => void load()}
+              disabled={loading}
+              aria-label="Refresh claim record"
+            >
+              <RefreshCw size={14} className={loading ? 'spin' : ''} />
+            </button>
+          )}
         </div>
       </header>
 
-      <section className="lab-card parcel-public-summary">
-        <div className="claims-section-head">
-          <div>
-            <h2><FileCheck2 size={16} /> Claim record</h2>
-            <p>
-              Read directly from the Solana RPC at <code>{rpcLabel()}</code>
-              {verifiedAt ? ` · refreshed ${new Date(verifiedAt).toLocaleTimeString()}` : ''}.
-            </p>
+      {exportNote && (
+        <div className="nx-alert nx-alert-info parcelx-note" role="status">
+          <CheckCircle2 size={14} /> {exportNote}
+        </div>
+      )}
+
+      <ScoreStrip className="parcelx-scoreboard" label="Parcel attributes">
+        <ScoreCard
+          label="Verification state"
+          value={stateStyle.label}
+          sub={summary.accuracyLabel}
+          icon={ShieldCheck}
+          tone={
+            summary.state === 'validator-verified'
+              ? 'ok'
+              : summary.state === 'disputed' || summary.state === 'frozen'
+                ? 'err'
+                : summary.state === 'evidence-backed' || summary.state === 'observed'
+                  ? 'info'
+                  : 'warn'
+          }
+          progress={score}
+          onClick={() => setSelectedMetric('verification')}
+          active={selectedMetric === 'verification'}
+          delay={0}
+        />
+        <ScoreCard
+          label="Quorum score"
+          value={
+            <>
+              <AnimatedNumber value={summary.attestationCount} />{' '}
+              <span className="dmx-dim">/ {summary.requiredApprovals}</span>
+            </>
+          }
+          sub="Independent non-submitter approvals"
+          icon={BadgeCheck}
+          tone={quorumProgress >= 100 ? 'ok' : 'warn'}
+          progress={quorumProgress}
+          onClick={() => setSelectedMetric('quorum')}
+          active={selectedMetric === 'quorum'}
+          delay={1}
+        />
+        <ScoreCard
+          label="Evidence"
+          value={<AnimatedNumber value={evidence.length} />}
+          sub={`${summary.manifestCount} manifest(s) · ${summary.artifactCount} artifact(s)`}
+          icon={FileText}
+          tone={evidence.length ? 'info' : 'neutral'}
+          progress={evidenceProgress}
+          onClick={() => setSelectedMetric('evidence')}
+          active={selectedMetric === 'evidence'}
+          delay={2}
+        />
+        <ScoreCard
+          label="Validators"
+          value={<AnimatedNumber value={validatorsCount} />}
+          sub="Review + attestation records"
+          icon={Users}
+          tone={validatorsCount ? 'ok' : 'neutral'}
+          progress={validatorProgress}
+          onClick={() => setSelectedMetric('validators')}
+          active={selectedMetric === 'validators'}
+          delay={3}
+        />
+        <ScoreCard
+          label="Geometry version"
+          value={`v${summary.geometryVersion ?? 1}`}
+          sub={dmxShort(geometryHashHex)}
+          icon={Layers}
+          tone="accent"
+          onClick={() => setSelectedMetric('geometry')}
+          active={selectedMetric === 'geometry'}
+          delay={4}
+        />
+        <ScoreCard
+          label="Claim record"
+          value={demoMode ? summary.parcelStatus : claimStatusLabel(claim?.status ?? 0)}
+          sub={claim ? `updated ${claim.updatedAt ? new Date(claim.updatedAt * 1000).toLocaleDateString() : '—'}` : 'demo fixture'}
+          icon={FileCheck2}
+          tone={claim?.status === 2 ? 'ok' : 'info'}
+          onClick={() => setSelectedMetric('claim')}
+          active={selectedMetric === 'claim'}
+          delay={5}
+        />
+        <ScoreCard
+          label="Transactions"
+          value={<AnimatedNumber value={txLinks.length} />}
+          sub="Explorer signatures for this record"
+          icon={History}
+          tone="neutral"
+          onClick={() => setSelectedMetric('transactions')}
+          active={selectedMetric === 'transactions'}
+          delay={6}
+        />
+      </ScoreStrip>
+
+      <div className="parcelx-body">
+        <section className="nx-panel parcelx-overview">
+          <div className="nx-panel-head">
+            <span className="nx-panel-title"><Fingerprint size={14} /> Parcel scorecard</span>
+            <Pill tone={summary.state === 'validator-verified' ? 'ok' : 'info'}>
+              {demoMode ? 'Demo fixture' : 'Chain-truth derived'}
+            </Pill>
           </div>
-          <span className="claim-badge claim-badge-muted">{claim.version ? `v${claim.version}` : 'v1'}</span>
-        </div>
-        <div className="claims-facts">
-          <div><span>Parcel name</span><strong>{parcel?.name ?? 'Unavailable'}</strong></div>
-          <div><span>Parcel address</span><code>{claim.parcel}</code></div>
-          <div><span>Submitter</span><code>{claim.submittedBy}</code></div>
-          <div><span>Claim type</span><strong>{claim.claimType === 1 ? 'Boundary' : `Type ${claim.claimType}`}</strong></div>
-          <div><span>Statement hash</span><code>{Array.from(claim.statementHash).map((b) => b.toString(16).padStart(2, '0')).join('')}</code></div>
-          <div><span>Geometry hash</span><code>{parcel ? Array.from(parcel.geometryHash).map((b) => b.toString(16).padStart(2, '0')).join('') : '—'}</code></div>
-          <div><span>Created</span><strong>{claim.createdAt ? new Date(claim.createdAt * 1000).toLocaleString() : '—'}</strong></div>
-          <div><span>Updated</span><strong>{claim.updatedAt ? new Date(claim.updatedAt * 1000).toLocaleString() : '—'}</strong></div>
-          <div><span>Evidence items</span><strong>{claim.evidenceCount}</strong></div>
-          <div><span>Attestations</span><strong>{claim.attestationCount} / {claim.requiredAttestations}</strong></div>
-        </div>
-        <div className="claims-quorum">
-          <div className="claims-quorum-bar"><span style={{ width: `${quorumProgress}%` }} /></div>
-          <span>
-            {claim.status === 2 ? (
-              <><CheckCircle2 size={13} /> VERIFIED at {claim.attestationCount} approvals from distinct non-owner validators</>
-            ) : (
-              <><ShieldCheck size={13} /> {claimStatusLabel(claim.status)} — {claim.attestationCount} of {claim.requiredAttestations} required approvals</>
-            )}
-          </span>
-        </div>
-      </section>
+          <div className="nx-panel-body parcelx-overview-body">
+            <div className="parcelx-hero">
+              <div
+                className="parcelx-ring"
+                style={{ '--px-pct': `${score * 3.6}deg`, '--px-color': stateStyle.fill } as CSSProperties}
+              >
+                <svg viewBox="0 0 140 140" aria-hidden="true">
+                  <circle cx="70" cy="70" r="58" className="parcelx-ring-track" />
+                  <circle cx="70" cy="70" r="58" className="parcelx-ring-value" />
+                </svg>
+                <div className="parcelx-ring-copy">
+                  <strong><AnimatedNumber value={score} /></strong>
+                  <span>state score</span>
+                </div>
+              </div>
+              <div className="parcelx-hero-copy">
+                <span className="nx-eyebrow">Verification profile</span>
+                <h2>{stateStyle.label}</h2>
+                <p>{summary.accuracyLabel}. Select any attribute card or a bar below to inspect its source record in the side panel.</p>
+                <div className="parcelx-hero-pills">
+                  <Pill tone={quorumProgress >= 100 ? 'ok' : 'warn'} dot>
+                    Quorum {summary.attestationCount}/{summary.requiredApprovals}
+                  </Pill>
+                  <Pill tone={evidence.length ? 'info' : 'neutral'}>
+                    {evidence.length} evidence item(s)
+                  </Pill>
+                  <Pill tone="neutral">{validatorsCount} validator record(s)</Pill>
+                </div>
+              </div>
+            </div>
 
-      <section className="lab-card parcel-public-section">
-        <div className="claims-section-head">
-          <h2>Evidence ({evidence.length})</h2>
-          <span className="claims-hint">Each item shows the on-chain SHA-256, storage URL and a live hash re-check.</span>
-        </div>
-        <ClaimEvidenceList evidence={evidence} emptyText="No evidence has been anchored for this claim yet." />
-      </section>
+            <div className="parcelx-bars">
+              <button type="button" className="parcelx-bar-row" onClick={() => setSelectedMetric('quorum')}>
+                <span>Quorum progress</span>
+                <div className="parcelx-bar"><i style={{ width: `${quorumProgress}%` }} /></div>
+                <strong>{quorumProgress}%</strong>
+              </button>
+              <button type="button" className="parcelx-bar-row" onClick={() => setSelectedMetric('evidence')}>
+                <span>Evidence coverage</span>
+                <div className="parcelx-bar"><i style={{ width: `${evidenceProgress}%` }} /></div>
+                <strong>{evidence.length} item(s)</strong>
+              </button>
+              <button type="button" className="parcelx-bar-row" onClick={() => setSelectedMetric('validators')}>
+                <span>Validator participation</span>
+                <div className="parcelx-bar"><i style={{ width: `${validatorProgress}%` }} /></div>
+                <strong>{validatorsCount} record(s)</strong>
+              </button>
+              <button type="button" className="parcelx-bar-row" onClick={() => setSelectedMetric('verification')}>
+                <span>Verification index</span>
+                <div className="parcelx-bar"><i style={{ width: `${score}%`, background: stateStyle.fill }} /></div>
+                <strong>{score} / 100</strong>
+              </button>
+            </div>
 
-      <section className="lab-card parcel-public-section">
-        <div className="claims-section-head">
-          <h2>Validators ({reviews.length + attestations.length})</h2>
-          <span className="claims-hint">Distinct validator addresses with on-chain decision/reason and transaction signature.</span>
+            <div className="parcelx-lifecycle">
+              <div className="parcelx-lifecycle-head">
+                <span className="nx-eyebrow">Claim lifecycle</span>
+                {claim && <Pill tone={claim.status === 2 ? 'ok' : claim.status === 3 ? 'err' : claim.status === 4 ? 'warn' : 'info'}>
+                  {claimStatusName(claim.status)}
+                </Pill>}
+              </div>
+              {demoMode ? (
+                <div className="nx-alert nx-alert-warn">
+                  <ShieldCheck size={14} />
+                  <span>Demo mode uses a local sample fixture. Switch to Live data for the on-chain lifecycle.</span>
+                </div>
+              ) : (
+                <div className="parcelx-steps">
+                  {[
+                    { index: 0, label: 'Submitted' },
+                    { index: 1, label: 'Under verification' },
+                    { index: 2, label: 'Verified' },
+                  ].map((stage, index) => {
+                    const reached = claimStatusIndex >= stage.index && claimStatusIndex <= 2
+                    const current = claimStatusIndex === stage.index
+                    return (
+                      <div key={stage.index} className={`parcelx-step${reached ? ' is-reached' : ''}${current ? ' is-current' : ''}`}>
+                        <span className="parcelx-step-dot">{reached ? '✓' : index + 1}</span>
+                        <span>{stage.label}</span>
+                        {index < 2 && <ChevronRight size={14} className="parcelx-step-arrow" />}
+                      </div>
+                    )
+                  })}
+                  {(claimStatusIndex === 3 || claimStatusIndex === 4) && (
+                    <div className={`parcelx-step is-branch is-current${claimStatusIndex === 3 ? ' is-reached' : ''}`}>
+                      <span className="parcelx-step-dot">{claimStatusIndex === 3 ? '✗' : '!'}</span>
+                      <span>{claimStatusIndex === 3 ? 'Rejected' : 'Challenged'}</span>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+
+            <div className="parcelx-reasons-block">
+              <span className="nx-eyebrow">Chain-truth reasons</span>
+              <ul className="parcelx-reasons">
+                {summary.reasons.map((reason) => <li key={reason}>{reason}</li>)}
+              </ul>
+            </div>
+
+            <div className="parcelx-cta-row">
+              <div>
+                <strong>Need a shareable record?</strong>
+                <p>Preview the land card first — it summarises the parcel state, quorum, evidence and geometry hash.</p>
+              </div>
+              <button type="button" className="nx-btn nx-btn-primary" onClick={openCardPreview}>
+                <CreditCard size={15} /> Preview &amp; generate land card
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <aside className="parcelx-side">
+          <section className="nx-panel parcelx-mini-panel">
+            <div className="nx-panel-head">
+              <span className="nx-panel-title"><Hash size={14} /> Stat detail</span>
+            </div>
+            <div className="nx-panel-body">
+              <div className="parcelx-side-hint">
+                <span className="parcelx-side-hint-icon"><BadgeCheck size={18} /></span>
+                <strong>Select a statistic</strong>
+                <p>Click any score card or bar to open its evidence, validators, hashes or chain metadata in the side panel.</p>
+              </div>
+              <div className="parcelx-side-facts">
+                <div><span>Parcel</span><strong>{activeParcelName ?? 'Parcel claim'}</strong></div>
+                <div><span>Address</span><code>{shortAddress(displayAddress, 10, 6)}</code></div>
+                <div><span>State</span><strong style={{ color: stateStyle.fill }}>{stateStyle.label}</strong></div>
+                <div><span>Accuracy</span><strong>{summary.accuracyClass}</strong></div>
+                <div><span>Last attestation</span><strong>{summary.lastAttestationAt ? new Date(summary.lastAttestationAt * 1000).toLocaleString() : '—'}</strong></div>
+                <div><span>Geometry</span><strong>v{summary.geometryVersion ?? 1}</strong></div>
+              </div>
+            </div>
+          </section>
+
+          <section className="nx-panel parcelx-generate-card">
+            <div className="nx-panel-head">
+              <span className="nx-panel-title"><CreditCard size={14} /> Land card</span>
+              <Pill tone="info">PNG · 1200 × 630</Pill>
+            </div>
+            <div className="nx-panel-body">
+              <p className="nx-panel-note">
+                Generate a shareable land card with this parcel's verification state, quorum, evidence count,
+                geometry hash and accuracy class. You can preview it before downloading.
+              </p>
+              <button type="button" className="nx-btn nx-btn-primary parcelx-wide-btn" onClick={openCardPreview}>
+                <CreditCard size={15} /> Generate land card
+              </button>
+              <div className="parcelx-generate-hints">
+                <span><CheckCircle2 size={12} /> Overview before export</span>
+                <span><CheckCircle2 size={12} /> Web Share API fallback</span>
+                <span><Printer size={12} /> Print / PDF available</span>
+              </div>
+            </div>
+          </section>
+        </aside>
+      </div>
+
+      <EvidenceDrawerMetric
+        open={selectedMetric !== null}
+        onClose={() => setSelectedMetric(null)}
+        title={selectedMetric ? metricTitle[selectedMetric] : ''}
+        subtitle={activeParcelName}
+      >
+        {renderMetricDetail()}
+      </EvidenceDrawerMetric>
+
+      <SidePanel
+        open={cardOpen}
+        onClose={() => setCardOpen(false)}
+        kicker="Land card preview"
+        title={activeParcelName ?? 'Parcel claim'}
+        subtitle={displayAddress}
+        width={640}
+        footer={
+          <>
+            <button
+              type="button"
+              className="nx-btn nx-btn-primary"
+              onClick={() => void exportProof(false, previewCapturedAt)}
+              disabled={exporting}
+            >
+              <Download size={14} /> {exporting ? 'Exporting…' : 'Download PNG'}
+            </button>
+            <button
+              type="button"
+              className="nx-btn nx-btn-secondary"
+              onClick={() => void exportProof(true, previewCapturedAt)}
+              disabled={exporting}
+            >
+              <Share2 size={14} /> Share card
+            </button>
+            <button type="button" className="nx-btn nx-btn-secondary" onClick={() => window.print()}>
+              <Printer size={14} /> Print / PDF
+            </button>
+          </>
+        }
+      >
+        <div className="parcelx-card-preview">
+          <canvas ref={previewCanvasRef} aria-label="Land card preview" />
+          <span className="parcelx-preview-badge">Preview only — generate to download the PNG</span>
         </div>
-        {reviews.length === 0 && attestations.length === 0 ? (
-          <p className="claims-empty">No validators have reviewed this claim yet.</p>
-        ) : (
-          <div className="claims-validators">
-            {reviews.map((review) => (
-              <article key={review.address} className="claims-validator-row">
-                <div>
-                  <strong>Validator</strong>
-                  <code>{review.reviewer}</code>
-                  <a className="claim-link" href={explorerAddressUrl(review.reviewer)} target="_blank" rel="noreferrer">
-                    Explorer <ExternalLink size={11} />
-                  </a>
-                  <span className={`claim-badge ${review.decision === 0 ? 'status-verified' : 'status-rejected'}`}>
-                    {review.decision === 0 ? 'Approve' : 'Reject'}
-                  </span>
-                </div>
-                <div>
-                  <span>Review PDA</span>
-                  <code>{review.address}</code>
-                  <span>Reason</span>
-                  <span>{review.reason}</span>
-                </div>
-                <div className="claims-validator-txs">
-                  {review.signatures.length === 0 && <span className="claims-hint">No transaction signature returned by RPC.</span>}
-                  {review.signatures.map((signature) => (
-                    <a key={signature} className="claim-link claim-tx-link" href={explorerTxUrl(signature)} target="_blank" rel="noreferrer">
-                      tx {shortAddress(signature, 10, 8)} <ExternalLink size={10} />
-                    </a>
-                  ))}
-                </div>
-              </article>
-            ))}
-            {attestations.map((att) => (
-              <article key={att.address} className="claims-validator-row">
-                <div>
-                  <strong>Legacy VC validator</strong>
-                  <code>{att.validator}</code>
-                  <a className="claim-link" href={explorerAddressUrl(att.validator)} target="_blank" rel="noreferrer">
-                    Explorer <ExternalLink size={11} />
-                  </a>
-                </div>
-                <div>
-                  <span>Attestation PDA</span>
-                  <code>{att.address}</code>
-                  <span>{att.vcType}</span>
-                </div>
-                <div className="claims-validator-txs">
-                  {att.signatures.length === 0 && <span className="claims-hint">No transaction signature returned by RPC.</span>}
-                  {att.signatures.map((signature) => (
-                    <a key={signature} className="claim-link claim-tx-link" href={explorerTxUrl(signature)} target="_blank" rel="noreferrer">
-                      tx {shortAddress(signature, 10, 8)} <ExternalLink size={10} />
-                    </a>
-                  ))}
-                </div>
-              </article>
-            ))}
+        <div className="parcelx-preview-facts">
+          <div><span>State</span><strong style={{ color: stateStyle.fill }}>{stateStyle.label}</strong></div>
+          <div><span>Quorum</span><strong>{summary.attestationCount} / {summary.requiredApprovals}</strong></div>
+          <div><span>Evidence</span><strong>{evidence.length} item(s)</strong></div>
+          <div><span>Geometry</span><strong>v{summary.geometryVersion ?? 1}</strong></div>
+          <div><span>Accuracy</span><strong>{summary.accuracyLabel}</strong></div>
+          <div><span>Network</span><strong>{demoMode ? 'Demo fixture' : 'Solana devnet'}</strong></div>
+        </div>
+        {exportNote && (
+          <div className="nx-alert nx-alert-info" role="status">
+            <CheckCircle2 size={14} /> {exportNote}
           </div>
         )}
-      </section>
-
-      <section className="lab-card parcel-public-section">
-        <div className="claims-section-head">
-          <h2>Transaction history ({txLinks.length})</h2>
-          <span className="claims-hint">Every claim, evidence and review transaction indexed for this record.</span>
-        </div>
-        {txLinks.length === 0 ? (
-          <p className="claims-empty">RPC returned no transaction history for these accounts yet.</p>
-        ) : (
-          <div className="claims-tx-list">
-            {txLinks.map(({ signature, url }) => (
-              <a key={signature} className="claim-link claim-tx-link" href={url} target="_blank" rel="noreferrer">
-                {signature} <ExternalLink size={11} />
-              </a>
-            ))}
-          </div>
-        )}
-      </section>
-
-      <p className="claims-footnote">
-        <ShieldCheck size={12} /> Public verification page — no wallet, no API session. Data is decoded
-        from program accounts on {rpcLabel()} and independently re-checkable.
-      </p>
+      </SidePanel>
     </main>
+  )
+}
+
+function dmxShort(value: string): string {
+  if (!value || value === '—') return 'hash unavailable'
+  return `${value.slice(0, 10)}…${value.slice(-6)}`
+}
+
+/** Uses the shared SidePanel but keeps the public parcel detail semantics explicit. */
+function EvidenceDrawerMetric({
+  open,
+  onClose,
+  title,
+  subtitle,
+  children,
+}: {
+  open: boolean
+  onClose: () => void
+  title: string
+  subtitle?: string
+  children: ReactNode
+}) {
+  return (
+    <SidePanel open={open} onClose={onClose} kicker="Parcel attribute detail" title={title} subtitle={subtitle}>
+      {children}
+    </SidePanel>
   )
 }

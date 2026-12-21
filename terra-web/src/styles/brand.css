@@ -1,0 +1,13 @@
+/* Header brand mark — dark tile with the red Terra cube. */
+.brand-mark {
+  background: #0d0f0e;
+  border-color: rgba(255, 90, 95, 0.32);
+  box-shadow: 0 5px 14px rgba(239, 68, 68, 0.16), inset 0 0 0 1px rgba(255, 255, 255, 0.04);
+}
+.brand-mark svg {
+  filter: drop-shadow(0 0 5px rgba(239, 68, 68, 0.34));
+}
+:root[data-theme='dark'] .brand-mark {
+  background: #131716;
+  border-color: rgba(255, 90, 95, 0.42);
+}

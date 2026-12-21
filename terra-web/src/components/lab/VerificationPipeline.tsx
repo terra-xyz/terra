@@ -1,11 +1,26 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { PublicKey } from '@solana/web3.js'
+import {
+  AlertTriangle,
+  CheckCircle2,
+  ClipboardCheck,
+  Gavel,
+  RotateCcw,
+  Search,
+  ShieldQuestion,
+} from 'lucide-react'
 import { sha256Bytes, sha256Hex } from '../../lib/geo'
 import { reportTx } from '../../lib/txStore'
-import { ClipboardCheck, Gavel, RotateCcw, Search, ShieldQuestion } from 'lucide-react'
+import {
+  Field,
+  Pill,
+  ScoreCard,
+  ScoreStrip,
+  Segmented,
+  SelectControl,
+} from '../ui/DesignKit'
 
-// --- program constants (verification/*.rs) ---------------------------------
-
+// Program constants mirrored from verification/*.rs.
 const CLAIM_TYPES = [
   'PARCEL_EXISTS', 'BOUNDARY', 'OWNERSHIP', 'USAGE', 'LEASE', 'EASEMENT', 'LIEN',
   'MORTGAGE', 'OCCUPANCY', 'TRANSACTION', 'SUBDIVISION', 'AMALGAMATION',
@@ -19,13 +34,9 @@ const EVIDENCE_TYPES = [
 ] as const
 
 const RESULTS = ['CONFIRMED', 'DISPUTED', 'UNABLE_TO_VERIFY'] as const
-
 const CLAIM_STATUS = ['SUBMITTED', 'UNDER_VERIFICATION', 'VERIFIED', 'REJECTED', 'CHALLENGED'] as const
-const STATUS_CLASS = ['warn', 'info', 'ok', 'err', 'warn'] as const
-
 const CHALLENGE_STATUS = ['FILED', 'UNDER_REVIEW', 'UPHELD', 'OVERTURNED'] as const
 
-// Successful lifecycle events → the on-chain instruction that emits them.
 const EVENT_IX: Record<string, string> = {
   ClaimCreated: 'create_claim',
   EvidenceAdded: 'add_evidence_artifact',
@@ -69,15 +80,40 @@ interface LogEntry {
   tone: 'info' | 'ok' | 'warn' | 'err'
 }
 
+function StepCard({
+  step,
+  title,
+  icon: Icon,
+  done,
+  children,
+}: {
+  step: number
+  title: string
+  icon: typeof ClipboardCheck
+  done?: boolean
+  children: ReactNode
+}) {
+  return (
+    <section className={`nx-panel labx-step${done ? ' is-done' : ''}`}>
+      <div className="nx-panel-head">
+        <span className="nx-panel-title">
+          <span className="labx-step-num">{done ? '✓' : step}</span>
+          <Icon size={14} /> {title}
+        </span>
+        {done && <Pill tone="ok">complete</Pill>}
+      </div>
+      <div className="nx-panel-body labx-form">{children}</div>
+    </section>
+  )
+}
+
 export default function VerificationPipeline() {
   const [wallets, setWallets] = useState<string[]>([])
   useEffect(() => {
     let cancelled = false
-    ;(async () => {
+    void (async () => {
       const ws = await Promise.all(
-        [1, 2, 3].map(async (i) =>
-          new PublicKey(await sha256Bytes(`terra-lab-validator-${i}`)).toBase58(),
-        ),
+        [1, 2, 3].map(async (i) => new PublicKey(await sha256Bytes(`terra-lab-validator-${i}`)).toBase58()),
       )
       if (!cancelled) setWallets(ws)
     })()
@@ -94,11 +130,11 @@ export default function VerificationPipeline() {
   const seq = useRef(0)
   const actionIx = useRef('unknown_instruction')
 
-  const [claimType, setClaimType] = useState(0)
-  const [required, setRequired] = useState(2)
+  const [claimType, setClaimType] = useState('1')
+  const [required, setRequired] = useState('2')
   const [results, setResults] = useState([0, 0, 0])
   const [confs, setConfs] = useState([90, 85, 80])
-  const [challengeVotes, setChallengeVotes] = useState(2)
+  const [challengeVotes, setChallengeVotes] = useState('2')
 
   const push = (event: string, detail: string, tone: LogEntry['tone'] = 'info') => {
     setLog((l) => [{ id: ++seq.current, event, detail, tone }, ...l])
@@ -135,35 +171,35 @@ export default function VerificationPipeline() {
     setErr(null)
   }
 
-  // 1) create_claim ---------------------------------------------------------
   const createClaim = async () => {
     actionIx.current = 'create_claim'
-    const statementHash = await sha256Hex(`statement:${claimType}:demo-parcel`)
-    const claimId = await sha256Hex(`claim:${claimType}:demo-parcel`)
+    const type = Number(claimType)
+    const need = Number(required)
+    const statementHash = await sha256Hex(`statement:${type}:demo-parcel`)
+    const claimId = await sha256Hex(`claim:${type}:demo-parcel`)
     if (claimId === '0'.repeat(64)) return fail('EmptyClaimId (6128)')
-    if (claimType < 0 || claimType > 13) return fail('InvalidClaimType (6129)')
+    if (type < 0 || type > 13) return fail('InvalidClaimType (6129)')
     if (statementHash === '0'.repeat(64)) return fail('EmptyStatementHash (6130)')
-    if (required < 1) return fail('InvalidRequiredAttestations (6139)')
+    if (need < 1) return fail('InvalidRequiredAttestations (6139)')
     setClaim({
       claimId,
       statementHash,
-      type: claimType,
+      type,
       status: 0,
-      required,
+      required: need,
       evidence: [],
       observationCount: 0,
       attestations: [],
     })
     push(
       'ClaimCreated',
-      `claim_id=${claimId.slice(0, 16)}… type=${CLAIM_TYPES[claimType]} required_attestations=${required} (QuorumConfig or default 2)`,
+      `claim_id=${claimId.slice(0, 16)}… type=${CLAIM_TYPES[type]} required_attestations=${need}`,
       'ok',
     )
     ok('Claim submitted (status = SUBMITTED)')
     return null
   }
 
-  // 2) add_evidence ---------------------------------------------------------
   const addEvidence = (type: number) => {
     actionIx.current = 'add_evidence_artifact'
     const e = statusOk([0, 1])
@@ -174,7 +210,6 @@ export default function VerificationPipeline() {
     setErr(null)
   }
 
-  // 3) submit_claim_observation ----------------------------------------------
   const submitObservation = () => {
     actionIx.current = 'submit_claim_observation'
     const e = statusOk([0, 1])
@@ -194,31 +229,29 @@ export default function VerificationPipeline() {
     setErr(null)
   }
 
-  // 4) submit_attestation ---------------------------------------------------
-  const submitAttestation = (v: number) => {
+  const submitAttestation = (validatorIndex: number) => {
     actionIx.current = 'submit_attestation'
     const e = statusOk([0, 1])
     if (e) return fail(e)
-    const result = results[v]
-    const confidence = confs[v]
+    const result = results[validatorIndex]
+    const confidence = confs[validatorIndex]
     if (result > 2) return fail('InvalidAttestationResult (6136)')
     if (confidence < 0 || confidence > 100) return fail('InvalidConfidence (6135): 0..=100 required')
-    if (claim!.attestations.some((a) => a.validator === v)) {
+    if (claim!.attestations.some((a) => a.validator === validatorIndex)) {
       return fail('AlreadyEndorsedRotation (6049): this validator already attested')
     }
-    const attestations = [...claim!.attestations, { validator: v, result, confidence }]
+    const attestations = [...claim!.attestations, { validator: validatorIndex, result, confidence }]
     const nextCount = attestations.filter((a) => a.result === 0).length
     setClaim((c) => (c ? { ...c, attestations } : c))
     push(
       'VerificationAttestationSubmitted',
-      `validator=${v + 1} result=${RESULTS[result]} confidence=${confidence} → attestation_count=${nextCount}/${claim!.required}` +
+      `validator=${validatorIndex + 1} result=${RESULTS[result]} confidence=${confidence} → attestation_count=${nextCount}/${claim!.required}` +
         (result === 0 ? '' : ' (only CONFIRMED counts toward quorum)'),
       'info',
     )
     setErr(null)
   }
 
-  // 5) verify_claim ---------------------------------------------------------
   const verifyClaim = () => {
     actionIx.current = 'verify_claim'
     if (!claim) return fail('InvalidClaimStatus (6131): no claim')
@@ -232,68 +265,53 @@ export default function VerificationPipeline() {
       )
     }
     setClaim((c) => (c ? { ...c, status: 2 } : c))
-    push(
-      'ClaimVerified',
-      `attestation_count=${count}/${claim.required} → claim.status = VERIFIED (version bumped)`,
-      'ok',
-    )
+    push('ClaimVerified', `attestation_count=${count}/${claim.required} → claim.status = VERIFIED`, 'ok')
     ok('Claim verified — a challenger can now file a challenge within 14 days.')
   }
 
-  // 6) file_challenge / vote_challenge -------------------------------------
   const fileChallenge = async () => {
     actionIx.current = 'file_challenge'
     if (!claim) return fail('InvalidClaimStatus (6131): no claim')
     if (claim.status !== 2) {
-      return fail(
-        `InvalidClaimStatus (6131): file_challenge requires VERIFIED, got ${CLAIM_STATUS[claim.status]}`,
-      )
+      return fail(`InvalidClaimStatus (6131): file_challenge requires VERIFIED, got ${CLAIM_STATUS[claim.status]}`)
     }
-    if (challengeVotes < 1) return fail('InvalidThreshold (6016): required_votes must be >= 1')
+    const votes = Number(challengeVotes)
+    if (votes < 1) return fail('InvalidThreshold (6016): required_votes must be >= 1')
     const hash = await sha256Hex(`challenge:${claim.claimId}`)
     if (hash === '0'.repeat(64)) return fail('EmptyStatementHash (6130)')
     const deadline = new Date(new Date().getTime() + 14 * 24 * 3600 * 1000).toISOString()
-    setChallenge({
-      requiredVotes: challengeVotes,
-      status: 0,
-      voters: [],
-      uphold: 0,
-      overturn: 0,
-      deadline,
-    })
+    setChallenge({ requiredVotes: votes, status: 0, voters: [], uphold: 0, overturn: 0, deadline })
     setClaim((c) => (c ? { ...c, status: 4 } : c))
     push(
       'ChallengeFiled',
-      `required_votes=${challengeVotes} review_deadline=${deadline.slice(0, 19).replace('T', ' ')} UTC → claim.status = CHALLENGED`,
+      `required_votes=${votes} review_deadline=${deadline.slice(0, 19).replace('T', ' ')} UTC → claim.status = CHALLENGED`,
       'warn',
     )
-    ok('Challenge filed — validators vote: uphold quorum rejects the claim, overturn quorum keeps it verified.')
+    ok('Challenge filed — validators vote: uphold rejects the claim, overturn keeps it verified.')
   }
 
-  const vote = (v: number, uphold: boolean) => {
+  const vote = (validatorIndex: number, uphold: boolean) => {
     actionIx.current = 'record_challenge_vote'
     if (!challenge) return fail('InvalidClaimStatus (6131): no challenge')
     if (challenge.status > 1) {
       return fail(`InvalidClaimStatus (6131): challenge is ${CHALLENGE_STATUS[challenge.status]}`)
     }
-    if (challenge.voters.includes(v)) {
+    if (challenge.voters.includes(validatorIndex)) {
       return fail('AlreadyEndorsedRotation (6049): validator already voted on this challenge')
     }
     const ch = challenge
-    const voters = [...ch.voters, v]
+    const voters = [...ch.voters, validatorIndex]
     const upholdCount = ch.uphold + (uphold ? 1 : 0)
     const overturnCount = ch.overturn + (uphold ? 0 : 1)
     let status = ch.status === 0 ? 1 : ch.status
     if (upholdCount >= ch.requiredVotes) status = 2
     else if (overturnCount >= ch.requiredVotes) status = 3
-
     setChallenge({ ...ch, voters, uphold: upholdCount, overturn: overturnCount, status })
     push(
       'ChallengeVoteRecorded',
-      `validator=${v + 1} vote=${uphold ? 'UPHOLD' : 'OVERTURN'} → uphold=${upholdCount} overturn=${overturnCount}`,
+      `validator=${validatorIndex + 1} vote=${uphold ? 'UPHOLD' : 'OVERTURN'} → uphold=${upholdCount} overturn=${overturnCount}`,
       'info',
     )
-
     if (status === 2 || status === 3) {
       const upheld = status === 2
       push(
@@ -302,312 +320,328 @@ export default function VerificationPipeline() {
         upheld ? 'err' : 'ok',
       )
       setClaim((c) => (c ? { ...c, status: upheld ? 3 : 2 } : c))
-      setNotice(
-        upheld
-          ? 'Challenge UPHELD — claim rejected by governance.'
-          : 'Challenge OVERTURNED — claim stands, verified again.',
-      )
+      setNotice(upheld ? 'Challenge UPHELD — claim rejected by governance.' : 'Challenge OVERTURNED — claim stands, verified again.')
       setErr(null)
     }
   }
 
-  const count = claim ? claim.attestations.filter((a) => a.result === 0).length : 0
+  const confirmed = claim ? claim.attestations.filter((a) => a.result === 0).length : 0
+  const evidenceReady = claim ? claim.evidence.length > 0 : false
+  const observed = Boolean(claim && claim.observationCount > 0)
+  const verified = claim?.status === 2
 
   return (
-    <div className="lab-body">
-      <div className="lab-grid">
-        {/* left: steps */}
-        <div className="lab-col space-y-3">
-          <div className="lab-card space-y-2">
-            <div className="flex items-center justify-between">
-              <h3 className="text-[13px] font-semibold flex items-center gap-1.5">
-                <ClipboardCheck size={14} /> 1 · create_claim
-              </h3>
-              {claim && (
-                <button className="btn btn-ghost p-1" onClick={reset} title="Reset experiment">
-                  <RotateCcw size={13} />
-                </button>
-              )}
-            </div>
-            <div className="grid grid-cols-2 gap-x-3 gap-y-1">
-              <label className="text-[11px] text-muted">
-                claim_type (u8)
-                <select
-                  className="select-input"
+    <div className="labx-pipe">
+      <ScoreStrip label="Verification pipeline score">
+        <ScoreCard
+          label="Claim status"
+          value={claim ? CLAIM_STATUS[claim.status] : 'Not started'}
+          sub={claim ? CLAIM_TYPES[claim.type] : 'Step 1 creates the claim'}
+          icon={ClipboardCheck}
+          tone={claim ? (verified ? 'ok' : 'info') : 'neutral'}
+          progress={claim ? (claim.status === 2 ? 100 : 35 + (claim.status === 1 ? 20 : 0)) : 0}
+          delay={0}
+        />
+        <ScoreCard
+          label="Quorum"
+          value={`${confirmed} / ${claim?.required ?? required}`}
+          sub={`${claim?.attestations.length ?? 0} validator attestation(s)`}
+          icon={CheckCircle2}
+          tone={claim && confirmed >= claim.required ? 'ok' : 'warn'}
+          progress={claim ? (confirmed / claim.required) * 100 : 0}
+          delay={1}
+        />
+        <ScoreCard
+          label="Evidence & observations"
+          value={`${claim?.evidence.length ?? 0} / ${claim?.observationCount ?? 0}`}
+          sub="anchored evidence items · field observations"
+          icon={Search}
+          tone={evidenceReady && observed ? 'ok' : 'neutral'}
+          progress={evidenceReady ? (observed ? 100 : 55) : claim ? 25 : 0}
+          delay={2}
+        />
+        <ScoreCard
+          label="Challenge window"
+          value={challenge ? CHALLENGE_STATUS[challenge.status] : verified ? 'Open' : '—'}
+          sub={verified ? '14-day challenge period starts at verification' : 'Available after VERIFIED'}
+          icon={Gavel}
+          tone={challenge ? (challenge.status === 2 ? 'err' : 'warn') : verified ? 'info' : 'neutral'}
+          delay={3}
+        />
+      </ScoreStrip>
+
+      <div className="labx-pipe-grid">
+        <div className="labx-column">
+          <StepCard step={1} title="Create claim" icon={ClipboardCheck} done={Boolean(claim)}>
+            <div className="labx-field-grid">
+              <Field label="Claim type">
+                <SelectControl
+                  ariaLabel="Claim type"
                   value={claimType}
-                  disabled={!!claim}
-                  onChange={(e) => setClaimType(Number(e.target.value))}
-                >
-                  {CLAIM_TYPES.map((t, i) => (
-                    <option key={t} value={i}>
-                      {i} = {t}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="text-[11px] text-muted">
-                required_attestations
-                <select
-                  className="select-input"
+                  onChange={setClaimType}
+                  options={CLAIM_TYPES.map((name, index) => ({
+                    value: String(index),
+                    label: `${index} · ${name}`,
+                  }))}
+                />
+              </Field>
+              <Field label="Required attestations">
+                <Segmented
+                  ariaLabel="Required attestations"
                   value={required}
-                  disabled={!!claim}
-                  onChange={(e) => setRequired(Number(e.target.value))}
-                >
-                  {[1, 2, 3].map((n) => (
-                    <option key={n} value={n}>
-                      {n}
-                    </option>
-                  ))}
-                </select>
-              </label>
+                  onChange={setRequired}
+                  options={['1', '2', '3'].map((n) => ({ value: n, label: n }))}
+                />
+              </Field>
             </div>
             {!claim ? (
-              <button className="btn btn-primary w-full justify-center" onClick={createClaim}>
-                Create claim
+              <button type="button" className="nx-btn nx-btn-primary" onClick={() => void createClaim()}>
+                <ClipboardCheck size={14} /> Create claim
               </button>
             ) : (
-              <p className="font-mono text-[10px] break-all text-muted">
-                claim_id {claim.claimId.slice(0, 24)}… · statement {claim.statementHash.slice(0, 24)}…
+              <p className="labx-hash-line">
+                <span>claim_id</span>
+                <code>{claim.claimId.slice(0, 30)}…</code>
               </p>
             )}
-          </div>
+          </StepCard>
 
-          <div className="lab-card space-y-2">
-            <h3 className="text-[13px] font-semibold">2 · add_evidence + submit_claim_observation</h3>
-            <p className="text-[11px] text-muted">
-              Evidence chips attach while the claim is not terminal; the first observation flips the claim to
-              UNDER_VERIFICATION.
+          <StepCard step={2} title="Evidence & claim observation" icon={Search} done={evidenceReady && observed}>
+            <p className="nx-panel-note">
+              Attach evidence while the claim is open; the first observation flips it to UNDER_VERIFICATION.
             </p>
-            <div className="flex flex-wrap gap-1">
-              {EVIDENCE_TYPES.map((t, i) => (
+            <div className="labx-chip-cloud">
+              {EVIDENCE_TYPES.map((type, index) => (
                 <button
-                  key={t}
-                  className="btn btn-secondary px-2 py-1 text-[10px]"
+                  key={type}
+                  type="button"
+                  className="labx-chip"
                   disabled={!claim || claim.status > 1}
-                  onClick={() => addEvidence(i)}
+                  onClick={() => addEvidence(index)}
                 >
-                  {t}
+                  {type.replaceAll('_', ' ').toLowerCase()}
                 </button>
               ))}
             </div>
             <button
-              className="btn btn-secondary w-full justify-center gap-1.5"
+              type="button"
+              className="nx-btn nx-btn-secondary"
               disabled={!claim || claim.status > 1}
               onClick={submitObservation}
             >
-              <Search size={13} /> Submit claim observation ({claim?.observationCount ?? 0})
+              <Search size={14} /> Submit observation ({claim?.observationCount ?? 0})
             </button>
-          </div>
+          </StepCard>
 
-          <div className="lab-card space-y-2">
-            <h3 className="text-[13px] font-semibold">3 · submit_attestation (per validator)</h3>
-            {[0, 1, 2].map((vi) => {
-              const done = claim?.attestations.some((a) => a.validator === vi) ?? false
+          <StepCard step={3} title="Validator attestations" icon={CheckCircle2} done={Boolean(claim && confirmed >= claim.required)}>
+            {[0, 1, 2].map((validatorIndex) => {
+              const done = claim?.attestations.some((a) => a.validator === validatorIndex) ?? false
               return (
-                <div key={vi} className="lab-attestation">
-                  <div className="flex items-center justify-between gap-2 min-w-0">
-                    <span className="text-[12px] font-medium">Validator {vi + 1}</span>
-                    <span className="font-mono text-[10px] text-muted truncate">
-                      {wallets[vi] ?? 'deriving wallet…'}
-                    </span>
+                <div key={validatorIndex} className="labx-attester">
+                  <div className="labx-attester-head">
+                    <strong>Validator {validatorIndex + 1}</strong>
+                    <code title={wallets[validatorIndex]}>{wallets[validatorIndex] ?? 'deriving wallet…'}</code>
                   </div>
-                  <div className="lab-attestation-controls">
-                    <select
-                      className="select-input"
-                      value={results[vi]}
+                  <div className="labx-attester-controls">
+                    <SelectControl
+                      ariaLabel={`Validator ${validatorIndex + 1} result`}
+                      value={String(results[validatorIndex])}
                       disabled={done || !claim}
-                      onChange={(e) =>
-                        setResults((r) => r.map((x, i) => (i === vi ? Number(e.target.value) : x)))
+                      onChange={(value) =>
+                        setResults((r) => r.map((x, i) => (i === validatorIndex ? Number(value) : x)))
                       }
-                    >
-                      {RESULTS.map((r, i) => (
-                        <option key={r} value={i}>
-                          {i} = {r}
-                        </option>
-                      ))}
-                    </select>
+                      options={RESULTS.map((name, index) => ({
+                        value: String(index),
+                        label: `${index} · ${name}`,
+                      }))}
+                    />
                     <input
-                      className="text-input"
+                      className="nx-input labx-confidence"
                       type="number"
                       min={0}
                       max={100}
-                      value={confs[vi]}
+                      value={confs[validatorIndex]}
                       disabled={done || !claim}
-                      onChange={(e) => setConfs((c) => c.map((x, i) => (i === vi ? Number(e.target.value) : x)))}
-                      title="confidence 0-100"
+                      aria-label={`Validator ${validatorIndex + 1} confidence`}
+                      onChange={(event) =>
+                        setConfs((c) =>
+                          c.map((x, i) =>
+                            i === validatorIndex ? Number(event.target.value) || 0 : x,
+                          ),
+                        )
+                      }
                     />
                     <button
-                      className="btn btn-secondary px-2 py-1 shrink-0"
+                      type="button"
+                      className={`nx-btn nx-btn-sm ${done ? 'nx-btn-ghost' : 'nx-btn-secondary'}`}
                       disabled={done || !claim}
-                      onClick={() => submitAttestation(vi)}
+                      onClick={() => submitAttestation(validatorIndex)}
                     >
-                      {done ? '✓' : 'Attest'}
+                      {done ? '✓ attested' : 'Attest'}
                     </button>
                   </div>
                 </div>
               )
             })}
-            <p className="text-[10px] text-muted">
-              digest guard: the program re-derives canonical_attestation_digest(claim, validator, observation,
-              result, confidence) — mismatches reject with AttestationDigestMismatch (6158).
+            <p className="nx-panel-note">
+              Only CONFIRMED attestations increment the quorum counter. Confidence must be 0–100.
             </p>
-          </div>
+          </StepCard>
 
-          <div className="lab-card space-y-2">
-            <h3 className="text-[13px] font-semibold">4 · verify_claim</h3>
-            <div className="lab-quorum" aria-hidden>
-              {Array.from({ length: Math.max(required, 1) }).map((_, i) => (
-                <span key={i} className={`lab-quorum-cell ${i < count ? 'on' : ''}`} />
-              ))}
+          <StepCard step={4} title="Verify claim" icon={CheckCircle2} done={verified}>
+            <div className="labx-quorum-meter">
+              <div className="labx-quorum-dots">
+                {Array.from({ length: Math.max(claim?.required ?? Number(required), 1) }).map((_, index) => (
+                  <i key={index} className={index < confirmed ? 'on' : ''} />
+                ))}
+              </div>
+              <span>
+                <strong>{confirmed}</strong> / {claim?.required ?? required} confirmed attestations
+              </span>
             </div>
-            <p className="text-[11px] text-muted">
-              attestation_count <b className="font-mono">{count}</b> / required_attestations{' '}
-              <b className="font-mono">{claim?.required ?? '—'}</b> — only CONFIRMED attestations increment the
-              counter; anyone may call verify_claim once quorum is met.
-            </p>
             <button
-              className="btn btn-primary w-full justify-center"
-              disabled={!claim}
+              type="button"
+              className="nx-btn nx-btn-primary"
+              disabled={!claim || verified || claim.status === 3 || claim.status === 4}
               onClick={verifyClaim}
             >
-              Verify claim (read-then-write quorum check)
+              <CheckCircle2 size={14} /> Verify claim
             </button>
-          </div>
+          </StepCard>
 
-          <div className="lab-card space-y-2">
-            <h3 className="text-[13px] font-semibold flex items-center gap-1.5">
-              <Gavel size={14} /> 5 · file_challenge + vote_challenge
-            </h3>
+          <StepCard step={5} title="Challenge & governance vote" icon={Gavel} done={Boolean(challenge && challenge.status > 1)}>
             {!challenge ? (
               <>
-                <label className="text-[11px] text-muted">
-                  required_votes (u8, minimum 1)
-                  <select
-                    className="select-input"
+                <Field label="Required votes">
+                  <Segmented
+                    ariaLabel="Challenge required votes"
                     value={challengeVotes}
-                    onChange={(e) => setChallengeVotes(Number(e.target.value))}
-                  >
-                    {[1, 2, 3].map((n) => (
-                      <option key={n} value={n}>
-                        {n}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                    onChange={setChallengeVotes}
+                    options={['1', '2', '3'].map((n) => ({ value: n, label: n }))}
+                  />
+                </Field>
                 <button
-                  className="btn btn-secondary w-full justify-center"
+                  type="button"
+                  className="nx-btn nx-btn-secondary"
                   disabled={!claim || claim.status !== 2}
-                  onClick={fileChallenge}
+                  onClick={() => void fileChallenge()}
                 >
-                  File challenge (requires VERIFIED claim)
+                  <Gavel size={14} /> File challenge (requires VERIFIED claim)
                 </button>
               </>
             ) : (
               <>
-                <p className="text-[11px] text-muted">
-                  Status <b>{CHALLENGE_STATUS[challenge.status]}</b> · uphold {challenge.uphold} / overturn{' '}
-                  {challenge.overturn} · needs {challenge.requiredVotes} · deadline{' '}
-                  {challenge.deadline.slice(0, 10)}
-                </p>
-                {[0, 1, 2].map((vi) => {
-                  const voted = challenge.voters.includes(vi)
-                  const done = challenge.status > 1
+                <div className="labx-challenge-meta">
+                  <Pill tone={challenge.status === 2 ? 'err' : challenge.status === 3 ? 'ok' : 'warn'}>
+                    {CHALLENGE_STATUS[challenge.status]}
+                  </Pill>
+                  <span>uphold {challenge.uphold} · overturn {challenge.overturn} · needs {challenge.requiredVotes}</span>
+                  <span className="nx-muted">deadline {challenge.deadline.slice(0, 10)}</span>
+                </div>
+                {[0, 1, 2].map((validatorIndex) => {
+                  const voted = challenge.voters.includes(validatorIndex)
+                  const ended = challenge.status > 1
                   return (
-                    <div key={vi} className="lab-validator">
-                      <span className="text-[12px] flex-1">Validator {vi + 1}</span>
+                    <div key={validatorIndex} className="labx-vote-row">
+                      <span>Validator {validatorIndex + 1}</span>
                       <button
-                        className="btn btn-secondary px-2 py-1"
-                        disabled={voted || done}
-                        onClick={() => vote(vi, false)}
+                        type="button"
+                        className="nx-btn nx-btn-secondary nx-btn-sm"
+                        disabled={voted || ended}
+                        onClick={() => vote(validatorIndex, false)}
                       >
                         Overturn
                       </button>
                       <button
-                        className="btn btn-secondary px-2 py-1"
-                        disabled={voted || done}
-                        onClick={() => vote(vi, true)}
+                        type="button"
+                        className="nx-btn nx-btn-secondary nx-btn-sm"
+                        disabled={voted || ended}
+                        onClick={() => vote(validatorIndex, true)}
                       >
                         Uphold
                       </button>
                     </div>
                   )
                 })}
-                <p className="text-[10px] text-muted">
-                  Per program: uphold quorum → claim REJECTED, overturn quorum → claim VERIFIED. Only
-                  registered validators may vote (NotValidator 6028 otherwise), once each (6049), within the
-                  14-day review window.
+                <p className="nx-panel-note">
+                  Uphold quorum → claim REJECTED. Overturn quorum → claim VERIFIED. One vote per registered validator.
                 </p>
               </>
             )}
-          </div>
+          </StepCard>
         </div>
 
-        {/* right: state + events */}
-        <div className="lab-col space-y-3">
-          <div className="lab-card">
-            <div className="flex items-center justify-between mb-2">
-              <h3 className="text-[13px] font-semibold">Claim state</h3>
-              {claim && (
-                <span className={`lab-badge lab-badge-${STATUS_CLASS[claim.status]}`}>
+        <aside className="labx-column labx-pipe-side">
+          <section className="nx-panel labx-card labx-sticky">
+            <div className="nx-panel-head">
+              <span className="nx-panel-title">Live claim state</span>
+              {claim ? (
+                <Pill tone={verified ? 'ok' : claim.status === 3 ? 'err' : claim.status === 4 ? 'warn' : 'info'}>
                   {CLAIM_STATUS[claim.status]}
-                </span>
+                </Pill>
+              ) : (
+                <Pill tone="neutral">empty</Pill>
               )}
             </div>
-            {!claim ? (
-              <p className="text-[12px] text-muted">No claim yet — start at step 1.</p>
-            ) : (
-              <dl className="text-[11px] space-y-1">
-                <div className="flex justify-between">
-                  <dt className="text-muted">claim_type</dt>
-                  <dd className="font-mono">{claim.type} = {CLAIM_TYPES[claim.type]}</dd>
-                </div>
-                <div className="flex justify-between">
-                  <dt className="text-muted">evidence_count</dt>
-                  <dd className="font-mono">{claim.evidence.length}</dd>
-                </div>
-                <div className="flex justify-between">
-                  <dt className="text-muted">observation_count</dt>
-                  <dd className="font-mono">{claim.observationCount}</dd>
-                </div>
-                <div className="flex justify-between">
-                  <dt className="text-muted">attestation_count</dt>
-                  <dd className="font-mono">
-                    {count} / {claim.required}
-                  </dd>
-                </div>
-                <div className="flex justify-between">
-                  <dt className="text-muted">version</dt>
-                  <dd className="font-mono">{claim.status >= 2 ? 2 : 1}</dd>
-                </div>
-              </dl>
-            )}
-          </div>
+            <div className="nx-panel-body">
+              {!claim ? (
+                <p className="nx-panel-note">No claim yet — start at step 1. Each action emits a demo transaction.</p>
+              ) : (
+                <dl className="nx-kv">
+                  <dt>claim_type</dt>
+                  <dd><code>{claim.type} · {CLAIM_TYPES[claim.type]}</code></dd>
+                  <dt>evidence_count</dt>
+                  <dd><code>{claim.evidence.length}</code></dd>
+                  <dt>observation_count</dt>
+                  <dd><code>{claim.observationCount}</code></dd>
+                  <dt>attestation_count</dt>
+                  <dd><code>{confirmed} / {claim.required}</code></dd>
+                  <dt>version</dt>
+                  <dd><code>{claim.status >= 2 ? '2' : '1'}</code></dd>
+                </dl>
+              )}
+              <button
+                type="button"
+                className="nx-btn nx-btn-ghost nx-btn-sm"
+                onClick={reset}
+                disabled={!claim && log.length === 0}
+              >
+                <RotateCcw size={13} /> Reset experiment
+              </button>
+            </div>
+          </section>
 
-          <div className="lab-card">
-            <div className="flex items-center justify-between mb-2">
-              <h3 className="text-[13px] font-semibold flex items-center gap-1.5">
-                <ShieldQuestion size={14} /> Event log
-              </h3>
-              <span className="text-[10px] text-muted">emitted exactly as on-chain</span>
+          <section className="nx-panel labx-card labx-log-card">
+            <div className="nx-panel-head">
+              <span className="nx-panel-title"><ShieldQuestion size={14} /> Event log</span>
+              <span className="nx-muted nx-mono labx-small">emitted as on-chain</span>
             </div>
             {log.length === 0 ? (
-              <p className="text-[12px] text-muted">Events will appear here.</p>
+              <div className="nx-empty">Events will appear here as you step through the pipeline.</div>
             ) : (
-              <ul className="lab-log">
-                {log.map((e) => (
-                  <li key={e.id} className={`lab-log-entry tone-${e.tone}`}>
-                    <span className="font-mono font-medium">{e.event}</span>
-                    <span className="block text-muted break-all">{e.detail}</span>
+              <ol className="labx-log">
+                {log.map((entry) => (
+                  <li key={entry.id} className={`tone-${entry.tone}`}>
+                    <strong>{entry.event}</strong>
+                    <span>{entry.detail}</span>
                   </li>
                 ))}
-              </ul>
+              </ol>
             )}
-          </div>
-        </div>
+          </section>
+        </aside>
       </div>
 
-      {err && <p className="lab-msg err">{err}</p>}
-      {notice && <p className="lab-msg ok">{notice}</p>}
+      {err && (
+        <div className="nx-alert nx-alert-err" role="alert">
+          <AlertTriangle size={15} /> {err}
+        </div>
+      )}
+      {notice && (
+        <div className="nx-alert nx-alert-ok" role="status">
+          <CheckCircle2 size={15} /> {notice}
+        </div>
+      )}
     </div>
   )
 }

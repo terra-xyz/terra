@@ -5,7 +5,7 @@
 
 import type { OffChainParcel, OsmBuildingFootprint, RoadRow, PoiRow, GeoStats, FusionStats } from './api'
 import type { LonLat } from './geo'
-import { polygonAreaM2, lineLengthM } from './geo'
+import { geometryVersionHash, sanitizeRing, polygonAreaM2, lineLengthM } from './geo'
 
 function parcel(
   id: string,
@@ -180,3 +180,49 @@ export const DEMO_FUSION_STATS: FusionStats = {
   pilot_zones: 6,
   photogrammetry_assets: 3,
 }
+
+// ---------------------------------------------------------------------------
+// Demo anchored GeometryVersion fixture (demo-only, clearly labelled).
+//
+// Two append-only anchored versions for the pilot parcel: v0 is a historical
+// (superseded, dashed) envelope and v1 is the current anchored envelope. The
+// 4D timeline snaps to these exact rings only — nothing is interpolated.
+// ---------------------------------------------------------------------------
+function demoRing(parcel: OffChainParcel): LonLat[] {
+  try {
+    const parsed = JSON.parse(parcel.geometry ?? '{}') as {
+      coordinates?: number[][][]
+    }
+    return (parsed.coordinates?.[0] ?? []).map(([lon, lat]) => [lon, lat] as LonLat)
+  } catch {
+    return []
+  }
+}
+
+export const DEMO_PILOT_PARCEL_ID = DEMO_PARCELS[0]?.id ?? ''
+
+const pilotV0Ring = demoRing(DEMO_PARCELS[6] ?? DEMO_PARCELS[0])
+const pilotV1Ring = demoRing(DEMO_PARCELS[0])
+
+export const DEMO_ANCHORED_VERSIONS = [
+  {
+    version: 0,
+    anchoredAt: '2026-09-01T08:00:00Z',
+    geometryHash: geometryVersionHash(sanitizeRing(pilotV0Ring)),
+    source: 'survey',
+    storageReference: null,
+    verified: true,
+    ring: pilotV0Ring,
+    provenance: 'demo fixture · anchored v0 (historical)',
+  },
+  {
+    version: 1,
+    anchoredAt: '2026-09-14T10:30:00Z',
+    geometryHash: geometryVersionHash(sanitizeRing(pilotV1Ring)),
+    source: 'opendronemap',
+    storageReference: null,
+    verified: true,
+    ring: pilotV1Ring,
+    provenance: 'OpenDroneMap pilot fixture · anchored v1 (current) · not a cadastral survey',
+  },
+]

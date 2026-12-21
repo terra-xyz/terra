@@ -1,6 +1,6 @@
 // Terra PWA service worker: caches the app shell and same-origin static assets.
 // API calls and cross-origin requests (RPC, uploads) always go to the network.
-const CACHE_NAME = 'terra-shell-v2'
+const CACHE_NAME = 'terra-shell-v3'
 const SHELL = [
   './',
   './index.html',

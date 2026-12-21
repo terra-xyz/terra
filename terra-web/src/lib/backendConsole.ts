@@ -151,6 +151,15 @@ export const BACKEND_OPERATIONS: BackendOperation[] = [
   { id: 'evidence-get', group: 'Pilot zones & evidence', method: 'GET', path: '/evidence/:id', summary: 'Read evidence upload metadata' },
   { id: 'evidence-verification', group: 'Pilot zones & evidence', method: 'GET', path: '/evidence/:id/verification', summary: 'Read derived verification status and replica proofs' },
   { id: 'evidence-upload', group: 'Pilot zones & evidence', method: 'POST', path: '/evidence/upload', summary: 'Upload evidence file as multipart form data', sensitive: true, disabledReason: 'Multipart upload is not enabled in the JSON workbench. Use the atlas media upload or a wallet-signed client.' },
+
+  // Post-quantum root of trust & privacy enforcement mirrors (formerly /pq page)
+  { id: 'pq-status', group: 'Post-quantum & privacy', method: 'GET', path: '/pq/root/status', summary: 'SLH-DSA root status — algorithm, NIST level, key/signature sizes, checkpoints' },
+  { id: 'pq-checkpoints', group: 'Post-quantum & privacy', method: 'GET', path: '/pq/root/checkpoints', summary: 'List signed root checkpoints (newest epoch first)', query: '{"limit":50}' },
+  { id: 'pq-latest-checkpoint', group: 'Post-quantum & privacy', method: 'GET', path: '/pq/root/checkpoints/latest', summary: 'Latest signed root checkpoint summary' },
+  { id: 'pq-keyset-root', group: 'Post-quantum & privacy', method: 'POST', path: '/pq/root/keyset', summary: 'Compute the 32-byte multi-scheme PQ keyset root (local SHA3-256 Merkle, no signature)', body: '[{"algorithm_id":2,"public_key_hex":"<hex>"}]', mutates: false },
+  { id: 'privacy-status', group: 'Post-quantum & privacy', method: 'GET', path: '/privacy/status', summary: 'Privacy enforcement mirror status and counters' },
+  { id: 'privacy-states', group: 'Post-quantum & privacy', method: 'GET', path: '/privacy/states', summary: 'List mirrored privacy states', query: '{"limit":100}' },
+  { id: 'privacy-subject', group: 'Post-quantum & privacy', method: 'GET', path: '/privacy/states/:subject', summary: 'Effective privacy state for a subject (wallet, component or evidence id)' },
 ]
 
 export const BACKEND_GROUPS = [...new Set(BACKEND_OPERATIONS.map((operation) => operation.group))]

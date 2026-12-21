@@ -10,6 +10,7 @@
 import { copyFileSync, writeFileSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { prerenderShares } from './prerender-shares.mjs'
 
 const dist = fileURLToPath(new URL('../dist/', import.meta.url))
 const index = join(dist, 'index.html')
@@ -22,3 +23,14 @@ if (!existsSync(index)) {
 copyFileSync(index, join(dist, '404.html'))
 writeFileSync(join(dist, '.nojekyll'), '')
 console.log('postbuild: wrote dist/404.html (SPA fallback) and dist/.nojekyll')
+
+// One prerendered static share page for the pilot parcel (OG/Twitter meta +
+// PNG card for WhatsApp/X crawlers that never execute the SPA).
+try {
+  prerenderShares({ distDir: dist })
+} catch (error) {
+  console.error(
+    `FAIL  prerender share page: ${error instanceof Error ? error.message : String(error)}`,
+  )
+  process.exit(1)
+}

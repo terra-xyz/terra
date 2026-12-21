@@ -18,6 +18,8 @@ import { polygonCentroid, type LonLat } from '../lib/geo'
 import { useAppStore } from '../store/appStore'
 import { useLocale } from '../lib/locale'
 import type { FocusTarget } from '../components/map/TerraGlobe'
+import { useVerificationStates } from '../lib/useVerificationStates'
+import VerificationSummaryCard from '../components/verification/VerificationSummaryCard'
 
 // Shared Atlas map element: the same TerraGlobe/Cesium surface (with Leaflet
 // fallback) used on /atlas and /demo, never a separate Leaflet-only map.
@@ -145,6 +147,9 @@ export default function ParcelsMapPage() {
     [parcels, selectedParcel],
   )
 
+  const { verificationStates, summaries } = useVerificationStates(parcels, demoMode)
+  const selectedSummary = selectedParcel ? summaries[selectedParcel.id] ?? null : null
+
   const mapElement = (
     <Suspense fallback={<div className="map-boot-status">{t('loadingEllipsis')}</div>}>
       <AtlasMap
@@ -169,6 +174,7 @@ export default function ParcelsMapPage() {
         showLabels
         graphicsTier="medium"
         autoTier
+        verificationStates={verificationStates}
       />
     </Suspense>
   )
@@ -231,6 +237,14 @@ export default function ParcelsMapPage() {
               <XCircle size={16} />
             </button>
             <ParcelAssetCard parcel={selectedParcel} />
+            {selectedSummary && (
+              <VerificationSummaryCard
+                summary={selectedSummary}
+                parcelName={selectedParcel.name}
+                demoMode={demoMode}
+                compact
+              />
+            )}
             <div className="parcels-map__asset-actions">
               <button className="btn btn-primary parcels-map__asset-btn" onClick={() => {}}>
                 <DollarSign size={14} /> {t('createEscrow')}

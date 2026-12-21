@@ -41,20 +41,18 @@ export default function Playground() {
 
   return (
     <div className="lab-body">
-      <div className="lab-card mb-3">
-        <div className="flex items-center gap-1.5 flex-wrap">
-          <Gamepad2 size={15} />
-          <h3 className="text-[13px] font-semibold">Protocol playground — 8 state machines</h3>
+      <div className="nx-panel labx-card">
+        <div className="nx-panel-head">
+          <span className="nx-panel-title"><Gamepad2 size={14} /> Protocol playground</span>
           <span className="lab-badge lab-badge-warn">DEMO</span>
         </div>
-        <p className="text-[11px] text-muted mt-1">
-          Each sub-tab mirrors one program module: the same state transitions, the same guard order, and the
-          exact <span className="font-mono">TerraError</span> names+codes read live from{' '}
-          <span className="font-mono">TerraError = 6000 + variant index</span> in the IDL. Actions emit demo
-          transactions to <Link to="/transactions">/transactions</Link> — wrong inputs land failed with the code you
-          saw in the trace, never a silently fixed value. Time-based guards (7d unbonding, 90d disputes, 48h
-          injection timelock, +24h/+30d fraud windows) use the per-panel simulated clock.
-        </p>
+        <div className="nx-panel-body">
+          <p className="nx-panel-note">
+            Each module mirrors one on-chain state machine: same transitions, same guard order and exact{' '}
+            <span className="font-mono">TerraError</span> codes. Actions emit demo transactions to{' '}
+            <Link to="/transactions">Transactions</Link>; time-locked guards use the per-panel simulated clock.
+          </p>
+        </div>
       </div>
 
       <nav className="pg-tabs" aria-label="Playground modules">

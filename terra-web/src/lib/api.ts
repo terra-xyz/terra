@@ -36,6 +36,41 @@ export interface OffChainParcel {
   onchain_id?: string | null
 }
 
+/** Verification state of a parcel's geometry version. Keyed by geometry
+ *  version hash (not parcel id) so the same geometry on any parcel shares
+ *  one state. Green requires two distinct ClaimReview approvals. */
+export type VerificationState =
+  | 'estimated'
+  | 'observed'
+  | 'evidence-backed'
+  | 'validator-verified'
+  | 'disputed'
+  | 'frozen'
+  | 'superseded'
+
+export const VERIFICATION_STATE_ORDER: VerificationState[] = [
+  'estimated',
+  'observed',
+  'evidence-backed',
+  'validator-verified',
+  'disputed',
+  'frozen',
+  'superseded',
+]
+
+export const VERIFICATION_STATE_COLORS: Record<
+  VerificationState,
+  { fill: string; outline: string; label: string; dashed: boolean }
+> = {
+  estimated: { fill: '#b7c0c5', outline: '#94a3b8', label: 'Estimated', dashed: false },
+  observed: { fill: '#f59e0b', outline: '#d97706', label: 'Observed', dashed: false },
+  'evidence-backed': { fill: '#3b82f6', outline: '#2563eb', label: 'Evidence-backed', dashed: false },
+  'validator-verified': { fill: '#22c55e', outline: '#16a34a', label: 'Validator-verified', dashed: false },
+  disputed: { fill: '#ef4444', outline: '#dc2626', label: 'Disputed', dashed: false },
+  frozen: { fill: '#6b7280', outline: '#4b5563', label: 'Frozen', dashed: false },
+  superseded: { fill: '#a78bfa', outline: '#7c3aed', label: 'Superseded version', dashed: true },
+}
+
 export interface NewParcelInput {
   name: string
   holder: string
@@ -1124,6 +1159,7 @@ export interface DemoScenarioInfo {
   description: string
   method: string
   path: string
+  badge?: string
 }
 
 export interface DemoScenarioEvent {

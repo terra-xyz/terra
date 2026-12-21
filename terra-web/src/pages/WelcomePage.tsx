@@ -5,6 +5,10 @@ import {
   ArrowRight,
   ArrowUpRight,
   Activity,
+  BookOpen,
+  CheckCircle2,
+  CircleDashed,
+  CircleDot,
   Compass,
   Fingerprint,
   Layers3,
@@ -12,9 +16,12 @@ import {
   Radio,
   ShieldCheck,
   Sparkles,
+  TrendingUp,
   Wallet,
 } from 'lucide-react'
 import { api } from '../lib/api'
+import { AnimatedNumber, ScoreCard } from '../components/ui/DesignKit'
+import { statusCounts, STATUS_MODULES, STATUS_TRACKS, TRACK_META } from '../lib/protocolStatus'
 import { useActivityStore, type ActivityItem } from '../lib/activityStore'
 import { useLocale } from '../lib/locale'
 import { useWallet } from '../lib/wallet'
@@ -67,6 +74,23 @@ export default function WelcomePage() {
   const [apiItems, setApiItems] = useState<ActivityItem[]>([])
   const [feedState, setFeedState] = useState<FeedState>(() => (demoMode ? 'online' : 'checking'))
   const cycleParcels = useMemo(() => offChainParcels.slice(0, 6), [offChainParcels])
+  const counts = useMemo(() => statusCounts(), [])
+  const totalModules = STATUS_MODULES.length
+  const implementedPct = totalModules ? Math.round((counts.implemented / totalModules) * 100) : 0
+  const trackProgress = useMemo(
+    () =>
+      STATUS_TRACKS.map((track) => {
+        const modules = STATUS_MODULES.filter((module) => module.track === track)
+        const implemented = modules.filter((module) => module.status === 'implemented').length
+        return {
+          track,
+          total: modules.length,
+          implemented,
+          pct: modules.length ? Math.round((implemented / modules.length) * 100) : 0,
+        }
+      }),
+    [],
+  )
   const [cycleIndex, setCycleIndex] = useState(0)
   const [cyclePaused, setCyclePaused] = useState(false)
 
@@ -161,12 +185,47 @@ export default function WelcomePage() {
                   </span>
                 </div>
                 <div className="welcome-land-mark" aria-hidden="true">
-                  <svg viewBox="0 0 120 120">
-                    <path d="m18 34 45-18 39 23-7 48-45 20-39-24 7-49Z" />
-                    <path d="m18 34 44 23 40-18M62 57l-12 50M41 25l-2 45 11 37M85 28l-6 45 16 14" />
-                    <circle cx="62" cy="57" r="3" />
-                    <circle cx="18" cy="34" r="2" />
-                    <circle cx="102" cy="39" r="2" />
+                  <svg viewBox="0 0 120 120" fill="none">
+                    <defs>
+                      <linearGradient id="welcome-cube-face" x1="20" y1="20" x2="100" y2="100" gradientUnits="userSpaceOnUse">
+                        <stop stopColor="#ef4444" stopOpacity=".2" />
+                        <stop offset="1" stopColor="#7f1d1d" stopOpacity=".06" />
+                      </linearGradient>
+                    </defs>
+                    {/* Symmetric isometric cube: upright vertical edges, red wireframe. */}
+                    <path
+                      className="cube-face"
+                      d="M60 10 102 34 60 58 18 34Z"
+                      fill="url(#welcome-cube-face)"
+                      stroke="#ff5a5f"
+                      strokeWidth="2.4"
+                      strokeLinejoin="round"
+                    />
+                    <path
+                      className="cube-face"
+                      d="M18 34 60 58V108L18 84Z"
+                      fill="url(#welcome-cube-face)"
+                      stroke="#ff5a5f"
+                      strokeWidth="2.4"
+                      strokeLinejoin="round"
+                    />
+                    <path
+                      className="cube-face"
+                      d="M102 34 60 58V108L102 84Z"
+                      fill="url(#welcome-cube-face)"
+                      stroke="#ff5a5f"
+                      strokeWidth="2.4"
+                      strokeLinejoin="round"
+                    />
+                    {/* Lines meeting the centre vertex are bolder than the outer edges. */}
+                    <path
+                      className="cube-core-line"
+                      d="M60 58 18 34M60 58 102 34M60 58V108"
+                      stroke="#ff3b41"
+                      strokeWidth="4"
+                      strokeLinecap="round"
+                    />
+                    <circle className="cube-core-node" cx="60" cy="58" r="5.4" fill="#120607" stroke="#ff3b41" strokeWidth="3.2" />
                   </svg>
                 </div>
               </div>
@@ -264,6 +323,30 @@ export default function WelcomePage() {
           </article>
         </section>
 
+        <section className="welcome-hubs" aria-label="Three ways to use Terra">
+          <Link to="/atlas" className="welcome-hub-card">
+            <span className="welcome-hub-icon"><Compass size={18} /></span>
+            <span className="welcome-hub-kicker">Explore</span>
+            <strong>Mapped parcels in context</strong>
+            <p>Open the shared 2D/3D atlas, inspect chain-truth verification states, and scrub anchored geometry versions.</p>
+            <span className="welcome-hub-cta">Open Explore <ArrowRight size={13} /></span>
+          </Link>
+          <Link to="/claims" className="welcome-hub-card">
+            <span className="welcome-hub-icon"><ShieldCheck size={18} /></span>
+            <span className="welcome-hub-kicker">Verify</span>
+            <strong>Claims, evidence and quorum</strong>
+            <p>Follow a claim from evidence hashes to independent validator approval and its public readback record.</p>
+            <span className="welcome-hub-cta">Open Verify <ArrowRight size={13} /></span>
+          </Link>
+          <Link to="/demo" className="welcome-hub-card">
+            <span className="welcome-hub-icon"><BookOpen size={18} /></span>
+            <span className="welcome-hub-kicker">Learn</span>
+            <strong>Labelled scenarios and stories</strong>
+            <p>Replay deterministic protocol scenarios and spatial stories with permalinks — clearly marked, no chain writes.</p>
+            <span className="welcome-hub-cta">Open Learn <ArrowRight size={13} /></span>
+          </Link>
+        </section>
+
         <section className="welcome-lower">
           <div className="welcome-holdings">
             <div className="welcome-section-head">
@@ -334,6 +417,88 @@ export default function WelcomePage() {
             <Link to="/network" className="welcome-next-link"><span className="welcome-next-icon"><ShieldCheck size={17} /></span><span><strong>{t('browseNetwork')}</strong><small>{t('networkDesc')}</small></span><ArrowUpRight size={15} /></Link>
             {demoMode && <div className="welcome-note"><ArrowDownRight size={14} /> {t('demoNotice')}</div>}
           </aside>
+        </section>
+
+        <section className="welcome-advancement" id="advancement" aria-label="Project advancement">
+          <div className="wa-copy">
+            <span className="welcome-section-kicker"><TrendingUp size={13} /> PROJECT ADVANCEMENT</span>
+            <h2>Honest progress, module by module.</h2>
+            <p>
+              Every module counts as implemented only when its handler, tests and shipped interface
+              all agree. Partial and experimental work stays visible instead of being rounded up.
+            </p>
+            <div className="wa-badges">
+              <span className="wa-badge ok"><CheckCircle2 size={13} /> {counts.implemented} {t('countImplemented')}</span>
+              <span className="wa-badge warn"><CircleDot size={13} /> {counts.partial} {t('countPartial')}</span>
+              <span className="wa-badge info"><CircleDashed size={13} /> {counts.experimental} {t('countExperimental')}</span>
+              <span className="wa-badge mut"><CircleDashed size={13} /> {counts.planned} {t('countPlanned')}</span>
+            </div>
+          </div>
+          <div className="wa-gauge">
+            <div className="wa-ring" style={{ '--wa-pct': `${implementedPct * 3.6}deg` } as CSSProperties}>
+              <svg viewBox="0 0 120 120" aria-hidden="true">
+                <circle cx="60" cy="60" r="50" className="wa-ring-track" />
+                <circle cx="60" cy="60" r="50" className="wa-ring-value" />
+              </svg>
+              <div className="wa-ring-copy">
+                <strong><AnimatedNumber value={implementedPct} suffix="%" /></strong>
+                <span>modules implemented</span>
+              </div>
+            </div>
+            <div className="wa-tracks">
+              {trackProgress.map(({ track, total, implemented, pct }) => (
+                <div className="wa-track" key={track}>
+                  <div className="wa-track-top">
+                    <span>{t(TRACK_META[track].labelKey)}</span>
+                    <strong>{implemented}/{total}</strong>
+                  </div>
+                  <div className="wa-track-bar"><i style={{ width: `${pct}%` }} /></div>
+                </div>
+              ))}
+              <div className="wa-foot">
+                <span><AnimatedNumber value={totalModules} /> modules tracked in source + tests</span>
+                <Link to="/console" className="wa-link">Inspect live protocol operations <ArrowUpRight size={12} /></Link>
+              </div>
+            </div>
+          </div>
+          <div className="wa-scores">
+            <ScoreCard
+              label="Implemented"
+              value={<AnimatedNumber value={counts.implemented} />}
+              sub="handler + tests or shipped UI"
+              tone="ok"
+              icon={CheckCircle2}
+              progress={implementedPct}
+              delay={1}
+            />
+            <ScoreCard
+              label="Partial"
+              value={<AnimatedNumber value={counts.partial} />}
+              sub="core works, named gap remains"
+              tone="warn"
+              icon={CircleDot}
+              progress={totalModules ? (counts.partial / totalModules) * 100 : 0}
+              delay={2}
+            />
+            <ScoreCard
+              label="Experimental"
+              value={<AnimatedNumber value={counts.experimental} />}
+              sub="real code, not production-proven"
+              tone="info"
+              icon={CircleDashed}
+              progress={totalModules ? (counts.experimental / totalModules) * 100 : 0}
+              delay={3}
+            />
+            <ScoreCard
+              label="Planned"
+              value={<AnimatedNumber value={counts.planned} />}
+              sub="designed, not started"
+              tone="neutral"
+              icon={CircleDashed}
+              progress={totalModules ? (counts.planned / totalModules) * 100 : 0}
+              delay={4}
+            />
+          </div>
         </section>
       </div>
     </main>

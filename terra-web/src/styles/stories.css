@@ -1,0 +1,213 @@
+/* Spatial stories v2 — animated, responsive library + creator */
+
+.storx-page { max-width: 1320px; }
+.storx-section { margin-bottom: 18px; }
+.storx-section-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+.storx-section-head h2 { margin: 5px 0 0; font-size: 20px; letter-spacing: -0.03em; }
+.storx-hint { display: inline-flex; align-items: center; gap: 5px; color: var(--muted); font-size: 10.5px; }
+
+.storx-card-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 13px; }
+.storx-card {
+  --storx-accent: #34d399;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--nx-card-line);
+  border-radius: 18px;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 9px 26px rgba(10, 16, 12, 0.045);
+  animation: nx-rise 0.5s var(--nx-ease) both;
+  animation-delay: var(--storx-delay, 0ms);
+  transition: transform 0.22s var(--nx-ease), border-color 0.22s, box-shadow 0.22s;
+}
+.storx-card:hover { transform: translateY(-5px); border-color: color-mix(in srgb, var(--storx-accent) 48%, var(--border)); box-shadow: 0 22px 44px rgba(10, 16, 12, 0.14); }
+.storx-card-history { --storx-accent: #818cf8; }
+.storx-card-discovery { --storx-accent: #38bdf8; }
+.storx-card-art {
+  position: relative;
+  height: 150px;
+  overflow: hidden;
+  color: var(--storx-accent);
+  background:
+    radial-gradient(ellipse at 75% 15%, color-mix(in srgb, var(--storx-accent) 24%, transparent), transparent 56%),
+    linear-gradient(145deg, #111512, #090b0a 80%);
+}
+.storx-card-art::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, transparent 55%, rgba(0, 0, 0, 0.32));
+  pointer-events: none;
+}
+.storx-preview-svg { display: block; width: 100%; height: 100%; }
+.storx-preview-svg.is-compact { height: 120px; }
+.storx-preview-journey .storx-road-base { fill: none; stroke: rgba(255, 255, 255, 0.14); stroke-width: 8; stroke-linecap: round; }
+.storx-preview-journey .storx-route-line,
+.storx-preview-discovery .storx-route-line {
+  fill: none;
+  stroke: var(--storx-accent, currentColor);
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-dasharray: 7 7;
+  animation: storx-dash 1.8s linear infinite;
+}
+.storx-preview-svg .storx-stops circle { fill: #0d1210; stroke: var(--storx-accent, currentColor); stroke-width: 2; }
+.storx-preview-svg .storx-marker-halo { fill: none; stroke: var(--storx-accent, currentColor); stroke-width: 1.4; opacity: 0.7; }
+.storx-marker-float { animation: storx-bob 2.8s ease-in-out infinite; }
+.storx-preview-svg .storx-grid path { fill: none; stroke: rgba(255, 255, 255, 0.09); stroke-width: 1; }
+.storx-preview-history .storx-layer { animation: storx-layer-float 3.4s ease-in-out infinite; }
+.storx-preview-svg .storx-pulse-dot { fill: var(--storx-accent, currentColor); animation: storx-dot-pulse 1.8s ease-in-out infinite; }
+.storx-preview-svg .storx-pulse-dot.delay { animation-delay: 0.7s; }
+.storx-preview-discovery .storx-orbit-ring { fill: none; stroke: rgba(255, 255, 255, 0.14); stroke-width: 1; stroke-dasharray: 3 5; }
+.storx-preview-discovery .storx-orbit-ring.thin { stroke: rgba(255, 255, 255, 0.09); }
+.storx-orbit-spin { transform-origin: 130px 60px; animation: storx-orbit 9s linear infinite; }
+.storx-preview-svg .storx-orbit-dot { fill: var(--storx-accent, currentColor); }
+.storx-preview-svg .storx-orbit-dot.alt { opacity: 0.65; }
+.storx-card-type {
+  position: absolute;
+  z-index: 2;
+  top: 11px;
+  left: 11px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 8px;
+  border-radius: 999px;
+  background: rgba(4, 8, 6, 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: #f3f6f2;
+  font-size: 9px;
+  font-weight: 750;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  backdrop-filter: blur(8px);
+}
+.storx-card-play {
+  position: absolute;
+  z-index: 2;
+  right: 12px;
+  bottom: 12px;
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: var(--storx-accent);
+  color: #06110c;
+  box-shadow: 0 6px 18px color-mix(in srgb, var(--storx-accent) 40%, transparent);
+  transition: transform 0.22s var(--nx-ease);
+}
+.storx-card:hover .storx-card-play { transform: scale(1.12); }
+.storx-card-body { display: flex; flex-direction: column; gap: 7px; padding: 14px 15px 15px; flex: 1; }
+.storx-card-body h3 { margin: 0; font-size: 15px; font-weight: 760; letter-spacing: -0.025em; line-height: 1.25; }
+.storx-card-body p { margin: 0; color: var(--muted); font-size: 11px; line-height: 1.6; }
+.storx-card-meta { display: flex; flex-wrap: wrap; gap: 5px 10px; margin-top: auto; padding-top: 6px; color: var(--muted); font-size: 10px; }
+.storx-card-meta span { display: inline-flex; align-items: center; gap: 4px; }
+.storx-card-cta { display: inline-flex; align-items: center; gap: 5px; margin-top: 6px; color: var(--storx-accent); font-size: 11px; font-weight: 750; }
+.storx-card:hover .storx-card-cta svg { transform: translateX(3px); }
+.storx-card-cta svg { transition: transform 0.18s var(--nx-ease); }
+
+.storx-live-cta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  padding: 22px;
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  background:
+    radial-gradient(ellipse at 10% 10%, color-mix(in srgb, var(--accent) 7%, transparent), transparent 45%),
+    var(--surface);
+}
+.storx-live-cta h2 { margin: 7px 0 6px; font-size: 22px; letter-spacing: -0.03em; }
+.storx-live-cta p { margin: 0; max-width: 62ch; color: var(--muted); font-size: 12px; line-height: 1.65; }
+.storx-live-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.02fr); gap: 14px; align-items: start; }
+.storx-saved, .storx-creator { overflow: hidden; }
+.storx-saved-list { display: flex; flex-direction: column; gap: 8px; }
+.storx-saved-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex-wrap: wrap;
+  padding: 10px 11px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg);
+  animation: nx-rise 0.35s var(--nx-ease) both;
+}
+.storx-saved-icon { display: grid; place-items: center; width: 32px; height: 32px; flex: 0 0 auto; border-radius: 10px; background: var(--surface); color: var(--ink); border: 1px solid var(--border); }
+.storx-saved-copy { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 140px; }
+.storx-saved-copy a { font-size: 12.5px; font-weight: 750; }
+.storx-saved-copy a:hover { text-decoration: underline; }
+.storx-saved-copy small { color: var(--muted); font-size: 10px; line-height: 1.45; }
+
+.storx-point-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
+.storx-point {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 10px;
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  background: var(--bg);
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.16s, transform 0.16s, background 0.16s;
+}
+.storx-point:hover { transform: translateY(-1px); border-color: color-mix(in srgb, var(--ink) 32%, var(--border)); }
+.storx-point.is-active { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 5%, var(--surface)); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 8%, transparent); }
+.storx-point-mark { display: grid; place-items: center; width: 24px; height: 24px; flex: 0 0 auto; border-radius: 8px; background: var(--surface); border: 1px solid var(--border); font: 750 10px/1 var(--font-mono), monospace; }
+.storx-point.is-active .storx-point-mark { background: var(--accent); border-color: var(--accent); color: var(--bg); }
+.storx-point > span:nth-child(2) { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
+.storx-point strong { font-size: 11px; }
+.storx-point small { color: var(--muted); font: 500 9px/1.3 var(--font-mono), monospace; }
+.storx-point > svg { color: var(--nx-green); flex: 0 0 auto; }
+.storx-route-preview { padding: 11px; border: 1px dashed var(--border); border-radius: 12px; background: var(--bg); }
+.storx-route-preview-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; font-size: 10.5px; font-weight: 750; }
+.storx-route-preview-head span { display: inline-flex; align-items: center; gap: 5px; }
+.storx-route-preview-head small { color: var(--muted); font-weight: 500; font-size: 9.5px; }
+.storx-route-chain { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+.storx-route-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 8px;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  font-size: 10px;
+  font-weight: 650;
+}
+.storx-route-chip b { display: grid; place-items: center; width: 15px; height: 15px; border-radius: 50%; background: var(--accent); color: var(--bg); font: 750 8px/1 var(--font-mono), monospace; }
+.storx-route-chip svg { color: var(--muted); }
+
+.storx-foot { display: flex; align-items: flex-start; gap: 7px; margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--border); color: var(--muted); font-size: 10.5px; line-height: 1.65; }
+.storx-foot svg { flex: 0 0 auto; margin-top: 2px; }
+.storx-foot p { margin: 0; }
+
+@keyframes storx-dash { to { stroke-dashoffset: -28; } }
+@keyframes storx-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-4px); } }
+@keyframes storx-layer-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-3px); } }
+@keyframes storx-dot-pulse { 0%, 100% { opacity: 0.5; r: 3; } 50% { opacity: 1; } }
+@keyframes storx-orbit { to { transform: rotate(360deg); } }
+
+@media (max-width: 1020px) {
+  .storx-card-grid { grid-template-columns: 1fr; }
+  .storx-card { flex-direction: row; }
+  .storx-card-art { width: 38%; height: auto; min-height: 154px; flex: 0 0 auto; }
+  .storx-live-grid { grid-template-columns: 1fr; }
+}
+@media (max-width: 700px) {
+  .storx-card { flex-direction: column; }
+  .storx-card-art { width: 100%; height: 138px; min-height: 0; }
+  .storx-point-grid { grid-template-columns: 1fr; }
+  .storx-section-head h2 { font-size: 18px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .storx-page *, .storx-page *::after { animation: none !important; transition: none !important; }
+}

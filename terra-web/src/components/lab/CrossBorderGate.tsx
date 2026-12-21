@@ -1,14 +1,13 @@
 import { useState } from 'react'
-import { Globe2, Radio, RotateCcw } from 'lucide-react'
+import { CheckCircle2, Globe2, Radio, RotateCcw, XCircle } from 'lucide-react'
 import { reportTx } from '../../lib/txStore'
-
-// --- country helpers (cross_border.rs: [u8;2] ISO-3166-1 alpha-2 bytes) -----
+import { Field, Pill, ScoreCard, ScoreStrip, SelectControl } from '../ui/DesignKit'
 
 type Country = 'none' | 'CM' | 'NG' | 'GH' | 'KE'
 type BindingState = 'none' | 'ACTIVE' | 'SUSPENDED' | 'REVOKED' | 'EXPIRED'
 
 const COUNTRY_LABEL: Record<Country, string> = {
-  none: 'undeclared [0,0]',
+  none: 'Undeclared [0,0]',
   CM: 'CM — Cameroon',
   NG: 'NG — Nigeria',
   GH: 'GH — Ghana',
@@ -16,7 +15,7 @@ const COUNTRY_LABEL: Record<Country, string> = {
 }
 
 const BINDING_LABEL: Record<BindingState, string> = {
-  none: 'no binding presented',
+  none: 'No binding presented',
   ACTIVE: 'ACTIVE (unexpired)',
   SUSPENDED: 'SUSPENDED',
   REVOKED: 'REVOKED',
@@ -46,27 +45,16 @@ interface Verdict {
   gates: Gate[]
 }
 
-/** routing.rs::passes_jurisdiction + binding_slot_ok — soft-fail candidate filter. */
 function routeVerdict(req: Country, home: Country, binding: BindingState): Verdict {
   const required = bytesOf(req)
   const homeB = bytesOf(home)
   const gates: Gate[] = []
-
   const needJuris = required[0] !== 0 || required[1] !== 0
   if (!needJuris) {
-    gates.push({
-      label: 'requirement.jurisdiction',
-      state: 'pass',
-      detail: '[0,0] — no constraint, binding slot ignored',
-    })
+    gates.push({ label: 'requirement.jurisdiction', state: 'pass', detail: '[0,0] — no constraint, binding slot ignored' })
     return { ok: true, headline: 'Eligible — candidate routed', gates }
   }
-  gates.push({
-    label: 'requirement.jurisdiction',
-    state: 'pass',
-    detail: hexBytes(required),
-  })
-
+  gates.push({ label: 'requirement.jurisdiction', state: 'pass', detail: hexBytes(required) })
   if (homeB[0] === 0 && homeB[1] === 0) {
     gates.push({
       label: 'passes_jurisdiction (profile)',
@@ -75,23 +63,20 @@ function routeVerdict(req: Country, home: Country, binding: BindingState): Verdi
     })
     return { ok: false, headline: 'Not eligible — filtered out of route_task', gates }
   }
-
-  if (homeB === required || (homeB[0] === required[0] && homeB[1] === required[1])) {
+  if (homeB[0] === required[0] && homeB[1] === required[1]) {
     gates.push({
       label: 'passes_jurisdiction (same country)',
       state: 'pass',
-      detail: `${hexBytes(homeB)} matches requirement → no binding needed (slot is filler)`,
+      detail: `${hexBytes(homeB)} matches requirement → no binding needed`,
     })
     gates.push({ label: 'binding_slot_ok', state: 'skip', detail: 'candidate is in-country' })
     return { ok: true, headline: 'Eligible — candidate routed', gates }
   }
-
   gates.push({
     label: 'passes_jurisdiction (foreign)',
     state: 'fail',
     detail: `${hexBytes(homeB)} ≠ ${hexBytes(required)} → needs binding_ok`,
   })
-
   if (binding === 'none') {
     gates.push({
       label: 'binding_slot_ok',
@@ -100,13 +85,11 @@ function routeVerdict(req: Country, home: Country, binding: BindingState): Verdi
     })
     return { ok: false, headline: 'Not eligible — filtered out of route_task', gates }
   }
-
   gates.push({
     label: 'binding pair',
     state: 'pass',
     detail: `ordered pair ${pairKey(homeB, required)} (lexicographic min,max)`,
   })
-
   if (binding === 'ACTIVE') {
     gates.push({
       label: 'binding.status / expiry',
@@ -115,7 +98,6 @@ function routeVerdict(req: Country, home: Country, binding: BindingState): Verdi
     })
     return { ok: true, headline: 'Eligible — candidate routed', gates }
   }
-
   gates.push({
     label: 'binding.status / expiry',
     state: 'fail',
@@ -127,12 +109,10 @@ function routeVerdict(req: Country, home: Country, binding: BindingState): Verdi
   return { ok: false, headline: 'Not eligible — filtered out of route_task', gates }
 }
 
-/** cross_border.rs::record_cross_border_verification — hard errors, in order. */
 function spanVerdict(req: Country, home: Country, binding: BindingState): Verdict {
   const required = bytesOf(req)
   const homeB = bytesOf(home)
   const gates: Gate[] = []
-
   const undeclared = (homeB[0] === 0 && homeB[1] === 0) || (required[0] === 0 && required[1] === 0)
   if (undeclared) {
     gates.push({
@@ -143,18 +123,11 @@ function spanVerdict(req: Country, home: Country, binding: BindingState): Verdic
     return { ok: false, headline: 'Rejected — UndeclaredJurisdiction (6230)', gates }
   }
   gates.push({ label: 'home / required declared', state: 'pass', detail: `${hexBytes(homeB)} vs ${hexBytes(required)}` })
-
-  const same = homeB[0] === required[0] && homeB[1] === required[1]
-  if (same) {
-    gates.push({
-      label: 'home ≠ required',
-      state: 'fail',
-      detail: 'SameJurisdiction (6227): span must cross a border',
-    })
+  if (homeB[0] === required[0] && homeB[1] === required[1]) {
+    gates.push({ label: 'home ≠ required', state: 'fail', detail: 'SameJurisdiction (6227): span must cross a border' })
     return { ok: false, headline: 'Rejected — SameJurisdiction (6227)', gates }
   }
   gates.push({ label: 'home ≠ required', state: 'pass', detail: 'cross-border span' })
-
   if (binding === 'none') {
     gates.push({
       label: 'binding PDA key',
@@ -168,7 +141,6 @@ function spanVerdict(req: Country, home: Country, binding: BindingState): Verdic
     state: 'pass',
     detail: `["cross_border_binding", …] for ${pairKey(homeB, required)}`,
   })
-
   if (binding !== 'ACTIVE' && binding !== 'EXPIRED') {
     gates.push({
       label: 'binding.status == ACTIVE',
@@ -177,8 +149,7 @@ function spanVerdict(req: Country, home: Country, binding: BindingState): Verdic
     })
     return { ok: false, headline: 'Rejected — BindingRevoked (6089)', gates }
   }
-  gates.push({ label: 'binding.status == ACTIVE', state: 'pass', detail: binding === 'EXPIRED' ? 'ACTIVE' : 'ACTIVE' })
-
+  gates.push({ label: 'binding.status == ACTIVE', state: 'pass', detail: 'ACTIVE' })
   if (binding === 'EXPIRED') {
     gates.push({
       label: 'expires_at > now',
@@ -188,12 +159,7 @@ function spanVerdict(req: Country, home: Country, binding: BindingState): Verdic
     return { ok: false, headline: 'Rejected — BindingExpired (6090)', gates }
   }
   gates.push({ label: 'expires_at > now', state: 'pass', detail: 'not expired' })
-
-  return {
-    ok: true,
-    headline: 'Recorded — CrossBorderVerificationRecorded',
-    gates,
-  }
+  return { ok: true, headline: 'Recorded — CrossBorderVerificationRecorded', gates }
 }
 
 const PRESETS: { label: string; req: Country; home: Country; binding: BindingState }[] = [
@@ -205,123 +171,149 @@ const PRESETS: { label: string; req: Country; home: Country; binding: BindingSta
 
 function VerdictCard({ title, verdict }: { title: string; verdict: Verdict }) {
   return (
-    <div className="lab-card">
-      <div className="flex items-center justify-between mb-2 gap-2">
-        <h3 className="text-[13px] font-semibold">{title}</h3>
-        <span className={`lab-badge ${verdict.ok ? 'lab-badge-ok' : 'lab-badge-err'}`}>
-          {verdict.ok ? 'PASS' : 'FAIL'}
-        </span>
+    <section className={`nx-panel labx-verdict ${verdict.ok ? 'is-ok' : 'is-bad'}`}>
+      <div className="nx-panel-head">
+        <span className="nx-panel-title">{title}</span>
+        <Pill tone={verdict.ok ? 'ok' : 'err'}>{verdict.ok ? 'PASS' : 'FAIL'}</Pill>
       </div>
-      <p className={`text-[12px] font-medium mb-2 ${verdict.ok ? 'text-emerald-700' : 'text-red-700'}`}>
-        {verdict.headline}
-      </p>
-      <ol className="lab-gates">
-        {verdict.gates.map((g, i) => (
-          <li key={i} className={`gate-${g.state}`}>
-            <span className="gate-mark">
-              {g.state === 'pass' ? '✓' : g.state === 'fail' ? '✗' : '–'}
-            </span>
-            <span className="font-mono text-[11px]">{g.label}</span>
-            <span className="text-[11px] text-muted break-all">{g.detail}</span>
-          </li>
-        ))}
-      </ol>
-    </div>
+      <div className="nx-panel-body">
+        <p className="labx-verdict-headline">
+          {verdict.ok ? <CheckCircle2 size={16} /> : <XCircle size={16} />}
+          {verdict.headline}
+        </p>
+        <ol className="labx-gates">
+          {verdict.gates.map((gate, index) => (
+            <li key={index} className={`gate-${gate.state}`}>
+              <span className="labx-gate-mark">
+                {gate.state === 'pass' ? '✓' : gate.state === 'fail' ? '✗' : '–'}
+              </span>
+              <span className="labx-gate-copy">
+                <code>{gate.label}</code>
+                <small>{gate.detail}</small>
+              </span>
+            </li>
+          ))}
+        </ol>
+      </div>
+    </section>
   )
 }
 
 export default function CrossBorderGate() {
   const [req, setReq] = useState<Country>('CM')
-  const [home, setHome] = useState('NG' as Country)
+  const [home, setHome] = useState<Country>('NG')
   const [binding, setBinding] = useState<BindingState>('ACTIVE')
 
   const route = routeVerdict(req, home, binding)
   const span = spanVerdict(req, home, binding)
 
-  const apply = (p: (typeof PRESETS)[number]) => {
-    setReq(p.req)
-    setHome(p.home)
-    setBinding(p.binding)
-  }
+  const countryOptions = (Object.keys(COUNTRY_LABEL) as Country[]).map((code) => ({
+    value: code,
+    label: COUNTRY_LABEL[code],
+  }))
+  const bindingOptions = (Object.keys(BINDING_LABEL) as BindingState[]).map((state) => ({
+    value: state,
+    label: BINDING_LABEL[state],
+  }))
 
   return (
-    <div className="lab-body">
-      <div className="lab-card space-y-2 mb-3">
-        <div className="flex items-center justify-between flex-wrap gap-2">
-          <h3 className="text-[13px] font-semibold flex items-center gap-1.5">
-            <Globe2 size={14} /> Inputs (RFC-012 Phase 10)
-          </h3>
-          <button className="btn btn-ghost px-2 py-1" onClick={() => apply(PRESETS[1])}>
-            <RotateCcw size={12} /> Reset
+    <div className="labx-cross">
+      <ScoreStrip label="Cross-border gate score">
+        <ScoreCard
+          label="Route eligibility"
+          value={route.ok ? 'Eligible' : 'Filtered'}
+          sub={`${req} requirement · ${home} home`}
+          icon={CheckCircle2}
+          tone={route.ok ? 'ok' : 'err'}
+          progress={route.ok ? 100 : 0}
+          delay={0}
+        />
+        <ScoreCard
+          label="Span record"
+          value={span.ok ? 'Recorded' : 'Rejected'}
+          sub={span.headline}
+          icon={Globe2}
+          tone={span.ok ? 'ok' : 'err'}
+          progress={span.ok ? 100 : 0}
+          delay={1}
+        />
+        <ScoreCard
+          label="Binding pair"
+          value={pairKey(bytesOf(req), bytesOf(home))}
+          sub={BINDING_LABEL[binding]}
+          icon={Radio}
+          tone={binding === 'ACTIVE' ? 'ok' : binding === 'none' ? 'neutral' : 'warn'}
+          delay={2}
+        />
+      </ScoreStrip>
+
+      <section className="nx-panel labx-card">
+        <div className="nx-panel-head">
+          <span className="nx-panel-title">Task requirement → validator profile → binding</span>
+          <button
+            type="button"
+            className="nx-btn nx-btn-ghost nx-btn-sm"
+            onClick={() => {
+              setReq('CM')
+              setHome('NG')
+              setBinding('ACTIVE')
+            }}
+          >
+            <RotateCcw size={13} /> Reset
           </button>
         </div>
-        <div className="grid grid-cols-2 gap-x-3 gap-y-1" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))' }}>
-          <label className="text-[11px] text-muted">
-            Task requirement — jurisdiction
-            <select className="select-input" value={req} onChange={(e) => setReq(e.target.value as Country)}>
-              {(Object.keys(COUNTRY_LABEL) as Country[]).map((c) => (
-                <option key={c} value={c}>
-                  {COUNTRY_LABEL[c]}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="text-[11px] text-muted">
-            Validator profile — home jurisdiction
-            <select className="select-input" value={home} onChange={(e) => setHome(e.target.value as Country)}>
-              {(Object.keys(COUNTRY_LABEL) as Country[]).map((c) => (
-                <option key={c} value={c}>
-                  {COUNTRY_LABEL[c]}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="text-[11px] text-muted">
-            CrossBorderBinding for the ordered pair
-            <select
-              className="select-input"
-              value={binding}
-              onChange={(e) => setBinding(e.target.value as BindingState)}
-            >
-              {(Object.keys(BINDING_LABEL) as BindingState[]).map((b) => (
-                <option key={b} value={b}>
-                  {BINDING_LABEL[b]}
-                </option>
-              ))}
-            </select>
-          </label>
-        </div>
-        <div className="flex flex-wrap gap-1 pt-1">
-          <span className="text-[11px] text-muted self-center mr-1">Presets:</span>
-          {PRESETS.map((p) => (
-            <button key={p.label} className="btn btn-secondary px-2 py-1 text-[11px]" onClick={() => apply(p)}>
-              {p.label}
-            </button>
-          ))}
-        </div>
-        <p className="text-[10px] text-muted">
-          PDA seed: <span className="font-mono">["cross_border_binding", min, max]</span> — pairs are ordered
-          lexicographically, so CM↔NG is one binding no matter who travels. Expires_at = 0 means never expires.
-        </p>
-      </div>
-
-      <div className="lab-grid">
-        <VerdictCard title="route_task — candidate eligibility (soft-fail filter)" verdict={route} />
-        <VerdictCard title="record_cross_border_verification — auditable span record" verdict={span} />
-      </div>
-
-      <div className="lab-card mt-3 flex items-center justify-between gap-2 flex-wrap">
-        <div>
-          <h3 className="text-[13px] font-semibold flex items-center gap-1.5">
-            <Radio size={14} /> Broadcast the span record
-          </h3>
-          <p className="text-[11px] text-muted mt-1">
-            Sends the current verdict to the demo chain:{' '}
-            {span.ok ? 'confirmed span record' : 'fails with the guard error above'}.
+        <div className="nx-panel-body labx-form">
+          <div className="labx-field-grid labx-field-grid--three">
+            <Field label="Task requirement jurisdiction">
+              <SelectControl ariaLabel="Requirement jurisdiction" value={req} onChange={(v) => setReq(v as Country)} options={countryOptions} />
+            </Field>
+            <Field label="Validator home jurisdiction">
+              <SelectControl ariaLabel="Home jurisdiction" value={home} onChange={(v) => setHome(v as Country)} options={countryOptions} />
+            </Field>
+            <Field label="CrossBorderBinding for ordered pair">
+              <SelectControl ariaLabel="Binding status" value={binding} onChange={(v) => setBinding(v as BindingState)} options={bindingOptions} />
+            </Field>
+          </div>
+          <div className="labx-preset-row">
+            <span className="nx-muted">Presets</span>
+            {PRESETS.map((preset) => {
+              const active = preset.req === req && preset.home === home && preset.binding === binding
+              return (
+                <button
+                  key={preset.label}
+                  type="button"
+                  className={`labx-chip${active ? ' is-active' : ''}`}
+                  onClick={() => {
+                    setReq(preset.req)
+                    setHome(preset.home)
+                    setBinding(preset.binding)
+                  }}
+                >
+                  {preset.label}
+                </button>
+              )
+            })}
+          </div>
+          <p className="nx-panel-note">
+            Binding PDA seeds are <span className="nx-mono">[&quot;cross_border_binding&quot;, min, max]</span>, ordered
+            lexicographically — CM↔NG is one binding regardless of travel direction.
           </p>
         </div>
+      </section>
+
+      <div className="labx-verdict-grid">
+        <VerdictCard title="route_task — candidate eligibility" verdict={route} />
+        <VerdictCard title="record_cross_border_verification — auditable span" verdict={span} />
+      </div>
+
+      <section className="nx-panel labx-broadcast">
+        <div>
+          <strong>Broadcast the span record to the demo chain</strong>
+          <p>{span.ok ? 'All guards pass — transaction confirms.' : 'Current inputs fail the first guard above.'}</p>
+        </div>
         <button
-          className="btn btn-primary"
+          type="button"
+          className="nx-btn nx-btn-primary"
           onClick={() =>
             reportTx(
               'record_cross_border_verification',
@@ -332,9 +324,9 @@ export default function CrossBorderGate() {
             )
           }
         >
-          <Radio size={13} /> Sign &amp; send
+          <Radio size={14} /> Sign &amp; send
         </button>
-      </div>
+      </section>
     </div>
   )
 }

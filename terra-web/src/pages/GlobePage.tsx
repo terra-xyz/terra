@@ -4,6 +4,7 @@ import type { DrawVertex, FocusTarget, ViewCommand } from '../components/map/Ter
 import AtlasControlsPanel from '../components/panels/AtlasControlsPanel'
 import Sidenav, { type SidenavMode } from '../components/layout/Sidenav'
 import { lodFromHeight, lodFromLeafletZoom, LOD_TARGET_HEIGHT } from '../lib/lod'
+import { YAOUNDE_BUILDINGS, YAOUNDE_BUILDINGS_ATTRIBUTION } from '../lib/yaoundeBuildings'
 import RegisterParcelPanel from '../components/panels/RegisterParcelPanel'
 import ParcelListPanel from '../components/panels/ParcelListPanel'
 import MediaPanel from '../components/panels/MediaPanel'
@@ -60,11 +61,41 @@ import {
   type PlannedRoad,
 } from '../lib/atlasLayers'
 import { lineLengthM, polygonAreaM2, polygonCentroid, snapPoint, validateRing, type LonLat } from '../lib/geo'
+import { useVerificationStates } from '../lib/useVerificationStates'
+import {
+  deriveVerificationState,
+  makeSummary,
+  type ParcelVerificationSummary,
+} from '../lib/verificationState'
+import Timeline4D from '../components/verification/Timeline4D'
+import VerificationSummaryCard from '../components/verification/VerificationSummaryCard'
+import EvidenceDrawer from '../components/verification/EvidenceDrawer'
+import type { TerraGlobeHandle, TimeGeometryOverlay } from '../components/map/TerraGlobe'
+import {
+  buildProofCardModel,
+  downloadBlob,
+  proofCardBlob,
+  proofCardFilename,
+  proofCardText,
+  shareProofCard,
+} from '../lib/proofSnapshot'
+import { parseAtlasUrl, patchAtlasSearch } from '../lib/urlState'
+import { listAssetsByParcel, listGeometryVersions } from '../lib/spatial'
+import {
+  anchoredVersionFromMirror,
+  geometryAtStop,
+  timelineStops,
+  type AnchoredVersion,
+  type TimelineStop,
+} from '../lib/timeline4d'
+import { DEMO_ANCHORED_VERSIONS, DEMO_PILOT_PARCEL_ID } from '../lib/demoData'
 import { fetchIpLocation } from '../lib/geolocate'
 import type { ViewPreset } from '../lib/navigation'
 import {
   BookOpen,
   Box,
+  Camera as CameraIcon,
+  Clock,
   Compass,
   Layers,
   LocateFixed,
@@ -173,6 +204,40 @@ export default function GlobePage() {
   const selectOffChain = useAppStore((s) => s.selectOffChain)
   const dataMode = useAppStore((s) => s.dataMode)
   const demoMode = dataMode === 'demo'
+  const setDataMode = useAppStore((s) => s.setDataMode)
+  const initialUrlState = useMemo(() => parseAtlasUrl(window.location.search), [])
+  const [lite, setLite] = useState(() => initialUrlState.lite === true)
+  const [reducedMotion, setReducedMotion] = useState(
+    () =>
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches,
+  )
+  const globeSnapshotRef = useRef<TerraGlobeHandle | null>(null)
+  const [snapshotBusy, setSnapshotBusy] = useState(false)
+  const [shareBusy, setShareBusy] = useState(false)
+  const [exportNote, setExportNote] = useState<string | null>(null)
+  const [evidenceOpen, setEvidenceOpen] = useState(false)
+  const [timelineOpen, setTimelineOpen] = useState(false)
+  const [timelineIndex, setTimelineIndex] = useState(0)
+  const [liveAnchoredVersions, setLiveAnchoredVersions] = useState<AnchoredVersion[]>([])
+
+  useEffect(() => {
+    if (typeof window.matchMedia !== 'function') return
+    const mq = window.matchMedia('(prefers-reduced-motion: reduce)')
+    const onChange = () => setReducedMotion(mq.matches)
+    mq.addEventListener?.('change', onChange)
+    return () => mq.removeEventListener?.('change', onChange)
+  }, [])
+
+  // Apply ?mode=live|demo once on arrival (shareable state URL).
+  const urlModeAppliedRef = useRef(false)
+  useEffect(() => {
+    if (urlModeAppliedRef.current) return
+    urlModeAppliedRef.current = true
+    if (initialUrlState.mode && initialUrlState.mode !== useAppStore.getState().dataMode) {
+      setDataMode(initialUrlState.mode)
+    }
+  }, [initialUrlState.mode, setDataMode])
 
   // Immersive atlas chrome: the global header floats over the globe and the
   // document itself stops scrolling (Google-Earth-style full-viewport map).
@@ -228,6 +293,7 @@ export default function GlobePage() {
   const [roads, setRoads] = useState<RoadRow[] | null>(null)
   const [pois, setPois] = useState<PoiRow[] | null>(null)
   const [buildings, setBuildings] = useState<OsmBuildingFootprint[] | null>(null)
+  const [buildingsFallback, setBuildingsFallback] = useState(false)
   const [selectedBuilding, setSelectedBuilding] = useState<OsmBuildingFootprint | null>(null)
   const [repr, setRepr] = useState<{
     title: string
@@ -236,12 +302,15 @@ export default function GlobePage() {
   } | null>(null)
   const [snapGeom, setSnapGeom] = useState(true)
   const [snapGrid, setSnapGrid] = useState(false)
-  const [viewMode, setViewMode] = useState<'3d' | '2d'>(() =>
-    localStorage.getItem('terra-map-view') === '2d' ? '2d' : '3d',
-  )
+  const [viewMode, setViewMode] = useState<'3d' | '2d'>(() => {
+    if (parseAtlasUrl(window.location.search).lite) return '2d'
+    return localStorage.getItem('terra-map-view') === '2d' ? '2d' : '3d'
+  })
   const [navOpen, setNavOpen] = useState(false)
   const [focus, setFocus] = useState<FocusTarget>(initialFocus)
-  const [lod, setLod] = useState(() => lodFromHeight(initialFocus().height))
+  const [lod, setLod] = useState(
+    () => parseAtlasUrl(window.location.search).lod ?? lodFromHeight(initialFocus().height),
+  )
   /** Quadtree cover cells for the current camera frustum (Chapter 13 §13.3),
    * derived from camera bounds each time the camera moves. */
   const [coverCells, setCoverCells] = useState<QuadCoverRow | null>(null)
@@ -288,11 +357,12 @@ export default function GlobePage() {
   const hardwareCap = useMemo(() => detectHardwareCap(), [])
 
   const resolvedTier = useMemo<GraphicsTier>(() => {
+    if (lite) return 'low'
     if (tierPref !== 'auto') return tierPref
     let tier = hardwareCap
     for (let i = 0; i < tierStep && tier !== 'low'; i += 1) tier = stepDownTier(tier)
     return tier
-  }, [tierPref, tierStep, hardwareCap])
+  }, [lite, tierPref, tierStep, hardwareCap])
 
   useEffect(() => {
     saveTierPreference(tierPref)
@@ -303,6 +373,12 @@ export default function GlobePage() {
     const timer = window.setTimeout(() => setHudNotice(null), 6000)
     return () => window.clearTimeout(timer)
   }, [hudNotice])
+
+  useEffect(() => {
+    if (!exportNote) return
+    const timer = window.setTimeout(() => setExportNote(null), 6000)
+    return () => window.clearTimeout(timer)
+  }, [exportNote])
 
   const changeTierPref = useCallback((pref: TierPreference) => {
     setTierPref(pref)
@@ -494,6 +570,14 @@ export default function GlobePage() {
     () => (layers.parcels && lod >= 4 ? offChainParcels : []),
     [layers.parcels, lod, offChainParcels],
   )
+  // Chain-truth verification states (live: ClaimBundle + ClaimReview derived;
+  // demo: deterministic 7-state fixture cycle). Styling is keyed by geometry
+  // version hash, never parcel id.
+  const {
+    verificationStates,
+    summaries,
+    claimSummaries,
+  } = useVerificationStates(shownParcels, demoMode)
   const visibleRoads = useMemo(
     () => (layers.roads && lod >= 3 ? (demoMode ? DEMO_ROADS : roads ?? []) : []),
     [layers.roads, lod, roads, demoMode],
@@ -667,6 +751,7 @@ export default function GlobePage() {
         buildingQueryRef.current.lon = Number.NaN
         buildingQueryRef.current.lat = Number.NaN
         setBuildings((prev) => (prev && prev.length === 0 ? prev : []))
+        setBuildingsFallback(false)
         return
       }
       const span = Math.min(0.04, Math.max(0.015, aglHeight / 9000))
@@ -687,10 +772,23 @@ export default function GlobePage() {
           maxy: lat + span * 0.7,
         })
         .then((rows) => {
-          if (buildingQueryRef.current.token === token) setBuildings(rows)
+          if (buildingQueryRef.current.token !== token) return
+          if (rows.length === 0) {
+            // Q-032 lite fallback also covers an empty API result.
+            setBuildings(YAOUNDE_BUILDINGS)
+            setBuildingsFallback(true)
+          } else {
+            setBuildings(rows)
+            setBuildingsFallback(false)
+          }
         })
         .catch(() => {
-          if (buildingQueryRef.current.token === token) setBuildings([])
+          if (buildingQueryRef.current.token === token) {
+            // Q-032 lite fallback: static clipped Yaoundé building footprints
+            // when the OSM /geo/buildings API is unreachable (no PMTiles dep).
+            setBuildings(YAOUNDE_BUILDINGS)
+            setBuildingsFallback(true)
+          }
         })
     },
     [demoMode],
@@ -943,16 +1041,23 @@ export default function GlobePage() {
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
-      // Shareable camera link: keep ?c=lon,lat,height in sync only after the
-      // user has actually moved the camera (never write the default overview).
-      if (!hasUserCameraInteractedRef.current) return
-      const cam = lastCamRef.current
+      // Shareable state: camera (?c= after interaction), parcel, LOD, data mode
+      // and lite flag. Never write the default overview camera before gesture.
       const url = new URL(window.location.href)
-      url.searchParams.set('c', formatCameraParam(cam))
+      if (hasUserCameraInteractedRef.current) {
+        const cam = lastCamRef.current
+        url.searchParams.set('c', formatCameraParam(cam))
+      }
+      if (selectedOffChain) url.searchParams.set('parcel', selectedOffChain.id)
+      else if (selectedParcel) url.searchParams.set('parcel', selectedParcel.address)
+      url.searchParams.set('lod', String(lod))
+      url.searchParams.set('mode', dataMode)
+      if (lite) url.searchParams.set('lite', '1')
+      else url.searchParams.delete('lite')
       window.history.replaceState(null, '', url)
     }, 1600)
     return () => window.clearTimeout(timer)
-  }, [camMoveTick])
+  }, [camMoveTick, dataMode, lite, lod, selectedOffChain, selectedParcel])
 
   useEffect(() => {
     localStorage.setItem('terra-map-view', viewMode)
@@ -1137,6 +1242,171 @@ export default function GlobePage() {
     if (!poly || poly.type !== 'Polygon' || poly.coordinates[0].length < 3) return null
     return poly.coordinates[0].map(([lon, lat]) => [lon, lat] as LonLat)
   }, [selectedOffRecord])
+
+  const selectedOffRecordId = selectedOffRecord?.id ?? null
+
+  // Live spatial anchors for the selected on-chain parcel (RFC-013 geometry
+  // versions from the indexer mirror). Demo mode uses the labelled fixture.
+  useEffect(() => {
+    let cancelled = false
+    const timer = window.setTimeout(() => {
+      if (demoMode || !selectedParcel) {
+        setLiveAnchoredVersions([])
+        return
+      }
+      listAssetsByParcel(selectedParcel.address)
+        .then(async (assets) => {
+          const first = assets[0]
+          if (!first) return [] as AnchoredVersion[]
+          const rows = await listGeometryVersions(first.pubkey)
+          return rows.map((row) => anchoredVersionFromMirror(row))
+        })
+        .then((versions) => {
+          if (!cancelled) setLiveAnchoredVersions(versions)
+        })
+        .catch(() => {
+          if (!cancelled) setLiveAnchoredVersions([])
+        })
+    }, 0)
+    return () => {
+      cancelled = true
+      window.clearTimeout(timer)
+    }
+  }, [demoMode, selectedParcel])
+
+  const selectedVerificationSummary = useMemo<ParcelVerificationSummary | null>(() => {
+    if (selectedOffRecord && summaries[selectedOffRecord.id]) {
+      return summaries[selectedOffRecord.id]
+    }
+    if (selectedParcel && claimSummaries[selectedParcel.address]) {
+      return claimSummaries[selectedParcel.address]
+    }
+    if (!selectedOffRecord && !selectedParcel) return null
+    // No claim/evidence anchored for this parcel yet: honest estimated state.
+    return makeSummary(
+      deriveVerificationState({ claim: { submittedBy: '' } }),
+      {
+        claimAddress: selectedParcel?.address ?? null,
+        geometryVersion: null,
+      },
+    )
+  }, [claimSummaries, selectedOffRecord, selectedParcel, summaries])
+
+  // Anchored geometry versions for the 4D slider. Demo mode uses explicit
+  // fixture anchors; live mode uses anchored GeometryVersion mirror rows only.
+  const selectedRingForTimeline = selectedOffRing
+  const timelineVersions = useMemo<AnchoredVersion[]>(() => {
+    if (demoMode) {
+      const first = DEMO_ANCHORED_VERSIONS[0]
+      const second = DEMO_ANCHORED_VERSIONS[1]
+      const base = selectedOffRecordId === DEMO_PILOT_PARCEL_ID
+        ? DEMO_ANCHORED_VERSIONS
+        : [
+            first,
+            {
+              ...second,
+              ring: selectedRingForTimeline ?? second.ring,
+            },
+          ]
+      return base
+    }
+    return liveAnchoredVersions
+  }, [demoMode, liveAnchoredVersions, selectedOffRecordId, selectedRingForTimeline])
+
+  const timelineStopsList = useMemo<TimelineStop[]>(
+    () =>
+      timelineVersions.length > 0
+        ? timelineStops(timelineVersions, {
+            currentState: selectedVerificationSummary?.state,
+          })
+        : [],
+    [selectedVerificationSummary?.state, timelineVersions],
+  )
+
+  const clampedTimelineIndex = Math.max(
+    0,
+    Math.min(timelineIndex, timelineStopsList.length - 1),
+  )
+  const timelineActive = timelineOpen && timelineStopsList.length > 0
+  const timeGeometry = useMemo<TimeGeometryOverlay | null>(() => {
+    if (!timelineActive) return null
+    const stopGeom = geometryAtStop(timelineStopsList, clampedTimelineIndex)
+    if (!stopGeom) return null
+    return {
+      ring: stopGeom.ring,
+      state: stopGeom.state,
+      label: `Anchored geometry v${stopGeom.version}`,
+    }
+  }, [clampedTimelineIndex, timelineActive, timelineStopsList])
+
+  const selectedClaimAddress = selectedVerificationSummary?.claimAddress ?? null
+  const proofLink = selectedClaimAddress
+    ? `${window.location.origin}${import.meta.env.BASE_URL}parcel/${encodeURIComponent(selectedClaimAddress)}`
+    : window.location.href
+
+  const captureProofSnapshot = useCallback(async (share = false) => {
+    if (!selectedOffRecord && !selectedParcel) return
+    const parcelName =
+      selectedOffRecord?.name ?? selectedParcel?.account.name ?? 'Unnamed parcel'
+    const parcelId = selectedOffRecord?.id ?? selectedParcel?.address ?? 'parcel'
+    const state = selectedVerificationSummary?.state ?? 'estimated'
+    if (share) setShareBusy(true)
+    else setSnapshotBusy(true)
+    try {
+      const frame = await (globeSnapshotRef.current?.captureFrame() ?? Promise.resolve(null))
+      const capturedAt = Math.floor(Date.now() / 1000)
+      const model = buildProofCardModel({
+        parcelName,
+        parcelId,
+        state,
+        quorum: selectedVerificationSummary
+          ? `${selectedVerificationSummary.attestationCount}/${selectedVerificationSummary.requiredApprovals}`
+          : '—',
+        evidenceCount: selectedVerificationSummary?.evidenceCount ?? 0,
+        geometryVersion: selectedVerificationSummary?.geometryVersion,
+        accuracyClass: selectedVerificationSummary?.accuracyClass,
+        network: demoMode ? 'Demo mode · local fixture' : 'Solana devnet',
+        capturedAt,
+        link: proofLink,
+      })
+      const blob = await proofCardBlob(model, {
+        frame,
+        ring: selectedOffRing,
+      })
+      const filename = proofCardFilename(parcelId, capturedAt)
+      if (share) {
+        const outcome = await shareProofCard(blob, filename, proofCardText(model), proofLink)
+        setExportNote(
+          outcome === 'shared'
+            ? 'Proof snapshot shared.'
+            : outcome === 'cancelled'
+              ? 'Share cancelled.'
+              : frame
+                ? 'Proof snapshot downloaded (live frame).'
+                : 'Proof snapshot downloaded (vector fallback).',
+        )
+      } else {
+        downloadBlob(blob, filename)
+        setExportNote(
+          frame
+            ? 'Proof snapshot downloaded (live frame).'
+            : 'Proof snapshot downloaded (vector fallback — canvas unavailable or tainted).',
+        )
+      }
+    } catch (error) {
+      setExportNote(error instanceof Error ? error.message : String(error))
+    } finally {
+      setSnapshotBusy(false)
+      setShareBusy(false)
+    }
+  }, [
+    demoMode,
+    proofLink,
+    selectedOffRecord,
+    selectedOffRing,
+    selectedParcel,
+    selectedVerificationSummary,
+  ])
 
   const navigationTarget = useMemo(() => {
     if (selectedOffRing && selectedOffRing.length >= 3) {
@@ -1375,9 +1645,18 @@ export default function GlobePage() {
   const shareLand = useCallback(() => {
     const cam = lastCamRef.current
     const base = `${window.location.origin}${import.meta.env.BASE_URL}atlas`
-    const url = shareTarget
-      ? `${base}?parcel=${encodeURIComponent(shareTarget.id)}`
-      : `${base}?c=${formatCameraParam(cam)}`
+    const baseSearch = window.location.search.replace(/^\?/, '')
+    let qs = patchAtlasSearch(baseSearch, {
+      mode: dataMode,
+      lod,
+      ...(shareTarget ? { parcel: shareTarget.id } : { camera: [cam.longitude, cam.latitude, cam.height] }),
+      ...(lite ? { lite: true } : {}),
+    })
+    if (shareTarget) {
+      // Shareable links also carry the camera and LOD so the view restores.
+      qs = patchAtlasSearch(qs, { camera: [cam.longitude, cam.latitude, cam.height] })
+    }
+    const url = qs ? `${base}?${qs}` : base
     const confirm = () => {
       setShareCopied(true)
       window.setTimeout(() => setShareCopied(false), 2000)
@@ -1387,7 +1666,7 @@ export default function GlobePage() {
     } else {
       confirm()
     }
-  }, [shareTarget])
+  }, [dataMode, lite, lod, shareTarget])
 
   /** Cull scene-graph nodes to those visible in the current camera frustum
    * (Chapter 13 §13.6: frustum + occlusion + range culling, SSE-based LOD).
@@ -1425,7 +1704,11 @@ export default function GlobePage() {
   }, [sceneGraph, camMoveTick])
 
   return (
-    <div className="globe-layout">
+    <div
+      className={`globe-layout${lite ? ' is-lite' : ''}${reducedMotion ? ' is-reduced-motion' : ''}`}
+      data-lite={lite ? 'true' : undefined}
+      data-reduced-motion={reducedMotion ? 'true' : undefined}
+    >
       {/* 3D globe (2D Leaflet fallback without WebGL) */}
       <main className="flex-1 relative flex flex-col">
         {webglStatus && (
@@ -1469,8 +1752,15 @@ export default function GlobePage() {
                   imageryMaxLevel={TIER_SETTINGS[resolvedTier].imageryMaxLevel}
                 />
               </Suspense>
-              <div className="map-boot-status" role="status">
-                {t('loadingEllipsis')}
+
+          {buildingsFallback && visibleBuildings.length > 0 && (
+            <div className="atlas-attribution">
+              {YAOUNDE_BUILDINGS_ATTRIBUTION}
+            </div>
+          )}
+              <div className="map-boot-status" role="status" aria-live="polite">
+                <span className="map-boot-stage">Loading 3D map engine…</span>
+                <span className="map-boot-sub">Map preview shown · imagery and parcels stream when ready</span>
               </div>
             </div>
           }
@@ -1524,9 +1814,33 @@ export default function GlobePage() {
             fetchedAssets={fetchedAssets}
             onFetchComponent={fetchComponent}
             viewCommand={viewCommand}
+            verificationStates={verificationStates}
+            timeGeometry={timeGeometry}
+            snapshotRef={globeSnapshotRef}
           />
         </Suspense>
 
+
+        {buildingsFallback && visibleBuildings.length > 0 && (
+          <div className="atlas-attribution" role="note">
+            {YAOUNDE_BUILDINGS_ATTRIBUTION}
+          </div>
+        )}
+
+        {timelineActive && (
+          <Timeline4D
+            className="atlas-timeline"
+            stops={timelineStopsList}
+            value={clampedTimelineIndex}
+            onChange={setTimelineIndex}
+            onExit={() => setTimelineOpen(false)}
+            demo={demoMode}
+          />
+        )}
+
+        {exportNote && (
+          <div className="atlas-export-note" role="status">{exportNote}</div>
+        )}
 
         <nav className="atlas-rail" aria-label={t('mapControlsTitle')}>
           <button
@@ -1576,6 +1890,32 @@ export default function GlobePage() {
             <Ruler size={17} />
             <span>{t('measureAction')}</span>
           </button>
+          {timelineStopsList.length > 0 && (
+            <button
+              type="button"
+              className={timelineActive ? 'active' : ''}
+              aria-pressed={timelineActive}
+              onClick={() => {
+                setTimelineOpen((open) => !open)
+                setTimelineIndex(timelineStopsList.length - 1)
+              }}
+              title="4D anchored geometry-version timeline"
+            >
+              <Clock size={17} />
+              <span>4D</span>
+            </button>
+          )}
+          {(selectedOffRecord || selectedParcel) && (
+            <button
+              type="button"
+              onClick={() => void captureProofSnapshot(false)}
+              disabled={snapshotBusy}
+              title="Capture proof snapshot PNG"
+            >
+              <CameraIcon size={17} />
+              <span>{snapshotBusy ? 'Capturing…' : 'Snapshot'}</span>
+            </button>
+          )}
           <button type="button" onClick={shareLand} title={t('shareThisLand')}>
             <Share2 size={17} />
             <span>{shareCopied ? t('linkCopied') : t('shareThisLand')}</span>
@@ -1611,6 +1951,27 @@ export default function GlobePage() {
         </div>
 
         <div className="atlas-statusbar">
+          <button
+            type="button"
+            className={`atlas-lite-toggle${lite ? ' active' : ''}`}
+            aria-pressed={lite}
+            onClick={() => {
+              const next = !lite
+              setLite(next)
+              if (next) {
+                setViewMode('2d')
+              }
+              const qs = patchAtlasSearch(window.location.search.replace(/^\?/, ''), { lite: next })
+              window.history.replaceState(
+                null,
+                '',
+                `${window.location.pathname}${qs ? `?${qs}` : ''}${window.location.hash}`,
+              )
+            }}
+            title="Lite mode: low graphics tier, 2D map, reduced allocations"
+          >
+            Lite: {lite ? 'on' : 'off'}
+          </button>
           <span>
             {cameraReadout.latitude.toFixed(coordPrecision(cameraReadout.height))}°,{' '}
             {cameraReadout.longitude.toFixed(coordPrecision(cameraReadout.height))}°
@@ -2012,6 +2373,21 @@ export default function GlobePage() {
                   ✕
                 </button>
               </div>
+              {selectedVerificationSummary && (
+                <div className="px-3 pb-2">
+                  <VerificationSummaryCard
+                    summary={selectedVerificationSummary}
+                    parcelName={linkedOffParcel?.name ?? selectedParcel.account.name}
+                    demoMode={demoMode}
+                    compact
+                    onOpenEvidence={() => setEvidenceOpen(true)}
+                    onSnapshot={() => void captureProofSnapshot(false)}
+                    onShare={() => void captureProofSnapshot(true)}
+                    snapshotBusy={snapshotBusy}
+                    sharing={shareBusy}
+                  />
+                </div>
+              )}
               <ParcelPanel
                 address={selectedParcel.address}
                 account={selectedParcel.account}
@@ -2057,6 +2433,21 @@ export default function GlobePage() {
                   ✕
                 </button>
               </div>
+              {selectedVerificationSummary && (
+                <div className="px-3 pb-2">
+                  <VerificationSummaryCard
+                    summary={selectedVerificationSummary}
+                    parcelName={selectedOffChain.name}
+                    demoMode={demoMode}
+                    compact
+                    onOpenEvidence={() => setEvidenceOpen(true)}
+                    onSnapshot={() => void captureProofSnapshot(false)}
+                    onShare={() => void captureProofSnapshot(true)}
+                    snapshotBusy={snapshotBusy}
+                    sharing={shareBusy}
+                  />
+                </div>
+              )}
               <OffChainParcelPanel
                 parcel={selectedOffChain}
                 onView3D={viewSelectedOff3D ?? undefined}
@@ -2118,6 +2509,23 @@ export default function GlobePage() {
         </div>
 
       </Sidenav>
+      <EvidenceDrawer
+        open={evidenceOpen}
+        onClose={() => setEvidenceOpen(false)}
+        claimAddress={
+          selectedVerificationSummary?.claimAddress ??
+          selectedParcel?.address ??
+          null
+        }
+        demoMode={demoMode}
+        title={
+          selectedOffRecord?.name
+            ? `Evidence · ${selectedOffRecord.name}`
+            : selectedParcel?.account.name
+              ? `Evidence · ${selectedParcel.account.name}`
+              : undefined
+        }
+      />
     </div>
   )
 }

@@ -1,0 +1,49 @@
+{
+  "type": "FeatureCollection",
+  "name": "terra-pilot-odm-parcel",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "pilot_parcel_id": "a11e0001d50c0a9f6b2e4c7d8f3a5b1c0d2e3f4a5b6c7d8e9f0a1b2c3d4e5f60",
+        "claim_address": "5TCC6Ruf6Z9GKWNCQftTEUUzKA2daFFFze7GHMLW8rbK",
+        "name": "Soa Pilot Parcel (OpenDroneMap reconstruction)",
+        "short_name": "Soa Pilot Parcel",
+        "region": "Soa / Yaoundé, Cameroon",
+        "source": "opendronemap",
+        "source_detail": "OpenDroneMap (ODM) photogrammetry bounds — static demo fixture",
+        "attribution": "OpenDroneMap (ODM) photogrammetry · base context © OpenStreetMap contributors (ODbL)",
+        "license": "ODbL-1.0 for OpenStreetMap base context; ODM output retains its input data terms",
+        "demo_fixture": true,
+        "note": "Illustrative pilot footprint; not cadastral or survey-grade. No chain state is asserted."
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              11.501,
+              3.847
+            ],
+            [
+              11.50126,
+              3.8470248
+            ],
+            [
+              11.501239199999999,
+              3.84731
+            ],
+            [
+              11.5010208,
+              3.8472914
+            ],
+            [
+              11.501,
+              3.847
+            ]
+          ]
+        ]
+      }
+    }
+  ]
+}

@@ -1,6 +1,13 @@
 import type { DemoScenarioEvent, DemoScenarioResult } from './api'
 
-const SCENARIOS: Record<string, { result: string; steps: [string, string][]; entities: Record<string, unknown> }> = {
+interface ScenarioBlueprint {
+  result: string
+  badge?: string
+  steps: [string, string][]
+  entities: Record<string, unknown>
+}
+
+const SCENARIOS: Record<string, ScenarioBlueprint> = {
   'parcel-registration': {
     result: 'PARCEL_REGISTERED',
     steps: [
@@ -83,6 +90,20 @@ const SCENARIOS: Record<string, { result: string; steps: [string, string][]; ent
     ],
     entities: { validator: 'validator_01', recovery_committee: ['member_01', 'member_02', 'member_03'] },
   },
+  'field-observation': {
+    result: 'CLAIM_VERIFIED',
+    badge: 'Imported · external AR field client (simulation)',
+    steps: [
+      ['EXTERNAL_OBSERVATION_SUBMITTED', 'External AR field client captured a boundary observation.'],
+      ['EVIDENCE_SUBMITTED', 'Field evidence package assembled: photo, location, timestamp, device.'],
+      ['EVIDENCE_COMMITTED', 'SHA-256 digest of the field evidence committed — the commitment is immutable.'],
+      ['EVIDENCE_MANIFEST_SUBMITTED', 'Evidence manifest registered for the parcel.'],
+      ['QUORUM_REACHED', 'Independent validator quorum confirmed the observation.'],
+      ['CLAIM_VERIFIED', 'Claim verified; observation imported as immutable history.'],
+      ['GEOMETRY_VERSION_APPENDED', 'Spatial record updated to reflect the verified geometry.'],
+    ],
+    entities: { parcel: 'parcel', observation: 'field_observation', evidence: 'evidence', manifest: 'evidence_manifest', validators: ['validator_01', 'validator_02', 'validator_03'] },
+  },
 }
 
 function hashText(text: string, salt: number) {
@@ -128,6 +149,7 @@ export function buildLocalDemoScenario(name: string, seed = 'default'): DemoScen
     scenario: name,
     seed,
     result: blueprint.result,
+    ...(blueprint.badge ? { badge: blueprint.badge } : {}),
     events,
     note: 'Local deterministic preview — no API or chain state was used or written.',
     source: 'local',

@@ -1,6 +1,21 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
+  Activity,
+  Building2,
+  CheckCircle2,
+  Gauge,
+  Globe2,
+  MapPin,
+  Network,
+  RefreshCw,
+  RotateCw,
+  ShieldCheck,
+  Sparkles,
+  Users,
+  XCircle,
+} from 'lucide-react'
+import {
   admitBps,
   drawBps,
   evaluateEligibility,
@@ -24,9 +39,15 @@ import {
   bindingActive,
   type DemoValidator,
 } from '../lib/validatorDemo'
-import { Activity, Building2, Globe2, MapPin, RotateCw } from 'lucide-react'
 import { useLocale, type TranslationKey } from '../lib/locale'
 import { useAppStore } from '../store/appStore'
+import {
+  AnimatedNumber,
+  PageHead,
+  Pill,
+  ScoreCard,
+  ScoreStrip,
+} from '../components/ui/DesignKit'
 
 const TASK_LABEL_KEYS: Record<string, TranslationKey> = {
   'task-survey-lagos': 'taskLandSurvey',
@@ -35,22 +56,9 @@ const TASK_LABEL_KEYS: Record<string, TranslationKey> = {
   'task-imagery': 'taskImagery',
 }
 
-// Validator network (B3) — demo dataset + a faithful JS mirror of routing.rs.
-// Every ✓/✗ below runs the same predicates as route_task (availability →
-// tier → reputation → capability → jurisdiction → geo → random gate → winner).
-// No /validators API exists yet (PLANNED on /status) — dataset is deterministic.
-
 const GATE_KEYS = ['availability', 'tier', 'reputation', 'capability', 'jurisdiction', 'geo'] as const
 type GateKey = (typeof GATE_KEYS)[number]
-type ProfileResults = [
-  PromiseSettledResult<Jurisdiction[]>,
-  PromiseSettledResult<AuthorityRegistry[]>,
-]
-
-function fetchNetworkProfiles(): Promise<ProfileResults> {
-  return Promise.allSettled([api.listJurisdictions(), api.listRegistries()])
-}
-const GATE_LABELS: Record<GateKey, string> = {
+const GATE_LABEL: Record<GateKey, string> = {
   availability: 'avail',
   tier: 'tier',
   reputation: 'rep',
@@ -59,9 +67,17 @@ const GATE_LABELS: Record<GateKey, string> = {
   geo: 'geo',
 }
 
+type ProfileResults = [
+  PromiseSettledResult<Jurisdiction[]>,
+  PromiseSettledResult<AuthorityRegistry[]>,
+]
+
+function fetchNetworkProfiles(): Promise<ProfileResults> {
+  return Promise.allSettled([api.listJurisdictions(), api.listRegistries()])
+}
+
 // Fixed clock for the whole session — react-hooks/purity forbids Date.now() in render.
 const NOW_S = Math.floor(Date.now() / 1000)
-
 const PW = 680
 const PH = 340
 
@@ -79,8 +95,7 @@ function project(latE7: number, lonE7: number): { x: number; y: number } {
   }
 }
 
-/** Destination point on a sphere — for drawing the task radius ring. */
-function destination(latE7: number, lonE7: number, bearingDeg: number, distM: number): { x: number; y: number } {
+function destination(latE7: number, lonE7: number, bearingDeg: number, distM: number) {
   const R = 6_371_000
   const lat = (latE7 / 1e7) * (Math.PI / 180)
   const lon = (lonE7 / 1e7) * (Math.PI / 180)
@@ -88,7 +103,11 @@ function destination(latE7: number, lonE7: number, bearingDeg: number, distM: nu
   const ang = distM / R
   const lat2 = Math.asin(Math.sin(lat) * Math.cos(ang) + Math.cos(lat) * Math.sin(ang) * Math.cos(brg))
   const lon2 =
-    lon + Math.atan2(Math.sin(brg) * Math.sin(ang) * Math.cos(lat), Math.cos(ang) - Math.sin(lat) * Math.sin(lat2))
+    lon +
+    Math.atan2(
+      Math.sin(brg) * Math.sin(ang) * Math.cos(lat),
+      Math.cos(ang) - Math.sin(lat) * Math.sin(lat2),
+    )
   return project(Math.round(lat2 * 1e7), Math.round((lon2 * 180) / Math.PI * 1e7))
 }
 
@@ -115,7 +134,7 @@ export default function NetworkPage() {
     setRegistries(registryResult.status === 'fulfilled' ? registryResult.value : [])
     const errors = [jurisdictionResult, registryResult]
       .filter((result): result is PromiseRejectedResult => result.status === 'rejected')
-      .map((result) => result.reason instanceof Error ? result.reason.message : String(result.reason))
+      .map((result) => (result.reason instanceof Error ? result.reason.message : String(result.reason)))
     setProfilesError(errors.length ? errors.join(' · ') : null)
     setProfilesLoading(false)
   }, [])
@@ -150,8 +169,7 @@ export default function NetworkPage() {
     return [...countries.entries()].map(([countryCode, value]) => ({ countryCode, ...value }))
   }, [])
 
-  const now = NOW_S
-  const task = useMemo(() => DEMO_TASKS.find((t) => t.id === taskId) ?? DEMO_TASKS[0], [taskId])
+  const task = useMemo(() => DEMO_TASKS.find((item) => item.id === taskId) ?? DEMO_TASKS[0], [taskId])
 
   const rows = useMemo<Row[]>(
     () =>
@@ -168,10 +186,10 @@ export default function NetworkPage() {
             presence: v.presence,
           },
           bindingActive(task.jurisdiction, v.country),
-          now,
+          NOW_S,
         ),
       })),
-    [task, now],
+    [task],
   )
 
   const eligibleIds = useMemo(() => rows.filter((r) => r.e.eligible).map((r) => r.v.id), [rows])
@@ -181,16 +199,12 @@ export default function NetworkPage() {
   const winnerDraw = winnerId ? drawBps(seed, winnerId) : null
   const gatePass = winnerId !== null && winnerDraw !== null && passesRandomGate(winnerDraw, competitors)
 
-  const detailRow = useMemo(() => {
-    return (
-      rows.find((r) => r.v.id === selectedId) ??
-      rows.find((r) => r.v.id === winnerId) ??
-      rows.find((r) => r.e.eligible) ??
-      rows[0]
-    )
-  }, [rows, selectedId, winnerId])
+  const detailRow =
+    rows.find((r) => r.v.id === selectedId) ??
+    rows.find((r) => r.v.id === winnerId) ??
+    rows.find((r) => r.e.eligible) ??
+    rows[0]
 
-  // presence plot geometry
   const plot = useMemo(() => {
     const lines: { x1: number; y1: number; x2: number; y2: number; strong: boolean }[] = []
     for (let lon = -180; lon <= 180; lon += 30) {
@@ -219,452 +233,527 @@ export default function NetworkPage() {
     return { lines, radiusPoly, centerPt, dots }
   }, [rows, task])
 
-  const gateCell = (g: GateResult) => (
-    <span className={`net-gate ${g.pass ? 'ok' : 'no'}`} title={g.detail}>
+  const gatesPassed = GATE_KEYS.filter((key) => detailRow?.e[key].pass).length
+  const totalValidators = registries.reduce((sum, registry) => sum + registry.validators.length, 0)
+
+  const gateDot = (g: GateResult) => (
+    <span className={`netx-gate ${g.pass ? 'ok' : 'no'}`} title={g.detail}>
       {g.pass ? '✓' : '✗'}
     </span>
   )
 
   return (
-    <div className="net-page">
-      <header className="land-head">
-        <div className="min-w-0">
-          <h1 className="land-title">
-            <Activity size={18} /> Terra — {t('networkTitle')}
-          </h1>
-          <p className="text-[11px] text-muted max-w-3xl">
-            {demoMode ? (
-              <>
-                {t('netIntroA')}<span className="font-mono">/validators</span>{t('netIntroB')}
-                <Link to="/status">/status</Link>{t('netIntroC')}
-                <strong>{t('netMirror')}</strong>{t('netIntroD')}
-              </>
-            ) : (
-              <>Live network profiles from the API jurisdictions and authority registries. The deterministic validator routing simulator is available in Demo data mode only.</>
+    <main className="nx-page netx-page">
+      <PageHead
+        eyebrow="Verify · validator network"
+        title="Validator network"
+        icon={Network}
+        description={
+          demoMode
+            ? 'Deterministic validator routing simulator — the same six gates, two-tier quorum rules and random admission gate as routing.rs. Inspect eligibility, presence and the winner for each task and slot.'
+            : 'Live jurisdictions and authority registries returned by the API. Switch to Demo data to run the deterministic routing simulator.'
+        }
+        badges={
+          <>
+            <Pill tone={demoMode ? 'warn' : 'ok'} dot>{demoMode ? 'Demo dataset' : 'Live data'}</Pill>
+            {demoMode && <Pill tone="info">routing.rs mirror</Pill>}
+          </>
+        }
+        actions={
+          <>
+            <Link className="nx-btn nx-btn-secondary" to="/lab?tab=pipeline">
+              <ShieldCheck size={14} /> Verification lab
+            </Link>
+            {!demoMode && (
+              <button
+                type="button"
+                className="nx-btn nx-btn-secondary"
+                onClick={() => void loadProfiles()}
+                disabled={profilesLoading}
+              >
+                <RefreshCw size={14} className={profilesLoading ? 'spin' : ''} /> Refresh
+              </button>
             )}
-          </p>
-        </div>
-        <div className="land-badges">
-          {demoMode && <span className="lab-badge lab-badge-info">routing.rs mirror</span>}
-          <span className={`lab-badge ${demoMode ? 'lab-badge-warn' : 'lab-badge-info'}`}>{demoMode ? t('netDemoDataset') : t('dataModeLive')}</span>
-          <Link className="btn btn-secondary px-2 py-1" to="/lab?tab=pipeline">
-            {t('verificationLab')}
-          </Link>
-        </div>
-      </header>
+          </>
+        }
+      />
 
-      <section className="net-directory" aria-labelledby="net-directory-title">
-        <div className="net-directory-head">
-          <div>
-            <span className="welcome-section-kicker">{t('networkDirectory')}</span>
-            <h2 id="net-directory-title">{t('networkDirectory')}</h2>
-            <p>{demoMode ? t('demoNetworkIntro') : 'Registered jurisdictions and authority validator sets returned by the live API.'}</p>
-          </div>
-          <button className="btn btn-secondary px-2 py-1" onClick={() => void loadProfiles()} disabled={profilesLoading}>
-            <RotateCw size={13} className={profilesLoading ? 'spin' : ''} /> {profilesLoading ? t('connecting') : t('refreshProfiles')}
-          </button>
-        </div>
-
-        {profilesError && (
-          <div className="net-directory-error">{t('profilesUnavailable')} {profilesError}</div>
-        )}
-
-        {!demoMode && (
-        <div className="net-directory-grid">
-          <article className="net-directory-panel">
-            <div className="net-directory-panel-head">
-              <span><Globe2 size={14} /> {t('registeredJurisdictions')}</span>
-              <span className="net-directory-count">{jurisdictions.length}</span>
-            </div>
-            {jurisdictions.length ? jurisdictions.map((profile) => (
-              <div className="net-profile-row" key={profile.id}>
-                <span className="net-profile-mark">{profile.country_code.slice(0, 2).toUpperCase()}</span>
-                <div><strong>{profile.jurisdiction_name}</strong><small>{profile.country_code.toUpperCase()} · {profile.authority || t('authorityNotNamed')}</small></div>
-                <span className={`net-profile-status ${profile.status.toLowerCase()}`}>{profile.status}</span>
-              </div>
-            )) : (
-              <div className="net-directory-empty">{profilesLoading ? t('loadingJurisdictions') : profilesError ? t('jurisdictionUnavailable') : t('noJurisdictions')}</div>
-            )}
-          </article>
-
-          <article className="net-directory-panel">
-            <div className="net-directory-panel-head">
-              <span><Building2 size={14} /> {t('authorityRegistries')}</span>
-              <span className="net-directory-count">{registries.length}</span>
-            </div>
-            {registries.length ? registries.map((registry) => (
-              <div className="net-profile-row" key={registry.pubkey}>
-                <span className="net-profile-mark authority"><Building2 size={15} /></span>
-                <div><strong>{t('authorityRegistryCard')}</strong><small>{t('validatorsCount', { n: registry.validators.length })} · {registry.mode === 1 ? t('peerConsensus') : t('bootstrapWord')} · {registry.pubkey.slice(0, 8)}…</small></div>
-                <span className="net-profile-status active">{t('registryRegistered')}</span>
-              </div>
-            )) : (
-              <div className="net-directory-empty">{profilesLoading ? t('loadingRegistries') : profilesError ? t('registryUnavailable') : t('noRegistries')}</div>
-            )}
-          </article>
-        </div>
-        )}
-
-        {demoMode && (
-        <div className="net-demo-directory">
-          <div className="net-directory-panel-head">
-            <span><Activity size={14} /> {t('illustrativeOrgs')}</span>
-            <span className="net-demo-tag">{t('demoProfiles')}</span>
-          </div>
-          <div className="net-demo-country-list">
-            {demoOrganizations.map((country) => (
-              <div key={country.countryCode}>
-                <strong>{country.countryName} <span>{country.countryCode}</span></strong>
-                <small>{country.organizations.join(' · ')}</small>
-              </div>
-            ))}
-          </div>
-        </div>
-        )}
-      </section>
-
-      {demoMode && (
-      <>
-      {/* task selector */}
-      <div className="net-tasks">
-        {DEMO_TASKS.map((task) => (
-          <button
-            key={task.id}
-            className={`net-task ${task.id === taskId ? 'on' : ''}`}
-            onClick={() => {
-              setTaskId(task.id)
-              setSelectedId(null)
-            }}
-          >
-            <span className="net-task-label">{TASK_LABEL_KEYS[task.id] ? t(TASK_LABEL_KEYS[task.id]) : task.label}</span>
-            <span className="net-task-sub">
-              cap {task.capabilityCode === 255 ? 'ANY' : CAPABILITY_CODES[task.capabilityCode]} · min_rep{' '}
-              {task.minReputation} · {task.jurisdiction ? `jur ${task.jurisdiction}` : 'any jur'}
-              {task.radiusM > 0 ? ` · ${(task.radiusM / 1000).toFixed(0)} km` : ''}
-            </span>
-          </button>
-        ))}
-      </div>
-
-      {/* requirement + routing result */}
-      <div className="net-row">
-        <div className="lab-card flex-1">
-          <h3 className="text-[13px] font-semibold mb-2">{t('taskRequirementHeading')}</h3>
-          <div className="lab-field-table">
-            <div className="lab-field-row">
-              <span className="font-mono text-[10px] text-muted">min_tier</span>
-              <span className="font-mono text-[10px] col-span-2">
-                {task.minTier} ({TIERS[task.minTier]})
-              </span>
-            </div>
-            <div className="lab-field-row">
-              <span className="font-mono text-[10px] text-muted">min_reputation</span>
-              <span className="font-mono text-[10px] col-span-2">
-                {task.minReputation} bps (MAX {MAX_REPUTATION})
-              </span>
-            </div>
-            <div className="lab-field-row">
-              <span className="font-mono text-[10px] text-muted">capability_code</span>
-              <span className="font-mono text-[10px] col-span-2">
-                {task.capabilityCode === 255 ? '255 (CAPABILITY_ANY)' : `${task.capabilityCode} (${CAPABILITY_CODES[task.capabilityCode]})`}
-              </span>
-            </div>
-            <div className="lab-field-row">
-              <span className="font-mono text-[10px] text-muted">jurisdiction</span>
-              <span className="font-mono text-[10px] col-span-2">
-                {task.jurisdiction ? `[${task.jurisdiction.charCodeAt(0)}, ${task.jurisdiction.charCodeAt(1)}] (${task.jurisdiction})` : '[0,0] — any'}
-              </span>
-            </div>
-            <div className="lab-field-row">
-              <span className="font-mono text-[10px] text-muted">radius_m / center</span>
-              <span className="font-mono text-[10px] col-span-2">
-                {task.radiusM.toLocaleString()} · {task.centerLatE7}, {task.centerLonE7} ({task.centerLabel})
-              </span>
-            </div>
-          </div>
-          <p className="text-[11px] text-muted mt-2">{task.description}</p>
-        </div>
-
-        <div className="lab-card" style={{ minWidth: 320 }}>
-          <h3 className="text-[13px] font-semibold mb-2">route_task result</h3>
-          <div className="net-flow">
-            <span className="net-flow-step">
-              {t('netEligibleFlow', { n: eligibleIds.length, m: rows.length })}
-            </span>
-            <span className="net-flow-arrow">→</span>
-            <span className="net-flow-step mono">slot {slot}</span>
-            <span className="net-flow-arrow">→</span>
-            <span className={`net-flow-step ${gatePass ? 'win' : winnerId ? 'warn' : ''}`}>
-              {winnerId ? (gatePass ? t('netWinner', { id: winnerId }) : t('netGateRejected')) : t('netNoEligible')}
-            </span>
-          </div>
-          <div className="net-seed mono" title="route_seed(task_id, blockhash, slot) — demo string hash">
-            seed = {seed}
-          </div>
-          {winnerId && (
-            <div className={`net-gatebox ${gatePass ? 'ok' : 'no'}`}>
-              draw_bps({winnerId}) = {winnerDraw} {gatePass ? '<' : '≥'} admit {admitBps(competitors)} bps
-              {' — '}
-              {gatePass
-                ? t('netRandomGatePass')
-                : t('netNotRouteWinner')}
-            </div>
-          )}
-          <div className="flex gap-1.5 mt-2 flex-wrap">
-            <button className="btn btn-secondary px-2 py-1 gap-1" onClick={() => setSlot((s) => s + 1)}>
-              <RotateCw size={12} /> {t('advanceSlot')}
-            </button>
-            <button className="btn btn-ghost px-2 py-1" onClick={() => setSlot(DEMO_INITIAL_SLOT)}>
-              {t('resetSlot')}
-            </button>
-          </div>
-        </div>
-      </div>
-
-      {/* gate matrix */}
-      <div className="lab-card">
-        <div className="flex items-center justify-between gap-2 flex-wrap mb-2">
-          <h3 className="text-[13px] font-semibold">
-            {t('eligibilityHeading')}
-          </h3>
-          <span className="lab-badge lab-badge-info">
-            {GATE_KEYS.map((k) => GATE_LABELS[k]).join(' → ')}{t('netFlowSuffix')}
-          </span>
-        </div>
-        <div className="net-tablewrap">
-          <table className="net-table">
-            <thead>
-              <tr>
-                <th>{t('thValidator')}</th>
-                <th>{t('thCountry')}</th>
-                {GATE_KEYS.map((k) => (
-                  <th key={k}>{GATE_LABELS[k]}</th>
-                ))}
-                <th>{t('thResult')}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((r) => {
-                const isWinner = r.v.id === winnerId
-                const isEligible = r.e.eligible
-                return (
-                  <tr
-                    key={r.v.id}
-                    className={`${isWinner && gatePass ? 'winner' : ''} ${selectedId === r.v.id ? 'sel' : ''}`}
-                    onClick={() => setSelectedId(r.v.id)}
-                  >
-                    <td className="mono">{r.v.id}</td>
-                    <td className="mono">{r.v.country}</td>
-                    {GATE_KEYS.map((k) => (
-                      <td key={k}>{gateCell(r.e[k])}</td>
-                    ))}
-                    <td>
-                      {isWinner && gatePass ? (
-                        <span className="lab-badge lab-badge-ok">{t('winnerWord')}</span>
-                      ) : isEligible ? (
-                        <span className="lab-badge lab-badge-info">{t('eligibleWord')}</span>
-                      ) : (
-                        <span className="text-muted">—</span>
-                      )}
-                    </td>
-                  </tr>
-                )
-              })}
-            </tbody>
-          </table>
-        </div>
-
-        {/* why-selected detail */}
-        <div className="net-detail">
-          <div className="flex items-center gap-2 flex-wrap">
-<strong className="text-[12px]">{t('whyValidator', { id: detailRow.v.id })}</strong>
-            <span className="lab-badge lab-badge-info">{detailRow.v.name}</span>
-            <span className="text-[10px] text-muted">
-              {detailRow.v.countryName} · {TIERS[detailRow.v.tier]} · rep {detailRow.v.reputation} bps
-            </span>
-            {detailRow.v.id === winnerId && gatePass && (
-<span className="lab-badge lab-badge-ok">{t('routeWinner')}</span>
-            )}
-          </div>
-          <ul className="net-why">
-            {GATE_KEYS.map((k) => (
-              <li key={k} className={detailRow.e[k].pass ? 'ok' : 'no'}>
-                <span className="net-why-k">{GATE_LABELS[k]}</span>
-                <span>{detailRow.e[k].detail}</span>
-                <span className="net-why-m">{detailRow.e[k].pass ? t('passWord') : t('failWord')}</span>
-              </li>
-            ))}
-            {detailRow.v.id === winnerId && winnerDraw !== null && (
-              <li className={gatePass ? 'ok' : 'no'}>
-                <span className="net-why-k">{t('netRandom')}</span>
-                <span>
-                  draw_bps {winnerDraw} vs admit {admitBps(competitors)} bps (competitor_count {competitors}
-                  {competitors === 1 ? t('alwaysPasses') : ''})
-                </span>
-                <span className="net-why-m">{gatePass ? t('passWord') : t('failWord')}</span>
-              </li>
-            )}
-          </ul>
-          {!detailRow.e.eligible && (
-            <p className="text-[10px] text-muted mt-1">
-              {t('firstFailingGate')}
-            </p>
-          )}
-        </div>
-      </div>
-
-      {/* presence plot */}
-      <div className="lab-card">
-        <div className="flex items-center justify-between gap-2 flex-wrap mb-2">
-<h3 className="text-[13px] font-semibold">{t('presencePlotHeading')}</h3>
-          <span className="flex gap-2 text-[10px] text-muted items-center">
-            <i className="net-dot" style={{ background: '#10b981' }} /> {t('legendOnline')}
-            <i className="net-dot" style={{ background: '#f59e0b' }} /> {t('legendBusy')}
-            <i className="net-dot" style={{ background: '#ef4444' }} /> {t('legendSuspended')}
-            {task.radiusM > 0 && (
-              <>
-                <i className="net-dot" style={{ background: 'transparent', border: '1.5px dashed #6366f1' }} />
-                task radius
-              </>
-            )}
-          </span>
-        </div>
-        <svg viewBox={`0 0 ${PW} ${PH}`} width="100%" height={PH} className="net-plot" role="img" aria-label="Validator presence plot">
-          <rect x="0" y="0" width={PW} height={PH} rx="8" fill="#f8fafc" />
-          {plot.lines.map((l, i) => (
-            <line
-              key={i}
-              x1={l.x1}
-              y1={l.y1}
-              x2={l.x2}
-              y2={l.y2}
-              stroke={l.strong ? '#cbd5e1' : '#e2e8f0'}
-              strokeWidth={l.strong ? 1 : 0.6}
-              strokeDasharray={l.strong ? 'none' : '3 4'}
+      {demoMode ? (
+        <>
+          <ScoreStrip label="Network score">
+            <ScoreCard
+              label="Eligible validators"
+              value={
+                <>
+                  <AnimatedNumber value={eligibleIds.length} /> <span className="dmx-dim">/ {rows.length}</span>
+                </>
+              }
+              sub="Passed all six route_task gates"
+              icon={Users}
+              tone={eligibleIds.length ? 'ok' : 'err'}
+              progress={(eligibleIds.length / Math.max(1, rows.length)) * 100}
+              delay={0}
             />
-          ))}
-          {plot.radiusPoly && (
-            <polygon points={plot.radiusPoly} fill="rgba(99,102,241,0.06)" stroke="#6366f1" strokeWidth="1.2" strokeDasharray="6 4" />
-          )}
-          {plot.centerPt && (
-            <g>
-              <line x1={plot.centerPt.x - 7} y1={plot.centerPt.y} x2={plot.centerPt.x + 7} y2={plot.centerPt.y} stroke="#6366f1" strokeWidth="1.5" />
-              <line x1={plot.centerPt.x} y1={plot.centerPt.y - 7} x2={plot.centerPt.x} y2={plot.centerPt.y + 7} stroke="#6366f1" strokeWidth="1.5" />
-              <text x={plot.centerPt.x + 10} y={plot.centerPt.y - 6} className="net-plot-t">
-                {task.centerLabel}
-              </text>
-            </g>
-          )}
-          {plot.dots.map(({ row, p }) => {
-            if (!p) return null
-            const isWinner = row.v.id === winnerId && gatePass
-            const isEligible = row.e.eligible
-            return (
-              <g key={row.v.id} className="net-mk" onClick={() => setSelectedId(row.v.id)}>
-                <title>
-                  {row.v.id} — {row.v.name} ({row.v.presence?.city ?? t('noPresence')})
-                  {isWinner ? t('winnerSuffix') : isEligible ? t('eligibleSuffix') : ''}
-                </title>
-                {isWinner && <circle cx={p.x} cy={p.y} r="10" fill="none" stroke="#10b981" strokeWidth="2" />}
-                <circle
-                  cx={p.x}
-                  cy={p.y}
-                  r="5"
-                  fill={availColor(row.v.availability)}
-                  stroke={isEligible ? '#065f46' : '#fff'}
-                  strokeWidth={isEligible ? 2 : 1.2}
-                />
-                <text x={p.x} y={p.y - 9} textAnchor="middle" className="net-plot-t">
-                  {row.v.id}
-                </text>
-              </g>
-            )
-          })}
-        </svg>
-      </div>
+            <ScoreCard
+              label="Selected winner"
+              value={winnerId ?? 'None'}
+              sub={
+                winnerId
+                  ? gatePass
+                    ? 'Random admission gate passed'
+                    : 'Rejected by draw_bps — advance slot'
+                  : 'No eligible candidate'
+              }
+              icon={Sparkles}
+              tone={gatePass ? 'ok' : winnerId ? 'warn' : 'neutral'}
+              delay={1}
+            />
+            <ScoreCard
+              label="Current slot"
+              value={<AnimatedNumber value={slot} />}
+              sub="Advancing the slot rerolls the deterministic gate"
+              icon={RotateCw}
+              tone="info"
+              delay={2}
+            />
+            <ScoreCard
+              label="Competitor set"
+              value={<AnimatedNumber value={competitors} />}
+              sub={`admit threshold ${admitBps(competitors)} bps`}
+              icon={Gauge}
+              tone="neutral"
+              delay={3}
+            />
+          </ScoreStrip>
 
-      {/* validator cards */}
-      <div className="net-grid">
-        {rows.map(({ v, e }) => (
-          <article
-            key={v.id}
-            className={`net-card ${e.eligible ? 'eligible' : ''} ${v.id === winnerId && gatePass ? 'win' : ''} ${
-              selectedId === v.id ? 'sel' : ''
-            }`}
-            onClick={() => setSelectedId(v.id)}
-          >
-            <div className="net-card-head">
-              <span className="net-card-name">{v.name}</span>
-              <span className="lab-badge lab-badge-info">{v.country}</span>
-            </div>
-            <div className="mono text-[10px] text-muted truncate" title={v.wallet}>
-              {v.wallet}
-            </div>
-            <div className="net-chips">
-              <span className="net-chip tier">{TIERS[v.tier]}</span>
-              <span className="net-chip" style={{ color: availColor(v.availability) }}>
-                ● {AVAILABILITIES[v.availability]}
-              </span>
-              <span className="net-chip">{v.countryName}</span>
-            </div>
-            <div className="net-rep">
-              <div className="net-rep-bar">
-                <div className="net-rep-fill" style={{ width: `${(v.reputation / MAX_REPUTATION) * 100}%` }} />
+          <section className="netx-tasks" aria-label="Task selection">
+            {DEMO_TASKS.map((item) => {
+              const active = item.id === taskId
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  className={`netx-task${active ? ' is-active' : ''}`}
+                  aria-pressed={active}
+                  onClick={() => {
+                    setTaskId(item.id)
+                    setSelectedId(null)
+                  }}
+                >
+                  <span className="netx-task-icon"><MapPin size={14} /></span>
+                  <span className="netx-task-copy">
+                    <strong>{TASK_LABEL_KEYS[item.id] ? t(TASK_LABEL_KEYS[item.id]) : item.label}</strong>
+                    <small>
+                      {item.capabilityCode === 255 ? 'any capability' : CAPABILITY_CODES[item.capabilityCode]} ·{' '}
+                      rep ≥ {item.minReputation} · {item.jurisdiction ? item.jurisdiction : 'any jurisdiction'}
+                      {item.radiusM > 0 ? ` · ${(item.radiusM / 1000).toFixed(0)} km` : ''}
+                    </small>
+                  </span>
+                  {active && <CheckCircle2 size={15} className="netx-task-check" />}
+                </button>
+              )
+            })}
+          </section>
+
+          <div className="netx-top">
+            <section className="nx-panel netx-map-panel">
+              <div className="nx-panel-head">
+                <span className="nx-panel-title"><Globe2 size={14} /> Validator presence map</span>
+                <div className="netx-legend">
+                  <span><i style={{ background: '#10b981' }} /> available</span>
+                  <span><i style={{ background: '#f59e0b' }} /> busy</span>
+                  <span><i style={{ background: '#ef4444' }} /> suspended</span>
+                  {task.radiusM > 0 && <span><i className="ring" /> task radius</span>}
+                </div>
               </div>
-              <span className="mono text-[10px]">{v.reputation} bps</span>
+              <div className="netx-plot-wrap">
+                <svg
+                  viewBox={`0 0 ${PW} ${PH}`}
+                  className="netx-plot"
+                  role="img"
+                  aria-label="Validator presence plot"
+                >
+                  <rect x="0" y="0" width={PW} height={PH} rx="14" className="netx-plot-bg" />
+                  {plot.lines.map((line, index) => (
+                    <line
+                      key={index}
+                      x1={line.x1}
+                      y1={line.y1}
+                      x2={line.x2}
+                      y2={line.y2}
+                      className={line.strong ? 'netx-grid strong' : 'netx-grid'}
+                    />
+                  ))}
+                  {plot.radiusPoly && (
+                    <polygon points={plot.radiusPoly} className="netx-radius" />
+                  )}
+                  {plot.centerPt && (
+                    <g>
+                      <line x1={plot.centerPt.x - 7} y1={plot.centerPt.y} x2={plot.centerPt.x + 7} y2={plot.centerPt.y} className="netx-center-line" />
+                      <line x1={plot.centerPt.x} y1={plot.centerPt.y - 7} x2={plot.centerPt.x} y2={plot.centerPt.y + 7} className="netx-center-line" />
+                      <text x={plot.centerPt.x + 10} y={plot.centerPt.y - 6} className="netx-plot-label">
+                        {task.centerLabel}
+                      </text>
+                    </g>
+                  )}
+                  {plot.dots.map(({ row, p }) => {
+                    if (!p) return null
+                    const isWinner = row.v.id === winnerId && gatePass
+                    const isEligible = row.e.eligible
+                    const isSelected = detailRow?.v.id === row.v.id
+                    return (
+                      <g
+                        key={row.v.id}
+                        className={`netx-marker${isSelected ? ' is-selected' : ''}${isWinner ? ' is-winner' : ''}`}
+                        onClick={() => setSelectedId(row.v.id)}
+                        role="button"
+                        tabIndex={0}
+                        onKeyDown={(event) => {
+                          if (event.key === 'Enter' || event.key === ' ') {
+                            event.preventDefault()
+                            setSelectedId(row.v.id)
+                          }
+                        }}
+                      >
+                        <title>
+                          {row.v.id} — {row.v.name} ({row.v.presence?.city ?? 'no presence'})
+                          {isWinner ? ' — WINNER' : isEligible ? ' — eligible' : ''}
+                        </title>
+                        {isSelected && <circle cx={p.x} cy={p.y} r="15" className="netx-marker-halo" />}
+                        {isWinner && <circle cx={p.x} cy={p.y} r="11" className="netx-marker-winner" />}
+                        <circle
+                          cx={p.x}
+                          cy={p.y}
+                          r={isSelected ? 7 : 5.5}
+                          fill={availColor(row.v.availability)}
+                          stroke={isEligible ? '#065f46' : 'var(--surface)'}
+                          strokeWidth={isEligible ? 2.2 : 1.4}
+                        />
+                        {(isSelected || isWinner) && (
+                          <text x={p.x} y={p.y - 13} textAnchor="middle" className="netx-marker-label">
+                            {row.v.id}
+                          </text>
+                        )}
+                      </g>
+                    )
+                  })}
+                </svg>
+                <div className="netx-map-foot">
+                  <span><MapPin size={12} /> {task.centerLabel} · radius {(task.radiusM / 1000).toFixed(0)} km</span>
+                  <span>Click a marker or row to open its dossier</span>
+                </div>
+              </div>
+            </section>
+
+            <aside className="nx-panel netx-route-panel">
+              <div className="nx-panel-head">
+                <span className="nx-panel-title"><Gauge size={14} /> route_task result</span>
+                <span className="nx-pill nx-pill-neutral">slot {slot}</span>
+              </div>
+              <div className="nx-panel-body netx-route-body">
+                <div className="netx-flow">
+                  <div className="netx-flow-step">
+                    <span>Eligible</span>
+                    <strong>{eligibleIds.length} / {rows.length}</strong>
+                  </div>
+                  <span className="netx-flow-arrow">→</span>
+                  <div className="netx-flow-step">
+                    <span>Seed</span>
+                    <strong className="nx-mono">{seed.slice(0, 14)}…</strong>
+                  </div>
+                  <span className="netx-flow-arrow">→</span>
+                  <div className={`netx-flow-step${gatePass ? ' win' : winnerId ? ' warn' : ''}`}>
+                    <span>Winner</span>
+                    <strong>{winnerId ?? 'none'}</strong>
+                  </div>
+                </div>
+                {winnerId && (
+                  <div className={`netx-gatebox ${gatePass ? 'ok' : 'no'}`}>
+                    {gatePass ? <CheckCircle2 size={14} /> : <XCircle size={14} />}
+                    <span>
+                      draw_bps({winnerId}) = <strong>{winnerDraw}</strong>{' '}
+                      {gatePass ? '<' : '≥'} admit <strong>{admitBps(competitors)}</strong> bps
+                      {gatePass ? ' — admitted' : ' — NotRouteWinner'}
+                    </span>
+                  </div>
+                )}
+                {!winnerId && (
+                  <div className="nx-alert nx-alert-warn">
+                    <XCircle size={14} /> No candidate passed every route gate for this task.
+                  </div>
+                )}
+                <div className="netx-route-actions">
+                  <button
+                    type="button"
+                    className="nx-btn nx-btn-primary"
+                    onClick={() => setSlot((s) => s + 1)}
+                  >
+                    <RotateCw size={14} /> Advance slot (re-roll)
+                  </button>
+                  <button
+                    type="button"
+                    className="nx-btn nx-btn-secondary"
+                    onClick={() => setSlot(DEMO_INITIAL_SLOT)}
+                  >
+                    Reset slot
+                  </button>
+                </div>
+                <dl className="netx-req-list">
+                  <div><dt>min tier</dt><dd>{task.minTier} · {TIERS[task.minTier]}</dd></div>
+                  <div><dt>min reputation</dt><dd>{task.minReputation} bps</dd></div>
+                  <div><dt>capability</dt><dd>{task.capabilityCode === 255 ? 'ANY' : CAPABILITY_CODES[task.capabilityCode]}</dd></div>
+                  <div><dt>jurisdiction</dt><dd>{task.jurisdiction ?? 'any'}</dd></div>
+                  <div><dt>radius</dt><dd>{task.radiusM.toLocaleString()} m</dd></div>
+                </dl>
+                <p className="nx-panel-note">{task.description}</p>
+              </div>
+            </aside>
+          </div>
+
+          <div className="netx-board">
+            <section className="nx-panel netx-matrix">
+              <div className="nx-panel-head">
+                <span className="nx-panel-title">Eligibility matrix</span>
+                <Pill tone="info">avail → tier → rep → cap → jur → geo → random</Pill>
+              </div>
+              <div className="netx-table-wrap">
+                <table className="netx-table">
+                  <thead>
+                    <tr>
+                      <th>Validator</th>
+                      <th>Country</th>
+                      {GATE_KEYS.map((key) => <th key={key}>{GATE_LABEL[key]}</th>)}
+                      <th>Result</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {rows.map((row) => {
+                      const isWinner = row.v.id === winnerId && gatePass
+                      const isSelected = detailRow?.v.id === row.v.id
+                      return (
+                        <tr
+                          key={row.v.id}
+                          className={`${isWinner ? 'is-winner' : ''}${isSelected ? ' is-selected' : ''}`}
+                          onClick={() => setSelectedId(row.v.id)}
+                        >
+                          <td>
+                            <div className="netx-validator-cell">
+                              <strong>{row.v.id}</strong>
+                              <small>{row.v.name}</small>
+                            </div>
+                          </td>
+                          <td><span className="netx-country">{row.v.country}</span></td>
+                          {GATE_KEYS.map((key) => <td key={key}>{gateDot(row.e[key])}</td>)}
+                          <td>
+                            {isWinner ? (
+                              <Pill tone="ok">winner</Pill>
+                            ) : row.e.eligible ? (
+                              <Pill tone="info">eligible</Pill>
+                            ) : (
+                              <span className="nx-muted">—</span>
+                            )}
+                          </td>
+                        </tr>
+                      )
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+
+            <aside className="nx-panel netx-dossier">
+              <div className="nx-panel-head">
+                <span className="nx-panel-title"><Users size={14} /> Validator dossier</span>
+                {detailRow && detailRow.v.id === winnerId && gatePass && (
+                  <Pill tone="ok">route winner</Pill>
+                )}
+              </div>
+              <div className="nx-panel-body netx-dossier-body">
+                <div className="netx-dossier-id">
+                  <span className="netx-avatar">{detailRow.v.id.slice(0, 2)}</span>
+                  <div>
+                    <strong>{detailRow.v.name}</strong>
+                    <code title={detailRow.v.wallet}>{detailRow.v.wallet}</code>
+                  </div>
+                </div>
+                <div className="netx-dossier-pills">
+                  <Pill tone="info">{detailRow.v.id}</Pill>
+                  <Pill tone="neutral">{detailRow.v.country} · {detailRow.v.countryName}</Pill>
+                  <Pill tone="neutral">{TIERS[detailRow.v.tier]}</Pill>
+                  <Pill tone={detailRow.v.availability <= 1 ? 'ok' : detailRow.v.availability === 2 ? 'warn' : 'err'}>
+                    {AVAILABILITIES[detailRow.v.availability]}
+                  </Pill>
+                  <Pill tone={detailRow.e.eligible ? 'ok' : 'err'}>
+                    {detailRow.e.eligible ? 'eligible' : 'filtered'}
+                  </Pill>
+                </div>
+                <div className="netx-reputation">
+                  <div className="netx-reputation-head">
+                    <span>Reputation</span>
+                    <strong>{detailRow.v.reputation} / {MAX_REPUTATION} bps</strong>
+                  </div>
+                  <div className="netx-reputation-bar">
+                    <i style={{ width: `${(detailRow.v.reputation / MAX_REPUTATION) * 100}%` }} />
+                  </div>
+                </div>
+                <div className="netx-dossier-stats">
+                  <div><span>Stake</span><strong>{detailRow.v.stakeSol.toLocaleString()} SOL</strong></div>
+                  <div><span>Tasks</span><strong>{detailRow.v.tasksCompleted}</strong></div>
+                  <div><span>Accuracy</span><strong>{(detailRow.v.accuracyBps / 100).toFixed(1)}%</strong></div>
+                  <div><span>Presence</span><strong>{detailRow.v.presence?.city ?? '—'}</strong></div>
+                </div>
+                <div className="netx-caps">
+                  {Object.entries(detailRow.v.capabilities).map(([code, level]) => (
+                    <span key={code} className={`netx-cap${level === 0 ? ' weak' : ''}`}>
+                      {CAPABILITY_CODES[Number(code)]} · {CAPABILITY_LEVELS[level]}
+                    </span>
+                  ))}
+                </div>
+                <div className="netx-gates-list">
+                  <div className="netx-gates-title">
+                    <span>Gate trace</span>
+                    <small>{gatesPassed} / 6 pass</small>
+                  </div>
+                  {GATE_KEYS.map((key) => (
+                    <div key={key} className={`netx-gate-row ${detailRow.e[key].pass ? 'ok' : 'no'}`}>
+                      <span className="netx-gate-row-mark">{detailRow.e[key].pass ? '✓' : '✗'}</span>
+                      <span className="netx-gate-row-copy">
+                        <code>{key}</code>
+                        <small>{detailRow.e[key].detail}</small>
+                      </span>
+                    </div>
+                  ))}
+                  {detailRow.v.id === winnerId && winnerDraw !== null && (
+                    <div className={`netx-gate-row ${gatePass ? 'ok' : 'no'}`}>
+                      <span className="netx-gate-row-mark">{gatePass ? '✓' : '✗'}</span>
+                      <span className="netx-gate-row-copy">
+                        <code>random</code>
+                        <small>
+                          draw_bps {winnerDraw} vs admit {admitBps(competitors)} bps · {competitors} competitor(s)
+                          {competitors === 1 ? ' — always passes' : ''}
+                        </small>
+                      </span>
+                    </div>
+                  )}
+                </div>
+                <p className="nx-panel-note">
+                  {detailRow.e.eligible
+                    ? `${gatesPassed} of 6 gates pass. All gates must pass before the deterministic draw_bps gate.`
+                    : 'First failing gate decides; later gates are shown for transparency.'}
+                </p>
+              </div>
+            </aside>
+          </div>
+
+          <section className="nx-panel netx-orgs">
+            <div className="nx-panel-head">
+              <span className="nx-panel-title"><Building2 size={14} /> Illustrative validator organizations</span>
+              <Pill tone="warn">demo profiles</Pill>
             </div>
-            <div className="net-caps">
-              {Object.entries(v.capabilities).map(([code, level]) => (
-                <span key={code} className={`net-cap ${level === 0 ? 'weak' : ''}`}>
-                  {CAPABILITY_CODES[Number(code)]}·{CAPABILITY_LEVELS[level]}
-                </span>
+            <div className="netx-org-grid">
+              {demoOrganizations.map((country) => (
+                <div key={country.countryCode} className="netx-org">
+                  <strong>{country.countryName} <span>{country.countryCode}</span></strong>
+                  <small>{country.organizations.join(' · ')}</small>
+                </div>
               ))}
             </div>
-            <div className="text-[10px] text-muted">
-              <MapPin size={10} className="inline align-[-1px]" /> {v.presence?.city ?? '—'}
-              {v.presence && v.presence.expiresAt < now ? ' (presence STALE)' : ''} ·{' '}
-              {v.presence ? `${(v.presence.latE7 / 1e7).toFixed(2)}°, ${(v.presence.lonE7 / 1e7).toFixed(2)}°` : 'n/a'}
+          </section>
+        </>
+      ) : (
+        <>
+          <ScoreStrip label="Network profile score">
+            <ScoreCard label="Jurisdictions" value={<AnimatedNumber value={jurisdictions.length} />} sub="Registered jurisdictions" icon={Globe2} tone="info" delay={0} />
+            <ScoreCard label="Authority registries" value={<AnimatedNumber value={registries.length} />} sub="Active validator sets" icon={Building2} tone="ok" delay={1} />
+            <ScoreCard label="Validators" value={<AnimatedNumber value={totalValidators} />} sub="Across returned registries" icon={Users} tone="neutral" delay={2} />
+            <ScoreCard label="Data mode" value="Live" sub="Read-only API directory" icon={Activity} tone="accent" delay={3} />
+          </ScoreStrip>
+
+          {profilesError && (
+            <div className="nx-alert nx-alert-err" role="alert">
+              <XCircle size={15} /> Some profile data could not be loaded: {profilesError}
             </div>
-            <div className="net-stats mono text-[10px]">
-              <span>stake {v.stakeSol.toLocaleString()} SOL</span>
-              <span>tasks {v.tasksCompleted}</span>
-              <span>acc {(v.accuracyBps / 100).toFixed(1)}%</span>
-            </div>
-          </article>
-        ))}
-      </div>
-
-      </>
-      )}
-
-      {!demoMode && (
-        <div className="lab-card">
-          <h3 className="text-[13px] font-semibold mb-2">{t('dataModeDemo')}</h3>
-          <p className="text-[12px] text-muted mb-2">
-            {t('netIntroA')} /validators — the routing simulator uses the bundled demo validators.
-          </p>
-          <button className="btn btn-secondary px-2 py-1" onClick={() => setDataMode('demo')}>
-            {t('switchToDemo')}
-          </button>
-        </div>
-      )}
-
-      <footer className="st-foot">
-        <p className="text-[10px] text-muted">
-          {demoMode ? (
-            <>
-              {t('netFooterA')}
-              <span className="font-mono">routing.rs</span>
-              {t('netFooterB')}
-              <span className="font-mono">NotRouteWinner</span>
-              {t('netFooterC')}
-              <Link to="/status">{t('netValidatorsPlanned')}</Link>{'.'}
-            </>
-          ) : (
-            <>Live directory data is read-only; routing simulation and demo validator profiles are hidden while Live data is selected.</>
           )}
+
+          <div className="netx-directory-grid">
+            <section className="nx-panel">
+              <div className="nx-panel-head">
+                <span className="nx-panel-title"><Globe2 size={14} /> Registered jurisdictions</span>
+                <span className="nx-pill nx-pill-neutral">{jurisdictions.length}</span>
+              </div>
+              {jurisdictions.length ? (
+                <div className="netx-profile-list">
+                  {jurisdictions.map((profile) => (
+                    <div className="netx-profile-row" key={profile.id}>
+                      <span className="netx-profile-mark">{profile.country_code.slice(0, 2).toUpperCase()}</span>
+                      <div>
+                        <strong>{profile.jurisdiction_name}</strong>
+                        <small>{profile.country_code.toUpperCase()} · {profile.authority || 'Authority not named'}</small>
+                      </div>
+                      <Pill tone="ok">{profile.status}</Pill>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="nx-empty">
+                  {profilesLoading ? 'Loading jurisdictions…' : 'No registered jurisdictions returned by the API.'}
+                </div>
+              )}
+            </section>
+
+            <section className="nx-panel">
+              <div className="nx-panel-head">
+                <span className="nx-panel-title"><Building2 size={14} /> Authority registries</span>
+                <span className="nx-pill nx-pill-neutral">{registries.length}</span>
+              </div>
+              {registries.length ? (
+                <div className="netx-profile-list">
+                  {registries.map((registry) => (
+                    <div className="netx-profile-row" key={registry.pubkey}>
+                      <span className="netx-profile-mark authority"><Building2 size={15} /></span>
+                      <div>
+                        <strong>Authority registry</strong>
+                        <small>
+                          {registry.validators.length} validator(s) · {registry.mode === 1 ? 'peer consensus' : 'bootstrap'} ·{' '}
+                          {registry.pubkey.slice(0, 8)}…
+                        </small>
+                      </div>
+                      <Pill tone="ok">registered</Pill>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="nx-empty">
+                  {profilesLoading ? 'Loading authority registries…' : 'No authority registries returned by the API.'}
+                </div>
+              )}
+            </section>
+          </div>
+
+          <section className="nx-panel netx-live-cta">
+            <div>
+              <span className="nx-eyebrow"><Sparkles size={13} /> Routing simulator</span>
+              <h2>Try the deterministic validator router</h2>
+              <p>
+                The routing simulator uses the bundled demo validator set and mirrors{' '}
+                <span className="nx-mono">routing.rs</span>. Live validator listings await a{' '}
+                <span className="nx-mono">/validators</span> API endpoint.
+              </p>
+            </div>
+            <button type="button" className="nx-btn nx-btn-primary" onClick={() => setDataMode('demo')}>
+              <Sparkles size={14} /> Switch to Demo data
+            </button>
+          </section>
+        </>
+      )}
+
+      <footer className="netx-foot">
+        <p>
+          {demoMode
+            ? 'Deterministic: the same task and slot always reroute to the same winner. The six gates mirror routing.rs; the draw uses a synchronous FNV-1a with identical bps semantics and is labelled DEMO, not on-chain entropy.'
+            : 'Live directory data is read-only. Validator routing simulation and demo profiles are hidden while Live data is selected.'}
         </p>
       </footer>
-    </div>
+    </main>
   )
 }

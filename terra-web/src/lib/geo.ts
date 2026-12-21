@@ -144,6 +144,21 @@ export function ringDigest(ring: LonLat[]): Promise<string> {
   return sha256Hex(JSON.stringify(ring))
 }
 
+/**
+ * Synchronous geometry version hash: FNV-1a over the geometry ring JSON.
+ * Used as the lookup key for verification-state styling so parcels are
+ * keyed by geometry content (GeometryVersion hash) rather than parcel id.
+ */
+export function geometryVersionHash(ring: LonLat[]): string {
+  let h = 0x811c9dc5 >>> 0
+  const text = JSON.stringify(ring)
+  for (let i = 0; i < text.length; i += 1) {
+    h ^= text.charCodeAt(i)
+    h = Math.imul(h, 0x01000193) >>> 0
+  }
+  return h.toString(16).padStart(8, '0')
+}
+
 // ---- parcel drawing: precision, snapping, validation ----------------------
 
 /** Round a raw pick to 1e-7° (~1 cm) to kill float noise from screen rays. */
