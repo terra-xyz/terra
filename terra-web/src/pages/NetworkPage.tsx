@@ -311,13 +311,13 @@ export default function NetworkPage() {
   useEffect(() => {
     let cancelled = false
     Promise.all([
-      fetch(`${import.meta.env.BASE_URL}countries.geojson`).then((r) => {
+      fetch(`${import.meta.env.BASE_URL}countries.geojson?v=2`).then((r) => {
         if (!r.ok) throw new Error('country boundaries unavailable')
         return r.json()
       }),
-      fetch(`${import.meta.env.BASE_URL}network-jurisdictions.json`).then((r) => r.json()).catch(() => []),
-      fetch(`${import.meta.env.BASE_URL}network-validators.json`).then((r) => r.json()).catch(() => []),
-      fetch(`${import.meta.env.BASE_URL}network-tasks.json`).then((r) => r.json()).catch(() => null),
+      fetch(`${import.meta.env.BASE_URL}network-jurisdictions.json?v=2`).then((r) => r.json()).catch(() => []),
+      fetch(`${import.meta.env.BASE_URL}network-validators.json?v=2`).then((r) => r.json()).catch(() => []),
+      fetch(`${import.meta.env.BASE_URL}network-tasks.json?v=2`).then((r) => r.json()).catch(() => null),
     ])
       .then(([countriesData, jurisdictionData, validatorData, taskData]) => {
         if (cancelled) return
