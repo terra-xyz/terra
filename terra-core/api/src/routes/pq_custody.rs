@@ -654,8 +654,10 @@ mod tests {
         )
         .await
         .expect("list keys");
-        assert_eq!(list.keys.len(), 1);
-        assert_eq!(list.keys[0].key_id, key_id);
+        // Parallel test files may register their own unique keys in the same
+        // throwaway database; assert this run's key is listed without making a
+        // global row-count assumption.
+        assert!(list.keys.iter().any(|k| k.key_id == key_id));
 
         // Get key.
         let get_path = format!("/api/v1/pq/custody/keys/{}", reg.id);
