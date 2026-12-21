@@ -1,6 +1,6 @@
 # Devnet / Hosted Smoke Test
 
-Local checklist for the Terra devnet demo environment. Last verified **2026-12-15** (hosted Render + Pages + devnet, **14/14 PASS**). Re-run attempts from the development environment on 2026-12-17 hit a CDN-edge TLS reset for both Pages and Render; hosted Supabase indexer writes at 17:47 UTC confirm the deployed API is running. Run the smoke from a network with direct HTTPS access.
+Local checklist for the Terra devnet demo environment. Last full hosted smoke **2026-12-15** (Render + Pages + devnet, **14/14 PASS**). As of **2026-12-21** (`ee2c3d0`), online Pages Deploy run `50900405095` succeeded for `cd781d6` and live HTML serves `assets/index-CN52gun5.js` (verified); CI run `50902735651` is green across all six jobs; hosted Supabase remains at migration **0071** (new code not yet deployed), and both program upgrade authorities are the Squads v4 2-of-3 vault `A8N9N3z8yBdd8cqGD9enJBZjXjPcT8CEYUrtcWFzUNt1` (72 h timelock). Re-run the smoke from a network with direct HTTPS access; the dev environment previously hit a CDN-edge TLS reset on 2026-12-17.
 
 ## Quick run
 
@@ -19,7 +19,9 @@ Expected: all automated checks pass (`FAIL=0`). Requires `curl`; on-chain checks
 | API health | https://terra-gscx.onrender.com/health |
 | Supabase project | `qgtstweelyankeqftepx` |
 | Devnet RPC | Public `https://api.devnet.solana.com` in the Pages bundle and CLI smoke (Helius key is provisioned only for backend use where configured; never embed secrets in the public bundle) |
-| Dev wallet / deploy authority | `AK3LmJmQijTJbsqj1PGt1hfXtdHirhNZybhPrYeRPvs3` |
+| Dev wallet / deployer | `AK3LmJmQijTJbsqj1PGt1hfXtdHirhNZybhPrYeRPvs3` |
+| Upgrade authority (both programs) | Squads v4 vault `A8N9N3z8yBdd8cqGD9enJBZjXjPcT8CEYUrtcWFzUNt1` (multisig `5ZpFgGu4xCnQVvjFSWfWzauXfcXqiCvurNUrCcyBnj1y`, 2-of-3, 72 h timelock) |
+| Pinned soak baseline | registry slot `533679132` `.so` sha `c67c0cca…`; identity slot `534097876` `.so` sha `9bea08f0…` (unchanged during soak) |
 | Registry program | `GaEDbktvpZ3qiqp4PmFgHwDSa6JsFfVjXFqNb2nTbage` |
 | Identity program | `HyjpaHY9yQg1KneLZGjpLDQfP9WV4LUEbNZcb7C4Vo6p` |
 
@@ -36,8 +38,8 @@ Expected: all automated checks pass (`FAIL=0`). Requires `curl`; on-chain checks
 | Pages | `curl -I https://terra-xyz.github.io/terra/` | HTTP 200 |
 | Bundle config | Inspect Pages JS bundle | Contains API base, devnet RPC, registry program ID |
 | Wallet balance | `solana balance AK3LmJmQijTJbsqj1PGt1hfXtdHirhNZybhPrYeRPvs3 --url devnet` | > 0 SOL (top up before heavy demo) |
-| Registry program | `solana program show GaEDbktvpZ3qiqp4PmFgHwDSa6JsFfVjXFqNb2nTbage --url devnet` | Program exists, executable |
-| Identity program | `solana program show HyjpaHY9yQg1KneLZGjpLDQfP9WV4LUEbNZcb7C4Vo6p --url devnet` | Program exists, executable |
+| Registry program | `solana program show GaEDbktvpZ3qiqp4PmFgHwDSa6JsFfVjXFqNb2nTbage --url devnet` | Program exists, executable; Authority = Squads vault `A8N9…Unt1` |
+| Identity program | `solana program show HyjpaHY9yQg1KneLZGjpLDQfP9WV4LUEbNZcb7C4Vo6p --url devnet` | Program exists, executable; Authority = Squads vault `A8N9…Unt1` |
 
 ## Latest automated run (2026-12-15)
 
@@ -83,5 +85,6 @@ These cannot be fully verified from CLI. Run on https://terra-xyz.github.io/terr
 ## Known constraints
 
 - Full E2E requires a real browser wallet; CLI smoke only proves services/programs are reachable.
-- Dev wallet held ~45.25 SOL at 2026-12-15; keep a faucet top-up plan for extended demos and separate authority keys.
+- Dev wallet was funded at ~45 SOL on 2026-12-15; upgrade authority is now the Squads 2-of-3 vault (`A8N9N3z8yBdd8cqGD9enJBZjXjPcT8CEYUrtcWFzUNt1`). Keep a faucet top-up plan and fund/rotate separate operational authority keys (Q-032).
+- Hosted Supabase is still at migration `0071`; repo has `0001`–`0079`. Q-037/Q-039 code and the latest frontend are in `main`/Pages, but hosted/API/devnet deployment still needs the Q-006 re-pin + Squads upgrade path.
 - Secrets exposed in chat must be rotated after demo (Helius key, any DB password shared in chat). Do not commit `.env` files.

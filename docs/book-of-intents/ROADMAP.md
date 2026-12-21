@@ -58,22 +58,27 @@ PostGIS mirror, geo-engine, story engine RFC-014 Phases 01–03.
   sprints 012/013/015); implemented and verified; REQ-025 traceability row added
   in the same change set; no stage criteria change.
 
-## Stage 2 — Devnet truth (entry: Stage 1 exit met; partially delivered 2026-12-18)
+## Stage 2 — Devnet truth (entry: Stage 1 exit met; partially delivered 2026-12-21)
 
-**Status (2026-12-18):** hosted devnet services are live: both programs are
-deployed and upgraded to **SBPFv3** (registry slot 533475873, identity slot
-534097876 for RFC-006 Rev. B; ProgramData dumps match local `.so` with
-`e_flags=3`), Supabase `qgtstweelyankeqftepx` is migrated through **0071**
-(0071 applied 2026-12-17 14:56 UTC; 26 devnet personhood/MHE accounts mirrored),
-the repo adds migrations **0072** (`identity_wallet_bindings`) and **0073** (`privacy_notifications_cache_epochs`, locally applied/tested on a throwaway Postgres 16; not yet hosted-applied), on-chain `route_task_discovered` + requested-category coverage tests (registry 184/85/170/282/257, lib 172, BPF 319), offline identity workspace `/offline` with live signed sync + payload-backed server merge, installable PWA shell + passkey custody `/passkey` + active in-memory signer wiring, privacy notification/cache hardening, RFC-016 privacy route-family enforcement for spatial/rights/escrows/disputes/spatial-accounts reads and identity/PQ/succession mirrors (Sprint 097, `x-wallet` on signed identity writes; API **366/366** with Postgres `0001`–`0073`; CI run `50390286200` green for `94ddfee`), the 3D Earth Experience Upgrade (keyless + static Copernicus GLO-30 pilot terrain, atmosphere, OSM building provenance/approximate roofs, terrain-aware navigation/faster loading; bundle 1990.7 KB gz total), and local preview Node.js/Express Ed25519 auth parity (`server.ts`, `server/auth.ts` **7/7**) with shared `buildSignedHeaders`, `offlineSync` `x-wallet` fix, connected-wallet story signing, and the single canonical `/sign-in` Live/Demo route (vitest **236/236**, 31 files; duplicate `/login` and `/auth` aliases removed; zero secrets stored in repo) — local preview only, devnet not upgraded,
-Render API last directly verified 2026-12-15 (`/health` 200 DB-up,
-`/mirror/audit` 15 tables; direct HTTPS re-checks 2026-12-17 blocked by
-CDN-edge TLS reset, Supabase indexer writes at 17:47 UTC confirm API running),
-Pages run `50372696315` serves `assets/index-DC7xSsYt.js` for `a2a0a15` (no Pages run for docs/API-only `94ddfee`; prior run `50116037864` for `566a182`), and `scripts/devnet-smoke-test.sh` is **14/14**
-(2026-12-15 baseline). Stage 2 **exit is not yet claimed**:
-browser-wallet A1–A21/stranger flow on devnet remains unverified and Q-032
-hosted provisioning (OSM graph, VRF oracle key, durable evidence store,
-always-on maintenance/indexer/monitor, authority-key split) is open.
+**Status (2026-12-21 @ `ee2c3d0`):** hosted devnet services are live. Both
+programs are deployed and upgraded to **SBPFv3** with pinned soak baseline:
+registry slot `533679132` (`.so` sha `c67c0cca…`), identity slot `534097876`
+(Rev. B; `.so` sha `9bea08f0…`); both program upgrade authorities now belong to
+the Squads v4 2-of-3 multisig vault `A8N9N3z8yBdd8cqGD9enJBZjXjPcT8CEYUrtcWFzUNt1`
+(72 h timelock). Supabase `qgtstweelyankeqftepx` is migrated through **0071**
+(26 devnet personhood/MHE accounts mirrored); repo contains migrations
+`0001`–`0079` (0072–0079 locally tested, not hosted-applied). Q-037 custody,
+Q-039 rotation and Q-006 mainnet gates are ratified/implemented locally
+(`cd781d6`); CI run `50902735651` for `ee2c3d0` is green across all six jobs;
+Pages run `50900405095` for `cd781d6` serves live `assets/index-CN52gun5.js`.
+Pinned 30-day Q-006 soak is open `2026-12-21 → 2027-01-20` with real-clock
+RFC-005 slashing/appeal + 7-day unbonding dry-run scheduled `2026-12-22 →
+2026-12-30` (`MAINNET_SOAK_LOG.md`). Stage 2 **exit is not yet claimed**:
+browser-wallet A1–A21/stranger flow on devnet remains unverified, Q-032 hosted
+provisioning (OSM graph, VRF oracle key, durable evidence store, always-on
+maintenance/indexer/monitor, authority funding split) is open, and the local
+Q-037/Q-039/registry-ahead code is not yet deployed (upgrades require Squads
+2-of-3 + 72 h timelock and re-pinning/restarting the soak clock).
 
 **Sequencing (founder directive 2026-11-02):** devnet funding is the **last**
 step, not the next one. It gates only Stage 2; frontend, API, offline demo
@@ -202,12 +207,22 @@ slashing for good-faith minority decisions.
 
 ## Stage 5 — Mainnet gate (entry: founder decision only)
 
-Proposed criteria (not yet ratified — Q-006): devnet soak ≥ N weeks with smoke
-transcripts; adversarial slashing simulation (R-003); external security review;
-mirror audit tooling live (R-004); storage independence (Q-008); RFC-016
-censorship/recovery tests passed; all disclaimers reviewed by counsel. Mainnet
-deployment is founder-authorized only (directive §15).
-
+**Q-006 RATIFIED 2026-12-21** — decision text in `GOVERNANCE.md` §4 and
+`OPEN_QUESTIONS.md`; soak log opened at `MAINNET_SOAK_LOG.md`.
+Checklist: (1) ≥30-day pinned devnet soak (`2026-12-21 → 2027-01-20`;
+upgrades stop/re-pin clock); (2) all BPF suites/CI green including
+`--test security`; (3) external audit advisory only, post-code-complete and
+post-grant, never a gate; (4) invariant/fuzz + scheduled real-clock RFC-005
+slashing/appeal (10%/100%) and 7-day unbonding dry-run inside the soak; (5)
+Squads multisig + 72 h timelock upgrade authority published (live: 2-of-3,
+migrating to Q-003 3-of-5 sunset council), no unilateral freeze (REQ-031); (6)
+disclosure program live (`security.txt` + `SECURITY.md`) with funded rewards
+deferred to grant income; incident-response runbook; economic/legal review;
+Q-009 production ZK ceremony + VK pin tracked **pre-privacy-claims only**; (7)
+capped-value beta parameters explicit (`MAINNET_SOAK_LOG.md` §3: per-job
+escrow 10 SOL, aggregate 100 SOL, task bounty 1 SOL, validator stake 10 SOL,
+no token/Q-005 hard gates). Mainnet deployment is founder-authorized only
+(directive §15).
 
 ## Maintenance loop (continuous, every sprint)
 

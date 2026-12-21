@@ -9,8 +9,9 @@ Navigation only; never a state store. Current phase derives from evidence in
 - [TERRA_VISION.md](TERRA_VISION.md) — authoritative vision
 - [TERRA_PROTOCOL_DIRECTIVE.md](TERRA_PROTOCOL_DIRECTIVE.md) — long-term protocol architecture, Terra File `.terra` package & Rust-first SDK (`SPECIFIED ONLY`)
 - [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md) — evidence register
-- [REQUIREMENTS_TRACEABILITY.md](REQUIREMENTS_TRACEABILITY.md) — REQ-001…REQ-074
-- [ARCHITECTURAL_DECISIONS.md](ARCHITECTURAL_DECISIONS.md) — ADR-001…031
+- [MAINNET_SOAK_LOG.md](MAINNET_SOAK_LOG.md) — Q-006 pinned devnet soak log, scheduled real-clock RFC-005 dry-run, and Squads authority handoff
+- [REQUIREMENTS_TRACEABILITY.md](REQUIREMENTS_TRACEABILITY.md) — REQ-001…REQ-077
+- [ARCHITECTURAL_DECISIONS.md](ARCHITECTURAL_DECISIONS.md) — ADR-001…031 (ADR-030 §10a Q-037 custody classes)
 - [OPEN_QUESTIONS.md](OPEN_QUESTIONS.md) — Q-001…Q-039
 - [RISK_REGISTER.md](RISK_REGISTER.md) — R-001…R-051 (register extended through R-051)
 - [RESEARCH_REFERENCES.md](RESEARCH_REFERENCES.md) — sources & dates

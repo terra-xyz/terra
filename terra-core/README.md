@@ -202,7 +202,7 @@ terra-core/
 ├── api/                        # REST API backend (Axum + Postgres)
 │   ├── src/routes/             # 38 route modules (incl. identity indexer/mirror, evidence intake, worker routes)
 │   ├── src/indexer.rs          # chain mirror + identity_indexer.rs + generated decoders
-│   └── migrations/             # 0001…0073 (PostGIS + mirrors; hosted through 0071)
+│   └── migrations/             # 0001…0079 (PostGIS + mirrors; hosted through 0071)
 ├── geo-engine/                 # OSM data processing engine (terra-geo)
 ├── crates/terra-crypto/        # PQ adapters + hybrid envelope (ADR-030 candidate)
 ├── zk-membership/              # Groth16 membership circuit
@@ -249,57 +249,80 @@ Grant, renew, revoke, and sweep time-limited parcel rights.
 ### Audit Trail
 Immutable audit entries for tracking system events.
 
-## Test Coverage (verified 2026-12-17)
+## Test Coverage (verified 2026-12-21 @ `ee2c3d0`)
 
 | Suite | Count | Notes |
 |-------|------:|-------|
 | terra-registry lib | 172 | Guards, quorum, staking, subdivision, zk, tasks, observations, fraud governance, task economics, device identities, cross-border bindings, spatial/elevation quorum, vault algorithms, PQ root anchor, protocol discovery, … |
-| terra-identity lib | 8 | Unique-validator helpers |
+| terra-identity lib | 8 | Unique-validator helpers + SDK metadata |
 | rfc012_structure | 21 | RFC document structural checks |
-| terra-identity integration | 38 | BPF happy paths + guard rails + institutional signing + wallet bindings |
+| terra-identity integration | **41** | BPF happy paths/guard rails + institutional signing + wallet bindings + Q-039 idempotent/conflict register, consent+72 h+append-only rotation, suspended-key historical verify |
 | terra-registry integration | 319 | Full instruction matrix (~7 min, single-threaded) |
-| terra-api | 356 | Route validation, storage, indexer/identity mirrors, privacy notifications/cache/route-family coverage, evidence intake/verification, workers; DB-backed cases require `DATABASE_URL` |
+| terra-api | **373** | Route validation, storage, indexer/identity mirrors, Q-037 public-key-only custody boundary, Q-039 rotation/suspension/history, privacy notifications/cache/route-family coverage, evidence intake/verification, workers; DB cases need `DATABASE_URL` (tested on Postgres `0001`–`0079`) |
 | terra-geo | 46 (+1 ignored) | Reachability + `terra-geom` canonical digest + OSM building-tag cleaning |
 | terra-zk-membership | 6 | Membership circuit / frame tests |
 | terra-crypto | 37 lib + 6 ACVP (+1 ignored) | ML-DSA/ML-KEM/SLH-DSA adapters + hybrid envelope |
-| terra-web | 232 | Frontend vitest (see `terra-web/README.md`) |
+| terra-web | **319** (42 files) | Frontend vitest (includes 7 `pqCustody.test.ts` Q-037 tests); tsc/ESLint clean; bundle check PASS total 2003.1 KB gz (budget 2050) |
 
-Verified locally and in CI run `50116037579` (`green` for commit `566a182`, docs-only after code `80101c7`; all jobs incl. Localnet Lifecycle E2E). `cargo fmt --check` + `cargo clippy -D
-warnings` clean on Rust 1.100.1. Checked-in IDLs match source:
+Verified locally and in CI run **`50902735651`** (`green` across all six jobs for
+`ee2c3d0`; parent `cd781d6` = Q-037/Q-039/Q-006 ratification/implementation).
+Pages Deploy run `50900405095` succeeded for `cd781d6`; live HTML serves
+`assets/index-CN52gun5.js` (verified 2026-12-21). `cargo fmt --all -- --check` +
+targeted `cargo clippy --all-targets -- -D warnings` clean. Checked-in IDLs match source:
 `terra_registry` **184 instructions / 85 accounts / 170 events / 282 errors / 257 types**,
-`terra_identity` **40 / 16 / 35 / 74 / 51 types** (`terra-core/idl/*.json` and
+`terra_identity` **48 / 18 / 43 / 86 / 61 types** (`terra-core/idl/*.json` and
 `terra-web/src/idl/*.json` synced; TS wrappers regenerated). CI pins Solana 3.1.14 / SBPFv0 for the
 `solana-program-test` runtime; devnet deployment requires SBPFv3
 (`./build.sh` uses `--arch v3`).
 
-## Current Status (as of 2026-12-17)
+## Current Status (as of 2026-12-21 @ `ee2c3d0`)
 
-**Live on devnet:** `terra_registry` (`GaEDbktvpZ3qiqp4PmFgHwDSa6JsFfVjXFqNb2nTbage`)
-and `terra_identity` (`HyjpaHY9yQg1KneLZGjpLDQfP9WV4LUEbNZcb7C4Vo6p`) were
-deployed and upgraded to SBPFv3 on 2026-12-15 under authority
-`AK3LmJmQijTJbsqj1PGt1hfXtdHirhNZybhPrYeRPvs3` (45.25 SOL devnet balance);
-ProgramData dumps match local `.so` files with `e_flags=3`. Hosted API
-(`https://terra-gscx.onrender.com/health` DB up, `/mirror/audit` 15 tables)
-runs against Supabase `qgtstweelyankeqftepx` migrated through **0071** (repo includes migration `0072` locally tested, pending hosted apply);
-`scripts/devnet-smoke-test.sh` passed **14/14** on 2026-12-15.
+**Live on devnet (pinned Q-006 soak baseline):** `terra_registry`
+(`GaEDbktvpZ3qiqp4PmFgHwDSa6JsFfVjXFqNb2nTbage`, ProgramData
+`5kQ8U55AmNJWiHmJyTqkgQ1unVoiSDCzxbVJ1iecFJFc`, slot `533679132`, `.so` sha256
+`c67c0cca76bb0f5d479bb9cfd38dbb62eaa66580649cb734c90ca072e89d82c6`) and
+`terra_identity` (`HyjpaHY9yQg1KneLZGjpLDQfP9WV4LUEbNZcb7C4Vo6p`, ProgramData
+`FybWj67mJVdDdJv6FBiCY1aEMTMz17ZNjDxLDRmytpTx`, slot `534097876`, `.so` sha256
+`9bea08f089c844f4ebe2838680443f1bb9839d0a6d7ad56fc4afcd27729d9bdf`) are both
+SBPFv3. **Upgrade authority is the Squads v4 2-of-3 multisig vault**
+`A8N9N3z8yBdd8cqGD9enJBZjXjPcT8CEYUrtcWFzUNt1` (multisig
+`5ZpFgGu4xCnQVvjFSWfWzauXfcXqiCvurNUrCcyBnj1y`, 72 h timelock; authority txs
+`2ndCiYN1…`/`3Smq47Sx…`, slot `535564028`, 2026-12-21T16:33:30Z). Pinned soak
+clock is open `2026-12-21 → 2027-01-20` (`docs/book-of-intents/MAINNET_SOAK_LOG.md`);
+scheduled real-clock RFC-005 slashing/appeal + 7-day unbonding dry-run runs
+`2026-12-22 → 2026-12-30`. New local Q-037/Q-039 program code is **not**
+deployed; any upgrade requires Squads 2-of-3 + 72 h timelock and stops/re-pins
+the soak clock. Hosted API (`https://terra-gscx.onrender.com` last verified
+2026-12-15: health DB up, `/mirror/audit` 15 tables, smoke **14/14**) runs
+against Supabase `qgtstweelyankeqftepx` migrated through **0071**; repo
+contains migrations **`0001`–`0079`** (`0072`–`0079` locally tested, not
+hosted-applied; `0078` Q-039 rotation/history/mirror, `0079` Q-037 hybrid
+custody public key).
 
 **Implemented on-chain (RFC-003 … RFC-016 core):** parcel registry + RRR rights
 (PDAs), vault shard protocol (incl. ADR-030 hybrid envelope algorithm id 8 and
 rotation upgrade), escrow, staking/slashing, disputes, cross-border identity,
 time-bound credentials/rights, world registry, spatial assets/versioned
 geometry/3D models/snapshots, subdivision/amalgamation/succession/forfeiture,
-identity/succession/guardianship/institutional signing/PQ rotation/personhood scoped-nullifier credentials + MHE edges + timelocked governance, Groth16 ZK
-ownership proofs, RFC-016 security/privacy governance PDAs + instructions,
-PQ root anchor (`PqRootAnchor` / `publish_pq_root_anchor`), and ZK membership
-circuit. Migration `0001`–`0071` schema is applied on managed PostGIS (0071 applied 2026-12-17 14:56 UTC; hosted `identity_personhood_accounts` mirrors 26 devnet personhood/MHE accounts across all new types). The repo also contains migrations `0072` (`identity_wallet_bindings`) and `0073` (`privacy_notifications_cache_epochs`), applied and tested only on a throwaway Postgres 16 so far. Local 2026-12-18 gates: de-versioning/identity↔wallet tree committed `ddca1bd`; on-chain `route_task_discovered` + offline workspace/live sync + passkey signer wiring + privacy notification/cache hardening. identity BPF **38/38** + lib **8/8**, registry **172** lib + **319** integration + **21** rfc012, API **356/356** with Postgres `0001`–`0073` (serial), geo **46 (+1 ignored)**, crypto **37 lib + 6 ACVP (+1 ignored)**, frontend tsc/eslint clean + vitest **232/232** (31 files) + bundle PASS (1990.7 KB gz total), fmt + targeted clippy clean; identity IDL **40/16/35/74/51 types**, registry IDL **184/85/170/282/257**.
+identity/succession/guardianship/wallet bindings, institutional signing + Q-039
+two-party 72 h member ML-DSA rotation with append-only record/non-terminal
+suspension, RFC-006 Rev. B personhood scoped-nullifier credentials + MHE edges +
+timelocked governance, Groth16 ZK ownership proofs, RFC-016 security/privacy
+governance PDAs, `PqRootAnchor`, and protocol-discovered routing
+(`route_task_discovered` + requested-category coverage). Q-037 client-held
+96-byte X25519MLKEM768 custody + RFC-003 3-of-5 guardian shards is implemented
+in `terra-web/src/lib/pqCustody.ts` with a public-key-only API boundary.
+IDLs: registry **184/85/170/282/257**, identity **48/18/43/86/61**.
 
-**Known gaps / founder-gated:** hosted provisioning Q-032 (`osm_loaded:false`,
-no `VRF_ORACLE_PUBKEY`, durable object-store creds outstanding, free-tier sleep
-stops maintenance/indexer), browser-wallet E2E not yet verified from CLI, ZK
-production ceremony + external circuit audit (Q-009), external audit/fuzzing,
-bounded pause + multisig upgrade authority, Q-039 PQ key rotation, and
-Q-003/Q-004/Q-005 research/security gates. Mainnet remains founder-authorized
-only; never claim external audit completion.
+**Known gaps / founder-gated:** Q-006 soak close + scheduled dry-run; deploy
+migrations `0072`–`0079` and current code via Squads after re-pin; Q-032 hosted
+provisioning (`osm_loaded:false`, no `VRF_ORACLE_PUBKEY`, durable object-store
+creds outstanding, free-tier sleep stops maintenance/indexer, authority funding
+split); browser-wallet E2E; R-034 Helius key rotation; Q-003/Q-004/Q-005
+founder decisions; Q-018 provider policy; Q-009 production ZK ceremony + VK pin
+(pre-privacy-claims only; external audit advisory, never a coding gate);
+registry/personhood admin handoff; TDUN threshold-mode/offline advisory review.
+Mainnet remains founder-authorized only; never claim external audit completion.
 
 Recommended pre-push gates: `make ci` / `make test-fast`, `cargo fmt --check`,
 `cargo clippy -- -D warnings`, and the terra-web gates. Do not invent counts —
@@ -307,8 +330,8 @@ regenerate with tests or `make idl`.
 
 ## Error Codes
 
-- **terra_registry:** 278 custom error codes (`TerraError` in `lib.rs`).
-- **terra_identity:** 43 custom error codes (`IdentityError` in `errors.rs`, 6000+).
+- **terra_registry:** 282 custom error codes (`TerraError` in `lib.rs`).
+- **terra_identity:** 86 custom error codes (`IdentityError` in `errors.rs`, 6000+).
 
 ## License
 

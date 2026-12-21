@@ -2,7 +2,7 @@
 
 **Status:** PROPOSED (Q-019 council + Q-005/Q-006 gates)  
 **Tied to:** `terra-core/crates/terra-crypto/task_economics.rs` and RFC-014 spec  
-**Gate:** Q-019 council seated + Q-005 sign-off + Q-006 thresholds passed
+**Gate:** Q-019 council seated + Q-005 sign-off + Q-006 thresholds passed (Q-006 ratified 2026-12-21; soak window 2026-12-21 → 2027-01-20)
 
 ---
 
@@ -172,6 +172,6 @@ P4 (post-Q-005 opt)→ Optional protocol token introduced; equity upside stays i
 - RFC-014 spec: Invariant 2 *"Pay for verified work, not passive holding."*; RewardPolicy struct; ContributionRegistry/ContributorRecord; DistributionEpoch Merkle root; RewardClaim first-use nullifier
 - Q-019: Reward-governance council (3-of-5 distinct org classes, 12-month sunset)
 - Q-005: Hard gate — no token, no passive yield, no profit-sharing until counsel sign-off
-- Q-006: Mainnet gates (30-day soak, Squads multisig+timelock, ZK ceremony, capped-value beta; audits are advisory, never a gate)
+- Q-006: Mainnet gates — ratified 2026-12-21: pinned 30-day soak (2026-12-21 → 2027-01-20, upgrades stop/re-pin), scheduled real-clock RFC-005 dry-run, Squads 2-of-3 + 72 h authority live, Q-009 pre-privacy-claims only, capped-value beta caps, audits advisory only
 - Q-032: Hosted provisioning scope (osm_loaded:false, S3 credentials outstanding, VRF_ORACLE_PUBKEY unset)
 - Three channels: donors → recognition (OSC Development Fund); grants → deliverables; VC/institutions → equity (company cap table); team → guild compensation + salaries

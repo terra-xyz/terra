@@ -1,6 +1,6 @@
 # Terra Compensation Policy
 
-**Status:** PROPOSED (Q-005/Q-006 gated)  
+**Status:** PROPOSED (Q-005 hard gate; Q-006 gates ratified 2026-12-21 with pinned soak + dry-run open)
 **Core principle:** Three channels, three instruments, two treasuries — never mixed.
 
 ---

@@ -92,21 +92,23 @@ Gates (run before claiming green; machine is resource-constrained — sequential
 builds only, `CARGO_INCREMENTAL=0` for cargo):
 
 ```
-npm run test --workspace=terra-web    # 236 baseline (31 files)
+npm run test --workspace=terra-web    # 319 baseline (42 files)
 npm run lint --workspace=terra-web    # ESLint 0 errors/0 warnings
 ./node_modules/.bin/tsx --test server/auth.test.ts   # 7 baseline (local preview auth)
 cd terra-web && ./node_modules/.bin/tsc -b --noEmit && ./node_modules/.bin/eslint . && ./node_modules/.bin/vitest run && ./node_modules/.bin/tsc -b && ./node_modules/.bin/vite build && node scripts/postbuild.mjs && node scripts/check-bundle.mjs
-CARGO_INCREMENTAL=0 cargo test -p terra-api          # 366 baseline; DB cases need DATABASE_URL
+CARGO_INCREMENTAL=0 cargo test -p terra-api          # 373 baseline; DB cases need DATABASE_URL
 cargo test -p terra-registry --lib                    # 172 baseline
 cargo fmt --all -- --check && cargo clippy -- -D warnings   # Rust 1.100.1; keep local stable updated
 anchor build --skip-lint            # BPF suites load target/deploy/*.so and
                                     # fail loudly on a stale/missing build (CI Solana 3.1.14 v0)
 cargo test -p terra-registry --test integration -- --test-threads=1   # 319 baseline
-cargo test -p terra-identity --test integration                       # 38 baseline (+ 8 lib)
+cargo test -p terra-identity --test integration                       # 41 baseline (+ 8 lib)
 cargo test -p terra-geo             # 46 + 1 ignored
 cargo test -p terra-zk-membership   # 6 baseline
 cargo test -p terra-crypto          # 37 lib + 6 NIST ACVP KATs (+1 ignored)
 ```
+
+Current verified state (2026-12-21): `main` @ `ee2c3d0`; CI run `50902735651` green all six jobs; Pages run `50900405095` serves `assets/index-CN52gun5.js`; Q-037/Q-039/Q-006 ratified/implemented; Q-006 soak open `2026-12-21 → 2027-01-20`; hosted Supabase remains `0071` (repo migrations `0001`–`0079`); devnet authority is Squads vault `A8N9N3z8yBdd8cqGD9enJBZjXjPcT8CEYUrtcWFzUNt1`.
 
 Local machine constraints (this dev box): limited disk headroom (check `df -h`
 before installs; prune `terra-core/target/debug/incremental` / run `make prune`

@@ -40,6 +40,6 @@ Every capability carries exactly one status (full definitions in
 | `chapters/` | Narrative technical specifications (volumes). |
 | `work/` | Current execution state. |
 | `sprints/` | Sprint provenance: research → plan → build → test evidence. |
-| registers | IMPLEMENTATION_STATUS · REQUIREMENTS_TRACEABILITY · ARCHITECTURAL_DECISIONS · OPEN_QUESTIONS · RISK_REGISTER · RESEARCH_REFERENCES · ROADMAP · CHANGELOG |
+| registers | IMPLEMENTATION_STATUS · REQUIREMENTS_TRACEABILITY · ARCHITECTURAL_DECISIONS · OPEN_QUESTIONS · RISK_REGISTER · RESEARCH_REFERENCES · ROADMAP · MAINNET_SOAK_LOG · CHANGELOG |
 
 Start at [SUMMARY.md](SUMMARY.md).

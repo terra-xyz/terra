@@ -1,6 +1,6 @@
 # RFC-016 Phase 3 — Off-chain privacy enforcement and PQ root of trust
 
-Status: **partially implemented** on `dev` (updated 2026-12-18; route-family enforcement completed for parcel-derived reads and identity mirrors).
+Status: **partially implemented** on `dev` (route-family enforcement completed 2026-12-18; baseline synced 2026-12-21 @ `ee2c3d0`: API 373/373 on Postgres `0001`–`0079`, identity BPF 41/41, frontend 319/319, Q-006 soak open, hosted Supabase still `0071`).
 Scope: off-chain mirror/enforcement of on-chain privacy decisions, plus an
 SLH-DSA root-of-trust checkpoint surface that keeps the expensive signature off
 the hot path.
@@ -222,8 +222,9 @@ checkpoints because that is an operator/ceremony action, not a public write.
   provider (or a broadcast row when none exist); providers/authority list and
   acknowledge via `GET/POST /api/v1/privacy/notifications*` and
   `/api/v1/privacy/providers/{provider_id}/notifications*` (API authority or
-  registered provider wallet). Hosted Supabase applies of `0072`/`0073` remain
-  operator-gated.
+  registered provider wallet). Hosted Supabase remains at `0071` (repo has `0001`–`0079`; `0072`–`0079`
+  remain operator-gated; current baseline 2026-12-21 @ `ee2c3d0` is API 373/373,
+  identity BPF 41/41, frontend 319/319; Q-006 soak open).
 - SLH-DSA signing is publisher-side; `terra-crypto` is verify-only. The founder
   ceremony and ADR amendment are still required.
 - The keyset root is not yet published on-chain.

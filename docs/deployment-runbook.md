@@ -4,16 +4,24 @@ This is the operational companion to Sprint D (`059-sprint-d-devnet-hosting.md`)
 and to `DEEP_AUDIT_REPORT.md`. It lists every credential-gated step so the
 founder can complete them in order.
 
-> **Status 2026-12-17:** programs are deployed/upgraded SBPFv3 on devnet,
-> Supabase is migrated through **0071** (0071 applied 2026-12-17 14:56 UTC;
-> 26 devnet personhood/MHE accounts mirrored), Render API + Pages are live
-> (Pages run `50116037864` success for `566a182`; last direct hosted HTTP/smoke
-> verification 2026-12-15 **14/14**; direct HTTPS re-checks from the dev
-> environment on 2026-12-17 blocked by CDN-edge TLS reset, while hosted Supabase
-> indexer writes at 17:47 UTC confirm the API is running). The remaining
-> checklist is provisioning (OSM graph, VRF key, S3-compatible durable store,
-> always-on maintenance + monitor, second authority key), browser-wallet E2E,
-> and key rotation (R-034).
+> **Status 2026-12-21 (`ee2c3d0`):** both programs are deployed/upgraded SBPFv3 on
+> devnet and the **upgrade authority is the Q-006 Squads v4 2-of-3 multisig vault**
+> `A8N9N3z8yBdd8cqGD9enJBZjXjPcT8CEYUrtcWFzUNt1` (multisig
+> `5ZpFgGu4xCnQVvjFSWfWzauXfcXqiCvurNUrCcyBnj1y`, 72 h timelock; authority txs
+> `2ndCiYN1…` identity / `3Smq47Sx…` registry, slot `535564028`,
+> 2026-12-21T16:33:30Z). Pinned soak baseline: registry slot `533679132`
+> (`.so` sha `c67c0cca…`), identity slot `534097876` (`.so` sha `9bea08f0…`);
+> Q-006 soak open `2026-12-21 → 2027-01-20` with scheduled real-clock RFC-005
+> dry-run `2026-12-22 → 2026-12-30` (`docs/book-of-intents/MAINNET_SOAK_LOG.md`).
+> Hosted Supabase remains at **0071** (repo `0001`–`0079`; `0072`–`0079` not
+> hosted-applied); Render API + Pages live (Pages run `50900405095` for `cd781d6`,
+> live HTML serves `assets/index-CN52gun5.js`; last direct hosted HTTP/smoke
+> verification 2026-12-15 **14/14**; direct HTTPS re-checks from this environment
+> on 2026-12-17 were blocked by a CDN-edge TLS reset). CI run `50902735651` for
+> `ee2c3d0` is green across all six jobs. Remaining: Q-032 provisioning (OSM graph,
+> VRF key, durable S3 store, always-on maintenance + monitor, authority funding
+> split), browser-wallet E2E, R-034 key rotation, and deploying migrations
+> `0072`–`0079`/current code through Squads after re-pinning the soak clock.
 
 The code side is done: `deploy.sh` verifies deploy keypairs against
 `declare_id!`, and `preflight-devnet.sh` reports the rent estimate, balance and
@@ -35,7 +43,7 @@ committed secrets.
 
 1. Create/choose the deployer keypair (`DEPLOY_KEYPAIR`, default
    `~/.config/solana/id.json`).
-2. Back it up somewhere durable. Losing it loses the program upgrade authority.
+2. Back it up somewhere durable. Since 2026-12-21 the program upgrade authority is the Squads vault, not this key; keep the keypair safe for paying fees/ops and as one of the 2-of-3 multisig members.
 3. Fund it from https://faucet.solana.com using this devnet address:
 
    ```
@@ -89,14 +97,22 @@ additional bytes):
 solana program extend <PROGRAM_ID> 10240 --url https://api.devnet.solana.com
 ```
 
-Then upgrade with the canonical keypairs (copy
-`deploy-backup/terra_*-keypair.json` into `target/deploy/` so `deploy.sh`'s
-ID check passes):
+**Upgrades now require the Squads vault.** The old direct deployer upgrade path
+(`--upgrade-authority deploy-backup/terra-deploy.json`) will be rejected because
+the programs are owned by the Squads v4 vault `A8N9N3z8yBdd8cqGD9enJBZjXjPcT8CEYUrtcWFzUNt1`
+(2-of-3, 72 h timelock). Prepare the upgraded `.so` with `./build.sh` (SBPFv3)
+and route the upgrade through the Squads multisig (vault transaction / proposal
+approved by 2-of-3, wait 72 h timelock, execute), then:
+- record the new deploy transaction/slot and ProgramData `.so` SHA-256,
+- **stop the Q-006 soak clock** and re-pin/restart the 30-day window in
+  `MAINNET_SOAK_LOG.md` (an unrecorded upgrade invalidates the soak).
+
+For reference, the historical initial deploy command is:
 
 ```bash
 cd terra-core
 ./deploy.sh devnet
-# or directly:
+# initial deploy (pre-Squads authority):
 solana program deploy --program-id HyjpaHY9yQg1KneLZGjpLDQfP9WV4LUEbNZcb7C4Vo6p \
   --upgrade-authority deploy-backup/terra-deploy.json \
   -k deploy-backup/terra-deploy.json --url https://api.devnet.solana.com \
@@ -108,9 +124,8 @@ solana program deploy --program-id GaEDbktvpZ3qiqp4PmFgHwDSa6JsFfVjXFqNb2nTbage 
 ```
 
 Order matters: identity first, then registry (registry CPIs into identity).
-Record the transaction signatures and `solana program show <PROGRAM_ID> --url
-devnet` output in the sprint note (verify the dumped ProgramData hash matches
-the local `.so`).
+Record transaction signatures and `solana program show <PROGRAM_ID> --url devnet`
+in the sprint note (verify the dumped ProgramData hash matches the local `.so`).
 
 ### 1.4 Verify
 
@@ -151,7 +166,7 @@ from the public site (Sprint D acceptance).
    postgres://postgres:<password>@db.<project>.supabase.co:5432/postgres?sslmode=require
    ```
 
-4. Apply migrations from a trusted machine (or as Render's pre-deploy step):
+4. Apply migrations from a trusted machine (or as Render's pre-deploy step). Hosted is currently at **0071**; repo has `0001`–`0079` (`0072`–`0079` still pending hosted apply):
 
    ```bash
    cd terra-core
@@ -350,14 +365,14 @@ the debt: it can be honoured over another rail without changing the proof.
 
 ## 6. Go-live checklist
 
-Status as of 2026-12-17:
+Status as of 2026-12-21:
 
 - [x] `./preflight-devnet.sh` reported `Preflight PASSED`; deployer `AK3Lm...3` funded (~45.25 SOL devnet)
 - [x] Both programs deployed and upgraded to **SBPFv3** (2026-12-15): registry `GaEDbktvpZ3qiqp4PmFgHwDSa6JsFfVjXFqNb2nTbage`, identity `HyjpaHY9yQg1KneLZGjpLDQfP9WV4LUEbNZcb7C4Vo6p`; ProgramData dumps match local `.so`, `e_flags=3`
 - [x] Migrations applied to managed PostGIS (Supabase `qgtstweelyankeqftepx`, through **0071**; 0071 applied 2026-12-17 14:56 UTC, 26 devnet personhood/MHE accounts mirrored)
 - [x] Render `/health` returns 200 `{"status":"ok","database":"up","osm_loaded":false}`; `/mirror/audit` 15 tables; read routes 200; worker routes 401
 - [x] `CORS_ALLOWED_ORIGINS` matches Pages origin (`https://terra-xyz.github.io`)
-- [x] Pages bundle verified (run `50116037864` success for `566a182`; same verified bundle as `b8cf963`/`9eebfc6`, live route strings present; no embedded `api-key`/credential)
+- [x] Pages bundle verified (run `50900405095` success for `cd781d6`; live HTML serves `assets/index-CN52gun5.js` verified 2026-12-21; no embedded `api-key`/credential)
 - [x] Hosted smoke **14/14** with live Render API + Pages + devnet (2026-12-15)
 - [ ] OSM graph loaded (`/health` → `osm_loaded:true`; `GET /geo/route` working) — Q-032
 - [ ] `VRF_ORACLE_PUBKEY` configured (fail-closed today: no challenges, `prove_replica` 503) — Q-032
@@ -366,4 +381,8 @@ Status as of 2026-12-17:
 - [ ] Second funded authority key with handoff plan — Q-032
 - [ ] Browser-wallet E2E: connect Phantom on live Pages, register parcel/evidence/verify/export proof/open dispute (needs browser-wallet pass)
 - [ ] Rotate exposed Helius RPC key (R-034)
-- [x] CI green for Sprint 082 code `773c977` (run `49676568589` across all jobs); docs-only follow-up triggers a final docs CI run
+- [x] CI green for current `main` @ `ee2c3d0` (run `50902735651` across all six jobs); Pages run `50900405095` success for `cd781d6`
+- [x] Upgrade authority is Squads v4 2-of-3 multisig + 72 h timelock (`A8N9N3z8yBdd8cqGD9enJBZjXjPcT8CEYUrtcWFzUNt1`)
+- [x] Q-037/Q-039/Q-006 ratified/implemented; soak log opened; real-clock RFC-005 dry-run scheduled 2026-12-22 → 2026-12-30
+- [ ] Apply migrations `0072`–`0079` + deploy current code through Squads after re-pinning soak
+- [ ] Complete pinned 30-day soak (2027-01-20) + scheduled RFC-005 dry-run before mainnet

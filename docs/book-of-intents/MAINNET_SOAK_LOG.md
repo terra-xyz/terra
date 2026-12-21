@@ -132,7 +132,7 @@ here as each row completes (do not mark passed before execution).
 
 | Date (UTC) | Day | Entry | Evidence |
 |---|---|---|---|
-| 2026-12-21 | Day 0 | Q-006 ratified with four amendments; pinned baseline published; 30-day soak clock opened; Squads v4 2-of-3 multisig (72 h timelock) created and both program upgrade authorities transferred to vault `A8N9N3z8yBdd8cqGD9enJBZjXjPcT8CEYUrtcWFzUNt1`; dry-run schedule opened | This file §1–§5; tx signatures above |
+| 2026-12-21 | Day 0 | Q-006 ratified with four amendments; pinned baseline published; 30-day soak clock opened; Squads v4 2-of-3 multisig (72 h timelock) created and both program upgrade authorities transferred to vault `A8N9N3z8yBdd8cqGD9enJBZjXjPcT8CEYUrtcWFzUNt1`; dry-run schedule opened. Decision code committed `cd781d6`, parallel-safe API test/docs sync `ee2c3d0`; CI run `50902735651` success all six jobs; Pages run `50900405095` success for `cd781d6`, live HTML serves `assets/index-CN52gun5.js`. Note: new local Q-037/Q-039 code is **not** deployed to devnet/hosted, so the pinned soak baseline above is unchanged; any future upgrade requires Squads execution + re-pin/restart. | This file §1–§5; tx signatures above; GitHub CI/Pages runs |
 
 Add one dated row per day (or per material event): RPC/health check, CI status,
 mirror/indexer discrepancy check, and any upgrade notice. An unrecorded upgrade

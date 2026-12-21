@@ -245,9 +245,11 @@ ability to recover credentials/nullifiers.
 ### 1.B.9 Governance
 - `PersonhoodRegistry` admin transfer is **timelocked 72 h**
   (`transfer_personhood_admin` request → `accept_personhood_admin`; cancel via
-  `cancel_personhood_admin_transfer`). Founder action: move admin to a Squads
-  multisig then timelocked multi-jurisdiction council (7-seat illustrative
-  target, not a guarantee).
+  `cancel_personhood_admin_transfer`). Q-006 (2026-12-21) moved both program
+  **upgrade authorities** to the Squads v4 2-of-3 multisig vault
+  `A8N9N3z8yBdd8cqGD9enJBZjXjPcT8CEYUrtcWFzUNt1` (72 h timelock); the PersonhoodRegistry admin itself still
+  needs handoff to Squads then the timelocked multi-jurisdiction council (7-seat
+  illustrative target, not a guarantee).
 - Admin scope: issuer status/labels, bounded MHE parameters, schema/version
   pointers; **never identity freezing**. Issuer admission permissionless;
   governance actions publicly auditable with appeal; transparency logs planned.
