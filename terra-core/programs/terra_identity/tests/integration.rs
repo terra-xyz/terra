@@ -13,9 +13,9 @@ use terra_identity::{
     helpers::*,
     state::{
         Identity, IdentityWalletBinding, InstitutionalIdentity, InstitutionalSignature,
-        PersonhoodAdminTransfer, PersonhoodIssuer, PersonhoodParameters, PersonhoodRegistry,
-        RelationshipBudget, RelationshipEdge, ScopedNullifier, ScopedPersonhoodAttestation,
-        Succession,
+        MemberPqKey, MemberPqKeyRotation, PersonhoodAdminTransfer, PersonhoodIssuer,
+        PersonhoodParameters, PersonhoodRegistry, RelationshipBudget, RelationshipEdge,
+        ScopedNullifier, ScopedPersonhoodAttestation, Succession,
     },
 };
 
@@ -2970,6 +2970,620 @@ async fn institutional_sign_rejects_non_member() {
     )
     .await;
     assert_custom_error(res, 6031, "non-member signature rejected");
+}
+
+// ---------------------------------------------------------------------------
+// Q-039: institutional member ML-DSA key rotation
+// ---------------------------------------------------------------------------
+
+fn member_pq_key_pda(inst: &Pubkey, member: &Pubkey) -> (Pubkey, u8) {
+    Pubkey::find_program_address(
+        &[b"member_pq_key".as_ref(), inst.as_ref(), member.as_ref()],
+        &PROGRAM_ID,
+    )
+}
+
+fn member_pq_rotation_pda(inst: &Pubkey, member: &Pubkey, new_key_hash: &[u8; 32]) -> (Pubkey, u8) {
+    Pubkey::find_program_address(
+        &[
+            b"member_pq_key_rotation".as_ref(),
+            inst.as_ref(),
+            member.as_ref(),
+            new_key_hash.as_ref(),
+        ],
+        &PROGRAM_ID,
+    )
+}
+
+fn register_member_pq_key_ix(
+    inst: Pubkey,
+    member_pq_key: Pubkey,
+    member: Pubkey,
+    algorithm_id: u8,
+    key_hash: [u8; 32],
+) -> Instruction {
+    let mut data = discriminator("global", "register_member_pq_key").to_vec();
+    data.push(algorithm_id);
+    data.extend_from_slice(&key_hash);
+    Instruction {
+        program_id: PROGRAM_ID,
+        accounts: vec![
+            AccountMeta::new_readonly(inst, false),
+            AccountMeta::new(member_pq_key, false),
+            AccountMeta::new(member, true),
+            AccountMeta::new_readonly(system_program_id(), false),
+        ],
+        data,
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn rotate_member_pq_key_ix(
+    inst: Pubkey,
+    member_pq_key: Pubkey,
+    rotation: Pubkey,
+    authority: Pubkey,
+    member: Pubkey,
+    old_key_hash: [u8; 32],
+    new_key_hash: [u8; 32],
+    new_algorithm_id: u8,
+    reason_code: u8,
+) -> Instruction {
+    let mut data = discriminator("global", "rotate_member_pq_key").to_vec();
+    data.extend_from_slice(&borsh_ser(&member));
+    data.extend_from_slice(&old_key_hash);
+    data.extend_from_slice(&new_key_hash);
+    data.push(new_algorithm_id);
+    data.push(reason_code);
+    Instruction {
+        program_id: PROGRAM_ID,
+        accounts: vec![
+            AccountMeta::new_readonly(inst, false),
+            AccountMeta::new(member_pq_key, false),
+            AccountMeta::new(rotation, false),
+            AccountMeta::new(authority, true),
+            AccountMeta::new_readonly(system_program_id(), false),
+        ],
+        data,
+    }
+}
+
+fn consent_member_pq_rotation_ix(
+    inst: Pubkey,
+    rotation: Pubkey,
+    member: Pubkey,
+    new_key_hash: [u8; 32],
+    consent_digest: [u8; 32],
+) -> Instruction {
+    let mut data = discriminator("global", "consent_member_pq_rotation").to_vec();
+    data.extend_from_slice(&new_key_hash);
+    data.extend_from_slice(&consent_digest);
+    Instruction {
+        program_id: PROGRAM_ID,
+        accounts: vec![
+            AccountMeta::new_readonly(inst, false),
+            AccountMeta::new(rotation, false),
+            AccountMeta::new_readonly(member, true),
+        ],
+        data,
+    }
+}
+
+fn apply_member_pq_rotation_ix(
+    inst: Pubkey,
+    member_pq_key: Pubkey,
+    rotation: Pubkey,
+    caller: Pubkey,
+    member: Pubkey,
+    new_key_hash: [u8; 32],
+) -> Instruction {
+    let mut data = discriminator("global", "apply_member_pq_rotation").to_vec();
+    data.extend_from_slice(&borsh_ser(&member));
+    data.extend_from_slice(&new_key_hash);
+    Instruction {
+        program_id: PROGRAM_ID,
+        accounts: vec![
+            AccountMeta::new_readonly(inst, false),
+            AccountMeta::new(member_pq_key, false),
+            AccountMeta::new(rotation, false),
+            AccountMeta::new_readonly(caller, true),
+        ],
+        data,
+    }
+}
+
+fn cancel_member_pq_rotation_ix(
+    inst: Pubkey,
+    member_pq_key: Pubkey,
+    rotation: Pubkey,
+    signer: Pubkey,
+    member: Pubkey,
+    new_key_hash: [u8; 32],
+) -> Instruction {
+    let mut data = discriminator("global", "cancel_member_pq_rotation").to_vec();
+    data.extend_from_slice(&borsh_ser(&member));
+    data.extend_from_slice(&new_key_hash);
+    Instruction {
+        program_id: PROGRAM_ID,
+        accounts: vec![
+            AccountMeta::new_readonly(inst, false),
+            AccountMeta::new(member_pq_key, false),
+            AccountMeta::new(rotation, false),
+            AccountMeta::new_readonly(signer, true),
+        ],
+        data,
+    }
+}
+
+fn suspend_member_pq_key_ix(
+    inst: Pubkey,
+    member_pq_key: Pubkey,
+    authority: Pubkey,
+    member: Pubkey,
+    reason_code: u8,
+) -> Instruction {
+    let mut data = discriminator("global", "suspend_member_pq_key").to_vec();
+    data.extend_from_slice(&borsh_ser(&member));
+    data.push(reason_code);
+    Instruction {
+        program_id: PROGRAM_ID,
+        accounts: vec![
+            AccountMeta::new_readonly(inst, false),
+            AccountMeta::new(member_pq_key, false),
+            AccountMeta::new_readonly(authority, true),
+        ],
+        data,
+    }
+}
+
+fn reinstate_member_pq_key_ix(
+    inst: Pubkey,
+    member_pq_key: Pubkey,
+    authority: Pubkey,
+    member: Pubkey,
+) -> Instruction {
+    let mut data = discriminator("global", "reinstate_member_pq_key").to_vec();
+    data.extend_from_slice(&borsh_ser(&member));
+    Instruction {
+        program_id: PROGRAM_ID,
+        accounts: vec![
+            AccountMeta::new_readonly(inst, false),
+            AccountMeta::new(member_pq_key, false),
+            AccountMeta::new_readonly(authority, true),
+        ],
+        data,
+    }
+}
+
+fn institutional_sign_checked_ix(
+    inst: Pubkey,
+    signature: Pubkey,
+    member_pq_key: Pubkey,
+    member: Pubkey,
+    action_hash: [u8; 32],
+) -> Instruction {
+    let mut data = discriminator("global", "institutional_sign_checked").to_vec();
+    data.extend_from_slice(&action_hash);
+    Instruction {
+        program_id: PROGRAM_ID,
+        accounts: vec![
+            AccountMeta::new_readonly(inst, false),
+            AccountMeta::new(signature, false),
+            AccountMeta::new_readonly(member_pq_key, false),
+            AccountMeta::new(member, true),
+            AccountMeta::new_readonly(system_program_id(), false),
+        ],
+        data,
+    }
+}
+
+async fn add_member_ok(
+    ctx: &mut ProgramTestContext,
+    payer: &Keypair,
+    inst: Pubkey,
+    member: &Keypair,
+) {
+    process(
+        ctx,
+        payer,
+        fund_ix(&payer.pubkey(), &member.pubkey(), 50_000_000),
+    )
+    .await
+    .expect("fund member");
+    process(
+        ctx,
+        payer,
+        member_ix(
+            inst,
+            payer.pubkey(),
+            "add_institutional_member",
+            member.pubkey(),
+        ),
+    )
+    .await
+    .expect("add member");
+}
+
+#[tokio::test]
+async fn member_pq_key_register_is_idempotent_and_conflicts_on_different_key() {
+    let (mut ctx, payer) = setup().await;
+    let identity_hash = [211u8; 32];
+    let inst = create_institution_ok(&mut ctx, &payer, identity_hash).await;
+    let member = Keypair::new();
+    add_member_ok(&mut ctx, &payer, inst, &member).await;
+    let (key_pda, _) = member_pq_key_pda(&inst, &member.pubkey());
+    let key_hash = [0x11u8; 32];
+
+    process_with(
+        &mut ctx,
+        &payer,
+        &[&member],
+        register_member_pq_key_ix(inst, key_pda, member.pubkey(), 2, key_hash),
+    )
+    .await
+    .expect("register member PQ key");
+    let registered: MemberPqKey = read_account(&ctx, key_pda).await;
+    assert_eq!(registered.institutional_identity, inst);
+    assert_eq!(registered.member_wallet, member.pubkey());
+    assert_eq!(registered.algorithm_id, 2);
+    assert_eq!(registered.key_hash, key_hash);
+    assert_eq!(registered.key_version, 1);
+    assert_eq!(registered.status, member_pq_status::ACTIVE);
+    assert_eq!(registered.pending_rotation, [0u8; 32]);
+
+    // Identical bytes are idempotent (no version bump, no mutation).
+    process_with(
+        &mut ctx,
+        &payer,
+        &[&member],
+        register_member_pq_key_ix(inst, key_pda, member.pubkey(), 2, key_hash),
+    )
+    .await
+    .expect("idempotent re-register");
+    let again: MemberPqKey = read_account(&ctx, key_pda).await;
+    assert_eq!(again.key_version, 1);
+    assert_eq!(again.key_hash, key_hash);
+
+    // A different key is a conflict — rotation must use the two-party path.
+    let res = process_with(
+        &mut ctx,
+        &payer,
+        &[&member],
+        register_member_pq_key_ix(inst, key_pda, member.pubkey(), 2, [0x22u8; 32]),
+    )
+    .await;
+    assert_custom_error(res, 6074, "different PQ key on re-register conflicts");
+
+    // Zero key hash / unsupported algorithm are rejected.
+    let (other_pda, _) = member_pq_key_pda(&inst, &payer.pubkey());
+    let res = process(
+        &mut ctx,
+        &payer,
+        register_member_pq_key_ix(inst, other_pda, payer.pubkey(), 2, [0u8; 32]),
+    )
+    .await;
+    assert_custom_error(res, 6076, "zero key hash rejected");
+    let res = process(
+        &mut ctx,
+        &payer,
+        register_member_pq_key_ix(inst, other_pda, payer.pubkey(), 9, [0x33u8; 32]),
+    )
+    .await;
+    assert_custom_error(res, 6077, "unsupported PQ algorithm rejected");
+}
+
+#[tokio::test]
+async fn member_pq_key_rotation_enforces_consent_and_72h_timelock_append_only() {
+    let (mut ctx, payer) = setup().await;
+    let identity_hash = [212u8; 32];
+    let inst = create_institution_ok(&mut ctx, &payer, identity_hash).await;
+    let member = Keypair::new();
+    add_member_ok(&mut ctx, &payer, inst, &member).await;
+    let (key_pda, _) = member_pq_key_pda(&inst, &member.pubkey());
+    let old_hash = [0x44u8; 32];
+    let new_hash = [0x55u8; 32];
+    let third_hash = [0x66u8; 32];
+
+    process_with(
+        &mut ctx,
+        &payer,
+        &[&member],
+        register_member_pq_key_ix(inst, key_pda, member.pubkey(), 2, old_hash),
+    )
+    .await
+    .expect("register initial key");
+
+    let (rotation_pda, _) = member_pq_rotation_pda(&inst, &member.pubkey(), &new_hash);
+    process(
+        &mut ctx,
+        &payer,
+        rotate_member_pq_key_ix(
+            inst,
+            key_pda,
+            rotation_pda,
+            payer.pubkey(),
+            member.pubkey(),
+            old_hash,
+            new_hash,
+            2,
+            0,
+        ),
+    )
+    .await
+    .expect("authority initiates rotation");
+
+    let rotation: MemberPqKeyRotation = read_account(&ctx, rotation_pda).await;
+    assert_eq!(rotation.institutional_identity, inst);
+    assert_eq!(rotation.member_wallet, member.pubkey());
+    assert_eq!(rotation.previous_key_hash, old_hash);
+    assert_eq!(rotation.new_key_hash, new_hash);
+    assert_eq!(rotation.previous_key_version, 1);
+    assert_eq!(rotation.new_key_version, 2);
+    assert_eq!(rotation.reason_code, 0);
+    assert_eq!(rotation.requested_by, payer.pubkey());
+    assert_eq!(
+        rotation.effective_at - rotation.requested_at,
+        72 * 3600,
+        "Q-039 reuses the 72 h identity admin-transfer timelock"
+    );
+    assert_eq!(rotation.status, member_pq_rotation_status::PENDING);
+    assert_eq!(rotation.consented_by, Pubkey::default());
+    let pending_key: MemberPqKey = read_account(&ctx, key_pda).await;
+    assert_eq!(pending_key.key_hash, old_hash, "old key stays active");
+    assert_eq!(pending_key.key_version, 1);
+    assert_eq!(pending_key.pending_rotation, new_hash);
+
+    // Only one pending rotation per member.
+    let (other_rotation_pda, _) = member_pq_rotation_pda(&inst, &member.pubkey(), &third_hash);
+    let res = process(
+        &mut ctx,
+        &payer,
+        rotate_member_pq_key_ix(
+            inst,
+            key_pda,
+            other_rotation_pda,
+            payer.pubkey(),
+            member.pubkey(),
+            old_hash,
+            third_hash,
+            2,
+            1,
+        ),
+    )
+    .await;
+    assert_custom_error(res, 6079, "concurrent pending rotation rejected");
+
+    // Apply before the timelock fails even after consent.
+    process_with(
+        &mut ctx,
+        &payer,
+        &[&member],
+        consent_member_pq_rotation_ix(inst, rotation_pda, member.pubkey(), new_hash, [0x77u8; 32]),
+    )
+    .await
+    .expect("member consent");
+    let res = process(
+        &mut ctx,
+        &payer,
+        apply_member_pq_rotation_ix(
+            inst,
+            key_pda,
+            rotation_pda,
+            payer.pubkey(),
+            member.pubkey(),
+            new_hash,
+        ),
+    )
+    .await;
+    assert_custom_error(res, 6080, "apply before 72 h timelock rejected");
+
+    // Consent is idempotent for the same digest and immutable for a new one.
+    process_with(
+        &mut ctx,
+        &payer,
+        &[&member],
+        consent_member_pq_rotation_ix(inst, rotation_pda, member.pubkey(), new_hash, [0x77u8; 32]),
+    )
+    .await
+    .expect("idempotent consent");
+    let res = process_with(
+        &mut ctx,
+        &payer,
+        &[&member],
+        consent_member_pq_rotation_ix(inst, rotation_pda, member.pubkey(), new_hash, [0x78u8; 32]),
+    )
+    .await;
+    assert_custom_error(res, 6082, "consent digest cannot be swapped");
+
+    // Warp past the 72 h timelock and activate.
+    let clock = ctx
+        .banks_client
+        .get_sysvar::<solana_sdk::sysvar::clock::Clock>()
+        .await
+        .unwrap();
+    ctx.set_sysvar(&solana_sdk::sysvar::clock::Clock {
+        epoch_start_timestamp: clock.unix_timestamp + MEMBER_PQ_ROTATION_DELAY_SECS + 1,
+        unix_timestamp: clock.unix_timestamp + MEMBER_PQ_ROTATION_DELAY_SECS + 1,
+        ..clock
+    });
+    process(
+        &mut ctx,
+        &payer,
+        apply_member_pq_rotation_ix(
+            inst,
+            key_pda,
+            rotation_pda,
+            payer.pubkey(),
+            member.pubkey(),
+            new_hash,
+        ),
+    )
+    .await
+    .expect("apply after timelock and consent");
+
+    let activated: MemberPqKey = read_account(&ctx, key_pda).await;
+    assert_eq!(activated.key_hash, new_hash);
+    assert_eq!(activated.key_version, 2);
+    assert_eq!(activated.status, member_pq_status::ACTIVE);
+    assert_eq!(activated.pending_rotation, [0u8; 32]);
+
+    // The append-only rotation record is retained with both key hashes.
+    let record: MemberPqKeyRotation = read_account(&ctx, rotation_pda).await;
+    assert_eq!(record.status, member_pq_rotation_status::ACTIVATED);
+    assert_eq!(record.previous_key_hash, old_hash);
+    assert_eq!(record.new_key_hash, new_hash);
+    assert_eq!(record.consent_digest, [0x77u8; 32]);
+    assert_eq!(record.consented_by, member.pubkey());
+    assert!(record.applied_at > 0);
+
+    // A second apply is rejected (rotation is no longer pending).
+    let res = process(
+        &mut ctx,
+        &payer,
+        apply_member_pq_rotation_ix(
+            inst,
+            key_pda,
+            rotation_pda,
+            payer.pubkey(),
+            member.pubkey(),
+            new_hash,
+        ),
+    )
+    .await;
+    assert_custom_error(res, 6084, "rotation record cannot be applied twice");
+
+    // A new rotation can be requested and cancelled; its record persists too.
+    let (cancel_pda, _) = member_pq_rotation_pda(&inst, &member.pubkey(), &third_hash);
+    process(
+        &mut ctx,
+        &payer,
+        rotate_member_pq_key_ix(
+            inst,
+            key_pda,
+            cancel_pda,
+            payer.pubkey(),
+            member.pubkey(),
+            new_hash,
+            third_hash,
+            2,
+            2,
+        ),
+    )
+    .await
+    .expect("initiate second rotation");
+    process(
+        &mut ctx,
+        &payer,
+        cancel_member_pq_rotation_ix(
+            inst,
+            key_pda,
+            cancel_pda,
+            payer.pubkey(),
+            member.pubkey(),
+            third_hash,
+        ),
+    )
+    .await
+    .expect("cancel second rotation");
+    let cancelled_key: MemberPqKey = read_account(&ctx, key_pda).await;
+    assert_eq!(cancelled_key.key_hash, new_hash);
+    assert_eq!(cancelled_key.pending_rotation, [0u8; 32]);
+    let cancelled: MemberPqKeyRotation = read_account(&ctx, cancel_pda).await;
+    assert_eq!(cancelled.status, member_pq_rotation_status::CANCELLED);
+    assert_eq!(cancelled.previous_key_hash, new_hash);
+    assert_eq!(cancelled.new_key_hash, third_hash);
+}
+
+#[tokio::test]
+async fn suspended_member_pq_key_blocks_new_attestations_but_history_verifies() {
+    let (mut ctx, payer) = setup().await;
+    let identity_hash = [213u8; 32];
+    let inst = create_institution_ok(&mut ctx, &payer, identity_hash).await;
+    let member = Keypair::new();
+    add_member_ok(&mut ctx, &payer, inst, &member).await;
+    let (key_pda, _) = member_pq_key_pda(&inst, &member.pubkey());
+
+    process_with(
+        &mut ctx,
+        &payer,
+        &[&member],
+        register_member_pq_key_ix(inst, key_pda, member.pubkey(), 2, [0x88u8; 32]),
+    )
+    .await
+    .expect("register key");
+
+    let historical_action = [0xa1u8; 32];
+    let (historical_sig, _) = institution_signature_pda(&inst, &historical_action);
+    process_with(
+        &mut ctx,
+        &payer,
+        &[&member],
+        institutional_sign_checked_ix(
+            inst,
+            historical_sig,
+            key_pda,
+            member.pubkey(),
+            historical_action,
+        ),
+    )
+    .await
+    .expect("active key signs historical action");
+
+    // Authority suspends immediately.
+    process(
+        &mut ctx,
+        &payer,
+        suspend_member_pq_key_ix(inst, key_pda, payer.pubkey(), member.pubkey(), 0),
+    )
+    .await
+    .expect("suspend member key");
+    let suspended: MemberPqKey = read_account(&ctx, key_pda).await;
+    assert_eq!(suspended.status, member_pq_status::SUSPENDED);
+    assert!(suspended.suspended_at > 0);
+    assert_eq!(suspended.key_hash, [0x88u8; 32]);
+    assert_eq!(suspended.key_version, 1);
+
+    // Historical signatures remain verifiable after suspension.
+    process(
+        &mut ctx,
+        &payer,
+        verify_institutional_ix(inst, historical_sig, historical_action),
+    )
+    .await
+    .expect("historical signature still verifies while key suspended");
+
+    // New attestations are blocked while suspended.
+    let blocked_action = [0xa2u8; 32];
+    let (blocked_sig, _) = institution_signature_pda(&inst, &blocked_action);
+    let res = process_with(
+        &mut ctx,
+        &payer,
+        &[&member],
+        institutional_sign_checked_ix(inst, blocked_sig, key_pda, member.pubkey(), blocked_action),
+    )
+    .await;
+    assert_custom_error(res, 6083, "suspended key cannot authorise new attestation");
+
+    // Suspension is non-terminal: authority can reinstate and signing resumes.
+    process(
+        &mut ctx,
+        &payer,
+        reinstate_member_pq_key_ix(inst, key_pda, payer.pubkey(), member.pubkey()),
+    )
+    .await
+    .expect("reinstate member key");
+    let reinstated: MemberPqKey = read_account(&ctx, key_pda).await;
+    assert_eq!(reinstated.status, member_pq_status::ACTIVE);
+    assert_eq!(reinstated.suspended_at, 0);
+    assert_eq!(reinstated.key_hash, [0x88u8; 32]);
+    process_with(
+        &mut ctx,
+        &payer,
+        &[&member],
+        institutional_sign_checked_ix(inst, blocked_sig, key_pda, member.pubkey(), blocked_action),
+    )
+    .await
+    .expect("reinstated key signs again");
 }
 
 // ===========================================================================

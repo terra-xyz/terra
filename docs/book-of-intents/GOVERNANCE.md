@@ -1,8 +1,9 @@
 # Terra Protocol Governance
 
-**Status:** PROPOSED (Q-006 gated)  
-**Version:** 0.1.0 — tied to RFC-014 P2 epoch infrastructure  
-**Gate:** Q-006 mainnet thresholds (≥30-day devnet soak, capped-value beta; audits are advisory, never a gate)
+**Status:** Q-006 RATIFIED 2026-12-21; mainnet remains founder-only until the 30-day pinned soak and listed gates close
+**Version:** 0.1.0 — tied to RFC-014 P2 epoch infrastructure
+**Gate:** Q-006 mainnet thresholds (≥30-day pinned devnet soak, capped-value beta; audits are advisory, never a gate)
+**Ratification log:** [`MAINNET_SOAK_LOG.md`](MAINNET_SOAK_LOG.md)
 
 ---
 
@@ -53,19 +54,72 @@
 
 ---
 
-## 4. Mainnet Gates (Q-006)
+## 4. Mainnet Gates (Q-006) — RATIFIED 2026-12-21
+
+**Founder decision text (signed ratification, 2026-12-21):**
+
+> "I ratify the GOVERNANCE.md §4 default mainnet checklist with four amendments:
+> (1) the ≥30-day devnet soak clock starts only on a pinned commit/program
+> IDs/ProgramData/.so SHA-256 baseline, published in a dated soak log that this
+> ratification opens (`MAINNET_SOAK_LOG.md`); any upgrade stops/re-pins the
+> clock. (2) The real-clock RFC-005 slashing/appeal and unbonding dry-run is
+> scheduled inside the 30-day soak, starting on day 1 so the 7-day unbonding
+> completes within 30 days; reconfirm RFC-005's 10% first-offense / 100%
+> repeat-offense slash tiers and 7-day unbonding. (3) Upgrade authority moves
+> now to a Squads multisig + timelock — 2-of-3 founder-controlled keys today,
+> migrating to the Q-003 3-of-5 sunset council when the slate exists; the tx is
+> published; no unilateral admin freeze (REQ-031). (4) The money gates are
+> money-free: external audit remains advisory only, post-code-complete and
+> post-grant, never a coding or mainnet gate; 'bug bounty live' means the
+> published disclosure program (`security.txt` + `SECURITY.md`) with funded
+> rewards deferred to grant income; capped-value beta caps are explicit protocol
+> parameters at ratification. The production ZK ceremony (Q-009) is a tracked
+> pre-privacy-claims item, not a blocker for a capped-value beta that makes no
+> privacy claims. Mainnet deployment remains founder-only after the soak and
+> listed gates close."
 
 The following must all be true before mainnet-beta:
 
-1. **≥30-day devnet soak** with pinned program versions and public IDs
-2. **All BPF suites green in CI** including `--test security` (added sprint 042)
-3. **Recommended external audit** (advisory only; never a prerequisite for implementing, merging, or shipping code; internal AI/developer audits are allowed; no protocol-audit spend before code is complete) of staking/slashing, escrow, Groth16 verifier, RFC-016 privacy core — treat as advisory phased work given 181 instructions
-4. **Invariant/fuzz tests**; slashing + appeal dry-run against real clock time
-5. **Upgrade authority** = Squads multisig + timelock, published; no unilateral admin freeze (REQ-031)
-6. **Published ZK key ceremony** + VK pin; bug bounty live; incident-response runbook; economic-parameter and legal-disclaimer review
-7. **Mainnet-beta with capped value first**; decentralization milestones tracked separately
+1. **≥30-day devnet soak** on the pinned baseline (program IDs, ProgramData
+   accounts, slots, executable `.so` SHA-256s in
+   [`MAINNET_SOAK_LOG.md`](MAINNET_SOAK_LOG.md)); the clock is dated
+   **2026-12-21 → 2027-01-20** and any program upgrade stops it until re-pinned.
+2. **All BPF suites green in CI** including `--test security` (added sprint 042).
+3. **Recommended external audit** — **advisory only**, post-code-complete and
+   post-grant; never a prerequisite for implementing, merging, or shipping code;
+   internal AI/developer audits are allowed; no protocol-audit spend before code
+   is complete. Scope: staking/slashing, escrow, Groth16 verifier, RFC-016
+   privacy core, phased given 181 instructions.
+4. **Invariant/fuzz tests; real-clock slashing + appeal and 7-day unbonding
+   dry-run inside the soak** — scheduled 2026-12-22 → 2026-12-30 per
+   `MAINNET_SOAK_LOG.md` §5. RFC-005 governance reconfirmed: **10% first-offense
+   slash (`1000 bps`)**, **100% repeat-offense slash (`10000 bps`)**, **7-day
+   unbonding (`604800 s`)**, 7-day appeal window.
+5. **Upgrade authority = Squads v4 multisig + 72 h timelock, published**; no
+   unilateral admin freeze (REQ-031). Live as of 2026-12-21: 2-of-3 founder-
+   controlled keys, multisig PDA `5ZpFgGu4xCnQVvjFSWfWzauXfcXqiCvurNUrCcyBnj1y`,
+   vault/upgrade authority `A8N9N3z8yBdd8cqGD9enJBZjXjPcT8CEYUrtcWFzUNt1`,
+   both program authority-transfer transactions published in
+   `MAINNET_SOAK_LOG.md` §4; migrate to the Q-003 3-of-5 sunset council when
+   the slate exists.
+6. **Disclosure program live; incident-response runbook; economic-parameter and
+   legal-disclaimer review.** "Bug bounty live" = published disclosure program
+   (`/.well-known/security.txt` + `SECURITY.md`) with **funded rewards deferred
+   to grant income**. Production ZK ceremony + VK pin (Q-009) is tracked as a
+   **pre-privacy-claims** item (arkworks MPC + drand transcript, or circom port +
+   R1CS equivalence test, then `update_verification_key_hash`), not a blocker
+   for a capped-value beta that makes no privacy claims (`BETA_PRIVACY_CLAIMS =
+   false`).
+7. **Mainnet-beta with capped value first**; explicit ratified caps in
+   `MAINNET_SOAK_LOG.md` §3 (`BETA_MAX_ESCROW_PER_JOB_LAMPORTS = 10 SOL`,
+   `BETA_MAX_AGGREGATE_ESCROW_LAMPORTS = 100 SOL`,
+   `BETA_MAX_TASK_BOUNTY_LAMPORTS = 1 SOL`,
+   `BETA_MAX_VALIDATOR_STAKE_LAMPORTS = 10 SOL`, no token/Q-005 hard gates
+   remain live). Decentralization milestones tracked separately.
 
-**Exit criterion:** founder ratifies the thresholds.
+**Exit criterion:** founder ratification recorded (2026-12-21); soak log opened;
+Squads authority transactions published. Mainnet launch itself remains gated on
+closing the 30-day soak and the remaining checklist items above.
 
 ---
 

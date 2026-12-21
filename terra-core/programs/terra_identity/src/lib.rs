@@ -171,14 +171,95 @@ pub mod terra_identity_program {
         instructions::institutional_signing::verify_institutional_signature(ctx, action_hash)
     }
 
-    /// Rotate a member's PQ public key (Q-039). Can be called by the member
-    /// themselves or by the institutional authority wallet.
+    /// Register a member's initial PQ public key commitment (Q-039).
+    /// Idempotent for identical bytes; a different key is a conflict — rotate
+    /// through the timelocked two-party path instead.
+    pub fn register_member_pq_key(
+        ctx: Context<RegisterMemberPqKey>,
+        algorithm_id: u8,
+        key_hash: [u8; 32],
+    ) -> Result<()> {
+        instructions::institutional_signing::register_member_pq_key(ctx, algorithm_id, key_hash)
+    }
+
+    /// Authority initiates a two-party timelocked PQ key rotation (Q-039):
+    /// old-key-hash -> new-key-hash with a reason code and 72 h timelock.
     pub fn rotate_member_pq_key(
         ctx: Context<RotateMemberPqKey>,
         member: Pubkey,
-        pq_public_key: Vec<u8>,
+        old_key_hash: [u8; 32],
+        new_key_hash: [u8; 32],
+        new_algorithm_id: u8,
+        reason_code: u8,
     ) -> Result<()> {
-        instructions::institutional_signing::rotate_member_pq_key(ctx, member, pq_public_key)
+        instructions::institutional_signing::rotate_member_pq_key(
+            ctx,
+            member,
+            old_key_hash,
+            new_key_hash,
+            new_algorithm_id,
+            reason_code,
+        )
+    }
+
+    /// Member co-signs a pending rotation with the new ML-DSA key's
+    /// proof-of-possession digest. Required for activation.
+    pub fn consent_member_pq_rotation(
+        ctx: Context<ConsentMemberPqRotation>,
+        new_key_hash: [u8; 32],
+        consent_digest: [u8; 32],
+    ) -> Result<()> {
+        instructions::institutional_signing::consent_member_pq_rotation(
+            ctx,
+            new_key_hash,
+            consent_digest,
+        )
+    }
+
+    /// Activate a pending member PQ rotation after the 72 h timelock and
+    /// member consent. The rotation record is never closed.
+    pub fn apply_member_pq_rotation(
+        ctx: Context<ApplyMemberPqRotation>,
+        member: Pubkey,
+        new_key_hash: [u8; 32],
+    ) -> Result<()> {
+        instructions::institutional_signing::apply_member_pq_rotation(ctx, member, new_key_hash)
+    }
+
+    /// Cancel a pending member PQ rotation before activation.
+    pub fn cancel_member_pq_rotation(
+        ctx: Context<CancelMemberPqRotation>,
+        member: Pubkey,
+        new_key_hash: [u8; 32],
+    ) -> Result<()> {
+        instructions::institutional_signing::cancel_member_pq_rotation(ctx, member, new_key_hash)
+    }
+
+    /// Emergency, non-terminal suspension of a member PQ key. Blocks new
+    /// attestations immediately; historical signatures still verify.
+    pub fn suspend_member_pq_key(
+        ctx: Context<SuspendMemberPqKey>,
+        member: Pubkey,
+        reason_code: u8,
+    ) -> Result<()> {
+        instructions::institutional_signing::suspend_member_pq_key(ctx, member, reason_code)
+    }
+
+    /// Reinstate a suspended member PQ key (non-terminal suspension).
+    pub fn reinstate_member_pq_key(
+        ctx: Context<ReinstateMemberPqKey>,
+        member: Pubkey,
+    ) -> Result<()> {
+        instructions::institutional_signing::reinstate_member_pq_key(ctx, member)
+    }
+
+    /// Institutional signing path that checks the member's registered PQ key
+    /// is active (not suspended) on-chain.
+    pub fn institutional_sign_checked(
+        ctx: Context<InstitutionalSignChecked>,
+        action_hash: [u8; 32],
+    ) -> Result<()> {
+        instructions::institutional_signing::institutional_sign_checked(ctx, action_hash)
     }
 
     pub fn request_pq_rotation(
@@ -690,6 +771,43 @@ pub struct RevokeInstitutionalIdentity<'info> {
 
 #[derive(Accounts)]
 #[instruction(action_hash: [u8; 32])]
+pub struct InstitutionalSignChecked<'info> {
+    #[account(
+        seeds = [
+            b"institutional_identity".as_ref(),
+            institutional_identity.identity_hash.as_ref(),
+        ],
+        bump
+    )]
+    pub institutional_identity: Account<'info, state::InstitutionalIdentity>,
+    #[account(
+        init_if_needed,
+        payer = member,
+        space = 8 + state::InstitutionalSignature::INIT_SPACE,
+        seeds = [
+            b"institutional_signature".as_ref(),
+            institutional_identity.key().as_ref(),
+            action_hash.as_ref(),
+        ],
+        bump
+    )]
+    pub institutional_signature: Account<'info, state::InstitutionalSignature>,
+    #[account(
+        seeds = [
+            b"member_pq_key".as_ref(),
+            institutional_identity.key().as_ref(),
+            member.key().as_ref(),
+        ],
+        bump
+    )]
+    pub member_pq_key: Account<'info, state::MemberPqKey>,
+    #[account(mut)]
+    pub member: Signer<'info>,
+    pub system_program: Program<'info, System>,
+}
+
+#[derive(Accounts)]
+#[instruction(action_hash: [u8; 32])]
 pub struct VerifyInstitutionalSignature<'info> {
     #[account(
         seeds = [
@@ -711,10 +829,9 @@ pub struct VerifyInstitutionalSignature<'info> {
 }
 
 #[derive(Accounts)]
-#[instruction(member: Pubkey, pq_public_key: Vec<u8>)]
-pub struct RotateMemberPqKey<'info> {
+#[instruction(algorithm_id: u8, key_hash: [u8; 32])]
+pub struct RegisterMemberPqKey<'info> {
     #[account(
-        mut,
         seeds = [
             b"institutional_identity".as_ref(),
             institutional_identity.identity_hash.as_ref(),
@@ -722,14 +839,36 @@ pub struct RotateMemberPqKey<'info> {
         bump
     )]
     pub institutional_identity: Account<'info, state::InstitutionalIdentity>,
-    /// The member whose PQ key is being rotated. Must be a current member.
-    /// Can be the member themselves or the authority wallet.
-    #[account(mut)]
-    pub actor: Signer<'info>,
     #[account(
-        init,
-        payer = actor,
+        init_if_needed,
+        payer = member,
         space = 8 + state::MemberPqKey::INIT_SPACE,
+        seeds = [
+            b"member_pq_key".as_ref(),
+            institutional_identity.key().as_ref(),
+            member.key().as_ref(),
+        ],
+        bump
+    )]
+    pub member_pq_key: Account<'info, state::MemberPqKey>,
+    #[account(mut)]
+    pub member: Signer<'info>,
+    pub system_program: Program<'info, System>,
+}
+
+#[derive(Accounts)]
+#[instruction(member: Pubkey, old_key_hash: [u8; 32], new_key_hash: [u8; 32], new_algorithm_id: u8, reason_code: u8)]
+pub struct RotateMemberPqKey<'info> {
+    #[account(
+        seeds = [
+            b"institutional_identity".as_ref(),
+            institutional_identity.identity_hash.as_ref(),
+        ],
+        bump
+    )]
+    pub institutional_identity: Account<'info, state::InstitutionalIdentity>,
+    #[account(
+        mut,
         seeds = [
             b"member_pq_key".as_ref(),
             institutional_identity.key().as_ref(),
@@ -738,7 +877,170 @@ pub struct RotateMemberPqKey<'info> {
         bump
     )]
     pub member_pq_key: Account<'info, state::MemberPqKey>,
+    /// Append-only rotation record PDA. Never closed.
+    #[account(
+        init,
+        payer = authority,
+        space = 8 + state::MemberPqKeyRotation::INIT_SPACE,
+        seeds = [
+            b"member_pq_key_rotation".as_ref(),
+            institutional_identity.key().as_ref(),
+            member.as_ref(),
+            new_key_hash.as_ref(),
+        ],
+        bump
+    )]
+    pub rotation: Account<'info, state::MemberPqKeyRotation>,
+    #[account(mut)]
+    pub authority: Signer<'info>,
     pub system_program: Program<'info, System>,
+}
+
+#[derive(Accounts)]
+#[instruction(new_key_hash: [u8; 32], consent_digest: [u8; 32])]
+pub struct ConsentMemberPqRotation<'info> {
+    #[account(
+        seeds = [
+            b"institutional_identity".as_ref(),
+            institutional_identity.identity_hash.as_ref(),
+        ],
+        bump
+    )]
+    pub institutional_identity: Account<'info, state::InstitutionalIdentity>,
+    #[account(
+        mut,
+        seeds = [
+            b"member_pq_key_rotation".as_ref(),
+            institutional_identity.key().as_ref(),
+            member.key().as_ref(),
+            new_key_hash.as_ref(),
+        ],
+        bump
+    )]
+    pub rotation: Account<'info, state::MemberPqKeyRotation>,
+    /// The member wallet (classical co-sign); the new ML-DSA key's
+    /// proof-of-possession is bound through `consent_digest`.
+    pub member: Signer<'info>,
+}
+
+#[derive(Accounts)]
+#[instruction(member: Pubkey, new_key_hash: [u8; 32])]
+pub struct ApplyMemberPqRotation<'info> {
+    #[account(
+        seeds = [
+            b"institutional_identity".as_ref(),
+            institutional_identity.identity_hash.as_ref(),
+        ],
+        bump
+    )]
+    pub institutional_identity: Account<'info, state::InstitutionalIdentity>,
+    #[account(
+        mut,
+        seeds = [
+            b"member_pq_key".as_ref(),
+            institutional_identity.key().as_ref(),
+            member.as_ref(),
+        ],
+        bump
+    )]
+    pub member_pq_key: Account<'info, state::MemberPqKey>,
+    #[account(
+        mut,
+        seeds = [
+            b"member_pq_key_rotation".as_ref(),
+            institutional_identity.key().as_ref(),
+            member.as_ref(),
+            new_key_hash.as_ref(),
+        ],
+        bump
+    )]
+    pub rotation: Account<'info, state::MemberPqKeyRotation>,
+    /// Anyone may apply a consented, matured rotation; rent remains with the
+    /// append-only rotation record.
+    pub caller: Signer<'info>,
+}
+
+#[derive(Accounts)]
+#[instruction(member: Pubkey, new_key_hash: [u8; 32])]
+pub struct CancelMemberPqRotation<'info> {
+    #[account(
+        seeds = [
+            b"institutional_identity".as_ref(),
+            institutional_identity.identity_hash.as_ref(),
+        ],
+        bump
+    )]
+    pub institutional_identity: Account<'info, state::InstitutionalIdentity>,
+    #[account(
+        mut,
+        seeds = [
+            b"member_pq_key".as_ref(),
+            institutional_identity.key().as_ref(),
+            member.as_ref(),
+        ],
+        bump
+    )]
+    pub member_pq_key: Account<'info, state::MemberPqKey>,
+    #[account(
+        mut,
+        seeds = [
+            b"member_pq_key_rotation".as_ref(),
+            institutional_identity.key().as_ref(),
+            member.as_ref(),
+            new_key_hash.as_ref(),
+        ],
+        bump
+    )]
+    pub rotation: Account<'info, state::MemberPqKeyRotation>,
+    pub signer: Signer<'info>,
+}
+
+#[derive(Accounts)]
+#[instruction(member: Pubkey, reason_code: u8)]
+pub struct SuspendMemberPqKey<'info> {
+    #[account(
+        seeds = [
+            b"institutional_identity".as_ref(),
+            institutional_identity.identity_hash.as_ref(),
+        ],
+        bump
+    )]
+    pub institutional_identity: Account<'info, state::InstitutionalIdentity>,
+    #[account(
+        mut,
+        seeds = [
+            b"member_pq_key".as_ref(),
+            institutional_identity.key().as_ref(),
+            member.as_ref(),
+        ],
+        bump
+    )]
+    pub member_pq_key: Account<'info, state::MemberPqKey>,
+    pub authority: Signer<'info>,
+}
+
+#[derive(Accounts)]
+#[instruction(member: Pubkey)]
+pub struct ReinstateMemberPqKey<'info> {
+    #[account(
+        seeds = [
+            b"institutional_identity".as_ref(),
+            institutional_identity.identity_hash.as_ref(),
+        ],
+        bump
+    )]
+    pub institutional_identity: Account<'info, state::InstitutionalIdentity>,
+    #[account(
+        mut,
+        seeds = [
+            b"member_pq_key".as_ref(),
+            institutional_identity.key().as_ref(),
+            member.as_ref(),
+        ],
+        bump
+    )]
+    pub member_pq_key: Account<'info, state::MemberPqKey>,
+    pub authority: Signer<'info>,
 }
 
 #[derive(Accounts)]
@@ -1293,7 +1595,7 @@ pub mod sdk_meta {
             "identity-binding: bind_identity (identity_hash -> primary_admin) + add_identity_wallet/revoke_identity_wallet (one person, many wallets)",
             "succession: request/endorse/cancel/claim identity succession",
             "guardianship: request/execute/revoke court-appointed guardianship",
-            "institutional-signing: create/add/remove/sign/verify institutional identities",
+            "institutional-signing: create/add/remove/sign/verify institutional identities + two-party 72 h timelocked member PQ key rotation with append-only rotation records and non-terminal suspension (Q-039)",
             "pq-keyset: request_pq_rotation/cancel_pq_rotation/apply_pq_rotation (timelocked, ADR-030) + migrate_identity_pq",
             "personhood: permissionless issuer registration + admin-curated status, scoped-nullifier attestation/renewal/revocation/verification + legacy reader",
             "mhe: Introduction / Endorsement / Verification relationship edges with epoch caps + expiry + rejection/revocation",
@@ -1311,6 +1613,8 @@ pub mod sdk_meta {
             "Succession PDA schema",
             "InstitutionalIdentity PDA schema",
             "InstitutionalSignature PDA schema",
+            "MemberPqKey PDA schema",
+            "MemberPqKeyRotation PDA schema",
             "PersonhoodRegistry PDA schema",
             "PersonhoodIssuer PDA schema",
             "Legacy PersonhoodAttestation PDA schema",

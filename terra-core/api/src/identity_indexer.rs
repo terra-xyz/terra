@@ -1,8 +1,9 @@
 //! Chain mirror for `terra_identity` accounts (Sprints 073/075).
 //!
-//! The `terra_identity` program stores six Anchor account types: `Identity`,
-//! `IdentityWalletBinding`, `PqRotation`, `Succession`,
-//! `InstitutionalIdentity`, and `InstitutionalSignature`. The API reads them
+//! The `terra_identity` program stores seven typed Anchor account types:
+//! `Identity`, `IdentityWalletBinding`, `PqRotation`, `Succession`,
+//! `InstitutionalIdentity`, `InstitutionalSignature`, and the Q-039
+//! append-only `MemberPqKeyRotation`. The API reads them
 //! only through this indexer projection; clients never write these rows.
 //!
 //! Byte layouts come from `idl/terra_identity.json` (Borsh, little-endian):
@@ -30,6 +31,9 @@
 //! * `InstitutionalSignature`: `institutional_identity: Pubkey`,
 //!   `action_hash: [u8; 32]`, `signer_wallets: [Pubkey; 8]`,
 //!   `signer_count: u8`, `signed_at: i64`.
+//! * `MemberPqKeyRotation` (Q-039): institutional identity/member pubkeys,
+//!   previous/new key hashes, versions, algorithm/reason, requester, timestamps,
+//!   consent digest/signer, applied/cancelled timestamps, status.
 //!
 //! Provenance follows ADR-026: a row is only `chain_verified` when a real
 //! non-failing transaction signature was resolved for the account. Nothing
@@ -62,6 +66,8 @@ pub const SUCCESSION_DISCRIMINATOR: [u8; 8] = [51, 87, 221, 243, 105, 19, 68, 10
 pub const INSTITUTIONAL_IDENTITY_DISCRIMINATOR: [u8; 8] = [16, 195, 74, 158, 105, 206, 33, 215];
 /// Anchor discriminator for `InstitutionalSignature` (IDL account entry).
 pub const INSTITUTIONAL_SIGNATURE_DISCRIMINATOR: [u8; 8] = [95, 142, 123, 53, 141, 159, 147, 109];
+/// Anchor discriminator for `MemberPqKeyRotation` (Q-039 append-only record).
+pub const MEMBER_PQ_KEY_ROTATION_DISCRIMINATOR: [u8; 8] = [79, 247, 68, 107, 216, 85, 167, 186];
 
 /// Generic personhood/MHE account discriminators (migration 0071).
 const PERSONHOOD_ACCOUNT_TYPES: &[([u8; 8], &str)] = &[
@@ -182,6 +188,27 @@ pub struct ParsedInstitutionalSignature {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ParsedMemberPqKeyRotation {
+    pub institutional_identity: [u8; 32],
+    pub member_wallet: [u8; 32],
+    pub previous_key_hash: [u8; 32],
+    pub new_key_hash: [u8; 32],
+    pub previous_key_version: u64,
+    pub new_key_version: u64,
+    pub algorithm_id: u8,
+    pub reason_code: u8,
+    pub requested_by: [u8; 32],
+    pub requested_at: i64,
+    pub effective_at: i64,
+    pub consent_digest: [u8; 32],
+    pub consented_by: [u8; 32],
+    pub consented_at: i64,
+    pub applied_at: i64,
+    pub cancelled_at: i64,
+    pub status: u8,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ParsedIdentityAccount {
     Identity(ParsedIdentity),
     IdentityWalletBinding(ParsedIdentityWalletBinding),
@@ -189,6 +216,7 @@ pub enum ParsedIdentityAccount {
     Succession(ParsedSuccession),
     InstitutionalIdentity(ParsedInstitutionalIdentity),
     InstitutionalSignature(ParsedInstitutionalSignature),
+    MemberPqKeyRotation(ParsedMemberPqKeyRotation),
 }
 
 struct Reader<'a> {
@@ -555,7 +583,79 @@ pub fn parse_institutional_signature(data: &[u8]) -> Option<ParsedInstitutionalS
     })
 }
 
-/// Decode any of the six `terra_identity` account types by discriminator.
+/// Decode an Anchor `MemberPqKeyRotation` account buffer (Q-039).
+///
+/// Append-only record: trailing Anchor padding is allowed; a wrong
+/// discriminator, truncated buffer, out-of-range enum value, inconsistent
+/// version/status or a non-nonzero hash is rejected (fail closed).
+pub fn parse_member_pq_key_rotation(data: &[u8]) -> Option<ParsedMemberPqKeyRotation> {
+    if !data.starts_with(&MEMBER_PQ_KEY_ROTATION_DISCRIMINATOR) {
+        return None;
+    }
+    let mut r = Reader::new(data);
+    r.take(8)?;
+    let institutional_identity = r.bytes32()?;
+    let member_wallet = r.bytes32()?;
+    let previous_key_hash = r.bytes32()?;
+    let new_key_hash = r.bytes32()?;
+    let previous_key_version = r.u64()?;
+    let new_key_version = r.u64()?;
+    let algorithm_id = r.u8()?;
+    let reason_code = r.u8()?;
+    let requested_by = r.bytes32()?;
+    let requested_at = r.i64()?;
+    let effective_at = r.i64()?;
+    let consent_digest = r.bytes32()?;
+    let consented_by = r.bytes32()?;
+    let consented_at = r.i64()?;
+    let applied_at = r.i64()?;
+    let cancelled_at = r.i64()?;
+    let status = r.u8()?;
+
+    if is_default_pubkey(&previous_key_hash)
+        || is_default_pubkey(&new_key_hash)
+        || previous_key_hash == new_key_hash
+        || previous_key_version == 0
+        || new_key_version != previous_key_version + 1
+        || !(1..=3).contains(&algorithm_id)
+        || reason_code > 4
+        || status > 2
+        || effective_at < requested_at
+        || consented_at < 0
+        || applied_at < 0
+        || cancelled_at < 0
+    {
+        return None;
+    }
+    if status == 1 && (is_default_pubkey(&consent_digest) || applied_at == 0) {
+        return None;
+    }
+    if status != 1 && applied_at != 0 {
+        return None;
+    }
+
+    Some(ParsedMemberPqKeyRotation {
+        institutional_identity,
+        member_wallet,
+        previous_key_hash,
+        new_key_hash,
+        previous_key_version,
+        new_key_version,
+        algorithm_id,
+        reason_code,
+        requested_by,
+        requested_at,
+        effective_at,
+        consent_digest,
+        consented_by,
+        consented_at,
+        applied_at,
+        cancelled_at,
+        status,
+    })
+}
+
+/// Decode any of the seven `terra_identity` account types by discriminator.
 pub fn parse_identity_account(data: &[u8]) -> Option<ParsedIdentityAccount> {
     if let Some(identity) = parse_identity(data) {
         Some(ParsedIdentityAccount::Identity(identity))
@@ -567,8 +667,10 @@ pub fn parse_identity_account(data: &[u8]) -> Option<ParsedIdentityAccount> {
         Some(ParsedIdentityAccount::Succession(succession))
     } else if let Some(identity) = parse_institutional_identity(data) {
         Some(ParsedIdentityAccount::InstitutionalIdentity(identity))
+    } else if let Some(signature) = parse_institutional_signature(data) {
+        Some(ParsedIdentityAccount::InstitutionalSignature(signature))
     } else {
-        parse_institutional_signature(data).map(ParsedIdentityAccount::InstitutionalSignature)
+        parse_member_pq_key_rotation(data).map(ParsedIdentityAccount::MemberPqKeyRotation)
     }
 }
 
@@ -586,6 +688,7 @@ fn is_identity_header(header: &[u8]) -> bool {
         || header == SUCCESSION_DISCRIMINATOR
         || header == INSTITUTIONAL_IDENTITY_DISCRIMINATOR
         || header == INSTITUTIONAL_SIGNATURE_DISCRIMINATOR
+        || header == MEMBER_PQ_KEY_ROTATION_DISCRIMINATOR
         || personhood_account_type(header).is_some()
 }
 
@@ -1019,6 +1122,87 @@ pub(crate) async fn upsert_institutional_signature(
     Ok(())
 }
 
+/// Typed mirror upsert for the append-only `MemberPqKeyRotation` PDA (Q-039).
+pub(crate) async fn upsert_member_pq_key_rotation(
+    pool: &PgPool,
+    pubkey: &Pubkey,
+    rotation: &ParsedMemberPqKeyRotation,
+    provenance: &AccountProvenance,
+) -> Result<()> {
+    let pda = pubkey.to_string();
+    let institutional_identity =
+        Pubkey::new_from_array(rotation.institutional_identity).to_string();
+    let member_wallet = Pubkey::new_from_array(rotation.member_wallet).to_string();
+    let previous_key_hash = hex::encode(rotation.previous_key_hash);
+    let new_key_hash = hex::encode(rotation.new_key_hash);
+    let requested_by = Pubkey::new_from_array(rotation.requested_by).to_string();
+    let consent_digest = hex::encode(rotation.consent_digest);
+    let consented_by = Pubkey::new_from_array(rotation.consented_by).to_string();
+    let (verified, chain_slot, chain_signature) = provenance_columns(provenance);
+
+    sqlx::query(
+        r#"
+        INSERT INTO member_pq_key_rotations (
+            pda, institutional_identity, member_wallet, previous_key_hash,
+            new_key_hash, previous_key_version, new_key_version, algorithm_id,
+            reason_code, requested_by, requested_at, effective_at,
+            consent_digest, consented_by, consented_at, applied_at, cancelled_at,
+            status, chain_verified, chain_slot, chain_signature, mirrored_at
+        ) VALUES (
+            $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15,
+            $16, $17, $18, $19, $20, $21, now()
+        )
+        ON CONFLICT (pda) DO UPDATE SET
+            institutional_identity = EXCLUDED.institutional_identity,
+            member_wallet = EXCLUDED.member_wallet,
+            previous_key_hash = EXCLUDED.previous_key_hash,
+            new_key_hash = EXCLUDED.new_key_hash,
+            previous_key_version = EXCLUDED.previous_key_version,
+            new_key_version = EXCLUDED.new_key_version,
+            algorithm_id = EXCLUDED.algorithm_id,
+            reason_code = EXCLUDED.reason_code,
+            requested_by = EXCLUDED.requested_by,
+            requested_at = EXCLUDED.requested_at,
+            effective_at = EXCLUDED.effective_at,
+            consent_digest = EXCLUDED.consent_digest,
+            consented_by = EXCLUDED.consented_by,
+            consented_at = EXCLUDED.consented_at,
+            applied_at = EXCLUDED.applied_at,
+            cancelled_at = EXCLUDED.cancelled_at,
+            status = EXCLUDED.status,
+            chain_verified = EXCLUDED.chain_verified,
+            chain_slot = EXCLUDED.chain_slot,
+            chain_signature = EXCLUDED.chain_signature,
+            mirrored_at = now()
+        "#,
+    )
+    .bind(&pda)
+    .bind(&institutional_identity)
+    .bind(&member_wallet)
+    .bind(&previous_key_hash)
+    .bind(&new_key_hash)
+    .bind(rotation.previous_key_version as i64)
+    .bind(rotation.new_key_version as i64)
+    .bind(rotation.algorithm_id as i16)
+    .bind(rotation.reason_code as i16)
+    .bind(&requested_by)
+    .bind(rotation.requested_at)
+    .bind(rotation.effective_at)
+    .bind(&consent_digest)
+    .bind(&consented_by)
+    .bind(rotation.consented_at)
+    .bind(rotation.applied_at)
+    .bind(rotation.cancelled_at)
+    .bind(rotation.status as i16)
+    .bind(verified)
+    .bind(chain_slot)
+    .bind(chain_signature)
+    .execute(pool)
+    .await
+    .with_context(|| format!("member PQ key rotation mirror failed for {pubkey}"))?;
+    Ok(())
+}
+
 /// Delete mirrored `PqRotation` rows whose PDAs are absent from a complete
 /// identity-program scan (cancel/apply close the on-chain PDA).
 pub(crate) async fn prune_pq_rotations(pool: &PgPool, observed_keys: &[Pubkey]) -> Result<u64> {
@@ -1143,6 +1327,9 @@ pub(crate) async fn poll_identity_once(
             }
             ParsedIdentityAccount::InstitutionalSignature(signature) => {
                 upsert_institutional_signature(pool, &pubkey, signature, &provenance).await
+            }
+            ParsedIdentityAccount::MemberPqKeyRotation(rotation) => {
+                upsert_member_pq_key_rotation(pool, &pubkey, rotation, &provenance).await
             }
         };
         match result {
@@ -1305,6 +1492,29 @@ mod tests {
         out
     }
 
+    fn member_pq_rotation_bytes(status: u8, applied_at: i64) -> Vec<u8> {
+        let mut out = MEMBER_PQ_KEY_ROTATION_DISCRIMINATOR.to_vec();
+        out.extend_from_slice(&key(50)); // institutional_identity
+        out.extend_from_slice(&key(51)); // member_wallet
+        out.extend_from_slice(&key(52)); // previous_key_hash
+        out.extend_from_slice(&key(53)); // new_key_hash
+        out.extend_from_slice(&2u64.to_le_bytes()); // previous_key_version
+        out.extend_from_slice(&3u64.to_le_bytes()); // new_key_version
+        out.push(2); // algorithm_id (ML-DSA-65)
+        out.push(1); // reason_code (scheduled)
+        out.extend_from_slice(&key(54)); // requested_by
+        out.extend_from_slice(&1_700_000_000i64.to_le_bytes()); // requested_at
+        out.extend_from_slice(&1_700_259_200i64.to_le_bytes()); // effective_at (72 h)
+        out.extend_from_slice(&key(55)); // consent_digest
+        out.extend_from_slice(&key(56)); // consented_by
+        out.extend_from_slice(&1_700_100_000i64.to_le_bytes()); // consented_at
+        out.extend_from_slice(&applied_at.to_le_bytes());
+        out.extend_from_slice(&0i64.to_le_bytes()); // cancelled_at
+        out.push(status);
+        out.extend_from_slice(&[0u8; 8]); // Anchor allocation padding
+        out
+    }
+
     fn two_validators_and_one_endorser() -> ([[u8; 32]; 8], [[u8; 32]; 8]) {
         let mut validators = [[0u8; 32]; 8];
         validators[0] = key(20);
@@ -1339,6 +1549,14 @@ mod tests {
         assert_eq!(
             anchor_account_discriminator("InstitutionalSignature"),
             INSTITUTIONAL_SIGNATURE_DISCRIMINATOR
+        );
+        assert_eq!(
+            anchor_account_discriminator("MemberPqKeyRotation"),
+            MEMBER_PQ_KEY_ROTATION_DISCRIMINATOR
+        );
+        assert_eq!(
+            MEMBER_PQ_KEY_ROTATION_DISCRIMINATOR,
+            [79, 247, 68, 107, 216, 85, 167, 186]
         );
         // Pinned from idl/terra_identity.json account entries.
         assert_eq!(IDENTITY_DISCRIMINATOR, [58, 132, 5, 12, 176, 164, 85, 112]);
@@ -1499,6 +1717,39 @@ mod tests {
             parse_pq_rotation(&pq_rotation_bytes(key(10), key(11), 4, 100, 200, [0u8; 32]))
                 .is_none()
         );
+    }
+
+    #[test]
+    fn parses_member_pq_key_rotation_and_rejects_invalid_fields() {
+        let valid = member_pq_rotation_bytes(1, 1_700_300_000);
+        let parsed = parse_member_pq_key_rotation(&valid).expect("valid member rotation");
+        assert_eq!(parsed.institutional_identity, key(50));
+        assert_eq!(parsed.member_wallet, key(51));
+        assert_eq!(parsed.previous_key_hash, key(52));
+        assert_eq!(parsed.new_key_hash, key(53));
+        assert_eq!(parsed.previous_key_version, 2);
+        assert_eq!(parsed.new_key_version, 3);
+        assert_eq!(parsed.algorithm_id, 2);
+        assert_eq!(parsed.reason_code, 1);
+        assert_eq!(parsed.requested_by, key(54));
+        assert_eq!(parsed.effective_at - parsed.requested_at, 72 * 3600);
+        assert_eq!(parsed.consent_digest, key(55));
+        assert_eq!(parsed.consented_by, key(56));
+        assert_eq!(parsed.applied_at, 1_700_300_000);
+        assert_eq!(parsed.status, 1);
+        assert!(matches!(
+            parse_identity_account(&valid),
+            Some(ParsedIdentityAccount::MemberPqKeyRotation(_))
+        ));
+
+        let mut wrong_disc = valid.clone();
+        wrong_disc[0] ^= 0xff;
+        assert!(parse_member_pq_key_rotation(&wrong_disc).is_none());
+        assert!(parse_member_pq_key_rotation(&valid[..valid.len() - 12]).is_none());
+        // Activated status requires an applied timestamp and consent digest.
+        assert!(parse_member_pq_key_rotation(&member_pq_rotation_bytes(1, 0)).is_none());
+        assert!(parse_member_pq_key_rotation(&member_pq_rotation_bytes(0, 1)).is_none());
+        assert!(parse_member_pq_key_rotation(&member_pq_rotation_bytes(3, 0)).is_none());
     }
 
     #[test]

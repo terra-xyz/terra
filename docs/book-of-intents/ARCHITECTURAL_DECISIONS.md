@@ -630,7 +630,7 @@ are CI-authoritative (no AVX locally).
 ## ADR-030 — Candidate post-quantum crypto-agility: `terra-crypto` trait surface + `terra.manifest.pq.v2`
 > **Canonical-name note (ADR-031, 2026-12-18):** `terra.manifest.pq.v2` / `terra.manifest.signature.pq.v2\0` and `ManifestEnvelopeV2` were renamed in place to `terra.manifest.pq` / `terra.manifest.signature.pq\0` / `ManifestEnvelope`; names below are the historical decision record.
 
-**Date:** 2026-12-08 · **Status:** **Proposed (candidate)** — founder ratified after candidate-scope hardening batch (F2/F3/F6/F7/Q-036 binding); F1 independent audit commissioned separately; no on-chain PQ verification; commitments-only design.
+**Date:** 2026-12-08 · **Status:** **Proposed (candidate)** — founder ratified after candidate-scope hardening batch (F2/F3/F6/F7/Q-036 binding); F1 independent audit commissioned separately; no on-chain PQ verification; commitments-only design. **Q-037 custody classes ratified 2026-12-21 (§10a); Q-039 institutional member rotation ratified 2026-12-21; whole-ADR ratification remains open.**
 for founder ratification; no runtime behavior changed. The crate compiles, its
 adapters pass NIST ACVP vectors, and its driver tests pass, but the concrete
 ML-DSA/ML-KEM adapters are not wired into the program, API, or stored records.
@@ -822,6 +822,67 @@ additive; none replaces a working path.
    dev-only single-party setup is a more immediate risk than quantum. VRF
    routing and in-program Ed25519 frames are recorded as gaps, not silently
    considered safe.
+
+### 10a. Q-037 — decapsulation-key custody classes (ratified 2026-12-21)
+
+**Founder decision:** per-vault, client-held keys with RFC-003 shard recovery;
+the institutional HSM/offline tier is specified now but hardware is purchased
+post-grant. The API never holds hybrid secrets — create/rotation accept public
+keys only.
+
+| Class | Who holds the 96-byte `X25519MLKEM768` secret (ML-KEM seed 64 B ‖ X25519 secret 32 B) | Hardware / envelope | Recovery / quorum | Status |
+|---|---|---|---|---|
+| **Default — client-held PWA passkey** (ship now) | The vault recipient, client-side only; never the API | Platform authenticator (TPM / Secure Enclave) with WebAuthn PRF → HKDF-SHA-256 (`terra.pq.x25519mlkem768.secret-encryption`) → AES-256-GCM; independent PBKDF2-SHA-256 (600,000 iterations) recovery envelope | RFC-003 Shamir **3-of-5** over GF(2^8), each shard encrypted with X25519 ECDH → HKDF-SHA-256 → AES-256-GCM to a guardian custodian's public key (RFC-010 council); PBKDF2 recovery envelope is the independent fallback | **Ratified / implemented** (`terra-web/src/lib/pqCustody.ts`, `pqCustody.test.ts`) |
+| **Institutional — offline / HSM-held** | Dedicated institutional custodian (not the API) using an offline/HSM-held key | Air-gapped ceremony per `AIRGAPPED_ENVIRONMENT_CONFIRMATION.md`; hardware-backed key custody; no plaintext export | Same 3-of-5 guardian custodian quorum with documented air-gapped runbook and dual control | **Specified now; hardware purchased post-grant** — not required for capped-value beta |
+
+**Custody protocol (default class).**
+
+- **Generation & envelope.** `generatePqHybridSecret()` generates 96 random bytes
+  client-side (never from PRF or biometrics). `encryptPqSecretWithPrf` wraps the
+  secret with WebAuthn PRF → HKDF-SHA-256 → AES-256-GCM; a fresh user-verified
+  assertion is required to unwrap. `encryptPqSecretForRecovery` adds the separate
+  PBKDF2-SHA-256 recovery envelope. The passkey platform authenticator (TPM /
+  Secure Enclave) is the free hardware-bound "HSM" and is an accepted AP-1 form
+  under Q-021.
+- **Shards.** `splitPqSecretShamir` uses RFC-003 GF(2^8) Shamir with degree-2
+  polynomials, 3-of-5 threshold. Each shard is one evaluation byte per secret
+  byte (96-byte shard for the 96-byte hybrid secret) and is encrypted to a
+  guardian's X25519 public key (`x25519-hkdf-sha256-aes-256-gcm`). No plaintext
+  secret or shard is sent to the API; `recoverPqHybridSecretFromGuardians`
+  requires any 3 guardian keys and verifies the SHA-256 secret commitment.
+- **API boundary.** `buildPqCustodyRegistrationPayload` emits only
+  `{key_id, algorithm_id: 8, public_key, owner_wallet}` where `public_key` is
+  the 1,216-byte `X25519MLKEM768` public key. `api/src/routes/pq_custody.rs`
+  rejects unknown fields (`deny_unknown_fields`) and validates public-key lengths
+  (ML-KEM-512 800 B, ML-KEM-768 1184 B, hybrid 1216 B); a 96-byte secret
+  supplied as a public key fails closed. Migration `0079` permits algorithm id
+  `8`; migration `0077` remains the register/list/get/rotate/revoke/audit-decrypt
+  custody registry.
+- **Rotation.** Re-wrap vault ciphertext to a new recipient public key client-side
+  (`rewrapPqHybridSecret`), record the rotation through the timelocked
+  `PqRotation` path (`recordPqRotation` / 72 h), then destroy the old secret.
+  The API rotation path remains public-key-only.
+- **Destruction = cryptographic erasure (Q-011/EDPB).** `destroyPqCustodyRecord`
+  destroys the PRF envelope, the PBKDF2 recovery envelope, and **all** guardian
+  shards; zeroizes in-memory secret and shard buffers (`zeroizePqSecret`); and
+  writes a mirror tombstone (`vaultId`, recipient public key, `destroyedAt`,
+  `tombstoneHash`). Documented custodian sanitization steps live in
+  `CUSTODIAN_SANITIZATION_STEPS` (delete browser/IndexedDB/storage and backups,
+  zeroize memory, have every RFC-010 guardian erase their encrypted shard copy,
+  record the mirror tombstone). Old ciphertext must already be re-wrapped to the
+  new recipient key before erasure.
+- **Audit timing.** Independent review is **advisory only**, scheduled before
+  high-value vault use — never a coding gate or prerequisite for shipping.
+  Institutional HSM hardware purchase is deferred post-grant; the air-gapped
+  ceremony runbook is built on `AIRGAPPED_ENVIRONMENT_CONFIRMATION.md`.
+
+**Evidence:** `terra-web/src/lib/pqCustody.ts`,
+`terra-web/src/lib/pqCustody.test.ts` (96-byte envelope, PRF/recovery,
+zeroization, destruction tombstone, 3-of-5 Shard recovery E2E, API boundary),
+`terra-core/api/src/routes/pq_custody.rs` (boundary test), migrations `0077` and
+`0079`; `docs/rfc-003-vault-shard-protocol.md`,
+`docs/rfc-010-guardian-recovery-council-protocol.md`,
+`docs/book-of-intents/AIRGAPPED_ENVIRONMENT_CONFIRMATION.md`.
 
 **Alternatives:** full 1.9–2.6 KB PQ public keys in `Identity` (rejected: rent
 bloat and `InitSpace` churn; the commitment is 40 bytes); a protocol relayer

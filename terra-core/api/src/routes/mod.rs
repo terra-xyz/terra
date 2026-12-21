@@ -207,6 +207,10 @@ pub(crate) mod test_support {
                              $3::double precision, $4::double precision, \
                              $5::double precision, $6::double precision, 4326), 4326), \
                          $2) \
+                 ON CONFLICT (onchain_id) WHERE onchain_id IS NOT NULL DO UPDATE SET \
+                     name = EXCLUDED.name, \
+                     status = EXCLUDED.status, \
+                     geometry = EXCLUDED.geometry \
                  RETURNING id",
                 )
                 .bind(name)

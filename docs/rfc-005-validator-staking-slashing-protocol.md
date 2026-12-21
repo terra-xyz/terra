@@ -4,15 +4,22 @@
 
 ## 1. Status
 
-- **Status:** Implemented (staking.rs; governance caution remains — reconfirm before mainnet)
+- **Status:** Implemented (staking.rs); **governance reconfirmed by Q-006 ratification 2026-12-21**
 - **Created:** 2026-09-03
 - **Supersedes:** None
 
-> **CAUTION: REQUIRES GOVERNANCE DECISION BEFORE MAINNET.**
+> **Q-006 governance reconfirm (2026-12-21):** stake remains an additional
+> requirement layered on top of validator registration ("must be registered AND
+> post a bond"), never staking instead of registration, and delegation remains
+> prohibited. The ratified parameters are **10% first-offense slash
+> (`FIRST_OFFENSE_SLASH_BPS = 1000`)**, **100% repeat-offense slash
+> (`REPEAT_OFFENSE_SLASH_BPS = 10000`)**, **7-day unbonding
+> (`UNBONDING_PERIOD_SECS = 604800`)**, 7-day appeal window
+> (`APPEAL_WINDOW_SECS = 604800`), and 1 SOL minimum stake. The real-clock
+> slashing/appeal + unbonding dry-run is scheduled inside the Q-006 30-day soak
+> (`docs/book-of-intents/MAINNET_SOAK_LOG.md` §5); see `GOVERNANCE.md` §4.
 >
-> This RFC proposes a staking/slashing layer on top of Terra's validator set. Staking introduces a different trust model than the existing peer-consensus and evidence-based verification system. If pursued, stake should be **an additional requirement layered on top of validator registration** ("must be registered AND post a bond"), never staking *instead of* registration, and never allowing delegation to let non-validators buy influence.
->
-> **Code status:** `staking.rs` is implemented on `dev` (deposit/unbond/withdraw/report/slash/claim/distribute/dispute/dismiss). **Target phase:** was "NOT SCHEDULED"; treat implementation as experimental until an explicit governance reconfirm before mainnet (see root README Devnet checklist / SECURITY.md Recommendations).
+> **Code status:** `staking.rs` is implemented on `dev` (deposit/unbond/withdraw/report/slash/claim/distribute/dispute/dismiss). The pre-mainnet governance reconfirm is now recorded; real-clock execution evidence is tracked in the soak log.
 
 ## 2. Summary
 

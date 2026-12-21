@@ -143,8 +143,12 @@ pub struct InstitutionalSignature {
     pub signed_at: i64,
 }
 
-/// Per-member PQ public key (e.g. ML-DSA) for institutional identity members.
+/// Per-member PQ public key commitment for institutional identity members.
 /// Enables key rotation without removing/re-adding the member (Q-039).
+///
+/// Only the SHA-256 of the member's ML-DSA public key lives on-chain
+/// (`algorithm_id || key_hash`); full public keys and historical keys live in
+/// the API/mirror so the 1,232-byte Solana transaction limit is never exceeded.
 ///
 /// PDA: `["member_pq_key", institutional_identity, member_wallet]`.
 #[account]
@@ -154,14 +158,61 @@ pub struct MemberPqKey {
     pub institutional_identity: Pubkey,
     /// The member wallet whose PQ key this is.
     pub member_wallet: Pubkey,
-    /// Compressed PQ public key bytes (ML-DSA, SLH-DSA, etc.).
-    #[max_len(4096)]
-    pub pq_public_key: Vec<u8>,
-    /// Key version — incremented on every rotation. Signatures reference the
-    /// version that created them so old signatures remain verifiable.
+    /// ML-DSA algorithm id (`1` = 44, `2` = 65, `3` = 87).
+    pub algorithm_id: u8,
+    /// SHA-256 of the canonical ML-DSA public key bytes.
+    pub key_hash: [u8; 32],
+    /// Key version — incremented on every activation. Signatures reference
+    /// the version that created them so old signatures remain verifiable.
     pub key_version: u64,
+    /// `member_pq_status::{ACTIVE,SUSPENDED}`. Suspension is non-terminal.
+    pub status: u8,
+    /// New key hash of the single pending two-party rotation, or zero.
+    pub pending_rotation: [u8; 32],
+    /// Unix timestamp when the current key was suspended (0 while active).
+    pub suspended_at: i64,
     pub created_at: i64,
     pub updated_at: i64,
+}
+
+/// Append-only audit record for one two-party member PQ-key rotation (Q-039).
+///
+/// Created by `rotate_member_pq_key` (institution authority) and never
+/// closed. It records old/new key hashes, initiator, reason code, timelock,
+/// member proof-of-possession consent digest, and activation status so old
+/// keys remain non-repudiably linked to their successor forever.
+///
+/// PDA: `["member_pq_key_rotation", institutional_identity, member, new_key_hash]`.
+#[account]
+#[derive(InitSpace)]
+pub struct MemberPqKeyRotation {
+    pub institutional_identity: Pubkey,
+    pub member_wallet: Pubkey,
+    pub previous_key_hash: [u8; 32],
+    pub new_key_hash: [u8; 32],
+    pub previous_key_version: u64,
+    pub new_key_version: u64,
+    /// Algorithm id of the replacement key.
+    pub algorithm_id: u8,
+    /// `member_pq_reason::*`.
+    pub reason_code: u8,
+    /// Institution authority wallet that initiated the rotation.
+    pub requested_by: Pubkey,
+    pub requested_at: i64,
+    /// `requested_at + MEMBER_PQ_ROTATION_DELAY_SECS` (72 h).
+    pub effective_at: i64,
+    /// SHA-256 digest of the member's new-key ML-DSA proof-of-possession
+    /// signature over the rotation consent message. Zero until consented.
+    pub consent_digest: [u8; 32],
+    /// Member wallet that co-signed consent (default until consented).
+    pub consented_by: Pubkey,
+    pub consented_at: i64,
+    /// Unix timestamp of activation (0 until applied).
+    pub applied_at: i64,
+    /// Unix timestamp of cancellation (0 unless cancelled).
+    pub cancelled_at: i64,
+    /// `member_pq_rotation_status::{PENDING,ACTIVATED,CANCELLED}`.
+    pub status: u8,
 }
 
 /// Allowlist registry for personhood credential issuers (MVP).

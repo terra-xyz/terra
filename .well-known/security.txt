@@ -20,10 +20,16 @@ Policy:
 Hints:
   - The on-chain programs are written in Rust using the Anchor framework.
   - Program IDs and deploy authorities are recorded in docs/book-of-intents/work/CURRENT.md.
-  - Devnet deployments are upgradeable by the deployer authority (AK3LmJmQijTJbsqj1PGt1hfXtdHirhNZybhPrYeRPvs3).
+  - Devnet deployments are upgradeable only through the Squads v4 2-of-3 multisig
+    vault (72 h timelock): A8N9N3z8yBdd8cqGD9enJBZjXjPcT8CEYUrtcWFzUNt1
+    (multisig 5ZpFgGu4xCnQVvjFSWfWzauXfcXqiCvurNUrCcyBnj1y).
   - Do not send secrets, private keys, or mnemonics through the security contact channel.
 
 Audit:
-  - No external audit has been completed. See DEEP_AUDIT_REPORT.md for the
+  - No external audit has been completed; audits are advisory only (post-code-complete,
+    post-grant), never a coding/mainnet gate. See DEEP_AUDIT_REPORT.md for the
     self-audit findings and known gaps.
-  - BPF adversarial test suite: registry 314/314 + identity 30/30 passing; CI run 49663347603 green (2026-12-15). Hosted devnet API/Pages live with smoke 14/14; external audit still not commissioned.
+  - Disclosure program is live via this file and terra-core/SECURITY.md; funded
+    rewards are deferred to grant income (Q-006 ratification 2026-12-21).
+  - BPF adversarial suites and CI status are recorded in docs/book-of-intents/; hosted
+    devnet API/Pages smoke 14/14 (2026-12-15); external audit still not commissioned.

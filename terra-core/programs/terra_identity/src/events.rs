@@ -147,6 +147,83 @@ pub struct InstitutionalIdentityRevoked {
 }
 
 #[event]
+pub struct MemberPqKeyRegistered {
+    pub institutional_identity: Pubkey,
+    pub member_wallet: Pubkey,
+    pub algorithm_id: u8,
+    pub key_hash: [u8; 32],
+    pub key_version: u64,
+}
+
+#[event]
+pub struct MemberPqKeyRotationRequested {
+    pub institutional_identity: Pubkey,
+    pub member_wallet: Pubkey,
+    pub rotation: Pubkey,
+    pub previous_key_hash: [u8; 32],
+    pub new_key_hash: [u8; 32],
+    pub previous_key_version: u64,
+    pub new_key_version: u64,
+    pub algorithm_id: u8,
+    pub reason_code: u8,
+    pub requested_by: Pubkey,
+    pub requested_at: i64,
+    pub effective_at: i64,
+}
+
+#[event]
+pub struct MemberPqKeyRotationConsented {
+    pub institutional_identity: Pubkey,
+    pub member_wallet: Pubkey,
+    pub rotation: Pubkey,
+    pub new_key_hash: [u8; 32],
+    pub consent_digest: [u8; 32],
+    pub consented_by: Pubkey,
+    pub consented_at: i64,
+}
+
+#[event]
+pub struct MemberPqKeyRotationActivated {
+    pub institutional_identity: Pubkey,
+    pub member_wallet: Pubkey,
+    pub rotation: Pubkey,
+    pub previous_key_hash: [u8; 32],
+    pub new_key_hash: [u8; 32],
+    pub key_version: u64,
+    pub requested_by: Pubkey,
+    pub consent_digest: [u8; 32],
+    pub applied_by: Pubkey,
+    pub applied_at: i64,
+}
+
+#[event]
+pub struct MemberPqKeyRotationCancelled {
+    pub institutional_identity: Pubkey,
+    pub member_wallet: Pubkey,
+    pub rotation: Pubkey,
+    pub new_key_hash: [u8; 32],
+    pub cancelled_by: Pubkey,
+    pub cancelled_at: i64,
+}
+
+#[event]
+pub struct MemberPqKeySuspended {
+    pub institutional_identity: Pubkey,
+    pub member_wallet: Pubkey,
+    pub reason_code: u8,
+    pub suspended_by: Pubkey,
+    pub suspended_at: i64,
+}
+
+#[event]
+pub struct MemberPqKeyReinstated {
+    pub institutional_identity: Pubkey,
+    pub member_wallet: Pubkey,
+    pub reinstated_by: Pubkey,
+    pub reinstated_at: i64,
+}
+
+#[event]
 pub struct MemberPqKeyRotated {
     pub institutional_identity: Pubkey,
     pub member_wallet: Pubkey,

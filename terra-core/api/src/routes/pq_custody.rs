@@ -35,12 +35,15 @@ pub fn router() -> Router<AppState> {
 /// The caller publishes the public encapsulation key; the private decapsulation
 /// key is held by the custody service and never transmitted to this API.
 #[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct RegisterKeyRequest {
-    /// Human-readable key version (e.g. `ml-kem-768-v2026-12`).
+    /// Human-readable key version (e.g. `pq-vault-001`).
     pub key_id: String,
-    /// `1` = ML-KEM-512, `2` = ML-KEM-768.
+    /// `1` = ML-KEM-512, `2` = ML-KEM-768, `8` = X25519MLKEM768.
     pub algorithm_id: i16,
-    /// Hex-encoded ML-KEM public encapsulation key.
+    /// Hex-encoded public encapsulation key (1216 B for X25519MLKEM768).
+    /// Secret/private key material is structurally impossible here: unknown
+    /// fields are rejected and the length check only accepts public keys.
     pub public_key: String,
     /// Base58 custody operator wallet responsible for this key.
     pub owner_wallet: String,
@@ -88,14 +91,25 @@ pub struct ListKeysResponse {
 /// active key with the supplied public key. The old key can still decrypt
 /// historical ciphertexts but must not be used for new encapsulations.
 #[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct RotateKeyRequest {
     /// Base58 custody operator wallet (must match the current key owner).
     pub owner_wallet: String,
-    /// Hex-encoded new ML-KEM public encapsulation key.
+    /// Hex-encoded new public encapsulation key (public key only).
     pub new_public_key: String,
-    /// `1` = ML-KEM-512, `2` = ML-KEM-768.
+    /// `1` = ML-KEM-512, `2` = ML-KEM-768, `8` = X25519MLKEM768.
     #[serde(default = "default_algorithm_id")]
     pub algorithm_id: i16,
+}
+
+/// Public key length for each supported KEM algorithm id.
+fn pq_public_key_len(algorithm_id: i16) -> Option<usize> {
+    match algorithm_id {
+        1 => Some(800),
+        2 => Some(1184),
+        8 => Some(1216), // X25519MLKEM768 public key = ML-KEM-768 ek || X25519 pub
+        _ => None,
+    }
 }
 
 fn default_algorithm_id() -> i16 {
@@ -114,6 +128,7 @@ pub struct RotateKeyResponse {
 
 /// Q-037: revoke a decapsulation key.
 #[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct RevokeKeyRequest {
     /// Base58 custody operator wallet.
     pub owner_wallet: String,
@@ -130,10 +145,11 @@ pub struct RevokeKeyResponse {
 
 /// Q-037: audit-log a successful decapsulation.
 #[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct AuditDecryptRequest {
     /// Custody key id used for the decapsulation.
     pub key_id: String,
-    /// `1` = ML-KEM-512, `2` = ML-KEM-768.
+    /// `1` = ML-KEM-512, `2` = ML-KEM-768, `8` = X25519MLKEM768.
     pub algorithm_id: i16,
     /// SHA-256 of the ciphertext that was decapsulated (never the plaintext).
     pub ciphertext_hash: String,
@@ -189,21 +205,16 @@ async fn register_key(
     Json(payload): Json<RegisterKeyRequest>,
 ) -> Result<Json<RegisterKeyResponse>, AppError> {
     require_pq_or_api_authority(&state, &auth, &headers, "POST", uri.path()).await?;
-    if payload.algorithm_id != 1 && payload.algorithm_id != 2 {
+    let Some(expected_len) = pq_public_key_len(payload.algorithm_id) else {
         return Err(AppError::bad_request(
-            "algorithm_id must be 1 (ML-KEM-512) or 2 (ML-KEM-768)",
+            "algorithm_id must be 1 (ML-KEM-512), 2 (ML-KEM-768) or 8 (X25519MLKEM768)",
         ));
-    }
+    };
     let public_key = hex::decode(&payload.public_key)
         .map_err(|_| AppError::bad_request("public_key must be hex"))?;
-    let expected_len = if payload.algorithm_id == 1 {
-        800usize
-    } else {
-        1184usize
-    };
     if public_key.len() != expected_len {
         return Err(AppError::bad_request(format!(
-            "ML-KEM public key must be {expected_len} bytes, got {}",
+            "KEM public key must be {expected_len} bytes, got {}",
             public_key.len()
         )));
     }
@@ -333,21 +344,16 @@ async fn rotate_key(
     Json(payload): Json<RotateKeyRequest>,
 ) -> Result<Json<RotateKeyResponse>, AppError> {
     require_pq_or_api_authority(&state, &auth, &headers, "POST", uri.path()).await?;
-    if payload.algorithm_id != 1 && payload.algorithm_id != 2 {
+    let Some(expected_len) = pq_public_key_len(payload.algorithm_id) else {
         return Err(AppError::bad_request(
-            "algorithm_id must be 1 (ML-KEM-512) or 2 (ML-KEM-768)",
+            "algorithm_id must be 1 (ML-KEM-512), 2 (ML-KEM-768) or 8 (X25519MLKEM768)",
         ));
-    }
+    };
     let new_public_key = hex::decode(&payload.new_public_key)
         .map_err(|_| AppError::bad_request("new_public_key must be hex"))?;
-    let expected_len = if payload.algorithm_id == 1 {
-        800usize
-    } else {
-        1184usize
-    };
     if new_public_key.len() != expected_len {
         return Err(AppError::bad_request(format!(
-            "ML-KEM public key must be {expected_len} bytes, got {}",
+            "KEM public key must be {expected_len} bytes, got {}",
             new_public_key.len()
         )));
     }
@@ -464,9 +470,9 @@ async fn audit_decrypt(
     Json(payload): Json<AuditDecryptRequest>,
 ) -> Result<Json<AuditDecryptResponse>, AppError> {
     require_pq_or_api_authority(&state, &auth, &headers, "POST", uri.path()).await?;
-    if payload.algorithm_id != 1 && payload.algorithm_id != 2 {
+    if pq_public_key_len(payload.algorithm_id).is_none() {
         return Err(AppError::bad_request(
-            "algorithm_id must be 1 (ML-KEM-512) or 2 (ML-KEM-768)",
+            "algorithm_id must be 1 (ML-KEM-512), 2 (ML-KEM-768) or 8 (X25519MLKEM768)",
         ));
     }
     let ciphertext_hash = hex::decode(&payload.ciphertext_hash)
@@ -553,15 +559,18 @@ mod tests {
         crate::routes::test_support::state(pool)
     }
 
-    fn make_auth(key: &SigningKey, method: &str, path: &str) -> SignedRequest {
+    fn make_auth_at(key: &SigningKey, method: &str, path: &str, timestamp: i64) -> SignedRequest {
         let digest = hex::encode([0x7au8; 32]);
-        let timestamp = chrono::Utc::now().timestamp() + 1;
         let payload = format!("{method}\n{path}\n{digest}\n{timestamp}");
         SignedRequest {
             signature: key.sign(payload.as_bytes()),
             timestamp,
             body_hash_hex: digest,
         }
+    }
+
+    fn make_auth(key: &SigningKey, method: &str, path: &str) -> SignedRequest {
+        make_auth_at(key, method, path, chrono::Utc::now().timestamp() + 1)
     }
 
     #[tokio::test]
@@ -571,24 +580,28 @@ mod tests {
             None => return,
         };
         sqlx::migrate!().run(&pool).await.expect("run migrations");
-        // Clean up any leftover test data from prior runs.
-        sqlx::query("DELETE FROM pq_decapsulation_audit WHERE key_id LIKE $1")
-            .bind("ml-kem-512-%")
+
+        // Unique per test run so parallel CI executions don't collide on the
+        // shared owner_wallet / cleanup pattern.
+        let key_id_suffix = chrono::Utc::now().timestamp_nanos_opt().unwrap_or(0);
+        let key_id = format!("ml-kem-512-test-{key_id_suffix}");
+        let owner_wallet = format!("test-owner-{key_id_suffix}");
+
+        // Clean up any leftover test data from prior runs (specific to this run's key_id).
+        sqlx::query("DELETE FROM pq_decapsulation_audit WHERE key_id = $1")
+            .bind(&key_id)
             .execute(&pool)
             .await
             .expect("clean audit prior runs");
-        sqlx::query("DELETE FROM pq_decapsulation_keys WHERE key_id LIKE $1")
-            .bind("ml-kem-512-%")
+        sqlx::query("DELETE FROM pq_decapsulation_keys WHERE key_id = $1")
+            .bind(&key_id)
             .execute(&pool)
             .await
             .expect("clean keys prior runs");
         let key = SigningKey::from_bytes(&[91u8; 32]);
         let mut state = crate::routes::test_support::state(pool.clone());
         state.api_authority = crate::auth::ApiAuthority(Some(key.verifying_key()));
-        let owner_wallet = bs58::encode(key.verifying_key().as_bytes()).into_string();
 
-        let key_id_suffix = chrono::Utc::now().timestamp_nanos_opt().unwrap_or(0);
-        let key_id = format!("ml-kem-512-test-{key_id_suffix}");
         let pk = hex::encode([0x42u8; 800]); // ML-KEM-512 public key
         let auth = make_auth(&key, "POST", "/api/v1/pq/custody/keys");
         let Json(reg) = register_key(
@@ -749,6 +762,153 @@ mod tests {
             .expect("clean keys");
         sqlx::query("DELETE FROM pq_decapsulation_keys WHERE key_id LIKE $1")
             .bind(format!("{}-e%", reg.key_id))
+            .execute(&pool)
+            .await
+            .expect("clean rotated keys");
+    }
+
+    #[tokio::test]
+    async fn pq_custody_hybrid_public_key_only_boundary_rejects_secret_material() {
+        let pool = match crate::routes::test_support::pool().await {
+            Some(p) => p,
+            None => return,
+        };
+        sqlx::migrate!().run(&pool).await.expect("run migrations");
+        let suffix = chrono::Utc::now().timestamp_nanos_opt().unwrap_or(0);
+        let key_id = format!("pq-hybrid-boundary-{suffix}");
+        let owner_wallet = format!("pq-hybrid-owner-{suffix}");
+        let key = SigningKey::from_bytes(&[92u8; 32]);
+        let mut state = test_state(pool.clone());
+        state.api_authority = crate::auth::ApiAuthority(Some(key.verifying_key()));
+        let base_ts = chrono::Utc::now().timestamp();
+        let mut ts_counter = 0i64;
+        let mut next_auth = |method: &str, path: &str| {
+            ts_counter += 1;
+            make_auth_at(&key, method, path, base_ts + ts_counter)
+        };
+
+        // Boundary lock: a secret-bearing JSON body cannot deserialize into
+        // custody requests (unknown fields rejected).
+        let secret_hex = hex::encode([0x99u8; 96]); // 96-byte X25519MLKEM768 secret
+        let with_secret = serde_json::json!({
+            "key_id": key_id,
+            "algorithm_id": 8,
+            "public_key": secret_hex,
+            "owner_wallet": owner_wallet,
+            "secret_key": secret_hex,
+        });
+        assert!(
+            serde_json::from_value::<RegisterKeyRequest>(with_secret).is_err(),
+            "secret/unknown fields must not transit the custody API"
+        );
+        let rotate_with_secret = serde_json::json!({
+            "owner_wallet": owner_wallet,
+            "new_public_key": hex::encode([0x11u8; 1216]),
+            "secret_key": secret_hex,
+        });
+        assert!(
+            serde_json::from_value::<RotateKeyRequest>(rotate_with_secret).is_err(),
+            "rotation accepts public keys only"
+        );
+
+        // A 96-byte secret supplied as the public key is rejected by length.
+        let auth = next_auth("POST", "/api/v1/pq/custody/keys");
+        let err = register_key(
+            State(state.clone()),
+            auth,
+            HeaderMap::new(),
+            OriginalUri("/api/v1/pq/custody/keys".parse().unwrap()),
+            Json(RegisterKeyRequest {
+                key_id: key_id.clone(),
+                algorithm_id: 8,
+                public_key: secret_hex.clone(),
+                owner_wallet: owner_wallet.clone(),
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, AppError::BadRequest(_)));
+
+        // A 1216-byte X25519MLKEM768 public key is accepted.
+        let public_key = [0x66u8; 1216];
+        let auth = next_auth("POST", "/api/v1/pq/custody/keys");
+        let Json(reg) = register_key(
+            State(state.clone()),
+            auth,
+            HeaderMap::new(),
+            OriginalUri("/api/v1/pq/custody/keys".parse().unwrap()),
+            Json(RegisterKeyRequest {
+                key_id: key_id.clone(),
+                algorithm_id: 8,
+                public_key: hex::encode(public_key),
+                owner_wallet: owner_wallet.clone(),
+            }),
+        )
+        .await
+        .expect("register hybrid public key");
+        assert_eq!(reg.algorithm_id, 8);
+        assert_eq!(reg.status, "active");
+        assert_eq!(reg.public_key_digest, sha256_hex(&public_key));
+        let response_json = serde_json::to_string(&reg).expect("serialize response");
+        assert!(!response_json.contains(&secret_hex));
+        assert!(!response_json.to_lowercase().contains("secret"));
+
+        // Stored row is the public key only (no secret column exists).
+        let stored: Vec<u8> =
+            sqlx::query_scalar("SELECT public_key FROM pq_decapsulation_keys WHERE key_id = $1")
+                .bind(&key_id)
+                .fetch_one(&pool)
+                .await
+                .expect("read stored public key");
+        assert_eq!(stored, public_key);
+        assert_eq!(stored.len(), 1216);
+
+        // Rotation to a new hybrid public key works and keeps only public keys.
+        let new_public_key = [0x67u8; 1216];
+        let rotate_path = format!("/api/v1/pq/custody/keys/{key_id}/rotate");
+        let auth = next_auth("POST", &rotate_path);
+        let Json(rot) = rotate_key(
+            State(state.clone()),
+            auth,
+            HeaderMap::new(),
+            OriginalUri(rotate_path.parse().unwrap()),
+            Path(key_id.clone()),
+            Json(RotateKeyRequest {
+                owner_wallet: owner_wallet.clone(),
+                new_public_key: hex::encode(new_public_key),
+                algorithm_id: 8,
+            }),
+        )
+        .await
+        .expect("rotate hybrid public key");
+        assert_eq!(rot.status, "rotated");
+        assert_eq!(rot.new_public_key_digest, sha256_hex(&new_public_key));
+        let rotated: Vec<u8> =
+            sqlx::query_scalar("SELECT public_key FROM pq_decapsulation_keys WHERE key_id = $1")
+                .bind(&rot.new_key_id)
+                .fetch_one(&pool)
+                .await
+                .expect("read rotated public key");
+        assert_eq!(rotated, new_public_key);
+
+        // Cleanup.
+        sqlx::query("DELETE FROM pq_decapsulation_audit WHERE key_id = $1")
+            .bind(&key_id)
+            .execute(&pool)
+            .await
+            .expect("clean audit");
+        sqlx::query("DELETE FROM pq_decapsulation_audit WHERE key_id = $1")
+            .bind(&rot.new_key_id)
+            .execute(&pool)
+            .await
+            .expect("clean rotated audit");
+        sqlx::query("DELETE FROM pq_decapsulation_keys WHERE key_id = $1")
+            .bind(&key_id)
+            .execute(&pool)
+            .await
+            .expect("clean keys");
+        sqlx::query("DELETE FROM pq_decapsulation_keys WHERE key_id = $1")
+            .bind(&rot.new_key_id)
             .execute(&pool)
             .await
             .expect("clean rotated keys");

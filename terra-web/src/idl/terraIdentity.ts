@@ -287,6 +287,168 @@ export type TerraIdentityProgram = {
       ]
     },
     {
+      "name": "applyMemberPqRotation",
+      "docs": [
+        "Activate a pending member PQ rotation after the 72 h timelock and",
+        "member consent. The rotation record is never closed."
+      ],
+      "discriminator": [
+        225,
+        89,
+        44,
+        253,
+        24,
+        12,
+        149,
+        58
+      ],
+      "accounts": [
+        {
+          "name": "institutionalIdentity",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  105,
+                  110,
+                  115,
+                  116,
+                  105,
+                  116,
+                  117,
+                  116,
+                  105,
+                  111,
+                  110,
+                  97,
+                  108,
+                  95,
+                  105,
+                  100,
+                  101,
+                  110,
+                  116,
+                  105,
+                  116,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "institutionalIdentity.identityHash",
+                "account": "institutionalIdentity"
+              }
+            ]
+          }
+        },
+        {
+          "name": "memberPqKey",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  109,
+                  101,
+                  109,
+                  98,
+                  101,
+                  114,
+                  95,
+                  112,
+                  113,
+                  95,
+                  107,
+                  101,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "institutionalIdentity"
+              },
+              {
+                "kind": "arg",
+                "path": "member"
+              }
+            ]
+          }
+        },
+        {
+          "name": "rotation",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  109,
+                  101,
+                  109,
+                  98,
+                  101,
+                  114,
+                  95,
+                  112,
+                  113,
+                  95,
+                  107,
+                  101,
+                  121,
+                  95,
+                  114,
+                  111,
+                  116,
+                  97,
+                  116,
+                  105,
+                  111,
+                  110
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "institutionalIdentity"
+              },
+              {
+                "kind": "arg",
+                "path": "member"
+              },
+              {
+                "kind": "arg",
+                "path": "newKeyHash"
+              }
+            ]
+          }
+        },
+        {
+          "name": "caller",
+          "docs": [
+            "Anyone may apply a consented, matured rotation; rent remains with the",
+            "append-only rotation record."
+          ],
+          "signer": true
+        }
+      ],
+      "args": [
+        {
+          "name": "member",
+          "type": "pubkey"
+        },
+        {
+          "name": "newKeyHash",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        }
+      ]
+    },
+    {
       "name": "applyPqRotation",
       "discriminator": [
         32,
@@ -691,6 +853,163 @@ export type TerraIdentityProgram = {
       ]
     },
     {
+      "name": "cancelMemberPqRotation",
+      "docs": [
+        "Cancel a pending member PQ rotation before activation."
+      ],
+      "discriminator": [
+        236,
+        48,
+        116,
+        156,
+        120,
+        176,
+        252,
+        119
+      ],
+      "accounts": [
+        {
+          "name": "institutionalIdentity",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  105,
+                  110,
+                  115,
+                  116,
+                  105,
+                  116,
+                  117,
+                  116,
+                  105,
+                  111,
+                  110,
+                  97,
+                  108,
+                  95,
+                  105,
+                  100,
+                  101,
+                  110,
+                  116,
+                  105,
+                  116,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "institutionalIdentity.identityHash",
+                "account": "institutionalIdentity"
+              }
+            ]
+          }
+        },
+        {
+          "name": "memberPqKey",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  109,
+                  101,
+                  109,
+                  98,
+                  101,
+                  114,
+                  95,
+                  112,
+                  113,
+                  95,
+                  107,
+                  101,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "institutionalIdentity"
+              },
+              {
+                "kind": "arg",
+                "path": "member"
+              }
+            ]
+          }
+        },
+        {
+          "name": "rotation",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  109,
+                  101,
+                  109,
+                  98,
+                  101,
+                  114,
+                  95,
+                  112,
+                  113,
+                  95,
+                  107,
+                  101,
+                  121,
+                  95,
+                  114,
+                  111,
+                  116,
+                  97,
+                  116,
+                  105,
+                  111,
+                  110
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "institutionalIdentity"
+              },
+              {
+                "kind": "arg",
+                "path": "member"
+              },
+              {
+                "kind": "arg",
+                "path": "newKeyHash"
+              }
+            ]
+          }
+        },
+        {
+          "name": "signer",
+          "signer": true
+        }
+      ],
+      "args": [
+        {
+          "name": "member",
+          "type": "pubkey"
+        },
+        {
+          "name": "newKeyHash",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        }
+      ]
+    },
+    {
       "name": "cancelPersonhoodAdminTransfer",
       "discriminator": [
         37,
@@ -1023,6 +1342,139 @@ export type TerraIdentityProgram = {
         }
       ],
       "args": []
+    },
+    {
+      "name": "consentMemberPqRotation",
+      "docs": [
+        "Member co-signs a pending rotation with the new ML-DSA key's",
+        "proof-of-possession digest. Required for activation."
+      ],
+      "discriminator": [
+        249,
+        212,
+        54,
+        100,
+        42,
+        54,
+        195,
+        233
+      ],
+      "accounts": [
+        {
+          "name": "institutionalIdentity",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  105,
+                  110,
+                  115,
+                  116,
+                  105,
+                  116,
+                  117,
+                  116,
+                  105,
+                  111,
+                  110,
+                  97,
+                  108,
+                  95,
+                  105,
+                  100,
+                  101,
+                  110,
+                  116,
+                  105,
+                  116,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "institutionalIdentity.identityHash",
+                "account": "institutionalIdentity"
+              }
+            ]
+          }
+        },
+        {
+          "name": "rotation",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  109,
+                  101,
+                  109,
+                  98,
+                  101,
+                  114,
+                  95,
+                  112,
+                  113,
+                  95,
+                  107,
+                  101,
+                  121,
+                  95,
+                  114,
+                  111,
+                  116,
+                  97,
+                  116,
+                  105,
+                  111,
+                  110
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "institutionalIdentity"
+              },
+              {
+                "kind": "account",
+                "path": "member"
+              },
+              {
+                "kind": "arg",
+                "path": "newKeyHash"
+              }
+            ]
+          }
+        },
+        {
+          "name": "member",
+          "docs": [
+            "The member wallet (classical co-sign); the new ML-DSA key's",
+            "proof-of-possession is bound through `consent_digest`."
+          ],
+          "signer": true
+        }
+      ],
+      "args": [
+        {
+          "name": "newKeyHash",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        },
+        {
+          "name": "consentDigest",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        }
+      ]
     },
     {
       "name": "createInstitutionalIdentity",
@@ -1667,6 +2119,161 @@ export type TerraIdentityProgram = {
       ]
     },
     {
+      "name": "institutionalSignChecked",
+      "docs": [
+        "Institutional signing path that checks the member's registered PQ key",
+        "is active (not suspended) on-chain."
+      ],
+      "discriminator": [
+        19,
+        33,
+        62,
+        12,
+        198,
+        238,
+        80,
+        172
+      ],
+      "accounts": [
+        {
+          "name": "institutionalIdentity",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  105,
+                  110,
+                  115,
+                  116,
+                  105,
+                  116,
+                  117,
+                  116,
+                  105,
+                  111,
+                  110,
+                  97,
+                  108,
+                  95,
+                  105,
+                  100,
+                  101,
+                  110,
+                  116,
+                  105,
+                  116,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "institutionalIdentity.identityHash",
+                "account": "institutionalIdentity"
+              }
+            ]
+          }
+        },
+        {
+          "name": "institutionalSignature",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  105,
+                  110,
+                  115,
+                  116,
+                  105,
+                  116,
+                  117,
+                  116,
+                  105,
+                  111,
+                  110,
+                  97,
+                  108,
+                  95,
+                  115,
+                  105,
+                  103,
+                  110,
+                  97,
+                  116,
+                  117,
+                  114,
+                  101
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "institutionalIdentity"
+              },
+              {
+                "kind": "arg",
+                "path": "actionHash"
+              }
+            ]
+          }
+        },
+        {
+          "name": "memberPqKey",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  109,
+                  101,
+                  109,
+                  98,
+                  101,
+                  114,
+                  95,
+                  112,
+                  113,
+                  95,
+                  107,
+                  101,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "institutionalIdentity"
+              },
+              {
+                "kind": "account",
+                "path": "member"
+              }
+            ]
+          }
+        },
+        {
+          "name": "member",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "systemProgram",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "actionHash",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        }
+      ]
+    },
+    {
       "name": "introduce",
       "discriminator": [
         199,
@@ -1898,6 +2505,123 @@ export type TerraIdentityProgram = {
       ]
     },
     {
+      "name": "registerMemberPqKey",
+      "docs": [
+        "Register a member's initial PQ public key commitment (Q-039).",
+        "Idempotent for identical bytes; a different key is a conflict — rotate",
+        "through the timelocked two-party path instead."
+      ],
+      "discriminator": [
+        172,
+        243,
+        114,
+        210,
+        75,
+        75,
+        0,
+        217
+      ],
+      "accounts": [
+        {
+          "name": "institutionalIdentity",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  105,
+                  110,
+                  115,
+                  116,
+                  105,
+                  116,
+                  117,
+                  116,
+                  105,
+                  111,
+                  110,
+                  97,
+                  108,
+                  95,
+                  105,
+                  100,
+                  101,
+                  110,
+                  116,
+                  105,
+                  116,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "institutionalIdentity.identityHash",
+                "account": "institutionalIdentity"
+              }
+            ]
+          }
+        },
+        {
+          "name": "memberPqKey",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  109,
+                  101,
+                  109,
+                  98,
+                  101,
+                  114,
+                  95,
+                  112,
+                  113,
+                  95,
+                  107,
+                  101,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "institutionalIdentity"
+              },
+              {
+                "kind": "account",
+                "path": "member"
+              }
+            ]
+          }
+        },
+        {
+          "name": "member",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "systemProgram",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "algorithmId",
+          "type": "u8"
+        },
+        {
+          "name": "keyHash",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        }
+      ]
+    },
+    {
       "name": "registerPersonhoodIssuer",
       "discriminator": [
         250,
@@ -2003,6 +2727,107 @@ export type TerraIdentityProgram = {
               2
             ]
           }
+        }
+      ]
+    },
+    {
+      "name": "reinstateMemberPqKey",
+      "docs": [
+        "Reinstate a suspended member PQ key (non-terminal suspension)."
+      ],
+      "discriminator": [
+        135,
+        105,
+        198,
+        115,
+        139,
+        171,
+        190,
+        38
+      ],
+      "accounts": [
+        {
+          "name": "institutionalIdentity",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  105,
+                  110,
+                  115,
+                  116,
+                  105,
+                  116,
+                  117,
+                  116,
+                  105,
+                  111,
+                  110,
+                  97,
+                  108,
+                  95,
+                  105,
+                  100,
+                  101,
+                  110,
+                  116,
+                  105,
+                  116,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "institutionalIdentity.identityHash",
+                "account": "institutionalIdentity"
+              }
+            ]
+          }
+        },
+        {
+          "name": "memberPqKey",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  109,
+                  101,
+                  109,
+                  98,
+                  101,
+                  114,
+                  95,
+                  112,
+                  113,
+                  95,
+                  107,
+                  101,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "institutionalIdentity"
+              },
+              {
+                "kind": "arg",
+                "path": "member"
+              }
+            ]
+          }
+        },
+        {
+          "name": "authority",
+          "signer": true
+        }
+      ],
+      "args": [
+        {
+          "name": "member",
+          "type": "pubkey"
         }
       ]
     },
@@ -3023,6 +3848,189 @@ export type TerraIdentityProgram = {
       ]
     },
     {
+      "name": "rotateMemberPqKey",
+      "docs": [
+        "Authority initiates a two-party timelocked PQ key rotation (Q-039):",
+        "old-key-hash -> new-key-hash with a reason code and 72 h timelock."
+      ],
+      "discriminator": [
+        23,
+        83,
+        173,
+        75,
+        156,
+        181,
+        197,
+        38
+      ],
+      "accounts": [
+        {
+          "name": "institutionalIdentity",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  105,
+                  110,
+                  115,
+                  116,
+                  105,
+                  116,
+                  117,
+                  116,
+                  105,
+                  111,
+                  110,
+                  97,
+                  108,
+                  95,
+                  105,
+                  100,
+                  101,
+                  110,
+                  116,
+                  105,
+                  116,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "institutionalIdentity.identityHash",
+                "account": "institutionalIdentity"
+              }
+            ]
+          }
+        },
+        {
+          "name": "memberPqKey",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  109,
+                  101,
+                  109,
+                  98,
+                  101,
+                  114,
+                  95,
+                  112,
+                  113,
+                  95,
+                  107,
+                  101,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "institutionalIdentity"
+              },
+              {
+                "kind": "arg",
+                "path": "member"
+              }
+            ]
+          }
+        },
+        {
+          "name": "rotation",
+          "docs": [
+            "Append-only rotation record PDA. Never closed."
+          ],
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  109,
+                  101,
+                  109,
+                  98,
+                  101,
+                  114,
+                  95,
+                  112,
+                  113,
+                  95,
+                  107,
+                  101,
+                  121,
+                  95,
+                  114,
+                  111,
+                  116,
+                  97,
+                  116,
+                  105,
+                  111,
+                  110
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "institutionalIdentity"
+              },
+              {
+                "kind": "arg",
+                "path": "member"
+              },
+              {
+                "kind": "arg",
+                "path": "newKeyHash"
+              }
+            ]
+          }
+        },
+        {
+          "name": "authority",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "systemProgram",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "member",
+          "type": "pubkey"
+        },
+        {
+          "name": "oldKeyHash",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        },
+        {
+          "name": "newKeyHash",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        },
+        {
+          "name": "newAlgorithmId",
+          "type": "u8"
+        },
+        {
+          "name": "reasonCode",
+          "type": "u8"
+        }
+      ]
+    },
+    {
       "name": "setInstitutionalThreshold",
       "docs": [
         "Authority-only: change how many distinct member signatures an",
@@ -3249,6 +4257,112 @@ export type TerraIdentityProgram = {
         }
       ],
       "args": []
+    },
+    {
+      "name": "suspendMemberPqKey",
+      "docs": [
+        "Emergency, non-terminal suspension of a member PQ key. Blocks new",
+        "attestations immediately; historical signatures still verify."
+      ],
+      "discriminator": [
+        210,
+        54,
+        193,
+        112,
+        150,
+        19,
+        118,
+        161
+      ],
+      "accounts": [
+        {
+          "name": "institutionalIdentity",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  105,
+                  110,
+                  115,
+                  116,
+                  105,
+                  116,
+                  117,
+                  116,
+                  105,
+                  111,
+                  110,
+                  97,
+                  108,
+                  95,
+                  105,
+                  100,
+                  101,
+                  110,
+                  116,
+                  105,
+                  116,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "institutionalIdentity.identityHash",
+                "account": "institutionalIdentity"
+              }
+            ]
+          }
+        },
+        {
+          "name": "memberPqKey",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  109,
+                  101,
+                  109,
+                  98,
+                  101,
+                  114,
+                  95,
+                  112,
+                  113,
+                  95,
+                  107,
+                  101,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "institutionalIdentity"
+              },
+              {
+                "kind": "arg",
+                "path": "member"
+              }
+            ]
+          }
+        },
+        {
+          "name": "authority",
+          "signer": true
+        }
+      ],
+      "args": [
+        {
+          "name": "member",
+          "type": "pubkey"
+        },
+        {
+          "name": "reasonCode",
+          "type": "u8"
+        }
+      ]
     },
     {
       "name": "transferPersonhoodAdmin",
@@ -4113,6 +5227,32 @@ export type TerraIdentityProgram = {
       ]
     },
     {
+      "name": "memberPqKey",
+      "discriminator": [
+        167,
+        201,
+        113,
+        84,
+        41,
+        85,
+        95,
+        196
+      ]
+    },
+    {
+      "name": "memberPqKeyRotation",
+      "discriminator": [
+        79,
+        247,
+        68,
+        107,
+        216,
+        85,
+        167,
+        186
+      ]
+    },
+    {
       "name": "personhoodAdminTransfer",
       "discriminator": [
         41,
@@ -4476,6 +5616,110 @@ export type TerraIdentityProgram = {
         173,
         101,
         199
+      ]
+    },
+    {
+      "name": "memberPqKeyRegistered",
+      "discriminator": [
+        185,
+        127,
+        160,
+        191,
+        52,
+        97,
+        54,
+        46
+      ]
+    },
+    {
+      "name": "memberPqKeyReinstated",
+      "discriminator": [
+        129,
+        21,
+        52,
+        128,
+        1,
+        95,
+        146,
+        194
+      ]
+    },
+    {
+      "name": "memberPqKeyRotated",
+      "discriminator": [
+        94,
+        130,
+        186,
+        197,
+        145,
+        197,
+        178,
+        165
+      ]
+    },
+    {
+      "name": "memberPqKeyRotationActivated",
+      "discriminator": [
+        233,
+        89,
+        234,
+        99,
+        16,
+        145,
+        89,
+        192
+      ]
+    },
+    {
+      "name": "memberPqKeyRotationCancelled",
+      "discriminator": [
+        96,
+        67,
+        4,
+        26,
+        207,
+        94,
+        36,
+        217
+      ]
+    },
+    {
+      "name": "memberPqKeyRotationConsented",
+      "discriminator": [
+        98,
+        188,
+        179,
+        22,
+        171,
+        88,
+        34,
+        207
+      ]
+    },
+    {
+      "name": "memberPqKeyRotationRequested",
+      "discriminator": [
+        80,
+        85,
+        142,
+        4,
+        69,
+        151,
+        2,
+        40
+      ]
+    },
+    {
+      "name": "memberPqKeySuspended",
+      "discriminator": [
+        253,
+        99,
+        206,
+        161,
+        51,
+        222,
+        111,
+        226
       ]
     },
     {
@@ -5055,6 +6299,54 @@ export type TerraIdentityProgram = {
     {
       "code": 6073,
       "name": "tooManyIdentityWallets"
+    },
+    {
+      "code": 6074,
+      "name": "memberPqKeyAlreadyRegistered"
+    },
+    {
+      "code": 6075,
+      "name": "memberPqKeyNotRegistered"
+    },
+    {
+      "code": 6076,
+      "name": "invalidMemberPqKeyHash"
+    },
+    {
+      "code": 6077,
+      "name": "invalidMemberPqAlgorithm"
+    },
+    {
+      "code": 6078,
+      "name": "invalidMemberPqReasonCode"
+    },
+    {
+      "code": 6079,
+      "name": "memberPqKeyRotationPending"
+    },
+    {
+      "code": 6080,
+      "name": "memberPqKeyRotationNotReady"
+    },
+    {
+      "code": 6081,
+      "name": "memberPqKeyRotationNotConsented"
+    },
+    {
+      "code": 6082,
+      "name": "memberPqKeyRotationAlreadyConsented"
+    },
+    {
+      "code": 6083,
+      "name": "memberPqKeySuspended"
+    },
+    {
+      "code": 6084,
+      "name": "memberPqKeyRotationNotPending"
+    },
+    {
+      "code": 6085,
+      "name": "notMemberPqKeyAuthority"
     }
   ],
   "types": [
@@ -5786,6 +7078,549 @@ export type TerraIdentityProgram = {
           },
           {
             "name": "rejectedAt",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "memberPqKey",
+      "docs": [
+        "Per-member PQ public key commitment for institutional identity members.",
+        "Enables key rotation without removing/re-adding the member (Q-039).",
+        "",
+        "Only the SHA-256 of the member's ML-DSA public key lives on-chain",
+        "(`algorithm_id || key_hash`); full public keys and historical keys live in",
+        "the API/mirror so the 1,232-byte Solana transaction limit is never exceeded.",
+        "",
+        "PDA: `[\"member_pq_key\", institutional_identity, member_wallet]`."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "institutionalIdentity",
+            "docs": [
+              "The institutional identity this member belongs to."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "memberWallet",
+            "docs": [
+              "The member wallet whose PQ key this is."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "algorithmId",
+            "docs": [
+              "ML-DSA algorithm id (`1` = 44, `2` = 65, `3` = 87)."
+            ],
+            "type": "u8"
+          },
+          {
+            "name": "keyHash",
+            "docs": [
+              "SHA-256 of the canonical ML-DSA public key bytes."
+            ],
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "keyVersion",
+            "docs": [
+              "Key version — incremented on every activation. Signatures reference",
+              "the version that created them so old signatures remain verifiable."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "status",
+            "docs": [
+              "`member_pq_status::{ACTIVE,SUSPENDED}`. Suspension is non-terminal."
+            ],
+            "type": "u8"
+          },
+          {
+            "name": "pendingRotation",
+            "docs": [
+              "New key hash of the single pending two-party rotation, or zero."
+            ],
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "suspendedAt",
+            "docs": [
+              "Unix timestamp when the current key was suspended (0 while active)."
+            ],
+            "type": "i64"
+          },
+          {
+            "name": "createdAt",
+            "type": "i64"
+          },
+          {
+            "name": "updatedAt",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "memberPqKeyRegistered",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "institutionalIdentity",
+            "type": "pubkey"
+          },
+          {
+            "name": "memberWallet",
+            "type": "pubkey"
+          },
+          {
+            "name": "algorithmId",
+            "type": "u8"
+          },
+          {
+            "name": "keyHash",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "keyVersion",
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "memberPqKeyReinstated",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "institutionalIdentity",
+            "type": "pubkey"
+          },
+          {
+            "name": "memberWallet",
+            "type": "pubkey"
+          },
+          {
+            "name": "reinstatedBy",
+            "type": "pubkey"
+          },
+          {
+            "name": "reinstatedAt",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "memberPqKeyRotated",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "institutionalIdentity",
+            "type": "pubkey"
+          },
+          {
+            "name": "memberWallet",
+            "type": "pubkey"
+          },
+          {
+            "name": "rotatedBy",
+            "type": "pubkey"
+          },
+          {
+            "name": "keyVersion",
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "memberPqKeyRotation",
+      "docs": [
+        "Append-only audit record for one two-party member PQ-key rotation (Q-039).",
+        "",
+        "Created by `rotate_member_pq_key` (institution authority) and never",
+        "closed. It records old/new key hashes, initiator, reason code, timelock,",
+        "member proof-of-possession consent digest, and activation status so old",
+        "keys remain non-repudiably linked to their successor forever.",
+        "",
+        "PDA: `[\"member_pq_key_rotation\", institutional_identity, member, new_key_hash]`."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "institutionalIdentity",
+            "type": "pubkey"
+          },
+          {
+            "name": "memberWallet",
+            "type": "pubkey"
+          },
+          {
+            "name": "previousKeyHash",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "newKeyHash",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "previousKeyVersion",
+            "type": "u64"
+          },
+          {
+            "name": "newKeyVersion",
+            "type": "u64"
+          },
+          {
+            "name": "algorithmId",
+            "docs": [
+              "Algorithm id of the replacement key."
+            ],
+            "type": "u8"
+          },
+          {
+            "name": "reasonCode",
+            "docs": [
+              "`member_pq_reason::*`."
+            ],
+            "type": "u8"
+          },
+          {
+            "name": "requestedBy",
+            "docs": [
+              "Institution authority wallet that initiated the rotation."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "requestedAt",
+            "type": "i64"
+          },
+          {
+            "name": "effectiveAt",
+            "docs": [
+              "`requested_at + MEMBER_PQ_ROTATION_DELAY_SECS` (72 h)."
+            ],
+            "type": "i64"
+          },
+          {
+            "name": "consentDigest",
+            "docs": [
+              "SHA-256 digest of the member's new-key ML-DSA proof-of-possession",
+              "signature over the rotation consent message. Zero until consented."
+            ],
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "consentedBy",
+            "docs": [
+              "Member wallet that co-signed consent (default until consented)."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "consentedAt",
+            "type": "i64"
+          },
+          {
+            "name": "appliedAt",
+            "docs": [
+              "Unix timestamp of activation (0 until applied)."
+            ],
+            "type": "i64"
+          },
+          {
+            "name": "cancelledAt",
+            "docs": [
+              "Unix timestamp of cancellation (0 unless cancelled)."
+            ],
+            "type": "i64"
+          },
+          {
+            "name": "status",
+            "docs": [
+              "`member_pq_rotation_status::{PENDING,ACTIVATED,CANCELLED}`."
+            ],
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "memberPqKeyRotationActivated",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "institutionalIdentity",
+            "type": "pubkey"
+          },
+          {
+            "name": "memberWallet",
+            "type": "pubkey"
+          },
+          {
+            "name": "rotation",
+            "type": "pubkey"
+          },
+          {
+            "name": "previousKeyHash",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "newKeyHash",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "keyVersion",
+            "type": "u64"
+          },
+          {
+            "name": "requestedBy",
+            "type": "pubkey"
+          },
+          {
+            "name": "consentDigest",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "appliedBy",
+            "type": "pubkey"
+          },
+          {
+            "name": "appliedAt",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "memberPqKeyRotationCancelled",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "institutionalIdentity",
+            "type": "pubkey"
+          },
+          {
+            "name": "memberWallet",
+            "type": "pubkey"
+          },
+          {
+            "name": "rotation",
+            "type": "pubkey"
+          },
+          {
+            "name": "newKeyHash",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "cancelledBy",
+            "type": "pubkey"
+          },
+          {
+            "name": "cancelledAt",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "memberPqKeyRotationConsented",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "institutionalIdentity",
+            "type": "pubkey"
+          },
+          {
+            "name": "memberWallet",
+            "type": "pubkey"
+          },
+          {
+            "name": "rotation",
+            "type": "pubkey"
+          },
+          {
+            "name": "newKeyHash",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "consentDigest",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "consentedBy",
+            "type": "pubkey"
+          },
+          {
+            "name": "consentedAt",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "memberPqKeyRotationRequested",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "institutionalIdentity",
+            "type": "pubkey"
+          },
+          {
+            "name": "memberWallet",
+            "type": "pubkey"
+          },
+          {
+            "name": "rotation",
+            "type": "pubkey"
+          },
+          {
+            "name": "previousKeyHash",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "newKeyHash",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "previousKeyVersion",
+            "type": "u64"
+          },
+          {
+            "name": "newKeyVersion",
+            "type": "u64"
+          },
+          {
+            "name": "algorithmId",
+            "type": "u8"
+          },
+          {
+            "name": "reasonCode",
+            "type": "u8"
+          },
+          {
+            "name": "requestedBy",
+            "type": "pubkey"
+          },
+          {
+            "name": "requestedAt",
+            "type": "i64"
+          },
+          {
+            "name": "effectiveAt",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "memberPqKeySuspended",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "institutionalIdentity",
+            "type": "pubkey"
+          },
+          {
+            "name": "memberWallet",
+            "type": "pubkey"
+          },
+          {
+            "name": "reasonCode",
+            "type": "u8"
+          },
+          {
+            "name": "suspendedBy",
+            "type": "pubkey"
+          },
+          {
+            "name": "suspendedAt",
             "type": "i64"
           }
         ]

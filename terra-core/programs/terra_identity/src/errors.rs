@@ -158,4 +158,28 @@ pub enum IdentityError {
     WalletNotBound,
     /// The identity has reached the maximum number of active wallets.
     TooManyIdentityWallets,
+    /// Member already has a different PQ key registered; rotate instead.
+    MemberPqKeyAlreadyRegistered,
+    /// Member has no registered PQ key; register one first.
+    MemberPqKeyNotRegistered,
+    /// Member key hash must be non-zero.
+    InvalidMemberPqKeyHash,
+    /// Member PQ algorithm id must be ML-DSA-44/65/87.
+    InvalidMemberPqAlgorithm,
+    /// Member PQ rotation reason code is out of range.
+    InvalidMemberPqReasonCode,
+    /// Member already has a pending PQ key rotation.
+    MemberPqKeyRotationPending,
+    /// Member PQ rotation timelock (72 h) has not elapsed.
+    MemberPqKeyRotationNotReady,
+    /// Member has not consented with the new ML-DSA key proof of possession.
+    MemberPqKeyRotationNotConsented,
+    /// Member PQ rotation consent was already recorded with a different digest.
+    MemberPqKeyRotationAlreadyConsented,
+    /// Member PQ key is suspended and cannot authorise new attestations.
+    MemberPqKeySuspended,
+    /// Member PQ rotation record is no longer pending.
+    MemberPqKeyRotationNotPending,
+    /// Caller is not the institution authority or the affected member.
+    NotMemberPqKeyAuthority,
 }

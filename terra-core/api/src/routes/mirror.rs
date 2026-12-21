@@ -235,6 +235,17 @@ async fn audit(
     }
     tables.push(succession_accounts_audit);
 
+    // --- member_pq_key_rotations (migration 0078, Q-039 append-only mirror) ---
+    let member_pq_rotations_audit = audit_member_pq_key_rotations(&state, limit).await?;
+    total_drifted += member_pq_rotations_audit.drifted_rows;
+    if member_pq_rotations_audit.drifted_rows > 0
+        || member_pq_rotations_audit.unhashed_rows > 0
+        || member_pq_rotations_audit.unverified_rows > 0
+    {
+        ok = false;
+    }
+    tables.push(member_pq_rotations_audit);
+
     Ok(Json(AuditReport {
         tables,
         total_drifted,
@@ -1197,6 +1208,75 @@ async fn audit_pq_rotations(state: &AppState, limit: usize) -> Result<TableAudit
     })
 }
 
+/// Typed mirror for `terra_identity` append-only `MemberPqKeyRotation` PDAs
+/// (migration 0078, Q-039). Records are never closed; drift is detected with
+/// the trigger-computed mirror hash.
+async fn audit_member_pq_key_rotations(
+    state: &AppState,
+    limit: usize,
+) -> Result<TableAudit, AppError> {
+    let total: i64 = sqlx::query_scalar("SELECT count(*) FROM member_pq_key_rotations")
+        .fetch_one(&state.pool)
+        .await?;
+    let hashed: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM member_pq_key_rotations WHERE mirror_hash IS NOT NULL",
+    )
+    .fetch_one(&state.pool)
+    .await?;
+    let unverified: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM member_pq_key_rotations WHERE chain_verified = FALSE",
+    )
+    .fetch_one(&state.pool)
+    .await?;
+
+    let drifted = sqlx::query_as::<_, DriftedRow>(
+        "SELECT pda AS id, 'hash-mismatch' AS kind, \
+                'stored mirror_hash does not match recomputed row hash' AS detail \
+         FROM member_pq_key_rotations \
+         WHERE mirror_hash IS NOT NULL \
+           AND mirror_hash <> encode(digest( \
+                 pda || '|' || institutional_identity || '|' || member_wallet || '|' || \
+                 previous_key_hash || '|' || new_key_hash || '|' || \
+                 previous_key_version::text || '|' || new_key_version::text || '|' || \
+                 algorithm_id::text || '|' || reason_code::text || '|' || \
+                 requested_by || '|' || requested_at::text || '|' || \
+                 effective_at::text || '|' || consent_digest || '|' || \
+                 consented_by || '|' || consented_at::text || '|' || \
+                 applied_at::text || '|' || cancelled_at::text || '|' || \
+                 status::text, \
+                 'sha256'), 'hex') \
+         LIMIT $1",
+    )
+    .bind(limit as i32)
+    .fetch_all(&state.pool)
+    .await?;
+
+    let unverified_drift = sqlx::query_as::<_, DriftedRow>(
+        "SELECT pda AS id, 'chain-unverified' AS kind, \
+                'mirror row not yet confirmed against on-chain state' AS detail \
+         FROM member_pq_key_rotations WHERE chain_verified = FALSE LIMIT $1",
+    )
+    .bind(limit as i32)
+    .fetch_all(&state.pool)
+    .await?;
+
+    let drifted_rows = (drifted.len() + unverified_drift.len()) as i64;
+    let mut all_drift = drifted;
+    all_drift.extend(unverified_drift);
+
+    Ok(TableAudit {
+        table: "member_pq_key_rotations".into(),
+        total_rows: total,
+        hashed_rows: hashed,
+        unhashed_rows: total - hashed,
+        unverified_rows: unverified,
+        drifted_rows,
+        anchored_rows: 0,
+        unanchored_rows: 0,
+        drift: all_drift,
+    })
+}
+
 /// Typed mirror for `terra_identity` `Succession` PDAs (migration 0070).
 async fn audit_succession_accounts(state: &AppState, limit: usize) -> Result<TableAudit, AppError> {
     let total: i64 = sqlx::query_scalar("SELECT count(*) FROM succession_accounts")
@@ -1350,6 +1430,71 @@ mod tests {
             .execute(&pool)
             .await
             .expect("delete test parcel");
+    }
+
+    #[tokio::test]
+    async fn mirror_audit_member_pq_key_rotation_hash_matches_trigger() {
+        let Ok(database_url) = std::env::var("DATABASE_URL") else {
+            eprintln!("skipping mirror audit test: DATABASE_URL is not set");
+            return;
+        };
+        let pool = sqlx::PgPool::connect(&database_url)
+            .await
+            .expect("connect test database");
+        let suffix = Uuid::new_v4();
+        let pda = format!("member-pq-rot-audit-{suffix}");
+        let previous = "11".repeat(32);
+        let next = "22".repeat(32);
+        let consent = "33".repeat(32);
+        sqlx::query(
+            "INSERT INTO member_pq_key_rotations ( \
+                 pda, institutional_identity, member_wallet, previous_key_hash, \
+                 new_key_hash, previous_key_version, new_key_version, algorithm_id, \
+                 reason_code, requested_by, requested_at, effective_at, consent_digest, \
+                 consented_by, consented_at, applied_at, cancelled_at, status, \
+                 chain_verified, chain_slot, chain_signature) \
+             VALUES ($1, 'inst-pda', 'member-wallet', $2, $3, 1, 2, 2, 0, \
+                 'authority-wallet', 100, 259300, $4, 'member-wallet', 150, 300000, 0, 1, \
+                 TRUE, 42, 'tx-sig')",
+        )
+        .bind(&pda)
+        .bind(&previous)
+        .bind(&next)
+        .bind(&consent)
+        .execute(&pool)
+        .await
+        .expect("insert member pq rotation mirror row");
+
+        let stored: String =
+            sqlx::query_scalar("SELECT mirror_hash FROM member_pq_key_rotations WHERE pda = $1")
+                .bind(&pda)
+                .fetch_one(&pool)
+                .await
+                .expect("fetch mirror hash");
+        let recomputed: String = sqlx::query_scalar(
+            "SELECT encode(digest( \
+                 pda || '|' || institutional_identity || '|' || member_wallet || '|' || \
+                 previous_key_hash || '|' || new_key_hash || '|' || \
+                 previous_key_version::text || '|' || new_key_version::text || '|' || \
+                 algorithm_id::text || '|' || reason_code::text || '|' || \
+                 requested_by || '|' || requested_at::text || '|' || \
+                 effective_at::text || '|' || consent_digest || '|' || \
+                 consented_by || '|' || consented_at::text || '|' || \
+                 applied_at::text || '|' || cancelled_at::text || '|' || status::text, \
+                 'sha256'), 'hex') \
+             FROM member_pq_key_rotations WHERE pda = $1",
+        )
+        .bind(&pda)
+        .fetch_one(&pool)
+        .await
+        .expect("recompute mirror hash");
+        assert_eq!(stored, recomputed);
+        assert_eq!(stored.len(), 64);
+        sqlx::query("DELETE FROM member_pq_key_rotations WHERE pda = $1")
+            .bind(&pda)
+            .execute(&pool)
+            .await
+            .expect("clean member pq rotation mirror");
     }
 
     #[tokio::test]

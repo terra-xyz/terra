@@ -62,6 +62,41 @@ pub mod wallet_role {
 pub const PQ_ROTATION_DELAY_SECS: i64 = 72 * 3600;
 
 // ---------------------------------------------------------------------------
+// Institutional member PQ key rotation (Q-039)
+// ---------------------------------------------------------------------------
+
+/// Timelock for institutional member PQ-key rotation. Reuses the identity
+/// admin-transfer timelock constant (72 h) so policy stays consistent.
+pub const MEMBER_PQ_ROTATION_DELAY_SECS: i64 = PERSONHOOD_ADMIN_TRANSFER_DELAY_SECS;
+
+/// Member PQ key lifecycle status. Suspension is non-terminal: a suspended
+/// key cannot authorise new attestations but its historical signatures remain
+/// verifiable and the key can be reinstated until rotated.
+pub mod member_pq_status {
+    pub const ACTIVE: u8 = 0;
+    pub const SUSPENDED: u8 = 1;
+    pub const MAX: u8 = SUSPENDED;
+}
+
+/// Append-only rotation record status.
+pub mod member_pq_rotation_status {
+    pub const PENDING: u8 = 0;
+    pub const ACTIVATED: u8 = 1;
+    pub const CANCELLED: u8 = 2;
+    pub const MAX: u8 = CANCELLED;
+}
+
+/// Reason codes for institutional member PQ-key rotation / suspension.
+pub mod member_pq_reason {
+    pub const COMPROMISED: u8 = 0;
+    pub const SCHEDULED: u8 = 1;
+    pub const EXPIRED: u8 = 2;
+    pub const ALGORITHM_MIGRATION: u8 = 3;
+    pub const OTHER: u8 = 4;
+    pub const MAX: u8 = OTHER;
+}
+
+// ---------------------------------------------------------------------------
 // Personhood / nullifier credentials (MVP)
 // ---------------------------------------------------------------------------
 

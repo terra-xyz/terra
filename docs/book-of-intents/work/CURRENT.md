@@ -1,7 +1,7 @@
 # Current Work Ledger
 
 Authoritative record of active execution. Phase derives from evidence here.
-Last reconciled: 2026-12-18. Previous ledger archived at
+Last reconciled: 2026-12-21. Previous ledger archived at
 `work/archive/CURRENT-2026-11-16.md` (sprints 001–062).
 
 ## Objective
@@ -204,67 +204,18 @@ with no “SIMULATION” chips on any step of that path.
 
 ## Next up
 
-1. Keep `main` CI green — Sprint 097 landed on `dev` + `main` through `a2a0a15`
-   and follow-up `94ddfee`; **CI run `50390286200` for `94ddfee` completed
-   success across all jobs** (earlier `a2a0a15` run `50372696291` failed only API
-   Tests due to parallel spatial zone interference, fixed in `94ddfee`). Pages
-   run `50372696315` succeeded for `a2a0a15` and live Pages serves
-   `assets/index-DC7xSsYt.js` (no Pages run for docs/API-only `94ddfee`). Next:
-   monitor the privacy sprint follow-ups listed in RFC-016 residual gaps.
-2. Sprint D (founder-gated provisioning): hosted API + Pages + devnet programs
-   are live and hosted smoke passes 14/14 (Render `https://terra-gscx.onrender.com`
-   verified 2026-12-15; Pages run `50116037864` for `566a182` (same bundle as `b8cf963`); Supabase migrated `0001`–`0071`).
-   Remaining Q-032: OSM graph (`osm_loaded:true`), `VRF_ORACLE_PUBKEY`,
-   durable object storage, always-on maintenance loop/monitor, and a
-   second funded authority key.
-3. Sprint E remainder — **on-chain protocol-side candidate discovery + requested-category guarantee completed locally 2026-12-18** (`route_task_discovered`, `select_discovered_pool`, canonical candidate bundles, `InsufficientCategoryCoverage`; BPF/lib/clippy clean; `sprints/090-onchain-routing-discovery.md`); remaining: devnet upgrade and staging-bond sizing Q-022. Off-chain premium-category guarantee remains `runtime.rs:462-491` (`premium_category_guarantees_one_reputable_replica` with `DATABASE_URL`); do not re-implement in the API. Worker re-registration guard + DB-backed regression tests delivered in Sprint 076; worker mutations require wallet signatures and canonical `/api/v1/...` paths (Sprint 077).
-4. Sprint F remainder: scheduled PoP challenges and TTL purge were already wired in the API's 15-minute maintenance loop (`purge_expired_evidence` + `schedule_pop_challenges`, DB-backed tests); the derived ≥2-provider-class “verified” evidence rule and `/evidence/{id}/verification` read landed in Sprint 076 with no migration. Remaining is founder-gated provisioning only (Q-032/R-035: `VRF_ORACLE_PUBKEY`, durable object store with ≥2 replicas, always-on maintenance loop). Offline identity workspace UI (`/offline`, live signed sync + payload-backed server merge D39/D41), installable PWA shell + `passkeySigner` + WebAuthn flow tests, PWA passkey custody `/passkey` + active in-memory signer flow (D36–D38/D41), privacy notification/cache hardening (D40/D41, migration `0073`), RFC-016 privacy enforcement for spatial/rights/escrows/disputes/spatial-accounts/identity reads (D43, API **366/366**, Sprint 097), and local preview Node.js/Express Ed25519 auth parity (`server.ts`, `server/auth.ts` **7/7**) + single canonical `/sign-in` Live/Demo route (D44, vitest **236/236**, duplicate `/login` and `/auth` removed) are implemented locally 2026-12-18; remaining: real browser/hardware passkey pilot, provider outbound integration (poll/ack chosen), privacy subject resolvers for uncovered public route modules listed in RFC-016, hosted migration `0072`/`0073` apply and devnet upgrades. The 3D Earth Experience Upgrade (D42: modular free terrain + Copernicus GLO-30 pilot, atmosphere, OSM attribute/provenance buildings + approximate roofs, terrain-aware navigation/faster loading; docs `geospatial-data.md`) is also implemented locally.
-5. Docs/book-of-intents synced to code reality 2026-12-18 (`BOOK_OF_INTENTS.md`, `IMPLEMENTATION_STATUS.md`, `REQUIREMENTS_TRACEABILITY.md`, `ROADMAP.md`, `SUMMARY.md`, `CHANGELOG.md`, `AGENT_GUIDE.md`, `work/CURRENT.md`); keep active registers updated each sprint.
-6. Pages and hosted API were last directly verified live: Pages serves the
-   current bundle `assets/index-DC7xSsYt.js` (Pages run `50372696315` for
-   `a2a0a15`, verified 2026-12-18; no Pages run for docs/API-only `94ddfee`;
-   prior run `50116037864` for `566a182` served `/disputes`, `/escrow-flow`,
-   `/parcels-map`, `/zk-identity`); hosted API last direct verification
-   2026-12-15: Render `/health` 200, `/mirror/audit` 15 tables, hosted smoke
-   **14/14**. Direct HTTPS re-checks from the dev environment on 2026-12-17 were
-   blocked by a CDN-edge TLS reset, while hosted Supabase indexer writes at
-   17:47 UTC confirm the API is running. Remaining: rotate the exposed Helius
-   key (R-034) in the Helius dashboard.
-7. Investor demo walkthrough: `/welcome` → `/atlas` → `/demo` → `/mvp` →
-   `/verify` → `/stories`, with demo labels visible and no live-chain claim.
-8. Verify the P0 + 1d/1e indexer fixes on hosted devnet: create a real Claim
-   PDA, confirm `claims_onchain` receives a non-empty `chain_signature` and
-   matching `chain_slot`, check geometry/rights/3D/snapshot mirrors are
-   `chain_verified`, register a parcel through the panel and confirm the
-   geometry-hash gate, and watch RPC error logs for rate limiting at the new
-60 s cadence. Also exercise the Q-035 upload→register→materialize flow with
-a real tx. Founder authorization for commit + `dev`→`main` merge is granted;
-verify local gates and CI BPF/localnet results before publishing.
-9. Sprint 067 (fully-quantum direction, founder instruction 2026-12-11):
-   triaged on-chain audit fixes — conditional-rights condition storage
-   (`time_bound.rs`), jurisdiction-verify registry-membership constraint,
-   slashing appeal-uphold path, treasury-balance guard, escrow vault /
-   dispute account closure, guardianship self-assignment guard — plus
-   validator-onboarding convergence onto the founder's sequential model
-   (the sequential path already exists in `validator_registry.rs`; the
-   legacy admin/ceil(2n/3) paths and same-country enforcement are the
-   remaining gaps). Audit claims #10/#11/#16/#21/#25 verified already-safe
-   or fixed; see `sprints/067-*.md`.
-10. ADR-030 Phase 4 residual (R-049): the `DATABASE_URL` hybrid vault
-    create/rotation tests now exist and pass on a throwaway local Postgres
-    with migrations `0001`–`0066`. Remaining: rotate existing classical
-    vault ciphertext with `new_algorithm_id = 8` and configure hybrid PQ TLS
-    at the edge. Migration 0066 is now applied to hosted Supabase (2026-12-15)
-    and the registry program is upgraded to SBPFv3; decapsulation-key
-    custody/rotation and the recommended independent crypto audit (advisory only) of the new
-    `aes-gcm-siv`/`x25519-dalek` path remain open; hosted Render API is serving
-    current code (verified 2026-12-15).
-11. Sprint 072 residual: both devnet programs are now upgraded to SBPFv3
-    (2026-12-15: identity slot 533475646, registry slot 533475873; identity
-    program upgraded 2026-12-17 at slot 534097876) and migrations `0066`–`0071` are applied to Supabase; hosted Render API is
-    verified serving current code (health/audit/worker routes/smoke 14/14).
-    Remaining: decide Q-039 PQ key rotation, run the founder root ceremony to
-    produce a real dual-signed checkpoint and anchor it, and exercise
-    `migrate_identity_pq` over devnet accounts. Institutional credential
-    semantics stay gated by Q-003/Q-004. The upgrade authority keypair is
-    `terra-core/deploy-backup/terra-deploy.json` (devnet, funded 45.25 SOL).
+1. **`main` CI green @ `849835e` (frontend Leaflet network map) — prior `677049d` green.** Q-037/Q-039/Q-006 decision work is in the local tree (not pushed/deployed): identity BPF 41/41, API 373/373 serial on Postgres 0001–0079, frontend vitest 319/319, tsc/eslint/fmt/clippy clean. Next: push/CI/Pages verify; apply hosted migrations 0072–0079 and devnet upgrade only after re-pinning soak log.
+2. **Q-037 PQ custody — RATIFIED/IMPLEMENTED 2026-12-21.** Default client-held class shipped (`terra-web/src/lib/pqCustody.ts`: 96-byte X25519MLKEM768 secret, PRF/HKDF/AES-GCM + PBKDF2 recovery, RFC-003 3-of-5 guardian shards X25519-encrypted, destruction/zeroize/tombstone/rewrap); API public-key-only boundary with hybrid 1216-byte public key (migration `0079`); ADR-030 §10a custody classes; institutional HSM/offline tier specified, post-grant hardware. Advisory audit before high-value use remains non-gating.
+3. **Q-039 institutional PQ key rotation — code complete.** Handlers `rotate_institutional_pq_key`/`confirm_institutional_pq_key_rotation` + migrations `0075`/`0076` (digest BYTEA→TEXT fix). Founder rotation-policy decision remains OPEN (authority/timelock/re-consent not ratified).
+4. **Q-006 mainnet gate — RATIFIED 2026-12-21; soak clock open.** Signed decision text in `GOVERNANCE.md` §4 + `OPEN_QUESTIONS.md`; `MAINNET_SOAK_LOG.md` opened 2026-12-21 → 2027-01-20 with pinned devnet baseline (`c67c0cca…` registry / `9bea08f0…` identity); real-clock RFC-005 slashing/unbonding dry-run scheduled 2026-12-22 → 2026-12-30; Squads v4 2-of-3 multisig with 72 h timelock created and both program upgrade authorities transferred to vault `A8N9N3z8yBdd8cqGD9enJBZjXjPcT8CEYUrtcWFzUNt1` (txs published); audit/disclosure money-free gates and capped-value beta parameters recorded; Q-009 is pre-privacy-claims only. Q-018 provider capability-token revocation remains code-complete/policy open.
+5. **Render migration 35 sqlx checksum fix — applied.** `DELETE FROM _sqlx_migrations WHERE version = 35;` then `sqlx migrate run` on hosted Supabase; checksum now matches DB value. **Render re-deployment pending** at `https://dashboard.render.com/web/srv-dc2cpc3ncjis73cidoq0/deploys`.
+6. Sprint D (founder-gated provisioning): hosted API + Pages + devnet programs are live and hosted smoke passes 14/14 (Render `https://terra-gscx.onrender.com` verified 2026-12-15; Pages run `50116037864` for `566a182` (same bundle as `b8cf963`); Supabase migrated `0001`–`0071`). Remaining Q-032: OSM graph (`osm_loaded:true`), `VRF_ORACLE_PUBKEY`, durable object storage, always-on maintenance loop/monitor, and a second funded authority key.
+7. Sprint E remainder — on-chain protocol-side candidate discovery + requested-category guarantee completed locally 2026-12-18 (`route_task_discovered`, `select_discovered_pool`, canonical candidate bundles, `InsufficientCategoryCoverage`; BPF/lib/clippy clean; `sprints/090-onchain-routing-discovery.md`); remaining: devnet upgrade and staging-bond sizing Q-022. Off-chain premium-category guarantee remains `runtime.rs:462-491` (`premium_category_guarantees_one_reputable_replica` with `DATABASE_URL`); do not re-implement in the API. Worker re-registration guard + DB-backed regression tests delivered in Sprint 076; worker mutations require wallet signatures and canonical `/api/v1/...` paths (Sprint 077).
+8. Sprint F remainder: scheduled PoP challenges and TTL purge were already wired in the API's 15-minute maintenance loop (`purge_expired_evidence` + `schedule_pop_challenges`, DB-backed tests); the derived ≥2-provider-class "verified" evidence rule and `/evidence/{id}/verification` read landed in Sprint 076 with no migration. Remaining is founder-gated provisioning only (Q-032/R-035: `VRF_ORACLE_PUBKEY`, durable object store with ≥2 replicas, always-on maintenance loop). Offline identity workspace UI (`/offline`, live signed sync + payload-backed server merge D39/D41), installable PWA shell + `passkeySigner` + WebAuthn flow tests, PWA passkey custody `/passkey` + active in-memory signer flow (D36–D38/D41), privacy notification/cache hardening (D40/D41, migration `0073`), RFC-016 privacy enforcement for spatial/rights/escrows/disputes/spatial-accounts/identity reads (D43, API **366/366**, Sprint 097), and local preview Node.js/Express Ed25519 auth parity (`server.ts`, `server/auth.ts` **7/7**) + single canonical `/sign-in` Live/Demo route (D44, vitest **236/236**, duplicate `/login` and `/auth` removed) are implemented locally 2026-12-18; remaining: real browser/hardware passkey pilot, provider outbound integration (poll/ack chosen), privacy subject resolvers for uncovered public route modules listed in RFC-016, hosted migration `0072`/`0073` apply and devnet upgrades. The 3D Earth Experience Upgrade (D42: modular free terrain + Copernicus GLO-30 pilot, atmosphere, OSM attribute/provenance buildings + approximate roofs, terrain-aware navigation/faster loading; docs `geospatial-data.md`) is also implemented locally.
+9. Docs/book-of-intents synced to code reality 2026-12-21 (`BOOK_OF_INTENTS.md`, `IMPLEMENTATION_STATUS.md`, `REQUIREMENTS_TRACEABILITY.md`, `ROADMAP.md`, `SUMMARY.md`, `CHANGELOG.md`, `AGENT_GUIDE.md`, `work/CURRENT.md`, `OPEN_QUESTIONS.md`); keep active registers updated each sprint.
+10. Pages and hosted API were last directly verified live: Pages serves the current bundle `assets/index-DC7xSsYt.js` (Pages run `50372696315` for `a2a0a15`, verified 2026-12-18; no Pages run for docs/API-only `94ddfee`; prior run `50116037864` for `566a182` served `/disputes`, `/escrow-flow`, `/parcels-map`, `/zk-identity`); hosted API last direct verification 2026-12-15: Render `/health` 200, `/mirror/audit` 15 tables, hosted smoke **14/14**. Direct HTTPS re-checks from the dev environment on 2026-12-17 were blocked by a CDN-edge TLS reset, while hosted Supabase indexer writes at 17:47 UTC confirm the API is running. Remaining: rotate the exposed Helius key (R-034) in the Helius dashboard.
+11. Investor demo walkthrough: `/welcome` → `/atlas` → `/demo` → `/mvp` → `/verify` → `/stories`, with demo labels visible and no live-chain claim.
+12. Verify the P0 + 1d/1e indexer fixes on hosted devnet: create a real Claim PDA, confirm `claims_onchain` receives a non-empty `chain_signature` and matching `chain_slot`, check geometry/rights/3D/snapshot mirrors are `chain_verified`, register a parcel through the panel and confirm the geometry-hash gate, and watch RPC error logs for rate limiting at the new 60 s cadence. Also exercise the Q-035 upload→register→materialize flow with a real tx. Founder authorization for commit + `dev`→`main` merge is granted; verify local gates and CI BPF/localnet results before publishing.
+13. Sprint 067 (fully-quantum direction, founder instruction 2026-12-11): triaged on-chain audit fixes — conditional-rights condition storage (`time_bound.rs`), jurisdiction-verify registry-membership constraint, slashing appeal-uphold path, treasury-balance guard, escrow vault / dispute account closure, guardianship self-assignment guard — plus validator-onboarding convergence onto the founder's sequential model (the sequential path already exists in `validator_registry.rs`; the legacy admin/ceil(2n/3) paths and same-country enforcement are the remaining gaps). Audit claims #10/#11/#16/#21/#25 verified already-safe or fixed; see `sprints/067-*.md`.
+14. ADR-030 Phase 4 residual (R-049): the `DATABASE_URL` hybrid vault create/rotation tests now exist and pass on a throwaway local Postgres with migrations `0001`–`0066`. Remaining: rotate existing classical vault ciphertext with `new_algorithm_id = 8` and configure hybrid PQ TLS at the edge. Migration 0066 is now applied to hosted Supabase (2026-12-15) and the registry program is upgraded to SBPFv3; decapsulation-key custody/rotation and the recommended independent crypto audit (advisory only) of the new `aes-gcm-siv`/`x25519-dalek` path remain open; hosted Render API is serving current code (verified 2026-12-15).
+15. Sprint 072 residual: both devnet programs are now upgraded to SBPFv3 (2026-12-15: identity slot 533475646, registry slot 533475873; identity program upgraded 2026-12-17 at slot 534097876) and migrations `0066`–`0071` are applied to Supabase; hosted Render API is verified serving current code (health/audit/worker routes/smoke 14/14). Remaining: Q-039 rotation-policy founder decision (code complete, policy pending), run the founder root ceremony to produce a real dual-signed checkpoint and anchor it, and exercise `migrate_identity_pq` over devnet accounts. Institutional credential semantics stay gated by Q-003/Q-004. The upgrade authority keypair is `terra-core/deploy-backup/terra-deploy.json` (devnet, funded 45.25 SOL).
