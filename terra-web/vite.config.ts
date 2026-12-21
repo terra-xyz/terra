@@ -140,8 +140,28 @@ export default defineConfig({
               priority: 7,
             },
             {
+              name: 'network',
+              test: /src[\\/](?:pages[\\/]NetworkPage\.tsx|components[\\/]network[\\/]|lib[\\/]networkGeo\.ts$)/,
+              priority: 8,
+            },
+            {
+              name: 'signin',
+              test: /src[\\/]pages[\\/]SignInPage\.tsx$/,
+              priority: 8,
+            },
+            {
+              name: 'shared-geo',
+              test: /src[\\/]lib[\\/](?:tdun|spatial|terrain|lod|program|activityStore)\.ts$/,
+              priority: 8,
+            },
+            {
+              name: 'parcel-claims',
+              test: /src[\\/]pages[\\/](?:ClaimsBoardPage|ParcelPublicPage)\.tsx$/,
+              priority: 8,
+            },
+            {
               name: 'secondary-pages',
-              test: /src[\\/]pages[\\/](?:DisputeGovernancePage|ParcelsMapPage|WorkerConsolePage|ZKIdentityPage|EscrowFlowPage|LandDetailPage|PqPage|VerifierPage|SignInPage|PasskeyWalletPage|MvpFlowPage|NetworkPage)\.tsx$/,
+              test: /src[\\/]pages[\\/](?:DisputeGovernancePage|ParcelsMapPage|WorkerConsolePage|ZKIdentityPage|EscrowFlowPage|LandDetailPage|PqPage|VerifierPage|PasskeyWalletPage|MvpFlowPage)\.tsx$/,
               priority: 6,
             },
           ],

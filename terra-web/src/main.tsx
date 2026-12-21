@@ -14,6 +14,7 @@ import './styles/parcel.css'
 import './styles/stories.css'
 import './styles/transactions.css'
 import './styles/claims.css'
+import './styles/signin.css'
 import App from './App.tsx'
 import { TerraWalletProvider } from './lib/wallet'
 
