@@ -322,7 +322,17 @@ export default function NetworkPage() {
       .then(([countriesData, jurisdictionData, validatorData, taskData]) => {
         if (cancelled) return
         setCountries(countriesData as CountriesCollection)
-        if (Array.isArray(jurisdictionData)) setDemoJurisdictions(jurisdictionData as DemoJurisdiction[])
+        if (Array.isArray(jurisdictionData)) {
+          setDemoJurisdictions(
+            (jurisdictionData as DemoJurisdiction[]).map((jurisdiction) => ({
+              ...jurisdiction,
+              rules: jurisdiction.rules ?? [],
+              restrictions: jurisdiction.restrictions ?? [],
+              cases: jurisdiction.cases ?? [],
+              cities: jurisdiction.cities ?? [],
+            })),
+          )
+        }
         if (Array.isArray(validatorData)) setDemoValidators(validatorData as DemoValidator[])
         const loaded = taskData as LoadedTasks | null
         if (Array.isArray(loaded?.tasks)) setDemoTasks(loaded.tasks)
@@ -840,7 +850,7 @@ export default function NetworkPage() {
                     <div><dt>Authority org</dt><dd>{activeJurisdiction?.authorityOrg ?? 'Not registered in demo'}</dd></div>
                     <div><dt>Registry mode</dt><dd>{activeJurisdiction?.registryMode ?? '—'}</dd></div>
                   </dl>
-                  {activeJurisdiction && activeJurisdiction.cities.length > 0 ? (
+                  {activeJurisdiction && (activeJurisdiction.cities ?? []).length > 0 ? (
                     <div className="netx-city-list">
                       {activeJurisdiction.cities.map((city) => (
                         <button
@@ -876,14 +886,14 @@ export default function NetworkPage() {
                     <>
                       <p className="netx-law-framework">{activeJurisdiction.legalFramework}</p>
                       <ul className="netx-rule-list">
-                        {activeJurisdiction.rules.map((rule, index) => (
+                        {(activeJurisdiction.rules ?? []).map((rule, index) => (
                           <li key={index}><CheckCircle2 size={12} /> {rule}</li>
                         ))}
                       </ul>
                       <div className="netx-restrictions">
                         <span className="nx-eyebrow">Restrictions</span>
                         <ul>
-                          {activeJurisdiction.restrictions.map((rule, index) => (
+                          {(activeJurisdiction.restrictions ?? []).map((rule, index) => (
                             <li key={index}><XCircle size={12} /> {rule}</li>
                           ))}
                         </ul>
@@ -940,7 +950,7 @@ export default function NetworkPage() {
 
                 <section className="netx-side-section">
                   <span className="nx-eyebrow">Cases in this jurisdiction</span>
-                  {activeJurisdiction && activeJurisdiction.cases.length > 0 ? (
+                  {activeJurisdiction && (activeJurisdiction.cases ?? []).length > 0 ? (
                     <div className="netx-case-list">
                       {activeJurisdiction.cases.map((item) => (
                         <article key={item.id} className="netx-case-card">
