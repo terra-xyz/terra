@@ -3,19 +3,23 @@
 // Earth open data (public domain).
 //
 // Sources
-//   ne_50m_admin_0_countries.geojson        1:50m country boundaries
-//   ne_10m_admin_1_states_provinces.geojson 1:10m state/province boundaries
+//   ne_50m_admin_0_countries.geojson        1:50m country boundaries (world view)
+//   ne_10m_admin_0_countries.geojson        1:10m country boundaries (high-res overlay)
+//   ne_10m_admin_1_states_provinces.geojson 1:10m state/province boundaries (all countries)
 //
 // Outputs (committed, served as static assets)
-//   public/countries.geojson                  country polygons (code/name/continent)
-//   public/network-subjurisdictions.json      nested sub-jurisdictions for every
-//                                             country registered in
-//                                             network-jurisdictions.json, plus a
-//                                             few illustrative community-level demo
-//                                             entries (level: "community")
-//   public/network-validators.json            adds subJurisdictionCode / name to
-//                                             each demo validator (assigned by
-//                                             point-in-polygon over its presence)
+//   public/countries.geojson                  country polygons (code/name/continent/iso3)
+//   public/network-countries-hr/<code>.json   optional 1:10m country outlines (lazy per country)
+//   public/network-subjurisdictions/<code>.json
+//                                             admin-1 sub-jurisdictions for every country
+//                                             present in Natural Earth, plus illustrative
+//                                             community-level demo entries for the demo countries
+//   public/network-validators.json            adds subJurisdictionCode/name/centroid to
+//                                             each demo validator (from presence point-in-polygon)
+//
+// The frontend also offers optional live high-detail geoBoundaries ADM1 loading
+// per selected country (CORS-enabled, ODbL 1.0); these bundled Natural Earth
+// files are the offline fallback and the world-view layer.
 //
 // Boundaries are generalized for display only. They are map context, not survey
 // or legal-delimitation evidence (see docs/geospatial-data.md).
@@ -23,7 +27,7 @@
 // Usage: node scripts/build-network-geo.mjs
 // Downloads are cached under node_modules/.cache/terra-network-geo/ (gitignored).
 
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync, unlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -31,11 +35,17 @@ const HERE = dirname(fileURLToPath(import.meta.url))
 const WEB = join(HERE, '..')
 const PUBLIC = join(WEB, 'public')
 const CACHE = join(WEB, 'node_modules', '.cache', 'terra-network-geo')
+const SUB_DIR = join(PUBLIC, 'network-subjurisdictions')
+const HR_DIR = join(PUBLIC, 'network-countries-hr')
 
 const SOURCES = {
-  countries: {
+  countries50: {
     file: 'ne_50m_admin_0_countries.geojson',
     url: 'https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_50m_admin_0_countries.geojson',
+  },
+  countries10: {
+    file: 'ne_10m_admin_0_countries.geojson',
+    url: 'https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_10m_admin_0_countries.geojson',
   },
   admin1: {
     file: 'ne_10m_admin_1_states_provinces.geojson',
@@ -43,12 +53,12 @@ const SOURCES = {
   },
 }
 
-// Douglas-Peucker tolerance in degrees. 0.02° ≈ 2.2 km at the equator. Country
-// and admin-1 outlines are generalized independently so detail is kept where it
-// matters while the page stays light.
+// Douglas-Peucker tolerances in degrees. Country world outlines stay light;
+// per-country high-res outlines and admin-1 files are lazy-loaded on demand.
 const COUNTRY_SIMPLIFY_DEG = 0.02
-const SUB_SIMPLIFY_DEG = 0.02
-const COORD_DECIMALS = 3
+const COUNTRY_HR_SIMPLIFY_DEG = 0.001
+const SUB_SIMPLIFY_DEG = 0.005
+const COORD_DECIMALS = 4
 
 async function loadSource(key) {
   const { file, url } = SOURCES[key]
@@ -148,27 +158,23 @@ function simplifyGeometry(geometry, tol) {
   return geometry
 }
 
-/** Walk any GeoJSON geometry coordinate tree. */
-function forEachPoint(coordinates, fn) {
-  if (!Array.isArray(coordinates)) return
-  if (typeof coordinates[0] === 'number') {
-    fn(coordinates)
-    return
-  }
-  for (const item of coordinates) forEachPoint(item, fn)
-}
-
 function geometryBounds(geometry) {
   let minLon = Infinity
   let minLat = Infinity
   let maxLon = -Infinity
   let maxLat = -Infinity
-  forEachPoint(geometry.coordinates, ([lon, lat]) => {
-    if (lon < minLon) minLon = lon
-    if (lon > maxLon) maxLon = lon
-    if (lat < minLat) minLat = lat
-    if (lat > maxLat) maxLat = lat
-  })
+  const walk = (value) => {
+    if (!Array.isArray(value)) return
+    if (typeof value[0] === 'number') {
+      if (value[0] < minLon) minLon = value[0]
+      if (value[0] > maxLon) maxLon = value[0]
+      if (value[1] < minLat) minLat = value[1]
+      if (value[1] > maxLat) maxLat = value[1]
+      return
+    }
+    for (const item of value) walk(item)
+  }
+  walk(geometry.coordinates)
   return [roundCoord(minLon), roundCoord(minLat), roundCoord(maxLon), roundCoord(maxLat)]
 }
 
@@ -202,7 +208,6 @@ function ringCentroid(ring) {
   return [cx / (3 * area), cy / (3 * area)]
 }
 
-/** Centroid of the largest polygon ring (outer rings only). */
 function geometryCentroid(geometry) {
   const polygons =
     geometry.type === 'Polygon'
@@ -260,24 +265,32 @@ function pointInGeometry(lon, lat, geometry) {
   return false
 }
 
+function uniqueCountryCode(feature, seen, fallbackIndex) {
+  const p = feature.properties
+  const isoA2 = p.ISO_A2 && p.ISO_A2 !== '-99' ? p.ISO_A2 : null
+  const isoA2Eh = p.ISO_A2_EH && p.ISO_A2_EH !== '-99' ? p.ISO_A2_EH : null
+  let code = isoA2Eh || isoA2 || p.ADM0_A3
+  if (!code || code === '-99') code = p.ADM0_A3
+  if (seen.has(code)) code = p.ADM0_A3
+  if (seen.has(code)) code = `${code}-${fallbackIndex}`
+  seen.add(code)
+  return code
+}
+
 function buildCountries(raw) {
   const out = []
   const seen = new Set()
-  for (const feature of raw.features) {
+  for (let i = 0; i < raw.features.length; i++) {
+    const feature = raw.features[i]
     const p = feature.properties
-    const isoA2 = p.ISO_A2 && p.ISO_A2 !== '-99' ? p.ISO_A2 : null
-    const isoA2Eh = p.ISO_A2_EH && p.ISO_A2_EH !== '-99' ? p.ISO_A2_EH : null
-    let code = isoA2Eh || isoA2 || p.ADM0_A3
-    if (!code || code === '-99') code = p.ADM0_A3
-    if (seen.has(code)) code = p.ADM0_A3
-    if (seen.has(code)) code = `${code}-${out.length}`
-    seen.add(code)
+    const code = uniqueCountryCode(feature, seen, i)
     out.push({
       type: 'Feature',
       properties: {
         code,
         name: p.NAME_EN || p.NAME || p.ADMIN,
         continent: p.CONTINENT,
+        iso3: p.ADM0_A3,
       },
       geometry: simplifyGeometry(feature.geometry, COUNTRY_SIMPLIFY_DEG),
     })
@@ -285,9 +298,38 @@ function buildCountries(raw) {
   return { type: 'FeatureCollection', features: out }
 }
 
-// Illustrative community-level demo entries. These are deliberately NO-geometry
-// point records: they prove arbitrary lookups/nesting for community-level
-// jurisdictions without inventing administrative boundaries. Clearly marked
+/**
+ * High-resolution (1:10m) country outlines, keyed by our 2/3-letter country
+ * code, served lazily when a country is selected.
+ */
+function buildHighResCountries(raw10, countries) {
+  const iso3ToCode = new Map()
+  for (const feature of countries.features) {
+    const iso3 = feature.properties.iso3
+    if (iso3 && !iso3ToCode.has(iso3)) iso3ToCode.set(iso3, feature.properties.code)
+  }
+  const byCode = new Map()
+  for (const feature of raw10.features) {
+    const p = feature.properties
+    const code = iso3ToCode.get(p.ADM0_A3)
+    if (!code) continue
+    byCode.set(code, {
+      type: 'Feature',
+      properties: {
+        code,
+        name: p.NAME_EN || p.NAME || p.ADMIN,
+        continent: p.CONTINENT,
+        iso3: p.ADM0_A3,
+      },
+      geometry: simplifyGeometry(feature.geometry, COUNTRY_HR_SIMPLIFY_DEG),
+    })
+  }
+  return byCode
+}
+
+// Illustrative community-level demo entries. Deliberately NO-geometry point
+// records: they prove arbitrary nesting for community-level jurisdictions
+// without inventing administrative boundaries. Clearly marked
 // `illustrative: true`; replace with registered community polygons when the
 // protocol has that data.
 const DEMO_COMMUNITIES = [
@@ -314,20 +356,52 @@ const DEMO_COMMUNITIES = [
   },
 ]
 
-function buildSubJurisdictions(rawAdmin1, jurisdictionCodes, rawJurisdictions) {
-  const wanted = new Set(jurisdictionCodes)
-  const features = []
-  const usedCodes = new Set()
+// Illustrative sub-jurisdiction profile overrides (demo records, not legal
+// advice). Countries carry their base profile in network-jurisdictions.json.
+const DEMO_PROFILE_OVERRIDES = {
+  'NG-LA': {
+    validationNoticeDays: 7,
+    requiredSignatories: ['Lagos State Governor', 'Lagos State Surveyor-General'],
+    taxCadence: 'annual state land charge',
+  },
+  'NG-FC': {
+    validationNoticeDays: 10,
+    requiredSignatories: ['FCT Minister', 'FCDA Survey Department'],
+  },
+  'KE-110': {
+    validationNoticeDays: 14,
+    requiredSignatories: ['Nairobi County Governor', 'County Director of Physical Planning'],
+  },
+  'NG-LA-LEKKI': {
+    taxCadence: 'community development levy',
+    requiredDocuments: ['Community attestation', 'Registered survey plan', 'Certificate of Occupancy'],
+  },
+  'NG-LA-IKEJA': {
+    validationNoticeDays: 5,
+  },
+}
+
+function buildAllSubJurisdictions(rawAdmin1, jurisdictions) {
+  const jurisdictionByCode = new Map(jurisdictions.map((j) => [j.code, j]))
+  const byCountry = new Map()
+  const seenCodes = new Map()
+  const subFeatureByCode = new Map()
+  const originalByCode = new Map()
 
   for (const feature of rawAdmin1.features) {
     const p = feature.properties
     const countryCode = p.iso_a2
-    if (!wanted.has(countryCode)) continue
-    const code = p.iso_3166_2 || `${countryCode}-${p.adm1_code}`
-    if (usedCodes.has(code)) continue
-    usedCodes.add(code)
+    if (!countryCode || countryCode === '-99') continue
+    const used = seenCodes.get(countryCode) ?? new Set()
+    let code = p.iso_3166_2 || `${countryCode}-${p.adm1_code}`
+    if (!code) code = `${countryCode}-${used.size + 1}`
+    if (used.has(code)) code = `${code}-${used.size + 1}`
+    used.add(code)
+    seenCodes.set(countryCode, used)
+
+    const simplified = simplifyGeometry(feature.geometry, SUB_SIMPLIFY_DEG)
     const centroid = geometryCentroid(feature.geometry)
-    features.push({
+    const sub = {
       type: 'Feature',
       properties: {
         code,
@@ -337,22 +411,30 @@ function buildSubJurisdictions(rawAdmin1, jurisdictionCodes, rawJurisdictions) {
         level: 'state',
         parentCode: countryCode,
         centroid,
-        bounds: geometryBounds(feature.geometry),
+        bounds: geometryBounds(simplified),
         cities: [],
         illustrative: false,
       },
-      geometry: simplifyGeometry(feature.geometry, SUB_SIMPLIFY_DEG),
-    })
+      geometry: simplified,
+    }
+    const override = DEMO_PROFILE_OVERRIDES[code]
+    if (override) sub.properties.profileOverride = override
+    const list = byCountry.get(countryCode) ?? []
+    list.push(sub)
+    byCountry.set(countryCode, list)
+    subFeatureByCode.set(code, sub)
+    originalByCode.set(code, { countryCode, geometry: feature.geometry })
   }
 
-  // Match each jurisdiction's demo cities to a sub-jurisdiction polygon.
-  for (const jurisdiction of rawJurisdictions) {
+  // Match each jurisdiction's demo cities to a real admin-1 polygon.
+  for (const jurisdiction of jurisdictions) {
+    const list = byCountry.get(jurisdiction.code) ?? []
     for (const city of jurisdiction.cities ?? []) {
-      const hit = features.find(
-        (f) =>
-          f.properties.countryCode === jurisdiction.code &&
-          f.properties.level === 'state' &&
-          pointInGeometry(city.lon, city.lat, f.geometry),
+      const hit = list.find(
+        (feature) =>
+          feature.geometry &&
+          originalByCode.has(feature.properties.code) &&
+          pointInGeometry(city.lon, city.lat, originalByCode.get(feature.properties.code).geometry),
       )
       if (hit) hit.properties.cities.push({ name: city.name, lon: city.lon, lat: city.lat })
     }
@@ -360,33 +442,45 @@ function buildSubJurisdictions(rawAdmin1, jurisdictionCodes, rawJurisdictions) {
 
   // Add illustrative community-level entries under their parent state.
   for (const community of DEMO_COMMUNITIES) {
-    const parent = features.find(
+    const parent = [...subFeatureByCode.values()].find(
       (f) =>
         f.properties.level === 'state' &&
-        f.properties.name.toLowerCase() === community.parentName.toLowerCase(),
+        f.properties.name.toLowerCase() === community.parentName.toLowerCase() &&
+        (byCountry.get(community.code.slice(0, 2)) ?? []).includes(f),
     )
+    const parentCountry = [...byCountry.entries()].find(([, list]) => list.includes(parent ?? {}))?.[0]
     if (!parent) continue
-    if (usedCodes.has(community.code)) continue
-    usedCodes.add(community.code)
-    features.push({
+    const countryCode = parentCountry ?? parent.properties.countryCode
+    if (!byCountry.has(countryCode)) continue
+    if (subFeatureByCode.has(community.code)) continue
+    const entry = {
       type: 'Feature',
       properties: {
         code: community.code,
-        countryCode: parent.properties.countryCode,
+        countryCode,
         name: community.name,
         type: community.type,
         level: 'community',
         parentCode: parent.properties.code,
         centroid: community.centroid,
-        bounds: [community.centroid[0], community.centroid[1], community.centroid[0], community.centroid[1]],
+        bounds: [
+          community.centroid[0],
+          community.centroid[1],
+          community.centroid[0],
+          community.centroid[1],
+        ],
         cities: [],
         illustrative: true,
       },
       geometry: null,
-    })
+    }
+    const override = DEMO_PROFILE_OVERRIDES[community.code]
+    if (override) entry.properties.profileOverride = override
+    byCountry.get(countryCode).push(entry)
+    subFeatureByCode.set(community.code, entry)
   }
 
-  return { type: 'FeatureCollection', features }
+  return { byCountry, subFeatureByCode, originalByCode, jurisdictionByCode }
 }
 
 function nearestSubForPoint(countryCode, lon, lat, features) {
@@ -405,21 +499,18 @@ function nearestSubForPoint(countryCode, lon, lat, features) {
   return nearest
 }
 
-function assignValidators(validators, rawAdmin1, subFeatureByCode) {
-  // Use the original, unsimplified admin-1 geometry for membership tests.
-  const original = rawAdmin1.features.map((feature) => ({
-    code: feature.properties.iso_3166_2 || `${feature.properties.iso_a2}-${feature.properties.adm1_code}`,
-    countryCode: feature.properties.iso_a2,
-    geometry: feature.geometry,
+function assignValidators(validators, originalByCode, subFeatureByCode) {
+  const original = [...originalByCode.entries()].map(([code, item]) => ({
+    code,
+    ...item,
   }))
   return validators.map((validator) => {
     const next = { ...validator }
     if (!validator.presence) return next
     const lat = validator.presence.latE7 / 1e7
     const lon = validator.presence.lonE7 / 1e7
-    let match = original.find(
-      (item) =>
-        item.countryCode === validator.country && pointInGeometry(lon, lat, item.geometry),
+    const match = original.find(
+      (item) => item.countryCode === validator.country && pointInGeometry(lon, lat, item.geometry),
     )
     let sub = match ? subFeatureByCode.get(match.code) : undefined
     if (!sub) {
@@ -429,38 +520,70 @@ function assignValidators(validators, rawAdmin1, subFeatureByCode) {
     if (sub) {
       next.subJurisdictionCode = sub.properties.code
       next.subJurisdictionName = sub.properties.name
+      next.subJurisdictionCentroid = sub.properties.centroid
     }
     return next
   })
 }
 
+function cleanJsonDir(dir) {
+  mkdirSync(dir, { recursive: true })
+  for (const name of readdirSync(dir)) {
+    if (name.endsWith('.json')) unlinkSync(join(dir, name))
+  }
+}
+
 async function main() {
-  const rawCountries = await loadSource('countries')
+  const rawCountries50 = await loadSource('countries50')
+  const rawCountries10 = await loadSource('countries10')
   const rawAdmin1 = await loadSource('admin1')
   const jurisdictions = JSON.parse(readFileSync(join(PUBLIC, 'network-jurisdictions.json'), 'utf8'))
   const validators = JSON.parse(readFileSync(join(PUBLIC, 'network-validators.json'), 'utf8'))
 
-  const countries = buildCountries(rawCountries)
-  const jurisdictionCodes = jurisdictions.map((j) => j.code)
-  const subJurisdictions = buildSubJurisdictions(rawAdmin1, jurisdictionCodes, jurisdictions)
-  const subFeatureByCode = new Map(
-    subJurisdictions.features.map((feature) => [feature.properties.code, feature]),
+  const countries = buildCountries(rawCountries50)
+  const highRes = buildHighResCountries(rawCountries10, countries)
+  const { byCountry, originalByCode, subFeatureByCode } = buildAllSubJurisdictions(
+    rawAdmin1,
+    jurisdictions,
   )
-  const updatedValidators = assignValidators(validators, rawAdmin1, subFeatureByCode)
+  const updatedValidators = assignValidators(validators, originalByCode, subFeatureByCode)
 
   writeFileSync(join(PUBLIC, 'countries.geojson'), JSON.stringify(countries))
-  writeFileSync(join(PUBLIC, 'network-subjurisdictions.json'), JSON.stringify(subJurisdictions))
+
+  cleanJsonDir(HR_DIR)
+  let hrBytes = 0
+  for (const [code, feature] of highRes) {
+    const json = JSON.stringify({ type: 'FeatureCollection', features: [feature] })
+    hrBytes += json.length
+    writeFileSync(join(HR_DIR, `${code}.json`), json)
+  }
+
+  cleanJsonDir(SUB_DIR)
+  let subBytes = 0
+  let subFiles = 0
+  let stateCount = 0
+  let communityCount = 0
+  for (const [countryCode, features] of [...byCountry.entries()].sort(([a], [b]) => a.localeCompare(b))) {
+    const json = JSON.stringify({ type: 'FeatureCollection', features })
+    subBytes += json.length
+    subFiles += 1
+    for (const feature of features) {
+      if (feature.properties.level === 'state') stateCount += 1
+      else communityCount += 1
+    }
+    writeFileSync(join(SUB_DIR, `${countryCode}.json`), json)
+  }
+
   writeFileSync(join(PUBLIC, 'network-validators.json'), JSON.stringify(updatedValidators))
 
-  const states = subJurisdictions.features.filter((f) => f.properties.level === 'state').length
-  const communities = subJurisdictions.features.filter((f) => f.properties.level === 'community').length
   console.log(
-    `countries: ${countries.features.length} features, ` +
-      `${(JSON.stringify(countries).length / 1024).toFixed(0)} KB`,
+    `countries: ${countries.features.length} features, ${(JSON.stringify(countries).length / 1024).toFixed(0)} KB`,
   )
   console.log(
-    `sub-jurisdictions: ${states} state/province features + ${communities} illustrative communities, ` +
-      `${(JSON.stringify(subJurisdictions).length / 1024).toFixed(0)} KB`,
+    `high-res countries: ${highRes.size} files, ${(hrBytes / 1024).toFixed(0)} KB total (lazy per country)`,
+  )
+  console.log(
+    `sub-jurisdictions: ${subFiles} country files, ${stateCount} admin-1 states + ${communityCount} illustrative communities, ${(subBytes / 1024).toFixed(0)} KB total (lazy per country)`,
   )
   for (const validator of updatedValidators) {
     console.log(

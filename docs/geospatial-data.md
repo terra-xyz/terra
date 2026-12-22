@@ -148,48 +148,67 @@ DSM vs Yaoundé tile 374–1,207 m).
 
 ## 3. Administrative boundaries (/network map)
 
-**Source:** [Natural Earth](https://www.naturalearthdata.com/) vector data (public
-domain, no requirements).
+**Sources:** [Natural Earth](https://www.naturalearthdata.com/) vector data
+(public domain, no requirements) and optional live
+[geoBoundaries](https://www.geoboundaries.org/) gbOpen ADM1 (Open Data Commons
+Open Database License 1.0, CORS enabled, OSM-derived) for selected countries.
 
 | Asset | Source | Output | Notes |
 |---|---|---|---|
-| Country boundaries | `ne_50m_admin_0_countries.geojson` (1:50m) | `terra-web/public/countries.geojson` | 242 features, projected to `code` (ISO alpha-2 where available, otherwise `ADM0_A3`), `name`, `continent`; ~892 KB |
-| Sub-jurisdictions (admin-1) | `ne_10m_admin_1_states_provinces.geojson` (1:10m) | `terra-web/public/network-subjurisdictions.json` | Filtered to the countries registered in `network-jurisdictions.json`; 186 state/province features for NG, CM, GH, ES, DE, KE, ID, PT; ~275 KB |
-| Validator jurisdiction membership | derived (point-in-polygon over presence) | `terra-web/public/network-validators.json` | Adds `subJurisdictionCode` / `subJurisdictionName` to each demo validator |
+| Country boundaries (world view) | `ne_50m_admin_0_countries.geojson` (1:50m, 0.02° DP) | `terra-web/public/countries.geojson` | 242 features with `code` (ISO alpha-2 where available, otherwise `ADM0_A3`), `name`, `continent`, `iso3`; ~999 KB |
+| High-resolution country outlines | `ne_10m_admin_0_countries.geojson` (1:10m, 0.001° DP) | `terra-web/public/network-countries-hr/<code>.json` | 242 lazy per-country files (~8.9 MB total); drawn as a detailed outline overlay for the selected country |
+| Sub-jurisdictions (admin-1, all countries) | `ne_10m_admin_1_states_provinces.geojson` (1:10m, 0.005° DP) | `terra-web/public/network-subjurisdictions/<code>.json` | 241 lazy per-country files covering 4,596 state/province polygons for every country in Natural Earth (e.g. Mongolia 22, Nigeria 37); ~11.5 MB total on disk, only one country file fetched per selection |
+| Live high-detail admin-1 | geoBoundaries API `gbOpen/{ISO3}/ADM1/` → `gjDownloadURL` | normalized in browser (`normalizeGeoBoundariesAdm1`) | Optional enhancement fetched after the bundled fallback; replaces admin-1 geometry when available, preserves local codes/cities/profile overrides by `shapeISO`/name and appends illustrative communities; cached per session; falls back silently offline or on rate limit |
+| Validator jurisdiction membership | derived (point-in-polygon over presence) | `terra-web/public/network-validators.json` | Adds `subJurisdictionCode`, `subJurisdictionName`, `subJurisdictionCentroid` to each demo validator |
 
 **Reproducible build:** `terra-web/scripts/build-network-geo.mjs` downloads
 (caches under `node_modules/.cache/terra-network-geo/`), simplifies, and writes
-all three files. Both boundary layers are generalized with Douglas-Peucker at
-0.02° (~2.2 km at the equator) and coordinates rounded to 3 decimals. This
-replaced the earlier 1:110m country dataset (~10.7k points total) with the
-1:50m set (~53k points total) so country outlines follow real delimitation
-much more closely.
+all bundled files. Coordinates are rounded to 4 decimals; simplification uses
+Douglas-Peucker (0.02° world countries, 0.001° high-res country outlines,
+0.005° admin-1). The earlier 1:110m country dataset (~10.7k points) was replaced
+with 1:50m (~53k points) and per-country 1:10m outlines so borders follow real
+delimitation far more closely.
 
-**Nested jurisdiction model:** `network-subjurisdictions.json` is a GeoJSON
-FeatureCollection. Each feature's properties carry `code`, `countryCode`,
+**Nested jurisdiction model:** each `network-subjurisdictions/<code>.json` is a
+GeoJSON FeatureCollection. Feature properties carry `code`, `countryCode`,
 `name`, `type`, `level` (`state` for admin-1; `community` for nested levels),
 `parentCode` (country code for states, state code for communities), `centroid`
-`[lon, lat]`, `bounds`, and matched demo `cities`. The map renders admin-1
-polygons when a country is selected and recurses through `parentCode` so
-community-level entries can nest under any state. Three community entries
-(`NG-LA-LEKKI`, `NG-LA-IKEJA`, `KE-110-KIBERA`) are **illustrative demo records**
-with no polygon (`illustrative: true`) that prove the hierarchy; they are not
-evidence of community boundaries.
+`[lon, lat]`, `bounds`, matched demo `cities`, optional `profileOverride`, and
+`source` when replaced by geoBoundaries. The map renders admin-1 polygons when
+a country is selected and recurses through `parentCode` so community-level
+entries can nest under any state. Three community entries (`NG-LA-LEKKI`,
+`NG-LA-IKEJA`, `KE-110-KIBERA`) are **illustrative demo records** with no
+polygon (`illustrative: true`) that prove the hierarchy; they are not evidence
+of community boundaries.
+
+**Jurisdiction profiles:** `network-jurisdictions.json` carries an illustrative
+`profile` per demo country (validation notice days, approvals/signatories,
+tenure/freehold, tax cadence, required documents, illegal-without-documents
+flag), and sub-jurisdiction entries may carry `profileOverride` (e.g. Lagos
+notice/signatories, Nairobi, illustrative communities). The sidebar merges
+parent → child profiles for the selected scope and labels them **illustrative
+demo** — not legal advice or an authoritative statement of law.
 
 **Validator placement privacy:** at build time each demo validator's presence
-point is matched to an admin-1 polygon, producing a jurisdiction membership.
-The `/network` map draws validator markers at the centroid of that jurisdiction
-(spread on a small ring when several share one) rather than at the presence
-coordinates, so the displayed map shows *which jurisdiction* a validator belongs
-to and never its exact GPS location. (The demo dataset still contains the
-synthetic presence coordinates needed by the geo eligibility simulator; do not
-publish real validator coordinates in a production payload.)
+point is matched to an admin-1 polygon, producing a jurisdiction membership and
+centroid. When a country file is loaded, membership is re-checked live with
+point-in-polygon against the detailed geometry. The `/network` map draws
+validator markers at the jurisdiction centroid (spread on a small ring when
+several share one) rather than at the presence coordinates, so the map shows
+*which jurisdiction* a validator belongs to and never exact GPS. (The demo
+dataset still contains synthetic presence coordinates needed by the geo
+eligibility simulator; do not publish real validator coordinates in production.)
 
-**Accuracy limits:** these outlines are generalised visualization context, not
-survey measurements, cadastral parcels or a legal delimitation opinion. Names,
-codes and disputed-boundary representations follow Natural Earth's default
-viewpoint; registered Terra jurisdictions and their legal rules remain demo /
-protocol records, not assertions of sovereignty or title.
+**Precision & zoom limits:** the Leaflet map supports zoom 2–19 with a metric
+scale control and lazy high-detail geometry, and shows approximate area and
+perimeter computed from the displayed polygon. No free open dataset provides
+centimetre-accurate legal country/jurisdiction boundaries — Natural Earth and
+geoBoundaries are generalised cartographic/OSM-derived outlines. Terra's
+centimetre-level precision (Atlas geometry editor, 1 cm zoom) applies to
+proposed/verified parcel geometry, not to sovereign delimitation. These
+outlines are visualization context, not survey measurements, cadastral parcels
+or a legal delimitation opinion; names, codes and disputed-boundary
+representations follow the providers' default viewpoints.
 
 ---
 
