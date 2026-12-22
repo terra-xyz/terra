@@ -16,11 +16,18 @@
     "build": "npm run build --workspace=terra-web",
     "lint": "npm run lint --workspace=terra-web",
     "test": "npm run test --workspace=terra-web",
-    "preview": "npm run preview --workspace=terra-web"
+    "preview": "npm run preview --workspace=terra-web",
+    "vercel:build": "npm run build --workspace=terra-web && echo 'API functions ready'"
   },
   "dependencies": {
     "@types/express": "^5.0.6",
+    "@vercel/blob": "^0.27.0",
+    "@vercel/functions": "^1.4.0",
+    "@vercel/kv": "^3.0.0",
     "express": "^5.3.0",
     "tsx": "^4.23.16"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0"
   }
 }

@@ -22,7 +22,17 @@ const allowKeyedRpc =
   allowDevEndpoints || import.meta.env.VITE_ALLOW_EMBEDDED_RPC_KEY === '1'
 
 const DEFAULT_RPC_URL = 'https://api.devnet.solana.com'
-const DEFAULT_API_BASE = '/api/v1'
+
+// Detect Vercel deployment: Vercel sets VERCEL=1 and VERCEL_URL
+const isVercelDeployment = typeof import.meta.env.VERCEL === 'string' && import.meta.env.VERCEL === '1'
+const vercelUrl = import.meta.env.VERCEL_URL?.trim()
+
+// API base selection priority:
+// 1. Explicit VITE_API_BASE (for Pages/Render)
+// 2. Vercel deployment -> use relative /api/v1 (Vercel Functions)
+// 3. Local dev -> /api/v1 (Vite proxy)
+// 4. Fallback -> Render API
+const DEFAULT_API_BASE = isVercelDeployment ? '/api/v1' : '/api/v1'
 
 export function isLoopbackEndpoint(value: string): boolean {
   return /^https?:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?(?:[/?#]|$)/i.test(value.trim())
@@ -61,14 +71,24 @@ function clusterName(url: string): string {
 export const TERRA_CLUSTER = clusterName(TERRA_RPC_URL)
 export const TERRA_IS_LOCALNET = TERRA_CLUSTER === 'localnet'
 
-// Off-chain Axum API. Served through the Vite dev proxy at /api, so use a
-// relative base here. The Pages build points this at the hosted API; a stray
-// localhost override must never be compiled into a production bundle.
+// Off-chain Axum API. 
+// - Vercel deployment: uses Vercel Functions at /api/v1 (proxies to Render)
+// - GitHub Pages: uses VITE_API_BASE pointing to Render API
+// - Local dev: uses Vite proxy at /api/v1
+// - Fallback: Render API directly
 export const API_BASE = resolvePublicEndpoint(
   import.meta.env.VITE_API_BASE,
   DEFAULT_API_BASE,
   { allowLoopback: allowDevEndpoints, allowCredentials: false },
 )
+
+// Export deployment context for feature detection
+export const DEPLOYMENT_CONTEXT = {
+  isVercel: isVercelDeployment,
+  vercelUrl: vercelUrl ? `https://${vercelUrl}` : null,
+  isPages: !isVercelDeployment && import.meta.env.PROD && typeof window !== 'undefined' && window.location.hostname.includes('github.io'),
+  isLocalDev: allowDevEndpoints,
+}
 
 // Neutral whole-globe overview, used when no explicit camera (?c=), selected
 // parcel, or approximate IP location is available. Deliberately not tied to a

@@ -2,7 +2,35 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "rewrites": [
     {
-      "source": "/((?!assets/|cesium/|icons/|models/|terrain/|pilot/|network-|countries\\.geojson|continents|favicon|icons\\.svg|manifest\\.webmanifest|sw\\.js).*)",
+      "source": "/api/health",
+      "destination": "/api/health"
+    },
+    {
+      "source": "/api/parcels/(.*)",
+      "destination": "/api/parcels"
+    },
+    {
+      "source": "/api/buildings/(.*)",
+      "destination": "/api/buildings"
+    },
+    {
+      "source": "/api/rights/(.*)",
+      "destination": "/api/rights"
+    },
+    {
+      "source": "/api/identity/(.*)",
+      "destination": "/api/identity"
+    },
+    {
+      "source": "/api/renting/(.*)",
+      "destination": "/api/renting"
+    },
+    {
+      "source": "/api/blob/(.*)",
+      "destination": "/api/blob"
+    },
+    {
+      "source": "/((?!assets/|cesium/|icons/|models/|terrain/|pilot/|network-|countries\\.geojson|continents|favicon|icons\\.svg|manifest\\.webmanifest|sw\\.js|api/).*)",
       "destination": "/index.html"
     }
   ],
@@ -20,11 +48,25 @@
       ]
     },
     {
+      "source": "/api/(.*)",
+      "headers": [
+        { "key": "Access-Control-Allow-Origin", "value": "*" },
+        { "key": "Access-Control-Allow-Methods", "value": "GET, POST, PUT, PATCH, DELETE, OPTIONS" },
+        { "key": "Access-Control-Allow-Headers", "value": "Content-Type, Authorization, X-Timestamp, X-Body-Hash, X-Wallet" }
+      ]
+    },
+    {
       "source": "/(.*)",
       "headers": [
         { "key": "X-Content-Type-Options", "value": "nosniff" },
         { "key": "Referrer-Policy", "value": "strict-origin-when-cross-origin" }
       ]
     }
-  ]
+  ],
+  "functions": {
+    "api/**/*.ts": {
+      "maxDuration": 30,
+      "memory": 1024
+    }
+  }
 }

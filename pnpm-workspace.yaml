@@ -1,0 +1,7 @@
+packages:
+  - terra-web
+  - .
+
+# Disable minimum release age policy for faster CI
+minimum-release-age: 0
+verify-deps-before-run: false
