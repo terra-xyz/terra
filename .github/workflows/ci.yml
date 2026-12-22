@@ -269,10 +269,10 @@ jobs:
           cache: pnpm
           cache-dependency-path: terra-web/pnpm-lock.yaml
 
+      - name: Approve native builds
+        run: pnpm approve-builds bufferutil utf-8-validate || true
       - name: Install dependencies
-        run: |
-          pnpm install --frozen-lockfile
-          pnpm approve-builds bufferutil utf-8-validate
+        run: pnpm install --frozen-lockfile
 
       - name: ESLint
         run: pnpm lint
