@@ -2,6 +2,12 @@
 
 Format: date · version · what changed · evidence/why. Append-only.
 
+## 2026-12-22 — CI: Pages workflow deploys from main only, no cancelled duplicate check runs
+
+- **Why:** pushing the same commit to both `dev` and `main` triggered two concurrent `Deploy frontend to GitHub Pages` runs; `concurrency.cancel-in-progress: true` cancelled one of them, leaving cancelled (non-green) `Build terra-web` / `Deploy` check runs on the commit even though the active CI run and Pages deployment passed.
+- **Change (`.github/workflows/deploy-pages.yml`):** `push` trigger restricted to `main` (plus `workflow_dispatch`), and `concurrency.cancel-in-progress` set to `false` so queued Pages deploys complete instead of cancelling each other. `dev` updates still deploy when synced to `main`, which is the repo's production branch.
+- **Note:** GitHub's check-suites view also shows a long-lived empty `Render` check suite (`status: queued`, 0 check runs) on every commit from the Render GitHub App integration; it is not a required check and cannot be changed from this repo. Uninstall or reconfigure the Render GitHub App in GitHub/Render settings to remove it.
+
 ## 2026-12-22 — UI fixes: parcel overview clipping, full-bleed scene narration strip, animated validator network
 
 - **Parcel public page (`terra-web/src/styles/parcel.css`):** removed the fixed `height: 100%; overflow: hidden` dashboard shell and inner scroll containers (`.parcelx-body`, `.parcelx-overview`, `.parcelx-overview-body`, `.parcelx-side`). The page now uses the shared `.nx-page` vertical scroll with natural panel heights, so all scorecard rows/side panels are reachable at every viewport width (measured at 968 px: overview `scrollHeight == clientHeight`, page scrolls to the final panel). Responsive ≤1180 rules simplified; print rules unchanged.

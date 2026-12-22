@@ -8,7 +8,10 @@ name: Deploy frontend to GitHub Pages
 
 on:
   push:
-    branches: [dev, main]
+    # Deploy only from main. Pushing the same commit to dev and main used to
+    # start two concurrent Pages runs; cancel-in-progress then left a
+    # cancelled (non-green) check run on the commit.
+    branches: [main]
     paths:
       - 'terra-web/**'
       - '.github/workflows/deploy-pages.yml'
@@ -21,7 +24,7 @@ permissions:
 
 concurrency:
   group: pages
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   build:
