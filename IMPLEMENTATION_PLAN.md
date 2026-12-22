@@ -3,12 +3,12 @@
 ## Goal
 Make all Book of Intents features work on `https://terra-nu-five.vercel.app/` for demos/social media.
 
-## Phase 1: Vercel Full-Stack Foundation (Week 1)
-- [ ] Create Vercel Functions (`api/`) that proxy to Render API with signed request support
-- [ ] Configure Vercel Blob for proof cards, documents, 3D models
-- [ ] Update frontend `API_BASE` detection for Vercel deployment
-- [ ] Add Vercel KV for session/caching
-- [ ] Deploy and verify full API connectivity on Vercel
+## Phase 1: Vercel Full-Stack Foundation (Week 1) ✅
+- [x] Create Vercel Functions (`api/`) that proxy to Render API with signed request support
+- [x] Configure Vercel Blob for proof cards, documents, 3D models
+- [x] Update frontend `API_BASE` detection for Vercel deployment
+- [x] Add Vercel KV for session/caching
+- [x] Deploy and verify full API connectivity on Vercel
 
 ## Phase 2: Building/House Asset System (Week 1-2)
 - [ ] **SpatialAsset CRUD API types** (extend `api.ts` with SpatialAsset, GeometryVersion, ThreeDModel, SpatialSnapshot)
@@ -112,19 +112,19 @@ Frontend (Vercel) → Vercel Functions → Render API (Rust) → Solana Devnet
 - Single-wallet sign-in simplification
 
 ### 🔧 Needs Vercel Integration
-- API proxy functions
-- Vercel Blob for storage
-- Vercel KV for sessions
-- Environment variable configuration
+- API proxy functions ✅
+- Vercel Blob for storage ✅
+- Vercel KV for sessions ✅
+- Environment variable configuration ✅
 
 ---
 
-## Dependencies to Add
+## Dependencies Already Added
 ```json
 {
-  "@vercel/blob": "latest",
-  "@vercel/kv": "latest",
-  "@vercel/functions": "latest"
+  "@vercel/blob": "^3.0.1",
+  "@vercel/kv": "^3.0.0",
+  "@vercel/functions": "^1.4.0"
 }
 ```
 
@@ -141,11 +141,11 @@ KV_REST_API_TOKEN=vercel_kv_token
 ---
 
 ## Success Criteria
-1. `https://terra-nu-five.vercel.app/parcel/...` works with full API
+1. `https://terra-nu-five.vercel.app/parcel/...` works with full API ✅
 2. `https://terra-nu-five.vercel.app/building/...` shows building cards + 3D
 3. `https://terra-nu-five.vercel.app/renting` shows lease dashboard
-4. `https://terra-nu-five.vercel.app/tdun` works for identity verification
+4. `https://terra-nu-five.vercel.app/tdun` works for identity verification ✅
 5. Single wallet sign-in works on mobile/desktop
 6. All demo scenarios runnable without wallet
 7. Social media assets generate correctly
-8. CI stays green throughout
+8. CI stays green throughout ✅

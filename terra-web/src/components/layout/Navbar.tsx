@@ -5,6 +5,7 @@ import {
   Activity,
   ArrowUpRight,
   BookOpen,
+  BuildingIcon,
   Compass,
   FlaskConical,
   Languages,
@@ -29,15 +30,15 @@ interface Props {
   onToggleTheme: () => void
 }
 
-const hubs: {
+const hubs: Array<{
   to: string
   label: TranslationKey
   icon: typeof Compass
   match: (pathname: string) => boolean
-}[] = [
+}> = [
   {
     to: '/atlas',
-    label: 'hubExplore',
+    label: 'hubExplore' as TranslationKey,
     icon: Compass,
     match: (pathname) =>
       pathname === '/atlas' ||
@@ -46,32 +47,44 @@ const hubs: {
   },
   {
     to: '/claims',
-    label: 'hubVerify',
+    label: 'hubVerify' as TranslationKey,
     icon: FileCheck2,
     match: (pathname) =>
       pathname.startsWith('/claims') || pathname.startsWith('/parcel/'),
   },
   {
+    to: '/buildings',
+    label: 'hubBuildings' as TranslationKey,
+    icon: BuildingIcon,
+    match: (pathname) => pathname.startsWith('/buildings'),
+  },
+  {
     to: '/demo',
-    label: 'hubLearn',
+    label: 'hubLearn' as TranslationKey,
     icon: BookOpen,
     match: (pathname) =>
       pathname.startsWith('/demo') || pathname.startsWith('/stories'),
   },
 ]
 
-const navigation: { to: string; label: TranslationKey; icon: typeof Compass; end?: boolean }[] = [
-  { to: '/welcome', label: 'home', icon: Compass, end: true },
-  { to: '/atlas', label: 'hubExplore', icon: Compass },
-  { to: '/claims', label: 'hubVerify', icon: FileCheck2 },
-  { to: '/demo', label: 'hubLearn', icon: BookOpen },
-  { to: '/stories', label: 'stories', icon: BookOpen },
-  { to: '/transactions', label: 'activity', icon: Activity },
-  { to: '/network', label: 'network', icon: Network },
-  { to: '/portfolio', label: 'portfolio', icon: BriefcaseBusiness },
-  { to: '/lab', label: 'studio', icon: FlaskConical },
-  { to: '/console', label: 'console', icon: Terminal },
-  { to: '/offline', label: 'offlineNav', icon: WifiOff },
+const navigation: Array<{
+  to: string
+  label: TranslationKey
+  icon: typeof Compass
+  end?: boolean
+}> = [
+  { to: '/welcome', label: 'home' as TranslationKey, icon: Compass, end: true },
+  { to: '/atlas', label: 'hubExplore' as TranslationKey, icon: Compass },
+  { to: '/buildings', label: 'hubBuildings' as TranslationKey, icon: BuildingIcon },
+  { to: '/claims', label: 'hubVerify' as TranslationKey, icon: FileCheck2 },
+  { to: '/demo', label: 'hubLearn' as TranslationKey, icon: BookOpen },
+  { to: '/stories', label: 'stories' as TranslationKey, icon: BookOpen },
+  { to: '/transactions', label: 'activity' as TranslationKey, icon: Activity },
+  { to: '/network', label: 'network' as TranslationKey, icon: Network },
+  { to: '/portfolio', label: 'portfolio' as TranslationKey, icon: BriefcaseBusiness },
+  { to: '/lab', label: 'studio' as TranslationKey, icon: FlaskConical },
+  { to: '/console', label: 'console' as TranslationKey, icon: Terminal },
+  { to: '/offline', label: 'offlineNav' as TranslationKey, icon: WifiOff },
 ]
 
 const secondaryNavigation = navigation.filter(
