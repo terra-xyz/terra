@@ -1,0 +1,37 @@
+# Vercel CLI deploy is run from the repository root so that `server/` stays
+# available to terra-web's parity type-check (see src/lib/serverScenarioParity.test.ts).
+# Only the web app + server sources are needed in the upload; everything else
+# (Rust build cache, docs, fixtures, local env) stays local.
+
+# Rust workspace and its 30+ GB build cache
+terra-core
+
+# Docs and bookkeeping
+docs
+README.md
+DEEP_AUDIT_REPORT.md
+BOOK_OF_INTENTS.md
+TRADEMARKS.md
+LICENSE
+
+# Test fixtures and local state
+test-ledger
+test-validator-data
+.vercel
+.vscode
+.github
+.git
+
+# Dependencies (installed by Vercel from terra-web/pnpm-lock.yaml)
+node_modules
+terra-web/node_modules
+
+# Local web build output and generated Cesium assets
+terra-web/dist
+terra-web/dist-ssr
+terra-web/public/cesium
+
+# Local env overrides; production values come from Vercel project env vars
+*.local
+.env
+.env.*

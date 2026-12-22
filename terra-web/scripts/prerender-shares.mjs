@@ -657,7 +657,10 @@ export function renderShareCard(input = {}) {
   // Footer: public record link + timestamp + disclosure.
   fillRect(img, 48, 542, 1104, 1, '#ffffff1f')
   drawText(img, 'PUBLIC RECORD LINK', 48, 556, 1, '#a7f3d0cc')
-  const linkUrl = `https://terra-xyz.github.io/terra/parcel/${address}/`
+  const linkUrl =
+    typeof input.link === 'string' && input.link.trim()
+      ? input.link.trim()
+      : `https://terra-xyz.github.io/terra/parcel/${address}/`
   const linkScale = measureCardText(linkUrl, 2) <= 780 ? 2 : 1
   drawText(img, linkUrl, 48, 576, linkScale, cyan)
   drawText(img, 'CAPTURED', 1152 - measureCardText('CAPTURED', 1), 556, 1, '#a7f3d0cc')
@@ -810,6 +813,18 @@ export function prerenderShares(options = {}) {
     options.siteUrl ?? process.env.TERRA_SITE_URL ?? process.env.TERRA_PUBLIC_URL
   if (configuredSite) {
     siteBase = ensureTrailingSlash(configuredSite)
+  } else if (process.env.VERCEL) {
+    // Vercel injects these at build time: use the deployment's own origin so
+    // canonical/OG/card links stay consistent with where the site is served
+    // (production alias for production builds, deployment URL for previews).
+    const host =
+      process.env.VERCEL_ENV === 'production'
+        ? process.env.VERCEL_PROJECT_PRODUCTION_URL || process.env.VERCEL_URL
+        : process.env.VERCEL_URL || process.env.VERCEL_PROJECT_PRODUCTION_URL
+    const origin = host || process.env.TERRA_PUBLIC_ORIGIN || DEFAULT_SITE_ORIGIN
+    siteBase = ensureTrailingSlash(
+      host ? `https://${origin}` : origin,
+    )
   } else {
     const origin = process.env.TERRA_PUBLIC_ORIGIN || DEFAULT_SITE_ORIGIN
     siteBase = new URL(basePath, ensureTrailingSlash(origin)).href
@@ -831,6 +846,7 @@ export function prerenderShares(options = {}) {
     address,
     region,
     ring,
+    link: pageUrl,
     network: pilot.network ?? 'Solana devnet',
     areaM2: pilot.areaM2 ?? manifest?.geometry?.area_m2 ?? null,
     geometryHash:

@@ -126,6 +126,13 @@ describe('static share card rendering', () => {
     ).toBe(false)
   })
 
+  it('embeds a custom public record link when supplied', () => {
+    const link = 'https://terra.example/parcel/abc/'
+    const withLink = renderShareCard({ link })
+    expect(renderShareCard({ link }).equals(withLink)).toBe(true)
+    expect(withLink.equals(renderShareCard())).toBe(false)
+  })
+
   it('draws a supplied parcel ring and measures text deterministically', () => {
     const ring = [
       [11.5, 3.8],
@@ -278,6 +285,32 @@ describe('prerenderShares build step', () => {
     expect(html).toContain('Custom Parcel (pilot-parcel-1)')
     const card = readFileSync(result.cardPath)
     expect(card.equals(renderShareCard())).toBe(false)
+  })
+
+  it('uses the Vercel deployment origin for canonical, OG and card links', () => {
+    vi.stubEnv('TERRA_BASE_PATH', '')
+    vi.stubEnv('TERRA_SITE_URL', '')
+    vi.stubEnv('TERRA_PUBLIC_URL', '')
+    vi.stubEnv('TERRA_PUBLIC_ORIGIN', '')
+    vi.stubEnv('VERCEL', '1')
+    vi.stubEnv('VERCEL_ENV', 'production')
+    vi.stubEnv('VERCEL_PROJECT_PRODUCTION_URL', 'terra-nu-five.vercel.app')
+    vi.stubEnv('VERCEL_URL', 'terra-abc123-ej-816d.vercel.app')
+    const distDir = mkdtempSync(join(tmpdir(), 'terra-prerender-vercel-'))
+    writeDistIndex(distDir, '/favicon.svg')
+    const result = prerenderShares({ distDir, log: false })
+    expect(result.basePath).toBe('/')
+    expect(result.shareUrl).toBe(
+      `https://terra-nu-five.vercel.app/parcel/${PILOT_SHARE_ADDRESS}/`,
+    )
+    expect(result.imageUrl).toBe(
+      `https://terra-nu-five.vercel.app/parcel/${PILOT_SHARE_ADDRESS}/card.png`,
+    )
+    const html = readFileSync(result.pagePath, 'utf-8')
+    expect(html).toContain(`<link rel="canonical" href="${result.shareUrl}" />`)
+    expect(html).toContain(`<meta property="og:image" content="${result.imageUrl}" />`)
+    expect(html).not.toContain('terra-xyz.github.io')
+    expect(html).toContain('<script type="module" src="/terra/assets/index-abc.js"></script>')
   })
 
   it('refuses unsafe addresses and missing build output', () => {
