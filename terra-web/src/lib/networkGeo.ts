@@ -32,6 +32,36 @@ export interface DemoJurisdiction {
   cases: DemoCase[]
 }
 
+export interface SubJurisdictionProperties {
+  code: string
+  countryCode: string
+  name: string
+  /** Source administrative type, e.g. "State", "Province", "Community". */
+  type: string
+  /** Nesting level: "state" (admin-1) or "community" (nested under a state). */
+  level: string
+  /** Parent code: the country code for states, a state code for communities. */
+  parentCode: string
+  /** [lon, lat] representative point inside the sub-jurisdiction. */
+  centroid: [number, number]
+  /** [minLon, minLat, maxLon, maxLat]. */
+  bounds: [number, number, number, number]
+  cities: Array<{ name: string; lon: number; lat: number }>
+  /** True for illustrative demo entries without authoritative boundaries. */
+  illustrative?: boolean
+}
+
+export interface SubJurisdictionFeature {
+  type: 'Feature'
+  properties: SubJurisdictionProperties
+  geometry: { type: string; coordinates: unknown } | null
+}
+
+export interface SubJurisdictionsCollection {
+  type: 'FeatureCollection'
+  features: SubJurisdictionFeature[]
+}
+
 export interface CountryFeature {
   type: 'Feature'
   properties: { code: string; name: string; continent?: string }
@@ -94,11 +124,15 @@ export function activityForValidator(tasksCompleted: number, accuracyBps: number
   }
 }
 
-/** Compute [minLon, minLat, maxLon, maxLat] from a GeoJSON Polygon/MultiPolygon. */
-export function countryFeatureBounds(
-  feature: CountryFeature | undefined,
+/** Compute [minLon, minLat, maxLon, maxLat] for a GeoJSON geometry/feature. */
+export function featureBounds(
+  feature:
+    | { geometry?: { type?: string; coordinates: unknown } | null }
+    | undefined
+    | null,
 ): [number, number, number, number] | null {
-  if (!feature?.geometry) return null
+  const geometry = feature?.geometry
+  if (!geometry) return null
   let minLon = 180
   let minLat = 90
   let maxLon = -180
@@ -114,9 +148,16 @@ export function countryFeatureBounds(
     }
     for (const item of value) walk(item)
   }
-  walk(feature.geometry.coordinates)
+  walk(geometry.coordinates)
   if (!Number.isFinite(minLon) || minLon > maxLon) return null
   return [minLon, minLat, maxLon, maxLat]
+}
+
+/** @deprecated use featureBounds */
+export function countryFeatureBounds(
+  feature: CountryFeature | undefined,
+): [number, number, number, number] | null {
+  return featureBounds(feature)
 }
 
 export function boundsLabel(bounds: [number, number, number, number]) {
