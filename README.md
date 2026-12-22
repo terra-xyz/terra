@@ -43,6 +43,7 @@ Physical world observation is a first-class layer, not an afterthought. Validato
 - **Latest commits:** `cd781d6` — Q-037/Q-039/Q-006 ratified/implemented; `ee2c3d0` — parallel-safe `pq_custody` list assertion + changelog sync.
 - **CI:** GitHub Actions run [`50902735651`](https://github.com/terra-xyz/terra/actions/runs/50902735651) for `ee2c3d0` **completed success across all six jobs**: API Tests, Frontend Type Check + Tests, Secret Scan, On-chain Program Tests, API Build Check, Localnet Lifecycle E2E. (`cd781d6` run `50900405436` failed only the old global list-length assertion in a parallel pq_custody test; fixed in `ee2c3d0`.)
 - **Live Pages:** <https://terra-xyz.github.io/terra/> — Deploy run `50900405095` success for `cd781d6`; live HTML serves `assets/index-CN52gun5.js` (verified 2026-12-21). `ee2c3d0` changed only API test + CHANGELOG. Includes the interactive Leaflet `/network` map, redesigned `/sign-in`, `/claims`, parcel scoring, and all prior pages.
+- **Live Vercel:** <https://terra-nu-five.vercel.app/> — production deployment of the same `terra-web` build (`vercel deploy --prod` from repo root). Root routes (`/`, `/network`, `/atlas`, `/parcel/<addr>`) return 200 via SPA rewrite, static GeoJSON/network data and the pilot `card.png` return 200, and the prerendered pilot page's canonical/OG links use the deployment origin. Build settings: root `.`, install `npx --yes pnpm@10.28.0 --dir terra-web install --frozen-lockfile`, build `npm --prefix terra-web run build`, output `terra-web/dist`; env `VITE_API_BASE=https://terra-gscx.onrender.com/api/v1`, `VITE_TERRA_RPC_URL=https://api.devnet.solana.com`. The repo root `.vercelignore` keeps `terra-core` (34 GB build cache) out of the upload; `vercel.json` supplies the SPA rewrite and cache/security headers. GitHub auto-deploy is not connected (Vercel CLI `git connect` is rejected by the GitHub integration), so deploys are run with the CLI.
 - **Hosted API:** <https://terra-gscx.onrender.com> — last direct verification 2026-12-15: `/health` 200 `{"database":"up","osm_loaded":false,"status":"ok"}`; `/mirror/audit` 200 with 15 tables; read routes 200; unauthenticated worker mutations 401; `scripts/devnet-smoke-test.sh` **14/14 PASS**. Hosted provisioning remains Q-032 (`osm_loaded:false`, `VRF_ORACLE_PUBKEY` unset, ephemeral storage, no always-on scheduler). Direct HTTPS re-checks from the dev environment on 2026-12-17 were blocked by a CDN-edge TLS reset; hosted Supabase indexer writes confirm the API is running.
 - **Database:** managed Supabase `qgtstweelyankeqftepx` migrated through **0071** (all 71 applied; 26 devnet personhood/MHE accounts mirrored across 9 types, last write 2026-12-17 17:47 UTC). Repo has migrations **`0001`–`0079`**, locally applied/tested on Postgres 16; **`0072`–`0079` are not yet applied to hosted Supabase** (`0078` Q-039 rotation policy/history/mirror; `0079` Q-037 hybrid custody public key).
 - **On-chain programs:** `terra_registry` `GaEDbktvpZ3qiqp4PmFgHwDSa6JsFfVjXFqNb2nTbage` and `terra_identity` `HyjpaHY9yQg1KneLZGjpLDQfP9WV4LUEbNZcb7C4Vo6p` are deployed on devnet and upgraded to **SBPFv3** (`--arch v3`). Pinned soak baseline: registry ProgramData `5kQ8U55AmNJWiHmJyTqkgQ1unVoiSDCzxbVJ1iecFJFc` slot `533679132`, `.so` sha256 `c67c0cca76bb0f5d479bb9cfd38dbb62eaa66580649cb734c90ca072e89d82c6`; identity ProgramData `FybWj67mJVdDdJv6FBiCY1aEMTMz17ZNjDxLDRmytpTx` slot `534097876`, `.so` sha256 `9bea08f089c844f4ebe2838680443f1bb9839d0a6d7ad56fc4afcd27729d9bdf`.
@@ -368,6 +369,21 @@ TERRA_RPC_URL=https://api.devnet.solana.com \
 TERRA_ADMIN_KEYPAIR=/path/to/funded-devnet-keypair.json \
   ./scripts/personhood-e2e.sh
 ```
+
+#### Vercel deployment (production)
+
+The project is linked as `ej-816d/terra` (`.vercel/project.json`). Deploy from the repository root (not inside `terra-web`), so `server/` remains available to the frontend parity type-check:
+
+```bash
+vercel deploy --prod --yes
+```
+
+- Root directory: repo root (`.`) · install: `npx --yes pnpm@10.28.0 --dir terra-web install --frozen-lockfile` · build: `npm --prefix terra-web run build` · output: `terra-web/dist` · Node 22.x · framework Vite.
+- Root `.vercelignore` excludes `terra-core/`, `docs/`, test fixtures, `node_modules`, `dist`, generated `public/cesium` and local `.env*.local` files from the upload.
+- Root `vercel.json` supplies the SPA rewrite to `/index.html` plus long-lived cache headers for `/assets`, `/network-*` and `/continents*`.
+- Project env: `VITE_API_BASE=https://terra-gscx.onrender.com/api/v1`, `VITE_TERRA_RPC_URL=https://api.devnet.solana.com` (Production + Preview).
+- The build-time prerendered pilot page uses the deployment origin when `VERCEL=1` (`VERCEL_PROJECT_PRODUCTION_URL` for production, `VERCEL_URL` for previews); set `TERRA_SITE_URL` if you attach a custom domain.
+- `vercel git connect` is not available for this repo (GitHub integration rejects the connection), so run the CLI after pushing.
 
 ---
 
