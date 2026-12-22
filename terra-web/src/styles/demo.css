@@ -237,7 +237,6 @@
 .dmx-review .af-sum { display: block; margin-top: 2px; font-family: inherit; font-size: 9.5px; font-weight: 400; line-height: 1.4; }
 .dmx-review .af-meta { gap: 6px; font-size: 8.5px; }
 
-.dmx-scene .dm-narrbar--scene { margin: 11px 13px 0; }
 
 .dmx-lower { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(260px, 0.82fr); gap: 12px; align-items: start; }
 .dmx-lower:not(:has(.dmx-entities)) { grid-template-columns: minmax(0, 1fr); }

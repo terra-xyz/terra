@@ -2,6 +2,13 @@
 
 Format: date · version · what changed · evidence/why. Append-only.
 
+## 2026-12-22 — UI fixes: parcel overview clipping, full-bleed scene narration strip, animated validator network
+
+- **Parcel public page (`terra-web/src/styles/parcel.css`):** removed the fixed `height: 100%; overflow: hidden` dashboard shell and inner scroll containers (`.parcelx-body`, `.parcelx-overview`, `.parcelx-overview-body`, `.parcelx-side`). The page now uses the shared `.nx-page` vertical scroll with natural panel heights, so all scorecard rows/side panels are reachable at every viewport width (measured at 968 px: overview `scrollHeight == clientHeight`, page scrolls to the final panel). Responsive ≤1180 rules simplified; print rules unchanged.
+- **Scene narration bar (`terra-web/src/index.css`, `terra-web/src/styles/demo.css`):** `.dm-narrbar--scene` is now a full-bleed strip flush between the panel head and map (margin 0, square corners, tinted gradient, accent underline, icon badge, stacked title/caption with step and kind pills) instead of an inset rounded box floating beside the map.
+- **Validator network (`terra-web/src/components/demo/ProtocolViz.tsx`, `terra-web/src/index.css`):** rebuilt `.dm-net` as a responsive 400×200 SVG network scene with background grid + stage glow, pulsing hub rings, curved Bezier links, animated flow dashes and travelling packet dots while checking, dashed queued links/nodes, pop-in green check badges on attestation, live `Consensus n/m` header badge, and `prefers-reduced-motion` fallbacks (animations off, packets hidden). Stage colors follow the active protocol stage.
+- **Checks:** `tsc -b` and `eslint .` clean; vitest **346/346** (45 files); `build:check` PASS (initial 349.8 KB gz, total 2011.6 KB gz / 2050). Browser-verified locally at 968 px: parcel page scrolls through all content with no clipped inner scroll; demo `?scenario=verification&stage=5` narration bar spans the panel width (`margin: 0`, width 593 = map width); network renders attested state (3/3 check badges) and checking state (flowing link, packet dot, 0/3) with zero console errors.
+
 ## 2026-12-22 — Vercel production deployment live: project config, SPA rewrites, self-consistent prerender origin
 
 - **Why:** the linked Vercel project `ej-816d/terra` had never produced a valid deployment (no deployments existed). Local repo is 34 GB because of `terra-core/target`; running the CLI from the repo root hung at "Uploading…", and deploying from `terra-web` created a separate project that failed `tsc -b` because the standalone upload lacked `server/demoScenarios.ts` imported by `src/lib/serverScenarioParity.test.ts`.

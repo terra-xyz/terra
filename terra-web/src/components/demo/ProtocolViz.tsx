@@ -1,4 +1,4 @@
-import { Fragment } from 'react'
+import { Fragment, useId } from 'react'
 import type { LucideIcon } from 'lucide-react'
 import { Camera, CheckCheck, Eye, FileText, Flag, Fingerprint, MapPin, Share2, Users } from 'lucide-react'
 import type { DemoScenarioEvent } from '../../lib/api'
@@ -71,6 +71,7 @@ export function NarrationBar({ track, events, phase, variant = 'panel' }: Narrat
 
 export default function ProtocolViz({ track, events, phase, validators, spatial }: ProtocolVizProps) {
   const { t } = useLocale()
+  const netGridId = `net-grid-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`
   const limit = Math.min(phase, events.length - 1)
   const rankOf = (id: StageId) => track.nodes.findIndex((node) => node.id === id)
 
@@ -102,17 +103,14 @@ export default function ProtocolViz({ track, events, phase, validators, spatial 
   const attestedCount = hasNetwork ? labels.filter((_, i) => stateOf(i) === 'attested').length : 0
   const activeNode = track.nodes[track.active]
   const current = phase >= 0 ? events[phase] : undefined
+  const netStage = activeNode?.id ?? spatial.stage ?? 'idle'
 
-  const lineClass = (index: number) => {
-    const state = stateOf(index)
-    if (state === 'attested') return 'ln done'
-    if (networkActive) return 'ln flow'
-    return 'ln'
-  }
-
-  const ys = Array.from({ length: Math.max(validatorCount, 1) }, (_, i) =>
-    validatorCount <= 1 ? 85 : 30 + (i * 110) / (validatorCount - 1),
+  const netValidatorX = 310
+  const netRadius = 16
+  const netYs = Array.from({ length: Math.max(validatorCount, 1) }, (_, i) =>
+    validatorCount <= 1 ? 100 : 36 + (i * 128) / (validatorCount - 1),
   )
+  const netPath = (y: number) => `M 136 100 C 198 100, 216 ${y}, ${netValidatorX - netRadius} ${y}`
 
   const shortLabel = (index: number) => {
     const raw = labels[index] ?? `V-${index + 1}`
@@ -157,36 +155,69 @@ export default function ProtocolViz({ track, events, phase, validators, spatial 
 
       <div className="dm-viz-row">
         {hasNetwork ? (
-          <div className="dm-net">
+          <div className={`dm-net st-${netStage}`}>
             <div className="dm-net-h">
-              <span>{t('networkTitle')}</span>
-              <span className="dm-sim-badge">{t('simulation')}</span>
+              <span className="dm-net-title">
+                <i className="dm-net-dot" aria-hidden="true" />
+                {t('networkTitle')}
+              </span>
+              <span className="dm-net-meta">
+                <span className="dm-net-count">
+                  {t('consensusWord')} {attestedCount}/{validatorCount}
+                </span>
+                <span className="dm-sim-badge">{t('simulation')}</span>
+              </span>
             </div>
-            <svg viewBox="0 0 340 170" role="img" aria-label={t('validatorNetAria')}>
-              <g className={spatial.stage ? `st-${spatial.stage}` : 'st-idle'}>
-                <rect x="14" y="64" width="96" height="42" rx="9" className="net-parcel" />
-                <text x="62" y="82" textAnchor="middle" className="net-hd">{t('parcelWord')}</text>
-                <text x="62" y="97" textAnchor="middle" className="net-state">{t(spatial.labelKey)}</text>
+            <svg viewBox="0 0 400 200" role="img" aria-label={t('validatorNetAria')}>
+              <defs>
+                <pattern id={netGridId} width="20" height="20" patternUnits="userSpaceOnUse">
+                  <path d="M 20 0 H 0 V 20" className="net-grid-line" />
+                </pattern>
+              </defs>
+              <rect width="400" height="200" fill={`url(#${netGridId})`} className="net-grid" />
+              <ellipse cx="76" cy="100" rx="108" ry="86" className="net-glow" />
+              <circle cx="76" cy="100" r="48" className="net-ping" />
+              <circle cx="76" cy="100" r="48" className="net-ping net-ping--late" />
+              <g className="net-hub-group">
+                <rect x="16" y="70" width="120" height="60" rx="14" className="net-hub" />
+                <text x="76" y="93" textAnchor="middle" className="net-hd">{t('parcelWord')}</text>
+                <text x="76" y="110" textAnchor="middle" className="net-state">{t(spatial.labelKey)}</text>
               </g>
-              {ys.slice(0, validatorCount).map((y, i) => {
+              {netYs.slice(0, validatorCount).map((y, i) => {
                 const state = stateOf(i)
+                const d = netPath(y)
                 return (
                   <Fragment key={labels[i] ?? i}>
-                    <line x1="110" y1="85" x2="252" y2={y} className={lineClass(i)} />
-                    <circle cx="272" cy={y} r="15" className={`nv nv-${state}`} />
-                    <text x="272" y={y + 3.5} textAnchor="middle" className="net-num">{i + 1}</text>
-                    <text x="291" y={y + 3.5} className="net-lb">
+                    <path d={d} className={`net-link is-${state}`} />
+                    {state === 'checking' && (
+                      <circle r="3.2" className="net-pkt">
+                        <animateMotion dur="1.4s" repeatCount="indefinite" path={d} begin={`${(i % 3) * 0.35}s`} />
+                      </circle>
+                    )}
+                    <g transform={`translate(${netValidatorX} ${y})`} className={`net-node is-${state}`}>
+                      <circle r="23" className="nv-halo" />
+                      <circle r={netRadius} className="nv" />
+                      <text y="3.5" textAnchor="middle" className="net-num">{i + 1}</text>
+                      {state === 'attested' && (
+                        <g transform="translate(12 -12)">
+                          <g className="nv-check">
+                            <circle r="7" className="nv-check-bg" />
+                            <path d="M -3 0.2 L -0.9 2.4 L 3.1 -2.3" className="nv-check-mark" />
+                          </g>
+                        </g>
+                      )}
+                    </g>
+                    <text x={netValidatorX + 27} y={y + 3.5} className="net-lb">
                       <title>{labels[i]}</title>
                       {shortLabel(i)}
                     </text>
-                    {state === 'attested' && <text x="281" y={y - 7} textAnchor="middle" className="net-ok">✓</text>}
                   </Fragment>
                 )
               })}
             </svg>
           </div>
         ) : (
-          <div className="dm-net dm-net-note">
+          <div className="dm-net dm-net-note st-idle">
             <span>{t('validatorReview')}</span>
             <p className="text-xs text-muted">{t('noValidatorRouting')}</p>
           </div>
