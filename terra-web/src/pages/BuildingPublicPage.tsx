@@ -2,11 +2,13 @@ import { useParams } from 'react-router-dom'
 import { Link } from 'react-router-dom'
 
 export default function BuildingPublicPage() {
-  const { id } = useParams<{ id: string }>()
+  const { id } = useParams<{ id?: string }>()
 
   return (
     <div className="p-6">
-      <h1 className="text-2xl font-bold mb-4">Building {id}</h1>
+      <h1 className="text-2xl font-bold mb-4">
+        {id ? `Building ${id}` : 'Building Details'}
+      </h1>
       <p className="text-gray-600">
         Building proof card, 3D model, evidence, and rights
       </p>

@@ -157,7 +157,6 @@ function App() {
               <Route path="/zk-identity" element={<ZKIdentityPage />} />
               <Route path="/building/:id" element={<BuildingPublicPage />} />
               <Route path="/building/create" element={<BuildingCreatePage />} />
-              <Route path="/buildings" element={<Navigate to="/building/create" replace />} />
               <Route path="/renting" element={<RentingDashboardPage />} />
               <Route path="/renting/create" element={<LeaseCreatePage />} />
               <Route path="/tdun" element={<TDUNPage />} />

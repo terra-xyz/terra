@@ -1,5 +1,6 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "installCommand": "npx --yes pnpm@10 --dir terra-web install --frozen-lockfile",
   "rewrites": [
     {
       "source": "/api/health",
