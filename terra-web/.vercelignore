@@ -1,0 +1,17 @@
+# Local build output (rebuilt on Vercel)
+dist
+dist-ssr
+
+# Dependencies are installed by the Vercel builder
+node_modules
+
+# Cesium runtime assets are copied from node_modules during `vite build`
+public/cesium
+
+# Local env overrides; production values come from project env vars
+.env*.local
+*.local
+
+# Local caches / logs
+*.log
+.tmp
