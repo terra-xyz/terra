@@ -270,7 +270,9 @@ jobs:
           cache-dependency-path: terra-web/pnpm-lock.yaml
 
       - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm approve-builds bufferutil utf-8-validate
 
       - name: ESLint
         run: pnpm lint
