@@ -15,6 +15,7 @@ export interface DemoValidator {
   /** Assigned by build-network-geo.mjs from presence → admin-1 polygon. */
   subJurisdictionCode?: string
   subJurisdictionName?: string
+  subJurisdictionCentroid?: [number, number]
   tier: number
   reputation: number // bps 0..10000
   availability: number
