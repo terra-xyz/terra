@@ -146,7 +146,54 @@ DSM vs Yaoundé tile 374–1,207 m).
 
 ---
 
-## 3. Context basemaps (existing, unchanged)
+## 3. Administrative boundaries (/network map)
+
+**Source:** [Natural Earth](https://www.naturalearthdata.com/) vector data (public
+domain, no requirements).
+
+| Asset | Source | Output | Notes |
+|---|---|---|---|
+| Country boundaries | `ne_50m_admin_0_countries.geojson` (1:50m) | `terra-web/public/countries.geojson` | 242 features, projected to `code` (ISO alpha-2 where available, otherwise `ADM0_A3`), `name`, `continent`; ~892 KB |
+| Sub-jurisdictions (admin-1) | `ne_10m_admin_1_states_provinces.geojson` (1:10m) | `terra-web/public/network-subjurisdictions.json` | Filtered to the countries registered in `network-jurisdictions.json`; 186 state/province features for NG, CM, GH, ES, DE, KE, ID, PT; ~275 KB |
+| Validator jurisdiction membership | derived (point-in-polygon over presence) | `terra-web/public/network-validators.json` | Adds `subJurisdictionCode` / `subJurisdictionName` to each demo validator |
+
+**Reproducible build:** `terra-web/scripts/build-network-geo.mjs` downloads
+(caches under `node_modules/.cache/terra-network-geo/`), simplifies, and writes
+all three files. Both boundary layers are generalized with Douglas-Peucker at
+0.02° (~2.2 km at the equator) and coordinates rounded to 3 decimals. This
+replaced the earlier 1:110m country dataset (~10.7k points total) with the
+1:50m set (~53k points total) so country outlines follow real delimitation
+much more closely.
+
+**Nested jurisdiction model:** `network-subjurisdictions.json` is a GeoJSON
+FeatureCollection. Each feature's properties carry `code`, `countryCode`,
+`name`, `type`, `level` (`state` for admin-1; `community` for nested levels),
+`parentCode` (country code for states, state code for communities), `centroid`
+`[lon, lat]`, `bounds`, and matched demo `cities`. The map renders admin-1
+polygons when a country is selected and recurses through `parentCode` so
+community-level entries can nest under any state. Three community entries
+(`NG-LA-LEKKI`, `NG-LA-IKEJA`, `KE-110-KIBERA`) are **illustrative demo records**
+with no polygon (`illustrative: true`) that prove the hierarchy; they are not
+evidence of community boundaries.
+
+**Validator placement privacy:** at build time each demo validator's presence
+point is matched to an admin-1 polygon, producing a jurisdiction membership.
+The `/network` map draws validator markers at the centroid of that jurisdiction
+(spread on a small ring when several share one) rather than at the presence
+coordinates, so the displayed map shows *which jurisdiction* a validator belongs
+to and never its exact GPS location. (The demo dataset still contains the
+synthetic presence coordinates needed by the geo eligibility simulator; do not
+publish real validator coordinates in a production payload.)
+
+**Accuracy limits:** these outlines are generalised visualization context, not
+survey measurements, cadastral parcels or a legal delimitation opinion. Names,
+codes and disputed-boundary representations follow Natural Earth's default
+viewpoint; registered Terra jurisdictions and their legal rules remain demo /
+protocol records, not assertions of sovereignty or title.
+
+---
+
+## 4. Context basemaps (existing, unchanged)
 
 | Layer | Endpoint | Attribution / note |
 |---|---|---|
@@ -158,7 +205,7 @@ Basemap imagery is context only, not boundary or elevation evidence.
 
 ---
 
-## 4. Attribution surfaces in the app
+## 5. Attribution surfaces in the app
 
 - Cesium credit display receives provider credits for basemaps and terrain.
 - Atlas status bar shows terrain provider badge (`RELIEF`, `PILOT RELIEF`,
@@ -173,7 +220,7 @@ Basemap imagery is context only, not boundary or elevation evidence.
 
 ---
 
-## 5. Known limits & future work
+## 6. Known limits & future work
 
 - Global keyless terrain has no uptime guarantee; a self-hosted/static
   quantized-mesh pipeline (e.g. preprocess Copernicus/SRTM tiles with GDAL or

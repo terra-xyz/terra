@@ -12,6 +12,9 @@ export interface DemoValidator {
   name: string
   country: string // ISO alpha-2
   countryName: string
+  /** Assigned by build-network-geo.mjs from presence → admin-1 polygon. */
+  subJurisdictionCode?: string
+  subJurisdictionName?: string
   tier: number
   reputation: number // bps 0..10000
   availability: number

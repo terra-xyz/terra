@@ -6,9 +6,10 @@ import type { DemoValidator } from '../../lib/validatorDemo'
 import {
   ACTIVITY_KINDS,
   activityForValidator,
-  countryFeatureBounds,
+  featureBounds,
   type CountriesCollection,
   type DemoJurisdiction,
+  type SubJurisdictionsCollection,
 } from '../../lib/networkGeo'
 
 export interface NetworkMapRow {
@@ -24,7 +25,7 @@ export interface NetworkMapBinding {
 }
 
 export interface NetworkMapFocus {
-  kind: 'world' | 'task' | 'country' | 'city'
+  kind: 'world' | 'task' | 'country' | 'sub' | 'city'
   code?: string
   lon?: number
   lat?: number
@@ -34,6 +35,7 @@ export interface NetworkMapFocus {
 
 export interface NetworkMapLayers {
   limits: boolean
+  subdivisions: boolean
   links: boolean
   activity: boolean
   institutions: boolean
@@ -42,6 +44,7 @@ export interface NetworkMapLayers {
 interface Props {
   countries: CountriesCollection | null
   jurisdictions: DemoJurisdiction[]
+  subJurisdictions: SubJurisdictionsCollection | null
   rows: NetworkMapRow[]
   bindings: NetworkMapBinding[]
   task: TaskRequirement | null
@@ -49,9 +52,11 @@ interface Props {
   layers: NetworkMapLayers
   focus: NetworkMapFocus
   selectedCountryCode: string | null
+  selectedSubCode: string | null
   selectedCityName: string | null
   selectedValidatorId: string | null
   onSelectCountry: (code: string) => void
+  onSelectSubJurisdiction: (countryCode: string, code: string) => void
   onSelectValidator: (id: string) => void
   onSelectCity: (countryCode: string, name: string, lon: number, lat: number) => void
 }
@@ -61,7 +66,14 @@ type LGeoJsonLayer = ReturnType<typeof L.geoJSON>
 type LLayerGroupInstance = ReturnType<typeof L.layerGroup>
 
 interface GeoFeatureLike {
-  properties?: { code?: string; name?: string }
+  properties?: {
+    code?: string
+    name?: string
+    countryCode?: string
+    level?: string
+    type?: string
+    illustrative?: boolean
+  }
 }
 
 interface FeatureLayerLike {
@@ -125,9 +137,29 @@ function countryStyle(feature: GeoFeatureLike | undefined, state: CountryStyleSt
   }
 }
 
+interface SubStyleState {
+  selectedSubCode: string | null
+}
+
+function subStyle(feature: GeoFeatureLike | undefined, state: SubStyleState) {
+  const props = feature?.properties
+  const selected = props?.code === state.selectedSubCode
+  const community = props?.level === 'community'
+  return {
+    className: `netx-sub-poly${selected ? ' is-selected' : ''}${community ? ' is-community' : ''}`,
+    fillColor: selected ? '#2563eb' : community ? '#8b5cf6' : '#0ea5e9',
+    fillOpacity: selected ? 0.2 : community ? 0.06 : 0.035,
+    color: selected ? '#1d4ed8' : community ? '#7c3aed' : '#0ea5e9',
+    weight: selected ? 2.2 : community ? 1.5 : 0.8,
+    opacity: selected ? 1 : 0.6,
+    dashArray: community ? '3 3' : undefined,
+  }
+}
+
 export default function NetworkLeafletMap({
   countries,
   jurisdictions,
+  subJurisdictions,
   rows,
   bindings,
   task,
@@ -135,21 +167,25 @@ export default function NetworkLeafletMap({
   layers,
   focus,
   selectedCountryCode,
+  selectedSubCode,
   selectedCityName,
   selectedValidatorId,
   onSelectCountry,
+  onSelectSubJurisdiction,
   onSelectValidator,
   onSelectCity,
 }: Props) {
   const containerRef = useRef<HTMLDivElement | null>(null)
   const mapRef = useRef<LMapInstance | null>(null)
   const countriesLayerRef = useRef<LGeoJsonLayer | null>(null)
+  const subLayerRef = useRef<LGeoJsonLayer | null>(null)
   const overlaysRef = useRef<LLayerGroupInstance | null>(null)
-  const handlersRef = useRef({ onSelectCountry, onSelectValidator, onSelectCity })
+  const handlersRef = useRef({ onSelectCountry, onSelectSubJurisdiction, onSelectValidator, onSelectCity })
   const styleStateRef = useRef<CountryStyleState>({ jurisdictions, selectedCountryCode, limits: layers.limits })
+  const subStyleStateRef = useRef<SubStyleState>({ selectedSubCode })
 
   useEffect(() => {
-    handlersRef.current = { onSelectCountry, onSelectValidator, onSelectCity }
+    handlersRef.current = { onSelectCountry, onSelectSubJurisdiction, onSelectValidator, onSelectCity }
   })
 
   // 1. Create the map once. Leaflet owns pan/zoom/drag/pinch/inertia.
@@ -178,6 +214,7 @@ export default function NetworkLeafletMap({
       map.remove()
       mapRef.current = null
       countriesLayerRef.current = null
+      subLayerRef.current = null
       overlaysRef.current = null
     }
   }, [])
@@ -222,6 +259,77 @@ export default function NetworkLeafletMap({
     }
   }, [countries])
 
+  // 2c. Sub-jurisdiction layer for the selected country: admin-1 polygons from
+  // Natural Earth plus any nested community-level entries (illustrative demo
+  // entries have no polygon and render as point markers).
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map) return
+    if (subLayerRef.current) {
+      subLayerRef.current.remove()
+      subLayerRef.current = null
+    }
+    if (!subJurisdictions || !selectedCountryCode || !layers.subdivisions) return
+    subStyleStateRef.current = { selectedSubCode }
+    const features = subJurisdictions.features.filter(
+      (feature) => feature.properties.countryCode === selectedCountryCode,
+    )
+    const polygons = {
+      type: 'FeatureCollection',
+      features: features.filter((feature) => feature.geometry !== null),
+    }
+    if (polygons.features.length > 0) {
+      const layer = L.geoJSON(polygons as never, {
+        style: (feature: GeoFeatureLike | undefined) => subStyle(feature, subStyleStateRef.current),
+        onEachFeature: (feature: GeoFeatureLike, featureLayer: FeatureLayerLike) => {
+          const props = feature.properties
+          const code = props?.code ?? ''
+          const countryCode = props?.countryCode ?? selectedCountryCode
+          featureLayer.bindTooltip(
+            `${props?.name ?? code} · ${props?.type ?? 'Sub-jurisdiction'}${props?.illustrative ? ' · illustrative demo' : ''}`,
+            { sticky: true, direction: 'top', className: 'netx-leaflet-tip' },
+          )
+          featureLayer.on('click', (event: unknown) => {
+            L.DomEvent.stopPropagation(event as Event)
+            handlersRef.current.onSelectSubJurisdiction(countryCode, code)
+          })
+        },
+      })
+      layer.addTo(map)
+      subLayerRef.current = layer
+    }
+    const group = L.layerGroup().addTo(map)
+    for (const feature of features) {
+      if (feature.geometry !== null) continue
+      const props = feature.properties
+      const [lon, lat] = props.centroid
+      L.marker([lat, lon], {
+        icon: L.divIcon({
+          className: `netx-community-marker${props.code === selectedSubCode ? ' is-active' : ''}`,
+          html: '<span></span>',
+          iconSize: [14, 14],
+          iconAnchor: [7, 7],
+        }),
+      })
+        .bindTooltip(
+          `${props.name} · ${props.type}${props.illustrative ? ' · illustrative demo' : ''}`,
+          { direction: 'top', className: 'netx-leaflet-tip' },
+        )
+        .on('click', (event: unknown) => {
+          L.DomEvent.stopPropagation(event as Event)
+          handlersRef.current.onSelectSubJurisdiction(props.countryCode, props.code)
+        })
+        .addTo(group)
+    }
+    return () => {
+      if (subLayerRef.current) {
+        subLayerRef.current.remove()
+        subLayerRef.current = null
+      }
+      group.remove()
+    }
+  }, [subJurisdictions, selectedCountryCode, selectedSubCode, layers.subdivisions])
+
   // 3. Validators, institutions, links, activity, cities and task limits.
   useEffect(() => {
     const map = mapRef.current
@@ -232,6 +340,48 @@ export default function NetworkLeafletMap({
     }
     const group = L.layerGroup().addTo(map)
     const jurisdictionByCode = new Map(jurisdictions.map((j) => [j.code, j]))
+
+    // Validators are drawn at the centroid of the jurisdiction they belong to
+    // (never at their exact GPS presence), so the map only reveals which
+    // jurisdiction a validator is in. Multiple validators in one jurisdiction
+    // are spread on a small ring around its centroid.
+    const subCentroidByCode = new Map<string, [number, number]>()
+    for (const feature of subJurisdictions?.features ?? []) {
+      subCentroidByCode.set(feature.properties.code, feature.properties.centroid)
+    }
+    const anchorGroups = new Map<string, NetworkMapRow[]>()
+    for (const row of rows) {
+      const key = row.v.subJurisdictionCode ?? row.v.country
+      if (!key) continue
+      const existing = anchorGroups.get(key)
+      if (existing) existing.push(row)
+      else anchorGroups.set(key, [row])
+    }
+    const anchorByRowId = new Map<string, [number, number]>()
+    for (const [key, anchoredRows] of anchorGroups) {
+      const centroid = subCentroidByCode.get(key)
+      let base: [number, number] | null = null
+      if (centroid) {
+        base = [centroid[1], centroid[0]]
+      } else {
+        const jurisdiction =
+          jurisdictionByCode.get(key) ?? jurisdictionByCode.get(anchoredRows[0].v.country)
+        if (jurisdiction) base = capitalCoords(jurisdiction)
+      }
+      if (!base) continue
+      anchoredRows.forEach((row, index) => {
+        if (anchoredRows.length === 1) {
+          anchorByRowId.set(row.v.id, base as [number, number])
+          return
+        }
+        const radius = 0.09 + 0.03 * Math.floor(index / 6)
+        const angle = (2 * Math.PI * index) / anchoredRows.length
+        anchorByRowId.set(row.v.id, [
+          base[0] + radius * Math.sin(angle),
+          base[1] + radius * Math.cos(angle),
+        ])
+      })
+    }
 
     // Task boundary / centre
     const taskOrigin: [number, number] | null = task
@@ -272,10 +422,9 @@ export default function NetworkLeafletMap({
     for (const jurisdiction of jurisdictions) capitalByCountry.set(jurisdiction.code, capitalCoords(jurisdiction))
     if (layers.links) {
       for (const row of rows) {
-        if (!row.v.presence) continue
+        const from = anchorByRowId.get(row.v.id)
         const jur = jurisdictionByCode.get(row.v.country)
-        if (!jur) continue
-        const from: [number, number] = [row.v.presence.latE7 / 1e7, row.v.presence.lonE7 / 1e7]
+        if (!from || !jur) continue
         const to = capitalCoords(jur)
         L.polyline([from, to], {
           color: row.eligible ? '#10b981' : '#94a3b8',
@@ -287,8 +436,8 @@ export default function NetworkLeafletMap({
       }
       if (taskOrigin) {
         for (const row of rows) {
-          if (!row.eligible || !row.v.presence) continue
-          const to: [number, number] = [row.v.presence.latE7 / 1e7, row.v.presence.lonE7 / 1e7]
+          const to = anchorByRowId.get(row.v.id)
+          if (!row.eligible || !to) continue
           L.polyline([taskOrigin, to], {
             color: row.winner ? '#059669' : '#0891b2',
             weight: row.winner ? 2.4 : 1.2,
@@ -369,13 +518,14 @@ export default function NetworkLeafletMap({
     // Activity markers around each validator node
     if (layers.activity) {
       for (const row of rows) {
-        if (!row.v.presence) continue
+        const point = anchorByRowId.get(row.v.id)
+        if (!point) continue
         const counts = activityForValidator(row.v.tasksCompleted, row.v.accuracyBps)
         const dots = ACTIVITY_KINDS.filter((kind) => counts[kind.id] > 0)
           .map((kind) => `<i style="background:${kind.color}"></i>`)
           .join('')
         const breakdown = ACTIVITY_KINDS.map((kind) => `${kind.label}: ${counts[kind.id]}`).join(' · ')
-        L.marker([row.v.presence.latE7 / 1e7, row.v.presence.lonE7 / 1e7], {
+        L.marker(point, {
           icon: L.divIcon({
             className: 'netx-act-icon',
             html: `<div>${dots}</div>`,
@@ -394,9 +544,9 @@ export default function NetworkLeafletMap({
 
     // Validator nodes (compact, zoom-stable pixel markers)
     for (const row of rows) {
-      if (!row.v.presence) continue
+      const point = anchorByRowId.get(row.v.id)
+      if (!point) continue
       const selected = row.v.id === selectedValidatorId
-      const point: [number, number] = [row.v.presence.latE7 / 1e7, row.v.presence.lonE7 / 1e7]
       if (selected) {
         L.circleMarker(point, {
           radius: 13,
@@ -419,6 +569,8 @@ export default function NetworkLeafletMap({
       }
       const sameCountry = row.v.country === selectedCountryCode
       const dimmed = selectedCountryCode !== null && !sameCountry && !selected
+      const place =
+        row.v.subJurisdictionName ?? jurisdictionByCode.get(row.v.country)?.name ?? row.v.countryName
       L.circleMarker(point, {
         radius: selected ? 8 : row.winner ? 7 : 5.5,
         color: row.eligible ? '#065f46' : '#475569',
@@ -428,7 +580,7 @@ export default function NetworkLeafletMap({
         opacity: dimmed ? 0.4 : 1,
       })
         .bindTooltip(
-          `${row.v.id} — ${row.v.name} · ${row.v.presence.city} · ${row.eligible ? 'eligible' : 'filtered'}${row.winner ? ' · WINNER' : ''}`,
+          `${row.v.id} — ${row.v.name} · ${place} · ${row.eligible ? 'eligible' : 'filtered'}${row.winner ? ' · WINNER' : ''}`,
           { direction: 'top', className: 'netx-leaflet-tip' },
         )
         .on('click', (event: unknown) => {
@@ -445,6 +597,7 @@ export default function NetworkLeafletMap({
     }
   }, [
     jurisdictions,
+    subJurisdictions,
     rows,
     bindings,
     task,
@@ -495,7 +648,7 @@ export default function NetworkLeafletMap({
     }
     if (focus.kind === 'country' && focus.code) {
       const feature = countries?.features.find((item) => item.properties.code === focus.code)
-      const bounds = feature ? countryFeatureBounds(feature) : null
+      const bounds = featureBounds(feature)
       if (bounds) {
         map.flyToBounds(L.latLngBounds([[bounds[1], bounds[0]], [bounds[3], bounds[2]]]), {
           padding: [26, 26],
@@ -503,8 +656,25 @@ export default function NetworkLeafletMap({
           maxZoom: 5.5,
         })
       }
+      return
     }
-  }, [focus, countries, task, taskJurisdiction])
+    if (focus.kind === 'sub' && focus.code) {
+      const feature = subJurisdictions?.features.find((item) => item.properties.code === focus.code)
+      if (!feature) return
+      const bounds = featureBounds(feature)
+      const hasArea = bounds !== null && (bounds[2] - bounds[0] > 0.01 || bounds[3] - bounds[1] > 0.01)
+      if (bounds && hasArea) {
+        map.flyToBounds(L.latLngBounds([[bounds[1], bounds[0]], [bounds[3], bounds[2]]]), {
+          padding: [30, 30],
+          duration: 0.9,
+          maxZoom: 8,
+        })
+      } else {
+        const [lon, lat] = feature.properties.centroid
+        map.flyTo([lat, lon], focus.zoom ?? 7.5, { duration: 0.9 })
+      }
+    }
+  }, [focus, countries, subJurisdictions, task, taskJurisdiction])
 
   return <div ref={containerRef} className="netx-leaflet" role="application" aria-label="Interactive world map" />
 }

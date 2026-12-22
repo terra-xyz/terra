@@ -39,10 +39,11 @@ import {
   VALIDATOR_HEALTH_META,
   activityForValidator,
   boundsLabel,
-  countryFeatureBounds,
+  featureBounds,
   validatorHealth,
   type CountriesCollection,
   type DemoJurisdiction,
+  type SubJurisdictionsCollection,
   type ValidatorHealthKey,
 } from '../lib/networkGeo'
 import { useAppStore } from '../store/appStore'
@@ -253,6 +254,7 @@ export default function NetworkPage() {
   const demoMode = dataMode === 'demo'
 
   const [countries, setCountries] = useState<CountriesCollection | null>(null)
+  const [subJurisdictions, setSubJurisdictions] = useState<SubJurisdictionsCollection | null>(null)
   const [demoJurisdictions, setDemoJurisdictions] = useState<DemoJurisdiction[]>([])
   const [demoValidators, setDemoValidators] = useState<DemoValidator[]>([])
   const [demoTasks, setDemoTasks] = useState<TaskRequirement[]>([])
@@ -261,11 +263,13 @@ export default function NetworkPage() {
   const [taskId, setTaskId] = useState(FALLBACK_TASK.id)
   const [slot, setSlot] = useState(DEMO_INITIAL_SLOT)
   const [selectedCountryCode, setSelectedCountryCode] = useState<string | null>(null)
+  const [selectedSubCode, setSelectedSubCode] = useState<string | null>(null)
   const [selectedCityName, setSelectedCityName] = useState<string | null>(null)
   const [selectedValidatorId, setSelectedValidatorId] = useState<string | null>(null)
   const [countryQuery, setCountryQuery] = useState('')
   const [layers, setLayers] = useState<NetworkMapLayers>({
     limits: true,
+    subdivisions: true,
     links: true,
     activity: false,
     institutions: true,
@@ -311,17 +315,23 @@ export default function NetworkPage() {
   useEffect(() => {
     let cancelled = false
     Promise.all([
-      fetch(`${import.meta.env.BASE_URL}countries.geojson?v=2`).then((r) => {
+      fetch(`${import.meta.env.BASE_URL}countries.geojson?v=3`).then((r) => {
         if (!r.ok) throw new Error('country boundaries unavailable')
         return r.json()
       }),
+      fetch(`${import.meta.env.BASE_URL}network-subjurisdictions.json?v=2`)
+        .then((r) => (r.ok ? r.json() : null))
+        .catch(() => null),
       fetch(`${import.meta.env.BASE_URL}network-jurisdictions.json?v=2`).then((r) => r.json()).catch(() => []),
-      fetch(`${import.meta.env.BASE_URL}network-validators.json?v=2`).then((r) => r.json()).catch(() => []),
+      fetch(`${import.meta.env.BASE_URL}network-validators.json?v=3`).then((r) => r.json()).catch(() => []),
       fetch(`${import.meta.env.BASE_URL}network-tasks.json?v=2`).then((r) => r.json()).catch(() => null),
     ])
-      .then(([countriesData, jurisdictionData, validatorData, taskData]) => {
+      .then(([countriesData, subData, jurisdictionData, validatorData, taskData]) => {
         if (cancelled) return
         setCountries(countriesData as CountriesCollection)
+        if (subData && Array.isArray((subData as SubJurisdictionsCollection).features)) {
+          setSubJurisdictions(subData as SubJurisdictionsCollection)
+        }
         if (Array.isArray(jurisdictionData)) {
           setDemoJurisdictions(
             (jurisdictionData as DemoJurisdiction[]).map((jurisdiction) => ({
@@ -406,10 +416,34 @@ export default function NetworkPage() {
   const activeFeature = countries?.features.find((f) => f.properties.code === activeCountryCode)
   const activeJurisdiction = activeJurisdictions.find((j) => j.code === activeCountryCode)
   const activeRows = activeCountryCode ? rows.filter((r) => r.v.country === activeCountryCode) : []
+  const activeSubFeatures = useMemo(
+    () =>
+      (subJurisdictions?.features ?? [])
+        .filter((feature) => feature.properties.countryCode === activeCountryCode)
+        .sort((a, b) => a.properties.name.localeCompare(b.properties.name)),
+    [activeCountryCode, subJurisdictions],
+  )
+  const topLevelSubFeatures = useMemo(
+    () => activeSubFeatures.filter((feature) => feature.properties.parentCode === activeCountryCode),
+    [activeCountryCode, activeSubFeatures],
+  )
+  const selectedSubFeature =
+    activeSubFeatures.find((feature) => feature.properties.code === selectedSubCode) ?? null
+  const childSubFeatures = selectedSubFeature
+    ? activeSubFeatures.filter(
+        (feature) => feature.properties.parentCode === selectedSubFeature.properties.code,
+      )
+    : []
+  const scopeRows = selectedSubFeature
+    ? activeRows.filter((row) => row.v.subJurisdictionCode === selectedSubFeature.properties.code)
+    : activeRows
   const activeName =
     activeJurisdiction?.name ?? activeFeature?.properties.name ?? (activeCountryCode ? activeCountryCode : null)
-  const activeBounds =
-    countryFeatureBounds(activeFeature) ?? activeJurisdiction?.bounds ?? null
+  const scopeName = selectedSubFeature?.properties.name ?? activeName
+  const activeBounds = featureBounds(activeFeature) ?? activeJurisdiction?.bounds ?? null
+  const scopeCities: Array<{ name: string; lon: number; lat: number }> = selectedSubFeature
+    ? selectedSubFeature.properties.cities
+    : activeJurisdiction?.cities ?? []
   const selectedCity = activeJurisdiction?.cities.find((city) => city.name === selectedCityName) ?? null
   const cityValidators = selectedCityName
     ? activeRows.filter((row) => row.v.presence?.city === selectedCityName)
@@ -481,6 +515,7 @@ export default function NetworkPage() {
   const selectCountry = useCallback(
     (code: string) => {
       setSelectedCountryCode(code)
+      setSelectedSubCode(null)
       setSelectedCityName(null)
       setSelectedValidatorId(null)
       setCountryQuery('')
@@ -489,15 +524,33 @@ export default function NetworkPage() {
     [focusMap],
   )
 
+  const selectSubJurisdiction = useCallback(
+    (countryCode: string, code: string) => {
+      setSelectedCountryCode(countryCode)
+      setSelectedSubCode(code)
+      setSelectedCityName(null)
+      setSelectedValidatorId(null)
+      setCountryQuery('')
+      focusMap({ kind: 'sub', code })
+    },
+    [focusMap],
+  )
+
   const selectCity = useCallback(
     (countryCode: string, name: string, lon: number, lat: number) => {
+      const sub = (subJurisdictions?.features ?? []).find(
+        (feature) =>
+          feature.properties.countryCode === countryCode &&
+          feature.properties.cities.some((city) => city.name === name),
+      )
       setSelectedCountryCode(countryCode)
+      setSelectedSubCode(sub?.properties.code ?? null)
       setSelectedCityName(name)
       setSelectedValidatorId(null)
       setCountryQuery('')
       focusMap({ kind: 'city', code: countryCode, lon, lat, zoom: 6.5 })
     },
-    [focusMap],
+    [focusMap, subJurisdictions],
   )
 
   const selectValidator = useCallback(
@@ -506,7 +559,8 @@ export default function NetworkPage() {
       setSelectedValidatorId(id)
       if (row) {
         setSelectedCountryCode(row.v.country)
-        setSelectedCityName(row.v.presence?.city ?? null)
+        setSelectedSubCode(row.v.subJurisdictionCode ?? null)
+        setSelectedCityName(null)
       }
     },
     [rows],
@@ -519,6 +573,7 @@ export default function NetworkPage() {
   const selectTask = (id: string) => {
     setTaskId(id)
     setSelectedCountryCode(null)
+    setSelectedSubCode(null)
     setSelectedCityName(null)
     setSelectedValidatorId(null)
     focusMap({ kind: 'task' })
@@ -725,6 +780,7 @@ export default function NetworkPage() {
             <div className="netx-layer-toggles" role="group" aria-label="Map layers">
               {([
                 ['limits', 'Limits'],
+                ['subdivisions', 'Sub-jurisdictions'],
                 ['links', 'Links'],
                 ['activity', 'Activity'],
                 ['institutions', 'Institutions'],
@@ -760,6 +816,7 @@ export default function NetworkPage() {
             <NetworkLeafletMap
               countries={countries}
               jurisdictions={activeJurisdictions}
+              subJurisdictions={subJurisdictions}
               rows={mapRows}
               bindings={demoMode ? demoBindings : []}
               task={demoMode ? task : null}
@@ -767,9 +824,11 @@ export default function NetworkPage() {
               layers={layers}
               focus={focus}
               selectedCountryCode={activeCountryCode}
+              selectedSubCode={selectedSubCode}
               selectedCityName={selectedCityName}
               selectedValidatorId={selectedValidatorId}
               onSelectCountry={selectCountry}
+              onSelectSubJurisdiction={selectSubJurisdiction}
               onSelectValidator={selectValidator}
               onSelectCity={selectCity}
             />
@@ -781,7 +840,9 @@ export default function NetworkPage() {
           </div>
 
           <div className="netx-map-legend">
-            <span><i className="lg-validator" /> Validator</span>
+            <span><i className="lg-validator" /> Validator (by jurisdiction)</span>
+            <span><i className="lg-sub" /> Sub-jurisdiction (admin-1)</span>
+            <span><i className="lg-community" /> Community (demo)</span>
             <span><i className="lg-institution" /> Institution / authority</span>
             <span><i className="lg-jurisdiction signed" /> Signed jurisdiction</span>
             <span><i className="lg-jurisdiction unsigned" /> Not signed</span>
@@ -793,8 +854,8 @@ export default function NetworkPage() {
           </div>
           <div className="netx-map-foot">
             <span>
-              Drag to pan · scroll or pinch to zoom · click any country boundary, city or validator node ·{' '}
-              {activeBounds ? `${activeName ?? 'Selected'}: ${boundsLabel(activeBounds)}` : 'World view'}
+              Drag to pan · scroll or pinch to zoom · click any country boundary, sub-jurisdiction, city or validator node ·{' '}
+              {activeBounds ? `${scopeName ?? 'Selected'}: ${boundsLabel(selectedSubFeature ? selectedSubFeature.properties.bounds : activeBounds)}` : 'World view'}
             </span>
           </div>
         </section>
@@ -844,15 +905,15 @@ export default function NetworkPage() {
                 <section className="netx-side-section">
                   <span className="nx-eyebrow">Delimitation &amp; cities</span>
                   <dl className="netx-side-kv">
-                    <div><dt>Region / state</dt><dd>{activeJurisdiction?.region ?? '—'}</dd></div>
+                    <div><dt>Region / state</dt><dd>{selectedSubFeature ? `${selectedSubFeature.properties.name} · ${selectedSubFeature.properties.type}` : activeJurisdiction?.region ?? '—'}</dd></div>
                     <div><dt>Capital</dt><dd>{activeJurisdiction?.capital ?? '—'}</dd></div>
-                    <div><dt>Limits</dt><dd>{activeBounds ? boundsLabel(activeBounds) : '—'}</dd></div>
+                    <div><dt>Limits</dt><dd>{selectedSubFeature ? boundsLabel(selectedSubFeature.properties.bounds) : activeBounds ? boundsLabel(activeBounds) : '—'}</dd></div>
                     <div><dt>Authority org</dt><dd>{activeJurisdiction?.authorityOrg ?? 'Not registered in demo'}</dd></div>
                     <div><dt>Registry mode</dt><dd>{activeJurisdiction?.registryMode ?? '—'}</dd></div>
                   </dl>
-                  {activeJurisdiction && (activeJurisdiction.cities ?? []).length > 0 ? (
+                  {scopeCities.length > 0 ? (
                     <div className="netx-city-list">
-                      {activeJurisdiction.cities.map((city) => (
+                      {scopeCities.map((city) => (
                         <button
                           key={city.name}
                           type="button"
@@ -864,7 +925,11 @@ export default function NetworkPage() {
                       ))}
                     </div>
                   ) : (
-                    <p className="netx-side-note">No city nodes in the demo dataset for this country.</p>
+                    <p className="netx-side-note">
+                      {selectedSubFeature
+                        ? `No demo city node in ${selectedSubFeature.properties.name}.`
+                        : 'No city nodes in the demo dataset for this country.'}
+                    </p>
                   )}
                   {selectedCity && (
                     <div className="netx-city-detail">
@@ -875,6 +940,83 @@ export default function NetworkPage() {
                         {demoMode && task.centerLabel === selectedCity.name
                           ? ` Active task centred here: ${task.label}.`
                           : ''}
+                      </p>
+                    </div>
+                  )}
+                </section>
+
+                <section className="netx-side-section">
+                  <div className="netx-sub-head-row">
+                    <span className="nx-eyebrow">Sub-jurisdictions</span>
+                    <small>{topLevelSubFeatures.length} state / province-level</small>
+                  </div>
+                  {topLevelSubFeatures.length > 0 ? (
+                    <div className="netx-sub-list">
+                      {topLevelSubFeatures.map((feature) => {
+                        const p = feature.properties
+                        const count = activeRows.filter((row) => row.v.subJurisdictionCode === p.code).length
+                        const children = activeSubFeatures.filter((item) => item.properties.parentCode === p.code).length
+                        return (
+                          <button
+                            key={p.code}
+                            type="button"
+                            className={`netx-sub-row${selectedSubCode === p.code ? ' is-active' : ''}`}
+                            onClick={() => selectSubJurisdiction(activeCountryCode, p.code)}
+                          >
+                            <span>
+                              <strong>{p.name}</strong>
+                              <small>
+                                {p.type} · {p.code}
+                                {count > 0 ? ` · ${count} validator(s)` : ''}
+                                {children > 0 ? ` · ${children} nested` : ''}
+                              </small>
+                            </span>
+                            {selectedSubCode === p.code && <CheckCircle2 size={13} />}
+                          </button>
+                        )
+                      })}
+                    </div>
+                  ) : (
+                    <p className="netx-side-note">No sub-jurisdiction layer is loaded for {activeName ?? 'this country'}.</p>
+                  )}
+                  {selectedSubFeature && (
+                    <div className="netx-sub-detail">
+                      <div className="netx-sub-detail-head">
+                        <strong>{selectedSubFeature.properties.name}</strong>
+                        <Pill tone={selectedSubFeature.properties.illustrative ? 'info' : 'neutral'}>
+                          {selectedSubFeature.properties.type}
+                        </Pill>
+                      </div>
+                      <small>
+                        {selectedSubFeature.properties.code} · parent {selectedSubFeature.properties.parentCode}
+                        {selectedSubFeature.properties.illustrative ? ' · illustrative demo entry (no boundary)' : ''}
+                      </small>
+                      <dl className="netx-side-kv">
+                        <div><dt>Validators</dt><dd>{scopeRows.length}</dd></div>
+                        <div><dt>Nested</dt><dd>{childSubFeatures.length}</dd></div>
+                        <div><dt>Bounds</dt><dd>{boundsLabel(selectedSubFeature.properties.bounds)}</dd></div>
+                      </dl>
+                      {childSubFeatures.length > 0 && (
+                        <div className="netx-sub-children">
+                          <span className="nx-eyebrow">Nested community jurisdictions</span>
+                          <div className="netx-city-list">
+                            {childSubFeatures.map((child) => (
+                              <button
+                                key={child.properties.code}
+                                type="button"
+                                className={`netx-city-chip${selectedSubCode === child.properties.code ? ' is-active' : ''}`}
+                                onClick={() => selectSubJurisdiction(activeCountryCode, child.properties.code)}
+                              >
+                                {child.properties.name}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                      <p className="netx-side-note">
+                        {selectedSubFeature.properties.illustrative
+                          ? 'Illustrative demo entry: proves community-level nesting without asserting a boundary.'
+                          : `Inherits the ${activeName ?? 'national'} legal framework until a sub-jurisdiction registry is registered for ${selectedSubFeature.properties.name}.`}
                       </p>
                     </div>
                   )}
@@ -898,6 +1040,12 @@ export default function NetworkPage() {
                           ))}
                         </ul>
                       </div>
+                      {activeCountryCode && (
+                        <div className="netx-validator-count">
+                          <strong>{scopeRows.length} validator(s)</strong>
+                          in {scopeName}
+                        </div>
+                      )}
                     </>
                   ) : (
                     <div className="nx-alert nx-alert-warn">
@@ -913,21 +1061,21 @@ export default function NetworkPage() {
                 <section className="netx-side-section netx-side-radar">
                   <div className="netx-side-radar-head">
                     <span className="nx-eyebrow">Jurisdiction radar rule</span>
-                    <small>{activeJurisdiction ? '6-axis protocol score' : 'no protocol score'}</small>
+                    <small>{activeJurisdiction ? `6-axis protocol score · ${scopeName ?? 'selected'}` : 'no protocol score'}</small>
                   </div>
                   <NetworkRadar
-                    axes={jurisdictionRadarAxes(activeJurisdiction, activeRows)}
+                    axes={jurisdictionRadarAxes(activeJurisdiction, scopeRows)}
                     color={activeJurisdiction?.status === 'signed' ? '#10b981' : '#f59e0b'}
-                    ariaLabel={`Jurisdiction score radar for ${activeName ?? 'selected country'}`}
+                    ariaLabel={`Jurisdiction score radar for ${scopeName ?? 'selected country'}`}
                   />
                 </section>
 
                 <section className="netx-side-section">
                   <span className="nx-eyebrow">Validator status</span>
-                  <HealthPanel validators={activeRows.map((row) => row.v)} />
-                  {activeRows.length > 0 && (
+                  <HealthPanel validators={scopeRows.map((row) => row.v)} />
+                  {scopeRows.length > 0 && (
                     <div className="netx-side-validators">
-                      {activeRows.map((row) => (
+                      {scopeRows.map((row) => (
                         <button
                           key={row.v.id}
                           type="button"
@@ -939,6 +1087,7 @@ export default function NetworkPage() {
                             <strong>{row.v.id} · {row.v.name}</strong>
                             <small>
                               {AVAILABILITIES[row.v.availability]} · {TIERS[row.v.tier]} · rep {row.v.reputation}
+                              {row.v.subJurisdictionName ? ` · ${row.v.subJurisdictionName}` : ''}
                             </small>
                           </span>
                           <Pill tone={row.e.eligible ? 'ok' : 'neutral'}>{row.e.eligible ? 'eligible' : 'filtered'}</Pill>
@@ -1040,6 +1189,7 @@ export default function NetworkPage() {
                 <tr>
                   <th>Validator</th>
                   <th>Country</th>
+                  <th>Jurisdiction</th>
                   <th>Status</th>
                   <th>Reputation</th>
                   <th>Task eligibility</th>
@@ -1065,6 +1215,12 @@ export default function NetworkPage() {
                         </div>
                       </td>
                       <td><span className="netx-country">{row.v.country}</span></td>
+                      <td>
+                        <div className="netx-validator-cell">
+                          <strong>{row.v.subJurisdictionName ?? '—'}</strong>
+                          <small>{row.v.subJurisdictionCode ?? 'unassigned'}</small>
+                        </div>
+                      </td>
                       <td>
                         <span className="netx-status-text">
                           <i style={{ background: row.v.availability <= 1 ? '#10b981' : row.v.availability === 2 ? '#f59e0b' : row.v.availability === 5 ? '#ef4444' : '#94a3b8' }} />
@@ -1173,7 +1329,7 @@ export default function NetworkPage() {
       <footer className="netx-foot">
         <p>
           {demoMode
-            ? 'Country boundaries: Natural Earth (public domain), used as geographic context — not cadastral limits. Demo jurisdiction rules and cases are illustrative. Deterministic routing mirrors routing.rs; slot draws use a synchronous FNV-1a labelled DEMO, not on-chain entropy.'
+            ? 'Country and sub-jurisdiction boundaries: Natural Earth (public domain), simplified for display as geographic context — not cadastral or legal-delimitation evidence. Validator markers sit at jurisdiction centroids (never exact GPS). Community-level entries marked illustrative are demo records. Demo jurisdiction rules and cases are illustrative. Deterministic routing mirrors routing.rs; slot draws use a synchronous FNV-1a labelled DEMO, not on-chain entropy.'
             : 'Live directory data is read-only on top of Natural Earth country boundaries. Validator routing simulation, demo rules and cases appear in Demo data mode.'}
         </p>
       </footer>
@@ -1184,7 +1340,7 @@ export default function NetworkPage() {
           onClose={() => setSelectedValidatorId(null)}
           kicker="Validator radar dossier"
           title={`${drawerRow.v.id} · ${drawerRow.v.name}`}
-          subtitle={`${drawerRow.v.countryName} · ${drawerRow.v.presence?.city ?? 'no presence'} · ${drawerRow.v.wallet}`}
+          subtitle={`${drawerRow.v.countryName} · ${drawerRow.v.subJurisdictionName ?? 'jurisdiction unknown'} · ${drawerRow.v.wallet}`}
           width={480}
           footer={
             <>
@@ -1193,11 +1349,13 @@ export default function NetworkPage() {
                 className="nx-btn nx-btn-secondary"
                 onClick={() => {
                   const code = drawerRow.v.country
+                  const subCode = drawerRow.v.subJurisdictionCode
                   setSelectedValidatorId(null)
-                  selectCountry(code)
+                  if (subCode) selectSubJurisdiction(code, subCode)
+                  else selectCountry(code)
                 }}
               >
-                <MapPin size={14} /> Inspect {drawerRow.v.countryName} jurisdiction
+                <MapPin size={14} /> Inspect {drawerRow.v.subJurisdictionName ?? drawerRow.v.countryName} jurisdiction
               </button>
               <button type="button" className="nx-btn nx-btn-ghost" onClick={() => setSelectedValidatorId(null)}>
                 Close
@@ -1236,7 +1394,7 @@ export default function NetworkPage() {
               <div><span>Stake</span><strong>{drawerRow.v.stakeSol.toLocaleString()} SOL</strong></div>
               <div><span>Tasks</span><strong>{drawerRow.v.tasksCompleted}</strong></div>
               <div><span>Accuracy</span><strong>{(drawerRow.v.accuracyBps / 100).toFixed(1)}%</strong></div>
-              <div><span>Presence</span><strong>{drawerRow.v.presence?.city ?? '—'}</strong></div>
+              <div><span>Jurisdiction</span><strong>{drawerRow.v.subJurisdictionName ?? '—'}</strong></div>
             </div>
             <div className="netx-caps">
               {Object.entries(drawerRow.v.capabilities).map(([code, level]) => (

@@ -53,3 +53,4 @@ Thumbs.db
 # --- ZK development setup (dev-only proving keys, never commit) ---
 .zk/
 **/.zk/
+.vercel
