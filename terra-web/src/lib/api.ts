@@ -68,7 +68,7 @@ export const VERIFICATION_STATE_COLORS: Record<
   'validator-verified': { fill: '#22c55e', outline: '#16a34a', label: 'Validator-verified', dashed: false },
   disputed: { fill: '#ef4444', outline: '#dc2626', label: 'Disputed', dashed: false },
   frozen: { fill: '#6b7280', outline: '#4b5563', label: 'Frozen', dashed: false },
-  superseded: { fill: '#a78bfa', outline: '#7c3aed', label: 'Superseded version', dashed: true },
+  superseded: { fill: '#a78bfa', outline: '#7c3aed', label: 'Historical record', dashed: true },
 }
 
 export interface NewParcelInput {

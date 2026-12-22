@@ -2,6 +2,14 @@
 
 Format: date · version · what changed · evidence/why. Append-only.
 
+## 2026-12-22 — Parcel card redesign: debit-card style with Terra logo, land geometry, key stats and public record link
+
+- **Card face (`terra-web/src/lib/proofSnapshot.ts`):** rebuilt `drawProofCard` as a rounded 1200×630 debit-card style card on a dark-green premium face: Terra cube logo + `terra.` wordmark, chip + contactless marks, grouped claim-address number, six stat tiles (QUORUM with bar, EVIDENCE, ACCURACY, AREA, PERIMETER, NETWORK), always-present **LAND GEOMETRY** window (captured frame or vector parcel polygon with grid/vertices/centroid; explicit "geometry preview not available" state if neither), geometry hash + "display geometry · not survey-grade", full **public record link** (responsive font shrink to fit), captured timestamp and disclosure watermark. Added `areaM2`/`perimeterM`/`geometryHash` model fields (`formatAreaM2`, `formatPerimeterM`); `proofCardText` carries them.
+- **No "Superseded version" wording:** `VERIFICATION_STATE_COLORS.superseded.label` is now **Historical record** (card and UI), and the card labels it "HISTORICAL GEOMETRY"; no prominence for superseded version.
+- **Demo + regular mode:** `ParcelPublicPage.tsx` resolves `cardRing` from `DEMO_PARCELS` in Demo mode and optionally from `api.listParcels()` matching `onchain_id`/claim address in Live mode, computes geodesic area/perimeter, passes geometry hash, and names the pilot claim `Soa Pilot Parcel` in Demo; card link/download rows unchanged.
+- **Static pilot card (`scripts/prerender-shares.mjs`):** `renderShareCard` redrawn in the same debit-card style (Terra cube logo, chip/contactless, grouped address, stat tiles AREA/PERIMETER/VERTICES/NETWORK/RECORD/SOURCE, LAND GEOMETRY panel, geometry hash, full public link, captured date from manifest, watermark); still pure Node, deterministic, 1200×630, ~61 KB.
+- **Verification:** `tsc -b`, eslint clean; vitest **329/329** (43 files; `proofSnapshot.test.ts` 8 tests incl. area/perimeter formatting, "Historical record" label, frame/vector/empty geometry states); build:check PASS (entry 331.3 KB gz, initial 349.8 KB gz, Cesium 1004.3 KB gz, total 2011.2 KB gz / 2050); browser-verified card preview shows logo, parcel name, grouped ID, stats (850.7 m² / 118 m), geometry polygon, public link, "Historical record" state, 0 console errors; static `dist/parcel/…/card.png` rendered and inspected. CI/Pages pending push.
+
 ## 2026-12-22 — Public parcel page: visible parcel card link + direct PNG download
 
 - Added a visible **Parcel card link** row (canonical `/parcel/<address>/` URL, read-only/copyable) in the public parcel header, the Land card sidebar panel and the preview modal, with **Copy link** and direct **Download card PNG** buttons (client-side 1200×630 card; no need to open the preview modal first). Header also keeps Proof PNG / Share / Print; preview footer keeps Download PNG / Share card / Print.
