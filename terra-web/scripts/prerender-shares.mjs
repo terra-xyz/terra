@@ -336,12 +336,18 @@ function backgroundPixels(width, height) {
       let r = Math.round(5 + t * 8)
       let g = Math.round(16 + t * 28)
       let b = Math.round(13 + t * 22)
-      const dx = x - 930
-      const dy = y - 300
+      const dx = x - 990
+      const dy = y - 170
       const glow = Math.max(0, 1 - Math.hypot(dx, dy) / 520)
-      r += glow * 8
-      g += glow * 34
+      r += glow * 6
+      g += glow * 36
       b += glow * 18
+      const dx2 = x - 110
+      const dy2 = y - 590
+      const warm = Math.max(0, 1 - Math.hypot(dx2, dy2) / 380)
+      r += warm * 16
+      g += warm * 5
+      b += warm * 5
       const idx = (y * width + x) * 3
       img.pixels[idx] = Math.min(255, Math.round(r))
       img.pixels[idx + 1] = Math.min(255, Math.round(g))
@@ -379,9 +385,114 @@ function polygonPanelPoints(ring, box) {
   ])
 }
 
+const DEFAULT_PILOT_RING = [
+  [11.501, 3.847],
+  [11.50126, 3.8470248],
+  [11.5012392, 3.84731],
+  [11.5010208, 3.8472914],
+]
+
+function fitCardText(text, maxWidth, scale, spacing = 1) {
+  const normalized = String(text)
+  if (measureCardText(normalized, scale, spacing) <= maxWidth) return normalized
+  let out = normalized
+  while (out.length > 1 && measureCardText(`${out}...`, scale, spacing) > maxWidth) {
+    out = out.slice(0, -1)
+  }
+  return `${out}...`
+}
+
+function ringMetrics(ring) {
+  const R = 6371008.8
+  const rad = Math.PI / 180
+  const closed =
+    ring.length > 1 &&
+    ring[0][0] === ring[ring.length - 1][0] &&
+    ring[0][1] === ring[ring.length - 1][1]
+  const points = closed ? ring.slice(0, -1) : ring
+  let areaSum = 0
+  let perimeter = 0
+  for (let i = 0, j = points.length - 1; i < points.length; j = i++) {
+    const [lon1, lat1] = points[j]
+    const [lon2, lat2] = points[i]
+    areaSum += (lon2 - lon1) * rad * (2 + Math.sin(lat1 * rad) + Math.sin(lat2 * rad))
+    const dLat = (lat2 - lat1) * rad
+    const dLon = (lon2 - lon1) * rad
+    const a =
+      Math.sin(dLat / 2) ** 2 +
+      Math.cos(lat1 * rad) * Math.cos(lat2 * rad) * Math.sin(dLon / 2) ** 2
+    perimeter += 2 * R * Math.asin(Math.min(1, Math.sqrt(a)))
+  }
+  return {
+    areaM2: Math.abs((areaSum * R * R) / 2),
+    perimeterM: perimeter,
+    vertices: points.length,
+  }
+}
+
+function formatCardArea(areaM2) {
+  if (!Number.isFinite(areaM2)) return '—'
+  if (areaM2 >= 1_000_000) return `${(areaM2 / 1_000_000).toFixed(2)} KM2`
+  if (areaM2 >= 10_000) return `${Math.round(areaM2).toLocaleString('en-US')} M2`
+  return `${areaM2.toFixed(1)} M2`
+}
+
+function formatCardPerimeter(perimeterM) {
+  if (!Number.isFinite(perimeterM)) return '—'
+  if (perimeterM >= 1000) return `${(perimeterM / 1000).toFixed(2)} KM`
+  return `${Math.round(perimeterM).toLocaleString('en-US')} M`
+}
+
+function drawTerraCube(img, x, y, size) {
+  const s = size / 48
+  const pt = (px, py) => [x + px * s, y + py * s]
+  fillPolygon(img, [pt(24, 4), pt(40.8, 13.6), pt(24, 23.2), pt(7.2, 13.6)], '#ef444438')
+  fillPolygon(img, [pt(7.2, 13.6), pt(24, 23.2), pt(24, 43.2), pt(7.2, 33.6)], '#ef444424')
+  fillPolygon(img, [pt(40.8, 13.6), pt(24, 23.2), pt(24, 43.2), pt(40.8, 33.6)], '#ef444438')
+  const edge = Math.max(2, Math.round(2.4 * s))
+  const core = Math.max(2, Math.round(3.2 * s))
+  drawLine(img, ...pt(24, 23.2), ...pt(7.2, 13.6), '#ff5a5f', edge)
+  drawLine(img, ...pt(24, 23.2), ...pt(40.8, 13.6), '#ff5a5f', edge)
+  drawLine(img, ...pt(24, 23.2), ...pt(24, 43.2), '#ff5a5f', edge)
+  drawLine(img, ...pt(24, 23.2), ...pt(7.2, 13.6), '#ff3b41', core)
+  drawLine(img, ...pt(24, 23.2), ...pt(40.8, 13.6), '#ff3b41', core)
+  drawLine(img, ...pt(24, 23.2), ...pt(24, 43.2), '#ff3b41', core)
+  const [cx, cy] = pt(24, 23.2)
+  fillCircle(img, cx, cy, Math.max(3, 3.5 * s), '#120607')
+  fillCircle(img, cx, cy, Math.max(2, 2 * s), '#ff3b41')
+}
+
+function drawStatCard(img, x, y, w, h, label, value, valueColor = '#f8fafc') {
+  fillRoundedRect(img, x, y, w, h, 12, '#ffffff0e')
+  strokeRect(img, x, y, w, h, '#ffffff1a', 1)
+  drawText(img, label, x + 12, y + 12, 1, '#ffffff88')
+  const text = String(value)
+  let scale = 2
+  if (measureCardText(text, scale) > w - 24) scale = 1
+  drawText(img, fitCardText(text, w - 24, scale), x + 12, y + 30, scale, valueColor)
+}
+
+function drawContractless(img, cx, cy) {
+  const arcs = [
+    [8, -0.7, 0.7],
+    [15, -0.65, 0.65],
+    [22, -0.6, 0.6],
+  ]
+  for (const [radius, a0, a1] of arcs) {
+    let prev = null
+    const steps = 10
+    for (let i = 0; i <= steps; i += 1) {
+      const angle = a0 + ((a1 - a0) * i) / steps
+      const point = [cx + Math.cos(angle) * radius, cy + Math.sin(angle) * radius]
+      if (prev) drawLine(img, prev[0], prev[1], point[0], point[1], '#f8fafc99', 2)
+      prev = point
+    }
+  }
+}
+
 /**
- * Render the static pilot-parcel share card and return PNG bytes.
- * Pure Node: no canvas, fonts or image dependencies.
+ * Render the static pilot-parcel share card (debit-card style) and return PNG
+ * bytes. Pure Node: no canvas, fonts or image dependencies.
  */
 export function renderShareCard(input = {}) {
   const parcelName = input.parcelName ?? 'Soa Pilot Parcel'
@@ -389,78 +500,184 @@ export function renderShareCard(input = {}) {
   const region = input.region ?? 'Soa / Yaoundé, Cameroon'
   const network = input.network ?? 'Solana devnet'
   const ring = input.ring ?? null
+  const ringForMetrics =
+    Array.isArray(ring) && ring.length >= 3 ? ring : DEFAULT_PILOT_RING
+  const metrics = ringMetrics(ringForMetrics)
+  const areaM2 = input.areaM2 ?? metrics.areaM2
+  const perimeterM = input.perimeterM ?? metrics.perimeterM
+  const vertices = input.vertices ?? metrics.vertices
+  const geometryHash = input.geometryHash ?? ''
+  const source = String(input.source ?? 'DEMO').toUpperCase()
+  const capturedAt = input.capturedAt ? new Date(input.capturedAt) : null
+  const capturedLabel =
+    capturedAt && !Number.isNaN(capturedAt.getTime())
+      ? `${capturedAt.toISOString().replace('T', ' ').slice(0, 19)} UTC`
+      : 'DEMO FIXTURE'
 
   const img = backgroundPixels(SHARE_CARD_WIDTH, SHARE_CARD_HEIGHT)
   const white = '#f8fafc'
   const muted = '#94a3b8'
   const green = '#22c55e'
   const mint = '#86efac'
+  const cyan = '#bfe8ff'
 
-  // Frame + top accent.
-  fillRect(img, 0, 0, SHARE_CARD_WIDTH, 6, green)
-  strokeRect(img, 24, 24, SHARE_CARD_WIDTH - 48, SHARE_CARD_HEIGHT - 48, '#ffffff1f', 1)
+  // Outer card edge.
+  strokeRect(img, 14, 14, SHARE_CARD_WIDTH - 28, SHARE_CARD_HEIGHT - 28, '#ffffff24', 2)
 
-  // Brand row.
-  fillCircle(img, 66, 66, 14, green)
-  fillCircle(img, 66, 66, 6, '#06130f')
-  drawText(img, 'TERRA', 92, 52, 3, white)
-  drawText(img, 'PUBLIC PARCEL RECORD', 1148 - measureCardText('PUBLIC PARCEL RECORD', 2), 54, 2, mint)
-  drawText(img, network, 1148 - measureCardText(network, 2), 80, 2, muted)
-  fillRect(img, 56, 122, 1088, 1, '#ffffff24')
+  // Brand row: Terra cube + wordmark + subtitle.
+  drawTerraCube(img, 48, 34, 56)
+  drawText(img, 'terra.', 118, 46, 4, white)
+  drawText(img, 'PHYSICAL WORLD REGISTRY', 121, 90, 1, '#a7f3d0cc')
 
-  // Left column: pilot parcel identity.
-  drawText(img, 'PILOT PARCEL CLAIM', 56, 154, 2, mint)
-  drawText(img, parcelName, 56, 190, 5, white)
-  drawText(img, 'PUBLIC CLAIM RECORD', 56, 248, 3, '#a7f3d0')
-  fillRect(img, 56, 294, 120, 3, green)
+  // Public record pill (top right).
+  const pillLabel = 'PUBLIC RECORD'
+  const pillTextW = measureCardText(pillLabel, 2)
+  const pillW = pillTextW + 56
+  const pillX = 1152 - pillW
+  const pillY = 38
+  fillRoundedRect(img, pillX, pillY, pillW, 40, 20, '#86efac55')
+  fillRoundedRect(img, pillX + 2, pillY + 2, pillW - 4, 36, 18, '#04110cf2')
+  fillCircle(img, pillX + 22, pillY + 20, 5, green)
+  drawText(img, pillLabel, pillX + 36, pillY + 13, 2, '#a7f3d0')
+  const netLabel = fitCardText(network.toUpperCase(), 260, 1)
+  drawText(img, netLabel, 1152 - measureCardText(netLabel, 1), 94, 1, '#cbd5e1aa')
 
-  drawText(img, 'REGION', 56, 322, 2, muted)
-  drawText(img, region, 56, 346, 2, '#e2e8f0')
+  // Chip + contactless.
+  fillRoundedRect(img, 48, 128, 54, 40, 8, '#d4a953')
+  drawLine(img, 75, 128, 75, 168, '#3c2c0c', 1)
+  drawLine(img, 48, 148, 102, 148, '#3c2c0c', 1)
+  strokeRect(img, 60, 138, 30, 20, '#3c2c0c', 1)
+  drawContractless(img, 122, 148)
+  drawText(img, 'LAND PARCEL', 152, 134, 1, '#a7f3d0dd')
+  drawText(img, 'PUBLIC PARCEL RECORD', 152, 150, 1, '#cbd5e199')
 
-  drawText(img, 'CLAIM ADDRESS', 56, 392, 2, muted)
-  drawText(img, address, 56, 414, 2, white)
+  // Parcel name.
+  drawText(img, fitCardText(parcelName, 540, 4), 48, 184, 4, white)
 
-  const pillText = `PUBLIC READBACK - ${network}`
-  const pillWidth = measureCardText(pillText, 2) + 56
-  fillRoundedRect(img, 56, 462, pillWidth, 50, 14, '#22c55e24')
-  strokeRect(img, 56, 462, pillWidth, 50, '#22c55e66', 1)
-  fillCircle(img, 80, 487, 6, green)
-  drawText(img, pillText, 96, 480, 2, '#d1fae5')
-  drawText(img, 'NO WALLET REQUIRED - LIVE STATE IN APP', 56, 526, 2, muted)
-
-  // Right panel: canonical geometry polygon from the ODM pilot fixture.
-  const panel = { x: 664, y: 146, w: 480, h: 396 }
-  fillRoundedRect(img, panel.x, panel.y, panel.w, panel.h, 18, '#04110dcc')
-  strokeRect(img, panel.x, panel.y, panel.w, panel.h, '#22c55e59', 1)
-  drawText(img, 'GEOMETRY V1 - PILOT FIXTURE', panel.x + 22, panel.y + 20, 2, mint)
-  for (let i = 1; i < 4; i += 1) {
-    const x = panel.x + 20 + ((panel.w - 40) * i) / 4
-    const y = panel.y + 62 + ((panel.h - 112) * i) / 4
-    drawLine(img, x, panel.y + 56, x, panel.y + panel.h - 52, '#ffffff12', 1)
-    drawLine(img, panel.x + 20, y, panel.x + panel.w - 20, y, '#ffffff12', 1)
+  // Parcel id / claim address grouped like a card number.
+  drawText(img, 'PARCEL ID / CLAIM ADDRESS', 48, 232, 1, '#ffffff88')
+  const groups = (address.match(/.{1,4}/g) ?? [address]).slice(0, 12)
+  drawText(img, groups.slice(0, 6).join(' '), 48, 254, 2, '#f8fafccc')
+  if (groups.length > 6) {
+    drawText(img, groups.slice(6).join(' '), 48, 280, 2, '#f8fafccc')
   }
-  const box = { x: panel.x + 42, y: panel.y + 72, w: panel.w - 84, h: 236 }
-  const points = polygonPanelPoints(ring, box)
+
+  // Key stats grid (3 × 2).
+  const tileW = 168
+  const tileH = 68
+  const gap = 12
+  const networkTile = /devnet/i.test(network)
+    ? 'SOLANA DEVNET'
+    : /testnet/i.test(network)
+      ? 'TESTNET'
+      : /mainnet/i.test(network)
+        ? 'MAINNET'
+        : network.toUpperCase()
+  const tiles = [
+    ['AREA', formatCardArea(areaM2)],
+    ['PERIMETER', formatCardPerimeter(perimeterM)],
+    ['VERTICES', `${vertices}`],
+    ['NETWORK', networkTile],
+    ['RECORD', 'PUBLIC'],
+    ['SOURCE', source === 'OPENDRONEMAP' ? 'ODM' : source],
+  ]
+  tiles.forEach(([label, value], index) => {
+    const col = index % 3
+    const row = Math.floor(index / 3)
+    drawStatCard(
+      img,
+      48 + col * (tileW + gap),
+      310 + row * (tileH + 12),
+      tileW,
+      tileH,
+      label,
+      value,
+      label === 'AREA' || label === 'PERIMETER' ? white : '#e2e8f0',
+    )
+  })
+
+  // Right panel: land geometry window.
+  const panel = { x: 616, y: 126, w: 536, h: 404 }
+  fillRoundedRect(img, panel.x, panel.y, panel.w, panel.h, 24, '#86efac3d')
+  fillRoundedRect(img, panel.x + 2, panel.y + 2, panel.w - 4, panel.h - 4, 22, '#02120ce6')
+  drawText(img, 'LAND GEOMETRY', panel.x + 24, panel.y + 24, 1, '#a7f3d0dd')
+  const vertexLabel = `${vertices} VERTICES - POLYGON`
+  drawText(
+    img,
+    vertexLabel,
+    panel.x + panel.w - 24 - measureCardText(vertexLabel, 1),
+    panel.y + 24,
+    1,
+    '#cbd5e188',
+  )
+
+  const geomBox = { x: panel.x + 28, y: panel.y + 54, w: panel.w - 56, h: panel.h - 130 }
+  for (let i = 1; i < 4; i += 1) {
+    const gx = geomBox.x + (geomBox.w * i) / 4
+    const gy = geomBox.y + (geomBox.h * i) / 4
+    drawLine(img, gx, geomBox.y, gx, geomBox.y + geomBox.h, '#ffffff12', 1)
+    drawLine(img, geomBox.x, gy, geomBox.x + geomBox.w, gy, '#ffffff12', 1)
+  }
+  const points = polygonPanelPoints(ring, geomBox)
   fillPolygon(img, points, '#22c55e38')
   for (let i = 0; i < points.length; i += 1) {
     const [x1, y1] = points[i]
     const [x2, y2] = points[(i + 1) % points.length]
-    drawLine(img, x1, y1, x2, y2, green, 4)
+    drawLine(img, x1, y1, x2, y2, '#d1fae5', 3)
   }
+  const centroid = points.reduce(
+    (acc, [x, y]) => [acc[0] + x / points.length, acc[1] + y / points.length],
+    [0, 0],
+  )
+  drawLine(img, centroid[0] - 9, centroid[1], centroid[0] + 9, centroid[1], '#d1fae5cc', 2)
+  drawLine(img, centroid[0], centroid[1] - 9, centroid[0], centroid[1] + 9, '#d1fae5cc', 2)
   for (const [x, y] of points) {
-    fillCircle(img, x, y, 6, '#06130f')
-    fillCircle(img, x, y, 4, '#f8fafc')
+    fillCircle(img, x, y, 7, '#06130f')
+    fillCircle(img, x, y, 5, '#d1fae5')
+    fillCircle(img, x, y, 2, '#06130f')
   }
-  const centroid = points.reduce((acc, [x, y]) => [acc[0] + x / points.length, acc[1] + y / points.length], [0, 0])
-  drawLine(img, centroid[0] - 10, centroid[1], centroid[0] + 10, centroid[1], '#d1fae5', 2)
-  drawLine(img, centroid[0], centroid[1] - 10, centroid[0], centroid[1] + 10, '#d1fae5', 2)
-  drawText(img, 'ODM PHOTOGRAMMETRY / DEMO FIXTURE', panel.x + 22, panel.y + panel.h - 34, 2, muted)
 
-  // Footer.
-  fillRect(img, 56, 566, 1088, 1, '#ffffff24')
-  drawText(img, 'SCAN OR OPEN LINK FOR CHAIN-TRUTH STATE', 56, 586, 2, muted)
-  const sizeLabel = '1200 X 630 PNG'
-  drawText(img, sizeLabel, 1144 - measureCardText(sizeLabel, 2), 586, 2, mint)
+  const hashRaw = String(geometryHash || '')
+  const shortHash = hashRaw
+    ? hashRaw.length > 22
+      ? `${hashRaw.slice(0, 12)}...${hashRaw.slice(-8)}`
+      : hashRaw
+    : '—'
+  drawText(img, `GEOMETRY HASH ${shortHash}`, panel.x + 24, panel.y + panel.h - 34, 1, '#cbd5e188')
+  const rightLabel = 'DISPLAY GEOMETRY - NOT SURVEY-GRADE'
+  drawText(
+    img,
+    rightLabel,
+    panel.x + panel.w - 24 - measureCardText(rightLabel, 1),
+    panel.y + panel.h - 34,
+    1,
+    '#cbd5e166',
+  )
+
+  // Footer: public record link + timestamp + disclosure.
+  fillRect(img, 48, 542, 1104, 1, '#ffffff1f')
+  drawText(img, 'PUBLIC RECORD LINK', 48, 556, 1, '#a7f3d0cc')
+  const linkUrl = `https://terra-xyz.github.io/terra/parcel/${address}/`
+  const linkScale = measureCardText(linkUrl, 2) <= 780 ? 2 : 1
+  drawText(img, linkUrl, 48, 576, linkScale, cyan)
+  drawText(img, 'CAPTURED', 1152 - measureCardText('CAPTURED', 1), 556, 1, '#a7f3d0cc')
+  drawText(
+    img,
+    fitCardText(capturedLabel, 260, 1),
+    1152 - measureCardText(fitCardText(capturedLabel, 260, 1), 1),
+    576,
+    1,
+    '#cbd5e1cc',
+  )
+  drawText(img, 'NOT A CADASTRAL SURVEY - DEMO PILOT FIXTURE', 48, 610, 1, '#ffffff88')
+  drawText(
+    img,
+    'TERRA - LAND RECORD CARD',
+    1152 - measureCardText('TERRA - LAND RECORD CARD', 1),
+    610,
+    1,
+    '#ffffff70',
+  )
 
   return encodePng(SHARE_CARD_WIDTH, SHARE_CARD_HEIGHT, img.pixels)
 }
@@ -615,6 +832,15 @@ export function prerenderShares(options = {}) {
     region,
     ring,
     network: pilot.network ?? 'Solana devnet',
+    areaM2: pilot.areaM2 ?? manifest?.geometry?.area_m2 ?? null,
+    geometryHash:
+      pilot.geometryHash ??
+      manifest?.geometry?.geometry_version_hash ??
+      manifest?.geometry?.geometry_sha256 ??
+      '',
+    vertices: pilot.vertices ?? manifest?.geometry?.vertices ?? undefined,
+    source: pilot.source ?? manifest?.source ?? 'demo',
+    capturedAt: pilot.capturedAt ?? manifest?.anchored_at ?? null,
   })
   const pageHtml = injectShareMeta(template, {
     title,

@@ -52,9 +52,9 @@ import {
   shareProofCard,
 } from '../lib/proofSnapshot'
 import { DEMO_PARCELS } from '../lib/demoData'
-import { parseGeoJSON } from '../lib/api'
+import { api, parseGeoJSON } from '../lib/api'
 import { VERIFICATION_STATE_COLORS, type VerificationState } from '../lib/api'
-import type { LonLat } from '../lib/geo'
+import { polygonAreaM2, polygonPerimeterM, type LonLat } from '../lib/geo'
 import {
   AnimatedNumber,
   Pill,
@@ -74,12 +74,16 @@ function hex(bytes: Uint8Array | undefined): string {
   return Array.from(bytes).map((b) => b.toString(16).padStart(2, '0')).join('')
 }
 
-function demoRingForAddress(address: string): LonLat[] {
-  const parcel = DEMO_PARCELS.find((item) => item.id === address) ?? DEMO_PARCELS[0]
-  if (!parcel) return []
-  const geo = parseGeoJSON<{ type: string; coordinates: number[][][] }>(parcel.geometry)
+function ringFromGeometryJson(geometry: string | null | undefined): LonLat[] {
+  if (!geometry) return []
+  const geo = parseGeoJSON<{ type: string; coordinates: number[][][] }>(geometry)
   if (!geo || geo.type !== 'Polygon' || !geo.coordinates[0]) return []
   return geo.coordinates[0].map(([lon, lat]) => [lon, lat] as LonLat)
+}
+
+function demoRingForAddress(address: string): LonLat[] {
+  const parcel = DEMO_PARCELS.find((item) => item.id === address) ?? DEMO_PARCELS[0]
+  return ringFromGeometryJson(parcel?.geometry)
 }
 
 /** Indicative UI score derived strictly from the on-chain verification state. */
@@ -92,6 +96,8 @@ const STATE_SCORE: Record<VerificationState, number> = {
   frozen: 18,
   estimated: 15,
 }
+
+const PILOT_PARCEL_ADDRESS = '5TCC6Ruf6Z9GKWNCQftTEUUzKA2daFFFze7GHMLW8rbK'
 
 export default function ParcelPublicPage() {
   const { address = '' } = useParams<{ address: string }>()
@@ -109,6 +115,7 @@ export default function ParcelPublicPage() {
   const [addressCopied, setAddressCopied] = useState(false)
   const [cardLinkCopied, setCardLinkCopied] = useState(false)
   const [staticCardAvailable, setStaticCardAvailable] = useState(false)
+  const [liveRing, setLiveRing] = useState<LonLat[] | null>(null)
   const [previewCapturedAt, setPreviewCapturedAt] = useState(() => Math.floor(Date.now() / 1000))
   const previewCanvasRef = useRef<HTMLCanvasElement | null>(null)
 
@@ -120,6 +127,7 @@ export default function ParcelPublicPage() {
     }
     setLoading(true)
     setError(null)
+    setLiveRing(null)
     try {
       const result = await fetchClaimBundle(connection, address)
       if (!result) {
@@ -127,6 +135,22 @@ export default function ParcelPublicPage() {
         setError('No Claim account exists at this address on the configured cluster.')
       } else {
         setBundle(result)
+        // Optional: resolve the parcel polygon from the public off-chain
+        // directory (by linked on-chain parcel PDA or claim address) so the
+        // card always shows the land geometry when the API exposes it.
+        try {
+          const parcels = await api.listParcels()
+          const match = parcels.find(
+            (item) =>
+              item.onchain_id === result.claim.parcel ||
+              item.id === result.claim.parcel ||
+              item.onchain_id === address ||
+              item.id === address,
+          )
+          setLiveRing(ringFromGeometryJson(match?.geometry))
+        } catch {
+          setLiveRing(null)
+        }
       }
       setVerifiedAt(Date.now())
     } catch (err) {
@@ -158,7 +182,9 @@ export default function ParcelPublicPage() {
     [bundle],
   )
 
-  const demoParcelName = DEMO_PARCELS.find((parcel) => parcel.id === address)?.name ?? 'Demo parcel fixture'
+  const demoParcelName =
+    DEMO_PARCELS.find((parcel) => parcel.id === address)?.name ??
+    (address === PILOT_PARCEL_ADDRESS ? 'Soa Pilot Parcel' : 'Demo parcel fixture')
   const demoSummary = useMemo(
     () =>
       demoVerificationSummary(demoStateForAddress(address || 'demo'), {
@@ -195,6 +221,16 @@ export default function ParcelPublicPage() {
 
   const statementHashHex = hex(claim?.statementHash)
   const geometryHashHex = hex(parcel?.geometryHash)
+  const cardRing = demoMode ? demoRing : liveRing
+  const cardAreaM2 = useMemo(
+    () => (cardRing && cardRing.length >= 3 ? polygonAreaM2(cardRing) : null),
+    [cardRing],
+  )
+  const cardPerimeterM = useMemo(
+    () => (cardRing && cardRing.length >= 3 ? polygonPerimeterM(cardRing) : null),
+    [cardRing],
+  )
+  const cardGeometryHash = demoMode ? 'DEMO-FIXTURE' : geometryHashHex
 
   const previewModel = useMemo(() => {
     if (!activeSummary) return null
@@ -209,15 +245,28 @@ export default function ParcelPublicPage() {
       network: demoMode ? 'Demo mode · local fixture' : 'Solana devnet',
       capturedAt: previewCapturedAt,
       link: publicParcelUrl,
+      areaM2: cardAreaM2,
+      perimeterM: cardPerimeterM,
+      geometryHash: cardGeometryHash,
     })
-  }, [activeParcelName, activeSummary, demoMode, displayAddress, previewCapturedAt, publicParcelUrl])
+  }, [
+    activeParcelName,
+    activeSummary,
+    cardAreaM2,
+    cardGeometryHash,
+    cardPerimeterM,
+    demoMode,
+    displayAddress,
+    previewCapturedAt,
+    publicParcelUrl,
+  ])
 
   useEffect(() => {
     if (!cardOpen || !previewModel || !previewCanvasRef.current) return
     drawProofCard(previewCanvasRef.current, previewModel, {
-      ring: demoMode ? demoRing : null,
+      ring: cardRing && cardRing.length >= 3 ? cardRing : null,
     })
-  }, [cardOpen, demoMode, demoRing, previewModel])
+  }, [cardOpen, cardRing, previewModel])
 
   // A prerendered static OG card exists for parcels that have a build-time
   // share page (currently the pilot parcel). Detect it so we can offer a direct
@@ -264,8 +313,11 @@ export default function ParcelPublicPage() {
           network: demoMode ? 'Demo mode · local fixture' : 'Solana devnet',
           capturedAt,
           link: publicParcelUrl,
+          areaM2: cardAreaM2,
+          perimeterM: cardPerimeterM,
+          geometryHash: cardGeometryHash,
         })
-        const blob = await proofCardBlob(model, { ring: demoMode ? demoRing : null })
+        const blob = await proofCardBlob(model, { ring: cardRing && cardRing.length >= 3 ? cardRing : null })
         const filename = proofCardFilename(displayAddress || 'parcel', capturedAt)
         if (share) {
           const outcome = await shareProofCard(blob, filename, proofCardText(model), publicParcelUrl)
@@ -286,7 +338,17 @@ export default function ParcelPublicPage() {
         setExporting(false)
       }
     },
-    [activeParcelName, activeSummary, demoMode, demoRing, displayAddress, publicParcelUrl],
+    [
+      activeParcelName,
+      activeSummary,
+      cardAreaM2,
+      cardGeometryHash,
+      cardPerimeterM,
+      cardRing,
+      demoMode,
+      displayAddress,
+      publicParcelUrl,
+    ],
   )
 
   const copyAddress = async () => {

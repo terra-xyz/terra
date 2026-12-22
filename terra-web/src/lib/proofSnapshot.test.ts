@@ -69,11 +69,29 @@ describe('proof card model', () => {
     expect(model.evidence).toBe('4 item(s)')
     expect(model.geometryVersion).toBe('1')
     expect(model.accuracyClass).toBe('A3')
+    expect(model.area).toBe('—')
+    expect(model.perimeter).toBe('—')
     expect(model.capturedAt).toBe(1_700_000_000)
     expect(model.watermark).toBe(PROOF_WATERMARK)
     expect(model.link).toBe(input.link)
     expect(PROOF_CARD_WIDTH).toBe(1200)
     expect(PROOF_CARD_HEIGHT).toBe(630)
+  })
+
+  it('formats land metrics, geometry hash and hides the superseded-version wording', () => {
+    const model = buildProofCardModel({
+      ...input,
+      state: 'superseded',
+      areaM2: 1234.56,
+      perimeterM: 148.2,
+      geometryHash: 'abcdef0123456789abcdef',
+    })
+    expect(model.stateLabel).toBe('Historical record')
+    expect(model.area).toBe('1,234.6 m²')
+    expect(model.perimeter).toBe('148 m')
+    expect(model.geometryHash).toBe('abcdef0123456789abcdef')
+    expect(buildProofCardModel({ ...input, areaM2: 2_500_000 }).area).toBe('2.50 km²')
+    expect(buildProofCardModel({ ...input, perimeterM: 2400 }).perimeter).toBe('2.40 km')
   })
 
   it('uses honest defaults when optional metadata is omitted', () => {
@@ -90,6 +108,9 @@ describe('proof card model', () => {
     expect(model.evidence).toBe('—')
     expect(model.geometryVersion).toBe('—')
     expect(model.accuracyClass).toBe('—')
+    expect(model.area).toBe('—')
+    expect(model.perimeter).toBe('—')
+    expect(model.geometryHash).toBe('')
     expect(model.link).toBe('')
     expect(model.capturedAt).toBe(0)
     expect(buildProofCardModel({ ...input, evidenceCount: 0 }).evidence).toBe('0 item(s)')
@@ -116,11 +137,14 @@ describe('proof card model', () => {
       `Soa Pilot Parcel (${input.parcelId})`,
       'Verification state: Validator-verified',
       'Quorum: 3/3 · Evidence: 4 item(s)',
-      'Geometry version: 1 · Accuracy class: A3',
+      'Accuracy class: A3',
+      'Geometry version: 1',
       'Captured: 2023-11-14T22:13:20.000Z · Solana devnet',
       input.link,
       PROOF_WATERMARK,
     ])
+    const withMetrics = proofCardText(buildProofCardModel({ ...input, areaM2: 1234, perimeterM: 140 }))
+    expect(withMetrics).toContain('Accuracy class: A3 · Area: 1,234.0 m² · Perimeter: 140 m')
     const withoutLink = proofCardText(buildProofCardModel({ ...input, link: '' }))
     expect(withoutLink).not.toContain('\n\n')
     expect(withoutLink.endsWith(PROOF_WATERMARK)).toBe(true)
@@ -152,8 +176,8 @@ describe('proof card drawing and taint fallback', () => {
     expect(canvas.width).toBe(PROOF_CARD_WIDTH)
     expect(canvas.height).toBe(PROOF_CARD_HEIGHT)
     expect(calls).toContain('drawImage')
-    expect(calls).not.toContain('moveTo')
-    expect(texts).toContain('Terra proof snapshot')
+    expect(texts).toContain('terra.')
+    expect(texts).toContain('LAND GEOMETRY')
     expect(texts).toContain(PROOF_WATERMARK)
     expect(texts.some((text) => text.includes('https://example.org/parcel/1'))).toBe(true)
   })
@@ -171,14 +195,16 @@ describe('proof card drawing and taint fallback', () => {
     expect(calls.filter((name) => name === 'fill').length).toBeGreaterThanOrEqual(1)
     expect(texts.some((text) => text.includes('Observed'))).toBe(true)
     expect(texts).toContain(PROOF_WATERMARK)
+    expect(texts.some((text) => text.includes('VERTICES'))).toBe(true)
   })
 
-  it('still renders metadata when neither frame nor ring is available', () => {
+  it('still renders metadata and an explicit empty geometry state without frame or ring', () => {
     const { ctx, calls, texts } = fakeContext()
     const canvas = { getContext: () => ctx } as unknown as HTMLCanvasElement
     drawProofCard(canvas, model)
     expect(calls).not.toContain('drawImage')
-    expect(calls).not.toContain('moveTo')
-    expect(texts).toContain('Terra proof snapshot')
+    expect(texts).toContain('GEOMETRY PREVIEW NOT AVAILABLE')
+    expect(texts).toContain('terra.')
+    expect(texts).toContain(PROOF_WATERMARK)
   })
 })
