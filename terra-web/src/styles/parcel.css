@@ -65,6 +65,21 @@
   cursor: pointer;
 }
 .parcelx-mini-btn:hover { color: var(--ink); border-color: color-mix(in srgb, var(--ink) 35%, var(--border)); }
+.parcelx-card-link-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.parcelx-card-link-label { color: var(--muted); font-size: 8.5px; font-weight: 800; letter-spacing: 0.07em; text-transform: uppercase; white-space: nowrap; }
+.parcelx-card-link-input {
+  flex: 1 1 240px;
+  min-width: 0;
+  padding: 4px 7px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--ink);
+  font: 500 10px/1.4 var(--font-mono), monospace;
+  text-overflow: ellipsis;
+}
+.parcelx-card-link-input:focus { outline: 2px solid color-mix(in srgb, var(--accent) 30%, transparent); outline-offset: 1px; }
+.parcelx-card-static-links { display: flex; flex-wrap: wrap; gap: 6px; }
 .parcelx-refresh-note { color: var(--muted); font-size: 9.5px; }
 .parcelx-head-actions { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 6px; }
 .parcelx-card-cta { box-shadow: 0 10px 24px color-mix(in srgb, var(--accent) 22%, transparent); }

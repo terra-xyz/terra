@@ -2,6 +2,13 @@
 
 Format: date · version · what changed · evidence/why. Append-only.
 
+## 2026-12-22 — Public parcel page: visible parcel card link + direct PNG download
+
+- Added a visible **Parcel card link** row (canonical `/parcel/<address>/` URL, read-only/copyable) in the public parcel header, the Land card sidebar panel and the preview modal, with **Copy link** and direct **Download card PNG** buttons (client-side 1200×630 card; no need to open the preview modal first). Header also keeps Proof PNG / Share / Print; preview footer keeps Download PNG / Share card / Print.
+- Card model/share now embed the canonical public parcel URL (`window.location.origin + BASE_URL + parcel/<address>/`) instead of the raw current URL.
+- When a prerendered static OG card exists for the parcel (HEAD check for `image/*`, e.g. pilot `/parcel/<address>/card.png`), shows **Open card page**, **Card image** and **Static card PNG** direct links/downloads alongside client-generated download.
+- Verification: `tsc -b`, `eslint src/pages/ParcelPublicPage.tsx` clean; vitest **328/328** (43 files); browser verified local public parcel page: 3 card-link rows with canonical URL, Download card PNG produced a 321 KB PNG (`terra-proof-…png`) and status "Land card downloaded (PNG).", zero console errors. CI/Pages pending push.
+
 ## 2026-12-22 — /network frontend: all-country admin-1, deep zoom, layer toggles, jurisdiction profiles and performance snapshots
 
 - **All-country boundaries (Mongolia fixed):** replaced the single 8-country `network-subjurisdictions.json` (186 admin-1 features) with lazy per-country files `public/network-subjurisdictions/<code>.json` — 241 files covering 4,596 Natural Earth 1:10m admin-1 polygons (Mongolia now has its 22 aimags; simplified 0.005°, ~11.5 MB total on disk, one file fetched per selected country). Added 242 lazy 1:10m high-res country outlines `public/network-countries-hr/<code>.json` (0.001°, ~8.9 MB total) rendered as a detailed outline for the selected country; `countries.geojson` gains `iso3` (999 KB, `?v=4`).

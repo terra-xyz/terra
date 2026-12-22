@@ -107,6 +107,8 @@ export default function ParcelPublicPage() {
   const [exporting, setExporting] = useState(false)
   const [exportNote, setExportNote] = useState<string | null>(null)
   const [addressCopied, setAddressCopied] = useState(false)
+  const [cardLinkCopied, setCardLinkCopied] = useState(false)
+  const [staticCardAvailable, setStaticCardAvailable] = useState(false)
   const [previewCapturedAt, setPreviewCapturedAt] = useState(() => Math.floor(Date.now() / 1000))
   const previewCanvasRef = useRef<HTMLCanvasElement | null>(null)
 
@@ -187,6 +189,9 @@ export default function ParcelPublicPage() {
   const validatorProgress = activeSummary ? Math.min(100, Math.round((validatorsCount / 3) * 100)) : 0
   const claimStatusIndex = claim ? claim.status : 0
   const displayAddress = address || activeSummary?.claimAddress || 'demo-parcel'
+  const basePath = (import.meta.env.BASE_URL || '/').replace(/\/$/, '')
+  const publicParcelUrl = `${window.location.origin}${basePath}/parcel/${encodeURIComponent(displayAddress)}/`
+  const staticCardUrl = `${publicParcelUrl}card.png`
 
   const statementHashHex = hex(claim?.statementHash)
   const geometryHashHex = hex(parcel?.geometryHash)
@@ -203,9 +208,9 @@ export default function ParcelPublicPage() {
       accuracyClass: activeSummary.accuracyClass,
       network: demoMode ? 'Demo mode · local fixture' : 'Solana devnet',
       capturedAt: previewCapturedAt,
-      link: window.location.href,
+      link: publicParcelUrl,
     })
-  }, [activeParcelName, activeSummary, demoMode, displayAddress, previewCapturedAt])
+  }, [activeParcelName, activeSummary, demoMode, displayAddress, previewCapturedAt, publicParcelUrl])
 
   useEffect(() => {
     if (!cardOpen || !previewModel || !previewCanvasRef.current) return
@@ -213,6 +218,30 @@ export default function ParcelPublicPage() {
       ring: demoMode ? demoRing : null,
     })
   }, [cardOpen, demoMode, demoRing, previewModel])
+
+  // A prerendered static OG card exists for parcels that have a build-time
+  // share page (currently the pilot parcel). Detect it so we can offer a direct
+  // card image link + download alongside the client-generated PNG.
+  useEffect(() => {
+    let cancelled = false
+    const check = async () => {
+      if (!displayAddress || displayAddress === 'demo-parcel') {
+        setStaticCardAvailable(false)
+        return
+      }
+      try {
+        const res = await fetch(staticCardUrl, { method: 'HEAD' })
+        const type = res.headers.get('content-type') ?? ''
+        if (!cancelled) setStaticCardAvailable(res.ok && type.startsWith('image/'))
+      } catch {
+        if (!cancelled) setStaticCardAvailable(false)
+      }
+    }
+    void check()
+    return () => {
+      cancelled = true
+    }
+  }, [displayAddress, staticCardUrl])
 
   const openCardPreview = () => {
     setPreviewCapturedAt(Math.floor(Date.now() / 1000))
@@ -234,12 +263,12 @@ export default function ParcelPublicPage() {
           accuracyClass: activeSummary.accuracyClass,
           network: demoMode ? 'Demo mode · local fixture' : 'Solana devnet',
           capturedAt,
-          link: window.location.href,
+          link: publicParcelUrl,
         })
         const blob = await proofCardBlob(model, { ring: demoMode ? demoRing : null })
         const filename = proofCardFilename(displayAddress || 'parcel', capturedAt)
         if (share) {
-          const outcome = await shareProofCard(blob, filename, proofCardText(model), window.location.href)
+          const outcome = await shareProofCard(blob, filename, proofCardText(model), publicParcelUrl)
           setExportNote(
             outcome === 'shared'
               ? 'Land card shared.'
@@ -257,7 +286,7 @@ export default function ParcelPublicPage() {
         setExporting(false)
       }
     },
-    [activeParcelName, activeSummary, demoMode, demoRing, displayAddress],
+    [activeParcelName, activeSummary, demoMode, demoRing, displayAddress, publicParcelUrl],
   )
 
   const copyAddress = async () => {
@@ -269,6 +298,18 @@ export default function ParcelPublicPage() {
       setAddressCopied(false)
     }
   }
+
+  const copyCardLink = async () => {
+    try {
+      await navigator.clipboard?.writeText(publicParcelUrl)
+      setCardLinkCopied(true)
+      window.setTimeout(() => setCardLinkCopied(false), 1400)
+    } catch {
+      setCardLinkCopied(false)
+    }
+  }
+
+  const staticCardFilename = `terra-parcel-card-${(displayAddress || 'parcel').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 16) || 'parcel'}.png`
 
   if (!demoMode && loading && !bundle) {
     return (
@@ -629,6 +670,41 @@ export default function ParcelPublicPage() {
                 : `${rpcLabel()}${verifiedAt ? ` · refreshed ${new Date(verifiedAt).toLocaleTimeString()}` : ''}`}
             </span>
           </div>
+          <div className="parcelx-card-link-row" aria-label="Public parcel card link and downloads">
+            <span className="parcelx-card-link-label">Parcel card link</span>
+            <input
+              className="parcelx-card-link-input"
+              readOnly
+              value={publicParcelUrl}
+              aria-label="Public parcel card link"
+              onFocus={(event) => event.currentTarget.select()}
+            />
+            <button type="button" className="parcelx-mini-btn" onClick={() => void copyCardLink()}>
+              {cardLinkCopied ? <CheckCircle2 size={12} /> : <Copy size={12} />} {cardLinkCopied ? 'Copied' : 'Copy link'}
+            </button>
+            <button
+              type="button"
+              className="parcelx-mini-btn"
+              onClick={() => void exportProof(false)}
+              disabled={exporting}
+              title="Download the generated parcel card PNG"
+            >
+              <Download size={12} /> {exporting ? 'Exporting…' : 'Download card PNG'}
+            </button>
+            {staticCardAvailable && (
+              <>
+                <a className="parcelx-mini-btn" href={publicParcelUrl} target="_blank" rel="noreferrer">
+                  Open card page <ExternalLink size={11} />
+                </a>
+                <a className="parcelx-mini-btn" href={staticCardUrl} target="_blank" rel="noreferrer">
+                  Card image <ExternalLink size={11} />
+                </a>
+                <a className="parcelx-mini-btn" href={staticCardUrl} download={staticCardFilename}>
+                  <Download size={12} /> Static card PNG
+                </a>
+              </>
+            )}
+          </div>
         </div>
         <div className="parcelx-head-actions">
           <button type="button" className="nx-btn nx-btn-primary nx-btn-lg parcelx-card-cta" onClick={openCardPreview}>
@@ -916,6 +992,36 @@ export default function ParcelPublicPage() {
                 Generate a shareable land card with this parcel's verification state, quorum, evidence count,
                 geometry hash and accuracy class. You can preview it before downloading.
               </p>
+              <div className="parcelx-card-link-row">
+                <input
+                  className="parcelx-card-link-input"
+                  readOnly
+                  value={publicParcelUrl}
+                  aria-label="Public parcel card link"
+                  onFocus={(event) => event.currentTarget.select()}
+                />
+                <button type="button" className="parcelx-mini-btn" onClick={() => void copyCardLink()}>
+                  {cardLinkCopied ? <CheckCircle2 size={12} /> : <Copy size={12} />} {cardLinkCopied ? 'Copied' : 'Copy link'}
+                </button>
+                <button
+                  type="button"
+                  className="parcelx-mini-btn"
+                  onClick={() => void exportProof(false)}
+                  disabled={exporting}
+                >
+                  <Download size={12} /> {exporting ? 'Exporting…' : 'Download PNG'}
+                </button>
+              </div>
+              {staticCardAvailable && (
+                <div className="parcelx-card-static-links">
+                  <a className="parcelx-mini-btn" href={publicParcelUrl} target="_blank" rel="noreferrer">
+                    Open card page <ExternalLink size={11} />
+                  </a>
+                  <a className="parcelx-mini-btn" href={staticCardUrl} download={staticCardFilename}>
+                    <Download size={12} /> Download static card PNG
+                  </a>
+                </div>
+              )}
               <button type="button" className="nx-btn nx-btn-primary parcelx-wide-btn" onClick={openCardPreview}>
                 <CreditCard size={15} /> Generate land card
               </button>
@@ -969,6 +1075,26 @@ export default function ParcelPublicPage() {
           </>
         }
       >
+        <div className="parcelx-card-link-row">
+          <input
+            className="parcelx-card-link-input"
+            readOnly
+            value={publicParcelUrl}
+            aria-label="Public parcel card link"
+            onFocus={(event) => event.currentTarget.select()}
+          />
+          <button type="button" className="parcelx-mini-btn" onClick={() => void copyCardLink()}>
+            {cardLinkCopied ? <CheckCircle2 size={12} /> : <Copy size={12} />} {cardLinkCopied ? 'Copied' : 'Copy link'}
+          </button>
+          <a className="parcelx-mini-btn" href={publicParcelUrl} target="_blank" rel="noreferrer">
+            Open card page <ExternalLink size={11} />
+          </a>
+          {staticCardAvailable && (
+            <a className="parcelx-mini-btn" href={staticCardUrl} download={staticCardFilename}>
+              <Download size={12} /> Static card PNG
+            </a>
+          )}
+        </div>
         <div className="parcelx-card-preview">
           <canvas ref={previewCanvasRef} aria-label="Land card preview" />
           <span className="parcelx-preview-badge">Preview only — generate to download the PNG</span>
