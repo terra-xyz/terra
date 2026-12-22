@@ -31,6 +31,14 @@ const ZKIdentityPage = lazy(() => import('./pages/ZKIdentityPage'))
 const OfflineIdentityPage = lazy(() => import('./pages/OfflineIdentityPage'))
 const PasskeyWalletPage = lazy(() => import('./pages/PasskeyWalletPage'))
 const SignInPage = lazy(() => import('./pages/SignInPage'))
+const BuildingPublicPage = lazy(() => import('./pages/BuildingPublicPage'))
+const BuildingCreatePage = lazy(() => import('./pages/BuildingCreatePage'))
+const RentingDashboardPage = lazy(() => import('./pages/RentingDashboardPage'))
+const LeaseCreatePage = lazy(() => import('./pages/LeaseCreatePage'))
+const TDUNPage = lazy(() => import('./pages/TDUNPage'))
+const TDUNVerificationPage = lazy(() => import('./pages/TDUNVerificationPage'))
+const DocumentVerificationPage = lazy(() => import('./pages/DocumentVerificationPage'))
+const ValidatorDashboardPage = lazy(() => import('./pages/ValidatorDashboardPage'))
 
 const TITLES: Record<string, TranslationKey> = {
   '/': 'titleHome',
@@ -137,6 +145,7 @@ function App() {
               <Route path="/offline" element={<OfflineIdentityPage />} />
               <Route path="/passkey" element={<PasskeyWalletPage />} />
               <Route path="/sign-in" element={<SignInPage />} />
+              <Route path="/buildings" element={<BuildingPublicPage />} />
               <Route path="/transactions" element={<TransactionsPage />} />
               <Route path="/console" element={<ProtocolConsolePage />} />
               <Route path="/worker" element={<WorkerConsolePage />} />
@@ -146,6 +155,15 @@ function App() {
               <Route path="/escrow-flow" element={<EscrowFlowPage />} />
               <Route path="/parcels-map" element={<ParcelsMapPage />} />
               <Route path="/zk-identity" element={<ZKIdentityPage />} />
+              <Route path="/building/:id" element={<BuildingPublicPage />} />
+              <Route path="/building/create" element={<BuildingCreatePage />} />
+              <Route path="/buildings" element={<Navigate to="/building/create" replace />} />
+              <Route path="/renting" element={<RentingDashboardPage />} />
+              <Route path="/renting/create" element={<LeaseCreatePage />} />
+              <Route path="/tdun" element={<TDUNPage />} />
+              <Route path="/tdun/verify/:id" element={<TDUNVerificationPage />} />
+              <Route path="/identity/verify" element={<DocumentVerificationPage />} />
+              <Route path="/identity/validators" element={<ValidatorDashboardPage />} />
               <Route path="*" element={<Navigate to="/welcome" replace />} />
             </Routes>
           </Suspense>
