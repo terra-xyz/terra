@@ -27,6 +27,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   // Check Render API connectivity
   let renderStatus = 'unknown';
   let renderLatency = 0;
+  let renderHealth: Record<string, unknown> | null = null;
   try {
     const renderStart = Date.now();
     const controller = new AbortController();
@@ -38,6 +39,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     
     renderLatency = Date.now() - renderStart;
     renderStatus = response.ok ? 'healthy' : 'degraded';
+    try {
+      renderHealth = await response.json();
+    } catch {
+      renderHealth = null;
+    }
   } catch {
     renderStatus = 'unreachable';
   }
@@ -59,6 +65,19 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       vercel_kv: {
         status: process.env.KV_REST_API_URL ? 'configured' : 'not_configured',
       },
+      render_storage: renderHealth && typeof renderHealth === 'object'
+        ? (renderHealth as Record<string, unknown>).storage || { status: 'unknown' }
+        : { status: 'unknown' },
+      render_osm: renderHealth && typeof renderHealth === 'object'
+        ? { osm_loaded: Boolean((renderHealth as Record<string, unknown>).osm_loaded) }
+        : { osm_loaded: false },
+      render_vrf: renderHealth && typeof renderHealth === 'object'
+        ? { configured: Boolean((renderHealth as Record<string, unknown>).vrf_oracle_configured) }
+        : { configured: false },
+      render_zk: renderHealth && typeof renderHealth === 'object'
+        ? { mode: (renderHealth as Record<string, unknown>).zk_mode || 'unknown' }
+        : { mode: 'unknown' },
+
       solana_rpc: {
         status: 'configured',
         url: process.env.VITE_TERRA_RPC_URL || 'https://api.devnet.solana.com',

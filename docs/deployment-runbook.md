@@ -224,10 +224,37 @@ Set these in the Render dashboard (see
 
 ### Evidence durability
 
-Render's disk is ephemeral. Without `S3_*`, uploaded evidence disappears on
-restart and is not shared across replicas. Set all four S3 values before
-publishing the demo; the backend is selected at startup and logs
-`evidence storage: s3`.
+Render's disk is ephemeral. Production evidence storage is **Hybrid IPFS +
+S3/R2** (`>= 2` independent replicas) selected by `storage::from_env`. The
+API fails closed at startup when `TERRA_ENV=production`, `VERCEL_ENV=production`
+or `RENDER=true` and fewer than two replicas are configured. Local disk
+(`BACKEND_URL=dev`) is development-only and rejected in production.
+
+Provision and verify the bucket + optional IPFS endpoint:
+
+```bash
+# Requires awscli v2 and credentials for an S3-compatible provider.
+S3_BUCKET=terra-evidence \
+S3_ENDPOINT=https://s3.us-east-1.amazonaws.com \
+S3_REGION=us-east-1 \
+S3_ACCESS_KEY=... S3_SECRET_KEY=... \
+IPFS_API_URL=http://127.0.0.1:5001 \
+./scripts/provision-evidence-storage.sh --env-out .env.production.storage
+```
+
+The script creates/checks a private bucket, runs a write/read/delete canary,
+checks IPFS reachability and writes the Render env exports (gitignored).
+Operators can then check the live deployment:
+
+```bash
+./scripts/verify-production-provisioning.sh
+```
+
+`GET /health` now exposes `storage: {backend, replicas, durable}`,
+`vrf_oracle_configured`, `zk_mode` and `osm_loaded` (no secrets).
+`GET /api/v1/evidence/storage` returns the durability status and
+`POST /api/v1/evidence/storage/probe` (API/PQ-authority signed) performs a
+full write/read/delete round trip against the active backend.
 
 ### Zero-knowledge membership proofs
 
@@ -240,13 +267,35 @@ whose 576-byte VK hash equals the value pinned per ownership root via
   VK hash. `source .zk/env.sh`, restart the API, and pin the same hash on the
   zone root (`update_verification_key_hash`). `prepare`/`generate` are
   loopback-only; production mode never loads a proving key.
-- **Production:** the dev setup is a single-party setup, so it is forgeable.
-  Do not use it with real value. Production requires an arkworks Groth16 MPC
-  ceremony over `MembershipCircuit` (or a constraint-equivalent circom port
-  with an R1CS equivalence test), a published transcript, an external circuit
-  audit, and the resulting VK hash pinned on-chain. `scripts/zk-ceremony.sh`
-  refuses to run until the circom-port precondition exists. See Q-009.
+- **Production ceremony tooling (arkworks):** `scripts/zk-ceremony-arkworks.sh`
+  drives the native `terra-zk-membership` ceremony binary:
+
+  ```bash
+  ./scripts/zk-ceremony-arkworks.sh init       --dir .zk-ceremony --label coordinator
+  # Each participant runs contribute on an isolated machine with fresh entropy:
+  ./scripts/zk-ceremony-arkworks.sh contribute --dir .zk-ceremony --label alice
+  ./scripts/zk-ceremony-arkworks.sh contribute --dir .zk-ceremony --label bob
+  ./scripts/zk-ceremony-arkworks.sh verify     --dir .zk-ceremony
+  ./scripts/zk-ceremony-arkworks.sh finalize   --dir .zk-ceremony
+  ```
+
+  Each contribution multiplies the Groth16 `delta` trapdoor by fresh OS
+  entropy and updates the delta-dependent proving queries; the transcript
+  chains every contribution with SHA-256 and `verify`/`finalize` re-check key
+  consistency, hashes and the 576-byte VK frame. `finalize` prints the
+  `verification_key_hash` to pin with `update_verification_key_hash`.
+  **Trust boundary (do not overstate):** `init` still runs a single-party
+  arkworks `Groth16::setup` and therefore knows α/β/γ/t before contributions;
+  chained delta contributions protect δ but do not distribute those other
+  toxic-waste values. Production privacy claims still require a full
+  distributed phase-2 ceremony (or a constraint-equivalent circom port with an
+  R1CS equivalence test), independent contributors on isolated machines,
+  destroyed entropy, a published transcript, pinned VK hash, and a recommended
+  external audit (advisory, never a coding gate). See Q-009.
 - Verify key identity with `make zk-info` (prints the frame and its SHA-256).
+- Stress-test the crate and optional on-chain E2E with
+  `./scripts/zk-stress-test.sh [iterations] [--e2e] [--background]` or
+  `make zk-stress`.
 - The agave `alt_bn128` pairing syscall does not perform G2 subgroup checks;
   treat this as a protocol-level risk until the toolchain enforces it.
 

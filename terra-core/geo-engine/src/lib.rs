@@ -38,6 +38,7 @@ pub mod manifest;
 pub mod osm;
 pub mod poi;
 pub mod reach;
+pub mod reconstruct;
 pub mod spatial_index;
 
 pub use access::{AccessPoint, nearest_road_access, road_access_along_boundary};
@@ -56,6 +57,10 @@ pub use poi::{pois_near, pois_within};
 pub use reach::{
     FLAG_ROAD_ACCESS, NetworkGraph, ROAD_ACCESS_THRESHOLD_M, ReachabilityReport, Route,
     access_digest, analyze, encode_metrics, is_sealed_highway, route_between,
+};
+pub use reconstruct::{
+    ENGINE_ID as RECONSTRUCTION_ENGINE_ID, ENGINE_VERSION as RECONSTRUCTION_ENGINE_VERSION,
+    ReconstructionOutput, ReconstructionRequest, ReconstructionSummary, reconstruct,
 };
 pub use sdk_meta::{
     sdk_capabilities, sdk_name, sdk_schemas, sdk_security_assumptions, sdk_upgrade_migration,
@@ -90,6 +95,7 @@ pub mod sdk_meta {
             "signed-manifest: terra.manifest/v1 (ContentAddress, ManifestPayload, SignedManifest)",
             "quadtree-discovery: ADR-020 global-discovery cells (q/level/x/y)",
             "spatial-access: nearest-road access, road graph, OSM data, POIs, reachability",
+            "automated-reconstruction: deterministic footprint/hull -> 3D RFC-015 component package",
         ]
     }
 

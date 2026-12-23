@@ -116,6 +116,15 @@ zk-info:
 test-zk:
 	cargo test -p terra-registry --test integration zk_membership_prover_verifier_e2e -- --test-threads=1
 
+# Multi-party Groth16 delta ceremony (init / contribute / verify / finalize).
+# Usage: make zk-ceremony ARGS="init --dir .zk-ceremony --label coordinator"
+zk-ceremony:
+	../scripts/zk-ceremony-arkworks.sh $(ARGS)
+
+# Stress-test the zk-membership crate (add ARGS="--e2e" for on-chain E2E).
+zk-stress:
+	../scripts/zk-stress-test.sh $(ARGS)
+
 # Deploy to devnet
 deploy-devnet:
 	./deploy.sh devnet

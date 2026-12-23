@@ -454,74 +454,6 @@ async fn find_parcel_geometry(
     Ok(row)
 }
 
-/// Build the draft geometry: convex hull of ≥3 capture points, clipped to the
-/// parcel footprint when available; otherwise the parcel footprint itself.
-/// The `method` label records exactly which of the two ran — the draft is an
-/// honest intermediate, never presented as photogrammetry output.
-async fn build_draft_geometry(
-    pool: &sqlx::PgPool,
-    capture_points: &Option<Vec<[f64; 2]>>,
-    parcel_geom_json: Option<&str>,
-) -> Result<(String, String), AppError> {
-    let points = capture_points.as_deref().unwrap_or(&[]);
-    let has_parcel = parcel_geom_json.is_some();
-
-    if points.len() >= 3 {
-        let lons: Vec<f64> = points.iter().map(|p| p[0]).collect();
-        let lats: Vec<f64> = points.iter().map(|p| p[1]).collect();
-        let geo: Option<String> = match parcel_geom_json {
-            Some(pg) => {
-                sqlx::query_scalar(
-                    "WITH pts AS (
-                         SELECT ST_SetSRID(ST_MakePoint(x, y), 4326) AS geom
-                         FROM unnest($1::float8[], $2::float8[]) AS t(x, y)
-                     ),
-                     hull AS (SELECT ST_ConvexHull(ST_Collect(geom)) AS g FROM pts),
-                     parcel AS (SELECT ST_SetSRID(ST_GeomFromGeoJSON($3), 4326) AS g)
-                     SELECT ST_AsGeoJSON(ST_CollectionExtract(ST_Intersection(hull.g, parcel.g), 3))::text
-                     FROM hull, parcel",
-                )
-                .bind(&lons)
-                .bind(&lats)
-                .bind(pg)
-                .fetch_optional(pool)
-                .await?
-            }
-            None => {
-                sqlx::query_scalar(
-                    "WITH pts AS (
-                         SELECT ST_SetSRID(ST_MakePoint(x, y), 4326) AS geom
-                         FROM unnest($1::float8[], $2::float8[]) AS t(x, y)
-                     )
-                     SELECT ST_AsGeoJSON(ST_ConvexHull(ST_Collect(geom)))::text FROM pts",
-                )
-                .bind(&lons)
-                .bind(&lats)
-                .fetch_optional(pool)
-                .await?
-            }
-        };
-        let geo = geo.filter(|g| !g.is_empty() && g != "null");
-        return match geo {
-            Some(g) => Ok((g, "capture-hull".to_string())),
-            None if has_parcel => Err(AppError::bad_request(
-                "capture hull does not intersect the parcel footprint",
-            )),
-            None => Err(AppError::bad_request(
-                "capture points do not form a valid convex hull",
-            )),
-        };
-    }
-
-    // Fewer than 3 points: fall back to the parcel footprint (honest label).
-    match parcel_geom_json {
-        Some(g) => Ok((g.to_string(), "parcel-footprint-fallback".to_string())),
-        None => Err(AppError::bad_request(
-            "need ≥3 capture points or a parcel geometry to draft from",
-        )),
-    }
-}
-
 /// Deterministic `terra-geom` geometry digest (RFC-013 §9 Q4). Independent
 /// of JSON key order, whitespace, coordinate precision, ring start/orientation
 /// and multi-geometry ordering, so any implementation agrees on one hash for
@@ -799,17 +731,60 @@ pub async fn job_complete(
     .fetch_one(&state.pool)
     .await?;
 
-    // --- draft geometry (the honest intermediate) ------------------------
+    // --- draft geometry (automated reconstruction engine) ----------------
     let parcel = match &session.parcel_id {
         Some(pid) => find_parcel_geometry(&state.pool, pid).await?,
         None => None,
     };
     let (parcel_geom, onchain_hex) = parcel.map(|(o, g)| (g, o)).unwrap_or_default();
-    let (geojson, method) =
-        build_draft_geometry(&state.pool, &input.capture_points, parcel_geom.as_deref()).await?;
-    let geometry_hash = canonical_geometry_hash(&geojson)?;
-    let storage_reference = format!("recon://{id}/draft.geojson");
     let draft_id = Uuid::new_v4().to_string();
+    let elevation_source = input.elevation_source.unwrap_or(0);
+    let elevation_ref = match elevation_source {
+        1..=4 => "EGM2008",
+        _ => "unknown",
+    };
+    let elevation_min_mm = input.elevation_min_mm.unwrap_or(0);
+    let elevation_max_mm = input.elevation_max_mm.unwrap_or(0);
+    if elevation_max_mm < elevation_min_mm {
+        return Err(AppError::bad_request(
+            "elevation_max_mm must be >= elevation_min_mm",
+        ));
+    }
+    let provenance_classification =
+        match input.provenance_kind.as_deref().unwrap_or("deterministic") {
+            "ai-inference" | "ai-assisted" => "inferred",
+            _ => "reconstructed",
+        };
+    let recon = terra_geo::reconstruct(&terra_geo::ReconstructionRequest {
+        component_id: format!("draft-{draft_id}"),
+        physical_entity_id: session
+            .parcel_id
+            .clone()
+            .unwrap_or_else(|| format!("parcel-{draft_id}")),
+        capture_points: input.capture_points.clone(),
+        parcel_geojson: parcel_geom.clone(),
+        elevation_ref: elevation_ref.to_string(),
+        vertical_units: "m".to_string(),
+        precision: 7,
+        elevation_min: elevation_min_mm as f64 / 1000.0,
+        elevation_max: elevation_max_mm as f64 / 1000.0,
+        source_evidence_refs: session.evidence_refs.clone(),
+        creation_timestamp: None,
+        provenance_classification: Some(provenance_classification.to_string()),
+        material: None,
+        colour: None,
+        roof_shape: None,
+    })
+    .map_err(|e| AppError::bad_request(format!("reconstruction engine failed: {e}")))?;
+    let geojson = recon.geometry_geojson;
+    let geometry_hash = canonical_geometry_hash(&geojson)?;
+    if geometry_hash != recon.geometry_hash {
+        return Err(AppError::internal(
+            "reconstruction engine digest disagreed with canonical digest",
+        ));
+    }
+    let method = recon.method;
+    let storage_reference = format!("recon://{id}/draft.geojson");
 
     sqlx::query(
         "INSERT INTO geometry_drafts (

@@ -28,6 +28,8 @@ pub use statement::{
 use ark_bn254::Bn254;
 use ark_circom::circom::CircomReduction;
 use ark_circom::read_zkey;
+use ark_ec::{AffineRepr, CurveGroup};
+use ark_ff::{Field, UniformRand, Zero};
 use ark_groth16::Groth16;
 use ark_relations::r1cs::ConstraintMatrices;
 use ark_serialize::{CanonicalDeserialize, CanonicalSerialize};
@@ -139,6 +141,73 @@ pub fn prove(
     )?)
 }
 
+/// Serialize a proving key to a file (canonical compressed form).
+pub fn save_proving_key(
+    path: &Path,
+    proving_key: &ProvingKey<Bn254>,
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    let mut bytes = Vec::new();
+    proving_key.serialize_compressed(&mut bytes)?;
+    std::fs::write(path, bytes)?;
+    Ok(())
+}
+
+/// Serialize a verifying key to a file (canonical compressed form).
+pub fn save_verifying_key(
+    path: &Path,
+    verifying_key: &VerifyingKey<Bn254>,
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    let mut bytes = Vec::new();
+    verifying_key.serialize_compressed(&mut bytes)?;
+    std::fs::write(path, bytes)?;
+    Ok(())
+}
+
+/// Rerandomize the Groth16 `delta` parameter by multiplying it by a fresh
+/// nonzero scalar `s` (Groth16 phase-2 update).
+///
+/// The update scales `vk.delta_g2` and `pk.delta_g1` by `s` and divides every
+/// delta-dependent proving query (`h_query`, `l_query`) by `s`, leaving the
+/// rest of the CRS (alpha, beta, gamma, QAP point) unchanged. Existing proofs
+/// remain mathematically related but only verify under the old verifying key;
+/// new proofs generated with the updated proving key verify under the updated
+/// verifying key. This is the primitive used by the multi-party ceremony
+/// tool (`ceremony contribute`) to chain independent contributions.
+pub fn rerandomize_delta(
+    proving_key: &mut ProvingKey<Bn254>,
+    verifying_key: &mut VerifyingKey<Bn254>,
+    scalar: Fr,
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    if scalar.is_zero() {
+        return Err("delta contribution scalar must be nonzero".into());
+    }
+    let inverse = scalar
+        .inverse()
+        .ok_or("delta contribution scalar has no inverse")?;
+    verifying_key.delta_g2 = (verifying_key.delta_g2.into_group() * scalar).into_affine();
+    proving_key.delta_g1 = (proving_key.delta_g1.into_group() * scalar).into_affine();
+    for point in &mut proving_key.h_query {
+        *point = ((*point).into_group() * inverse).into_affine();
+    }
+    for point in &mut proving_key.l_query {
+        *point = ((*point).into_group() * inverse).into_affine();
+    }
+    proving_key.vk = verifying_key.clone();
+    Ok(())
+}
+
+/// Sample a fresh nonzero random scalar from OS entropy for a ceremony
+/// contribution.
+pub fn sample_ceremony_scalar() -> Fr {
+    let mut rng = StdRng::from_entropy();
+    loop {
+        let scalar = Fr::rand(&mut rng);
+        if !scalar.is_zero() {
+            return scalar;
+        }
+    }
+}
+
 #[derive(Clone)]
 pub struct MembershipWitness {
     pub statement: Vec<u8>,
@@ -149,5 +218,68 @@ pub struct MembershipWitness {
 impl MembershipWitness {
     pub fn into_circuit(self) -> MembershipCircuit {
         MembershipCircuit::new(Some(self.statement), Some(self.secret), Some(self.path))
+    }
+}
+
+#[cfg(test)]
+mod ceremony_tests {
+    use super::*;
+    use ark_bn254::Fr;
+    use ark_ff::UniformRand;
+    use ark_groth16::Groth16;
+    use ark_r1cs_std::alloc::AllocVar;
+    use ark_r1cs_std::eq::EqGadget;
+    use ark_r1cs_std::fields::FieldVar;
+    use ark_r1cs_std::fields::fp::FpVar;
+    use ark_relations::r1cs::{ConstraintSynthesizer, ConstraintSystemRef, SynthesisError};
+    use ark_snark::{CircuitSpecificSetupSNARK, SNARK};
+    use ark_std::rand::{SeedableRng, rngs::StdRng};
+
+    #[derive(Clone)]
+    struct SquareCircuit {
+        x: Option<Fr>,
+        public: Option<Fr>,
+    }
+
+    impl ConstraintSynthesizer<Fr> for SquareCircuit {
+        fn generate_constraints(self, cs: ConstraintSystemRef<Fr>) -> Result<(), SynthesisError> {
+            let x = FpVar::new_witness(cs.clone(), || {
+                self.x.ok_or(SynthesisError::AssignmentMissing)
+            })?;
+            let public = FpVar::new_input(cs.clone(), || {
+                self.public.ok_or(SynthesisError::AssignmentMissing)
+            })?;
+            let square = x.square()?;
+            square.enforce_equal(&public)?;
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn delta_rerandomization_keeps_crs_provable_and_verifiable() {
+        let mut rng = StdRng::from_seed([42u8; 32]);
+        let (mut pk, mut vk) = Groth16::<Bn254>::setup(
+            SquareCircuit {
+                x: None,
+                public: None,
+            },
+            &mut rng,
+        )
+        .unwrap();
+        let secret = Fr::rand(&mut rng);
+        let public = secret * secret;
+        let circuit = SquareCircuit {
+            x: Some(secret),
+            public: Some(public),
+        };
+        let proof_before = Groth16::<Bn254>::prove(&pk, circuit.clone(), &mut rng).unwrap();
+        assert!(Groth16::<Bn254>::verify(&vk, &[public], &proof_before).unwrap());
+
+        let scalar = sample_ceremony_scalar();
+        rerandomize_delta(&mut pk, &mut vk, scalar).unwrap();
+        let proof_after = Groth16::<Bn254>::prove(&pk, circuit, &mut rng).unwrap();
+        assert!(Groth16::<Bn254>::verify(&vk, &[public], &proof_after).unwrap());
+        // A proof made for the old delta no longer verifies under the new VK.
+        assert!(!Groth16::<Bn254>::verify(&vk, &[public], &proof_before).unwrap_or(false));
     }
 }

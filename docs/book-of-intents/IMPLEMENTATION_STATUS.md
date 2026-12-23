@@ -206,11 +206,20 @@
 | Registry lib | **172** | **2026-12-18 executed locally after `route_task_discovered` (`routing::tests` 9/9)** | before release |
 | API (`cargo test -p terra-api`) | **373** tests | **2026-12-21 executed locally against throwaway Postgres 16 migrations `0001`–`0079` (serial) and CI run `50902735651` parallel green (`ee2c3d0`)** | before release; hosted Render API verified 2026-12-15; hosted Supabase still **0071** |
 | Crypto (`cargo test -p terra-crypto`) | **37 lib + 6 ACVP (+1 ignored)** | **2026-12-18 executed locally after de-versioning (`ManifestEnvelope`/`terra.manifest.pq`)** | before release |
-| Geo-engine (`cargo test -p terra-geo`) | **46 (+1 ignored)** | **2026-12-18 executed locally (`terra-geom` canonical digest + OSM building-tag cleaning)** | before release |
+| Geo-engine (`cargo test -p terra-geo`) | **50 lib (+1 ignored) + 1 integration** | **2026-12-23 executed locally (adds reconstruction engine 4 tests + reconstruction→signed-manifest→discovery E2E)** | before release |
 | Identity BPF | **41/41** (+ lib **8/8**) | **2026-12-21 local SBFv0 fixture; CI run `50902735651` green; adds Q-039 idempotent/conflict, consent+72h+append-only, suspended-key/historical-verify tests** | before release |
-| ZK membership (`cargo test -p terra-zk-membership`) | **6** | **2026-11-23 (executed, edition 2024)** | before release |
+| ZK membership (`cargo test -p terra-zk-membership`) | **7** | **2026-12-23 executed locally (adds ceremony `delta_rerandomization_keeps_crs_provable_and_verifiable`)** | before release |
 | Local preview auth (`./node_modules/.bin/tsx --test server/auth.test.ts`) | **7/7** | **2026-12-18 executed in this workspace (`server/auth.ts`: base58, Ed25519, replay cache, ±60 s skew, raw-body hash, fail-closed authority, honest PQ 401, `optionalCallerAuth`)** | each `server/` auth change |
 | Frontend vitest (`vitest run`) | **319/319** | **2026-12-21 local (42 files; adds 7 `pqCustody.test.ts` Q-037 tests) + CI `50902735651` green** | each story change |
 | Frontend gates (`tsc -b` + eslint + build) | **all green**: eslint 0 errors/0 warnings, tsc clean, vitest **319/319**, build:check PASS total **2003.1 KB gz** (budget 2050) | **2026-12-21 local + CI `50902735651`** | each story change |
 | CI / Pages | CI run `50902735651` @ `ee2c3d0` success all 6 jobs; Deploy Pages `50900405095` success for `cd781d6`, live `assets/index-CN52gun5.js` | **2026-12-21** | each push |
 | Frontend bundle budget (`build` + `check-bundle`) | entry **339.1 kB gz** / initial **346.5 kB gz** / Cesium **1002.0 kB gz lazy** / total **1990.7 kB gz** | **2026-12-18 executed locally (Sprint 097 baseline); PASS, within budget: entry ≤340, initial ≤360, Cesium ≤1200, total ≤2000** | each frontend build |
+
+## 2026-12-23 — Production hardening, ceremony tooling, reconstruction engine
+
+| Area | Status | Evidence / remaining external step |
+| --- | --- | --- |
+| Production evidence storage (Q-032) | Code + provisioning tooling implemented; hosted provisioning still requires provider credentials | `api/src/storage.rs` Hybrid selection fix + production fail-closed guard + `probe()`; `/health` readiness fields; `/api/v1/evidence/storage` + signed `/storage/probe`; `scripts/provision-evidence-storage.sh`, `scripts/verify-production-provisioning.sh`; `storage::tests` 9/9. Remaining: run provisioning with real S3/R2 + IPFS credentials and redeploy Render. |
+| ZK production ceremony (Q-009) | Tooling implemented (multi-party delta ceremony + transcript verifier); production execution outstanding | `terra-core/zk-membership/src/bin/ceremony.rs`, `rerandomize_delta`, `scripts/zk-ceremony-arkworks.sh`, `scripts/zk-stress-test.sh`; `ceremony_tests::delta_rerandomization_keeps_crs_provable_and_verifiable` passes. Remaining: independent contributors execute, publish transcript, destroy entropy, pin VK hash on-chain. |
+| Reconstruction engine (chapter 11/13) | Deterministic engine implemented and wired into reconstruction job completion | `terra-geo::reconstruct` (4 unit tests) + `reconstruction.rs` job completion uses it; canonical `terra-geom` digest + RFC-015 validation enforced. |
+| Distributed visualization verification (chapters 11–13) | Library-level end-to-end verification added; live-cluster exercise still gated by hosted provisioning | `geo-engine/tests/reconstruction_visualization_e2e.rs` (reconstruct → package content address → signed manifest → quadtree covering cells). Existing DB-gated API runtime/manifest tests remain in CI. |

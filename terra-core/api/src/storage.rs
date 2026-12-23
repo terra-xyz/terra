@@ -56,6 +56,31 @@ pub enum StorageBackend {
     },
 }
 
+/// Machine-readable durability description exposed by `/health` and the
+/// evidence storage status endpoint. Never includes credentials or URLs.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StorageStatus {
+    pub backend: &'static str,
+    /// Number of independent durable replicas written per artifact.
+    /// Local development disk counts as 0 (not durable).
+    pub replicas: usize,
+    /// True only for Hybrid (IPFS + S3/R2), the production durability bar.
+    pub durable: bool,
+}
+
+/// Result of a write → read-back → verify round trip against the active
+/// backend. Used by operators to prove credentials actually work before
+/// trusting a production deployment.
+#[derive(Clone, Debug)]
+pub struct StorageProbe {
+    pub backend: &'static str,
+    pub durable: bool,
+    pub bytes: usize,
+    pub content_hash: String,
+    pub elapsed_ms: u128,
+    pub cleanup_ok: bool,
+}
+
 impl StorageBackend {
     /// Short identifier written to the `storage_backend` DB column.
     pub fn backend_name(&self) -> &'static str {
@@ -65,6 +90,59 @@ impl StorageBackend {
             StorageBackend::S3 { .. } => "s3",
             StorageBackend::Hybrid { .. } => "hybrid",
         }
+    }
+
+    /// Durable replica count for this backend configuration.
+    pub fn replicas(&self) -> usize {
+        match self {
+            StorageBackend::Local { .. } => 0,
+            StorageBackend::Ipfs { .. } | StorageBackend::S3 { .. } => 1,
+            StorageBackend::Hybrid { .. } => 2,
+        }
+    }
+
+    /// True when the configuration meets the production durability bar
+    /// (>=2 independent replicas). Local disk and single-replica backends
+    /// return false.
+    pub fn is_durable(&self) -> bool {
+        self.replicas() >= 2
+    }
+
+    pub fn status(&self) -> StorageStatus {
+        StorageStatus {
+            backend: self.backend_name(),
+            replicas: self.replicas(),
+            durable: self.is_durable(),
+        }
+    }
+
+    /// Run a full write/read-back/delete self-check with fresh random bytes.
+    /// Fails closed if any replica cannot store or return identical bytes.
+    pub async fn probe(&self) -> Result<StorageProbe> {
+        let started = std::time::Instant::now();
+        let nonce = uuid::Uuid::new_v4().to_string();
+        let payload = format!("terra-storage-probe:{nonce}").into_bytes();
+        let stored = self
+            .store("storage-probe.txt", "text/plain", &payload)
+            .await
+            .context("storage probe write failed")?;
+        let loaded = self
+            .load(&stored.storage_ref)
+            .await
+            .context("storage probe read failed")?
+            .ok_or_else(|| anyhow::anyhow!("storage probe object disappeared after write"))?;
+        if loaded != payload {
+            anyhow::bail!("storage probe read-back bytes differ from written bytes");
+        }
+        let cleanup_ok = self.delete(&stored.storage_ref).await.is_ok();
+        Ok(StorageProbe {
+            backend: self.backend_name(),
+            durable: self.is_durable(),
+            bytes: payload.len(),
+            content_hash: hex::encode(stored.content_hash),
+            elapsed_ms: started.elapsed().as_millis(),
+            cleanup_ok,
+        })
     }
 
     /// Store raw bytes, compute SHA-256, return (content_hash, storage_ref).
@@ -136,17 +214,18 @@ impl StorageBackend {
             }
             StorageBackend::Hybrid { ipfs, s3 } => {
                 // Write to both backends for >=2 replicas. Fail closed if
-                // either replica cannot be written.
+                // either replica cannot be written. Use the content-addressed
+                // key as the canonical ref so reads can fall back from IPFS
+                // to the S3 replica without depending on a CID lookup.
                 let hex = hex::encode(content_hash);
-                let _storage_ref = format!("content/sha256/{}/{}/{}", &hex[..2], &hex[2..4], hex);
+                let storage_ref = format!("content/sha256/{}/{}/{}", &hex[..2], &hex[2..4], hex);
 
-                let ipfs_ref = ipfs.store_content_addressed("artifact", data).await?;
+                let _ipfs_ref = ipfs.store_content_addressed("artifact", data).await?;
                 let _s3_ref = s3.store_content_addressed("artifact", data).await?;
 
-                // Return the IPFS ref as canonical; S3 is the replica.
                 Ok(StoredArtifact {
                     content_hash,
-                    storage_ref: ipfs_ref.storage_ref,
+                    storage_ref,
                     size_bytes: data.len() as u64,
                     backend_name: self.backend_name().to_string(),
                 })
@@ -310,7 +389,17 @@ impl StorageBackend {
                 .await
             }
             StorageBackend::Hybrid { ipfs, s3 } => {
-                // Try IPFS first, then fall back to S3 replica.
+                // Content-addressed refs resolve on the S3 replica first (the
+                // IPFS PIN is keyed by CID, not by digest path). CID/gateway
+                // refs try IPFS first and fall back to S3.
+                if storage_ref.starts_with("content/sha256/") {
+                    match Box::pin(s3.load(storage_ref)).await {
+                        Ok(Some(data)) => return Ok(Some(data)),
+                        Ok(None) => {}
+                        Err(e) => return Err(e),
+                    }
+                    return Box::pin(ipfs.load(storage_ref)).await;
+                }
                 if let Ok(Some(data)) = Box::pin(ipfs.load(storage_ref)).await {
                     return Ok(Some(data));
                 }
@@ -456,14 +545,14 @@ impl StorageBackend {
             }
             StorageBackend::Hybrid { ipfs, s3 } => {
                 let hex = hex::encode(content_hash);
-                let _storage_ref = format!("content/sha256/{}/{}/{}", &hex[..2], &hex[2..4], hex);
+                let storage_ref = format!("content/sha256/{}/{}/{}", &hex[..2], &hex[2..4], hex);
 
-                let ipfs_ref = ipfs.store_content_addressed("artifact", serialized).await?;
+                let _ipfs_ref = ipfs.store_content_addressed("artifact", serialized).await?;
                 let _s3_ref = s3.store_content_addressed("artifact", serialized).await?;
 
                 Ok(StoredArtifact {
                     content_hash,
-                    storage_ref: ipfs_ref.storage_ref,
+                    storage_ref,
                     size_bytes: serialized.len() as u64,
                     backend_name: self.backend_name().to_string(),
                 })
@@ -1241,110 +1330,152 @@ impl StorageBackend {
 // Builder
 // ---------------------------------------------------------------------------
 
-pub fn from_env() -> Result<StorageBackend> {
-    // IPFS takes precedence when IPFS_API_URL is set.
-    if let Ok(api_url) = std::env::var("IPFS_API_URL")
-        && !api_url.is_empty()
-    {
-        let gateway_url = std::env::var("IPFS_GATEWAY_URL").ok();
-        tracing::info!(api_url = %api_url, "evidence storage: ipfs");
-        return Ok(StorageBackend::Ipfs {
-            api_url,
-            gateway_url,
-        });
+/// Environment inputs for storage-backend selection. Extracted from process
+/// env into a value so production guards are unit-testable without mutating
+/// global environment state.
+#[derive(Clone, Debug, Default)]
+pub struct StorageEnvConfig {
+    pub ipfs_api_url: Option<String>,
+    pub ipfs_gateway_url: Option<String>,
+    pub s3_bucket: Option<String>,
+    pub s3_endpoint: Option<String>,
+    pub s3_access_key: Option<String>,
+    pub s3_secret_key: Option<String>,
+    pub s3_region: Option<String>,
+    pub backend_url: Option<String>,
+    pub evidence_storage_dir: Option<String>,
+    pub environment: Option<String>,
+    pub on_render: bool,
+}
+
+impl StorageEnvConfig {
+    pub fn from_process_env() -> Self {
+        let env = |name: &str| {
+            std::env::var(name)
+                .ok()
+                .map(|v| v.trim().to_string())
+                .filter(|v| !v.is_empty())
+        };
+        let environment = env("TERRA_ENV")
+            .or_else(|| env("VERCEL_ENV"))
+            .or_else(|| env("NODE_ENV"));
+        let on_render = matches!(
+            env("RENDER").as_deref(),
+            Some("true") | Some("1") | Some("yes")
+        );
+        Self {
+            ipfs_api_url: env("IPFS_API_URL"),
+            ipfs_gateway_url: env("IPFS_GATEWAY_URL"),
+            s3_bucket: env("S3_BUCKET"),
+            s3_endpoint: env("S3_ENDPOINT"),
+            s3_access_key: env("S3_ACCESS_KEY"),
+            s3_secret_key: env("S3_SECRET_KEY"),
+            s3_region: env("S3_REGION"),
+            backend_url: env("BACKEND_URL"),
+            evidence_storage_dir: env("EVIDENCE_STORAGE_DIR"),
+            environment,
+            on_render,
+        }
     }
 
-    // S3-compatible backend (Filebase, R2, MinIO, AWS) when configured.
-    // Filebase's 5 GB free tier is the zero-budget production target; the
-    // bucket must be private because evidence may be quarantined.
-    if let (Ok(bucket), Ok(endpoint), Ok(access_key), Ok(secret_key)) = (
-        std::env::var("S3_BUCKET"),
-        std::env::var("S3_ENDPOINT"),
-        std::env::var("S3_ACCESS_KEY"),
-        std::env::var("S3_SECRET_KEY"),
-    ) && !bucket.is_empty()
-        && !endpoint.is_empty()
-    {
-        let region = std::env::var("S3_REGION").unwrap_or_else(|_| "us-east-1".to_string());
-        tracing::info!(bucket = %bucket, endpoint = %endpoint, "evidence storage: s3");
-        return Ok(StorageBackend::S3 {
-            bucket,
-            region,
-            endpoint,
-            access_key,
-            secret_key,
-        });
+    fn is_production(&self) -> bool {
+        self.on_render
+            || self.environment.as_deref().is_some_and(|value| {
+                matches!(
+                    value.trim().to_ascii_lowercase().as_str(),
+                    "production" | "prod"
+                )
+            })
     }
 
-    // Development (D) mode: local disk. This is explicitly not
-    // production-safe; it must not be deployed without >=2 replicas and a
-    // PoP verification pipeline. Set BACKEND_URL=dev to opt in.
-    if std::env::var("BACKEND_URL").is_ok_and(|v| v == "dev") {
-        let root = std::env::var("EVIDENCE_STORAGE_DIR")
-            .map(PathBuf::from)
-            .unwrap_or_else(|_| PathBuf::from("/tmp/terra-evidence"));
-        std::fs::create_dir_all(&root).context("creating evidence storage root")?;
-        tracing::warn!(root = %root.display(), "evidence storage: local (D-development only, not production-safe)");
-        return Ok(StorageBackend::Local { root });
+    fn has_ipfs(&self) -> bool {
+        self.ipfs_api_url.as_deref().is_some_and(|v| !v.is_empty())
     }
 
-    // Production requires >=2 replicas. Build IPFS and S3 backends when
-    // their env vars are present; if both are present, return Hybrid.
-    let ipfs_api = std::env::var("IPFS_API_URL").ok();
-    let gateway_url = std::env::var("IPFS_GATEWAY_URL").ok();
-    let s3_bucket = std::env::var("S3_BUCKET").ok();
-    let s3_endpoint = std::env::var("S3_ENDPOINT").ok();
-    let s3_access_key = std::env::var("S3_ACCESS_KEY").ok();
-    let s3_secret_key = std::env::var("S3_SECRET_KEY").ok();
+    fn has_s3(&self) -> bool {
+        self.s3_bucket.as_deref().is_some_and(|v| !v.is_empty())
+            && self.s3_endpoint.as_deref().is_some_and(|v| !v.is_empty())
+            && self.s3_access_key.as_deref().is_some_and(|v| !v.is_empty())
+            && self.s3_secret_key.as_deref().is_some_and(|v| !v.is_empty())
+    }
+}
 
-    let has_ipfs = ipfs_api.as_ref().is_some_and(|u| !u.is_empty());
-    let has_s3 = s3_bucket.as_ref().is_some_and(|b| !b.is_empty())
-        && s3_endpoint.as_ref().is_some_and(|e| !e.is_empty())
-        && s3_access_key.as_ref().is_some_and(|k| !k.is_empty())
-        && s3_secret_key.as_ref().is_some_and(|k| !k.is_empty());
+/// Select the evidence storage backend from an explicit config value.
+///
+/// Production (TERRA_ENV/VERCEL_ENV/NODE_ENV=production or RENDER=true) is
+/// fail-closed: it requires the Hybrid IPFS + S3/R2 configuration (>=2
+/// independent replicas). Single-replica and local-disk backends are only
+/// permitted outside production.
+pub fn backend_from_config(env: &StorageEnvConfig) -> Result<StorageBackend> {
+    let ipfs = env.has_ipfs().then(|| StorageBackend::Ipfs {
+        api_url: env.ipfs_api_url.clone().expect("checked non-empty"),
+        gateway_url: env.ipfs_gateway_url.clone(),
+    });
+    let s3 = env.has_s3().then(|| StorageBackend::S3 {
+        bucket: env.s3_bucket.clone().expect("checked non-empty"),
+        region: env
+            .s3_region
+            .clone()
+            .filter(|v| !v.is_empty())
+            .unwrap_or_else(|| "us-east-1".to_string()),
+        endpoint: env.s3_endpoint.clone().expect("checked non-empty"),
+        access_key: env.s3_access_key.clone().expect("checked non-empty"),
+        secret_key: env.s3_secret_key.clone().expect("checked non-empty"),
+    });
 
-    match (has_ipfs, has_s3) {
-        (true, true) => {
-            let ipfs = StorageBackend::Ipfs {
-                api_url: ipfs_api.unwrap(),
-                gateway_url,
-            };
-            let region = std::env::var("S3_REGION").unwrap_or_else(|_| "us-east-1".to_string());
-            let s3 = StorageBackend::S3 {
-                bucket: s3_bucket.unwrap(),
-                region,
-                endpoint: s3_endpoint.unwrap(),
-                access_key: s3_access_key.unwrap(),
-                secret_key: s3_secret_key.unwrap(),
-            };
+    match (ipfs, s3) {
+        (Some(ipfs), Some(s3)) => {
             tracing::info!("evidence storage: hybrid ipfs+s3 (>=2 replicas)");
             Ok(StorageBackend::Hybrid {
                 ipfs: Box::new(ipfs),
                 s3: Box::new(s3),
             })
         }
-        (true, false) => {
+        (None, None) if env.is_production() => anyhow::bail!(
+            "production evidence storage is not provisioned: configure IPFS_API_URL \
+             and S3_BUCKET/S3_ENDPOINT/S3_ACCESS_KEY/S3_SECRET_KEY for >=2 durable replicas \
+             (run scripts/provision-evidence-storage.sh)"
+        ),
+        (Some(_), None) if env.is_production() => anyhow::bail!(
+            "production evidence storage requires >=2 replicas: configure S3_BUCKET/\
+             S3_ENDPOINT/S3_ACCESS_KEY/S3_SECRET_KEY alongside IPFS_API_URL"
+        ),
+        (None, Some(_)) if env.is_production() => anyhow::bail!(
+            "production evidence storage requires >=2 replicas: configure IPFS_API_URL \
+             alongside S3_BUCKET/S3_ENDPOINT/S3_ACCESS_KEY/S3_SECRET_KEY"
+        ),
+        (Some(ipfs), None) => {
             tracing::warn!("evidence storage: ipfs-only; configure S3/R2 for >=2 replicas");
-            Ok(StorageBackend::Ipfs {
-                api_url: ipfs_api.unwrap(),
-                gateway_url,
-            })
+            Ok(ipfs)
         }
-        (false, true) => {
+        (None, Some(s3)) => {
             tracing::warn!("evidence storage: s3-only; configure IPFS for >=2 replicas");
-            let region = std::env::var("S3_REGION").unwrap_or_else(|_| "us-east-1".to_string());
-            Ok(StorageBackend::S3 {
-                bucket: s3_bucket.unwrap(),
-                region,
-                endpoint: s3_endpoint.unwrap(),
-                access_key: s3_access_key.unwrap(),
-                secret_key: s3_secret_key.unwrap(),
-            })
+            Ok(s3)
         }
-        (false, false) => anyhow::bail!(
-            "no storage backend configured: set IPFS_API_URL + S3_BUCKET/S3_ENDPOINT/S3_ACCESS_KEY/S3_SECRET_KEY for hybrid (production), or BACKEND_URL=dev for local development"
+        (None, None) if env.backend_url.as_deref() == Some("dev") => {
+            let root = env
+                .evidence_storage_dir
+                .clone()
+                .filter(|v| !v.is_empty())
+                .map(PathBuf::from)
+                .unwrap_or_else(|| PathBuf::from("/tmp/terra-evidence"));
+            std::fs::create_dir_all(&root).context("creating evidence storage root")?;
+            tracing::warn!(
+                root = %root.display(),
+                "evidence storage: local (D-development only, not production-safe)"
+            );
+            Ok(StorageBackend::Local { root })
+        }
+        (None, None) => anyhow::bail!(
+            "no storage backend configured: set IPFS_API_URL + S3_BUCKET/S3_ENDPOINT/\
+             S3_ACCESS_KEY/S3_SECRET_KEY for hybrid (production), or BACKEND_URL=dev \
+             for local development"
         ),
     }
+}
+
+pub fn from_env() -> Result<StorageBackend> {
+    backend_from_config(&StorageEnvConfig::from_process_env())
 }
 
 #[cfg(test)]
@@ -1401,6 +1532,86 @@ mod tests {
 
         assert_ne!(a.content_hash, b.content_hash);
         assert_ne!(a.storage_ref, b.storage_ref);
+    }
+
+    fn s3_config() -> StorageEnvConfig {
+        StorageEnvConfig {
+            s3_bucket: Some("terra-evidence".into()),
+            s3_endpoint: Some("https://s3.example.test".into()),
+            s3_access_key: Some("access".into()),
+            s3_secret_key: Some("secret".into()),
+            s3_region: Some("us-east-1".into()),
+            ..StorageEnvConfig::default()
+        }
+    }
+
+    #[test]
+    fn ipfs_plus_s3_selects_hybrid_two_replica_backend() {
+        let config = StorageEnvConfig {
+            ipfs_api_url: Some("http://ipfs.internal:5001".into()),
+            ..s3_config()
+        };
+        let backend = backend_from_config(&config).expect("hybrid config valid");
+        assert_eq!(backend.backend_name(), "hybrid");
+        assert_eq!(backend.replicas(), 2);
+        assert!(backend.is_durable());
+        assert_eq!(backend.status().backend, "hybrid");
+    }
+
+    #[test]
+    fn production_rejects_local_and_single_replica_storage() {
+        let local = StorageEnvConfig {
+            backend_url: Some("dev".into()),
+            evidence_storage_dir: Some("/tmp/terra-storage-test-unused".into()),
+            environment: Some("production".into()),
+            ..StorageEnvConfig::default()
+        };
+        assert!(backend_from_config(&local).is_err());
+
+        let single = StorageEnvConfig {
+            environment: Some("production".into()),
+            ..s3_config()
+        };
+        assert!(backend_from_config(&single).is_err());
+
+        let render = StorageEnvConfig {
+            on_render: true,
+            ipfs_api_url: Some("http://ipfs.internal:5001".into()),
+            ..StorageEnvConfig::default()
+        };
+        assert!(backend_from_config(&render).is_err());
+    }
+
+    #[test]
+    fn development_single_replica_backends_are_allowed_with_warning() {
+        let s3 = backend_from_config(&s3_config()).expect("s3 dev config allowed");
+        assert_eq!(s3.backend_name(), "s3");
+        assert_eq!(s3.replicas(), 1);
+        assert!(!s3.is_durable());
+
+        let dir = tempfile::tempdir().unwrap();
+        let local = backend_from_config(&StorageEnvConfig {
+            backend_url: Some("dev".into()),
+            evidence_storage_dir: Some(dir.path().display().to_string()),
+            ..StorageEnvConfig::default()
+        })
+        .expect("local dev config allowed");
+        assert_eq!(local.backend_name(), "local");
+        assert_eq!(local.replicas(), 0);
+    }
+
+    #[tokio::test]
+    async fn storage_probe_round_trips_and_cleans_up() {
+        let dir = tempfile::tempdir().unwrap();
+        let backend = StorageBackend::Local {
+            root: dir.path().to_path_buf(),
+        };
+        let probe = backend.probe().await.expect("probe succeeds");
+        assert_eq!(probe.backend, "local");
+        assert!(!probe.durable);
+        assert!(probe.bytes > 0);
+        assert_eq!(probe.content_hash.len(), 64);
+        assert!(probe.cleanup_ok);
     }
 
     #[test]

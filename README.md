@@ -397,8 +397,8 @@ vercel deploy --prod --yes
 | Identity BPF | `cargo test -p terra-identity --test integration` | **41/41** (2026-12-21 local SBFv0 fixture; CI run `50902735651` green); SBPFv3 build compiles |
 | Registry BPF (long-form) | `cargo test -p terra-registry --test integration -- --test-threads=1` | **319/319** locally 2026-12-18; CI run `50902735651` green |
 | API tests | `cargo test -p terra-api` | **373/373** local serial on Postgres 16 migrations `0001`–`0079`; CI run `50902735651` green (parallel-safe pq_custody list assertion) |
-| Geo engine pure logic | `cargo test -p terra-geo` | 46/46 (+1 ignored) |
-| ZK membership crate | `cargo test -p terra-zk-membership` | 6/6 |
+| Geo engine pure logic | `cargo test -p terra-geo` | 50/50 (+1 ignored) + 1 reconstruction→manifest→discovery E2E |
+| ZK membership crate | `cargo test -p terra-zk-membership` | 7/7 (adds ceremony delta-rerandomization proof test) |
 | Crypto (ADR-030 candidate) | `cargo test -p terra-crypto` | 37 lib + 6 ACVP (+1 ignored) |
 | Migrations on PostGIS 16 | CI service + local scratch instance | **79/79** apply locally (`0001`–`0079`); hosted Supabase remains at `0071` |
 | Frontend types + tests | `tsc -b` + `eslint` + `vitest run` | clean / **319/319** (42 files; includes 7 `pqCustody.test.ts` tests) |
@@ -420,9 +420,13 @@ vercel deploy --prod --yes
 - [x] Frontend on GitHub Pages — `https://terra-xyz.github.io/terra/` run `50900405095` success for `cd781d6`; live HTML serves `assets/index-CN52gun5.js` (verified 2026-12-21); interactive Leaflet `/network`, `/sign-in`, `/claims`, synced IDLs, Live/Demo switch live
 - [ ] Browser-wallet "stranger on devnet" MVP E2E verified from the live site with Phantom (register parcel, upload evidence, pay verification, quorum/proof export, dispute)
 - [ ] Hosted provisioning (Q-032): OSM graph (`osm_loaded:true`), `VRF_ORACLE_PUBKEY`, durable evidence storage, always-on maintenance/indexer + monitor, second authority key
+  - Tooling complete: `scripts/provision-evidence-storage.sh` (private bucket + canary + IPFS check + env export), `scripts/verify-production-provisioning.sh`, production fail-closed storage guard, `/health` storage/VRF/ZK fields, `/api/v1/evidence/storage` + `/storage/probe`. Remaining: supply provider credentials and redeploy.
 - [ ] Rotate exposed Helius RPC key (R-034)
 - [ ] Withdraw-after-7d-unbonding + RFC-005 slashing/appeal dry-run executed against real clock time (scheduled 2026-12-22 → 2026-12-30 in `MAINNET_SOAK_LOG.md` §5; part of Q-006)
 - [ ] ZK trusted-setup ceremony + VK pin (Q-009, pre-privacy-claims item; dev keys are not production; external review advisory only)
+  - Tooling complete: native arkworks multi-party delta ceremony (`terra-core/zk-membership/src/bin/ceremony.rs`, `scripts/zk-ceremony-arkworks.sh`, transcript chaining + VK-frame verification) and stress runner (`scripts/zk-stress-test.sh`). Trust boundary: delta-rerandomization only (init is single-party); remaining: full distributed phase-2 ceremony or circom port, independent contributors, publish transcript, pin `verification_key_hash` on-chain.
+- [x] Automated physical-world reconstruction engine (`terra-geo::reconstruct`): deterministic capture hull/parcel footprint → 3D `GeometryCollection` → canonical `terra-geom` digest → RFC-015 conformant `ComponentPackage`; wired into reconstruction job completion.
+- [x] Reconstruction → signed manifest → quadtree discovery end-to-end verification test (`geo-engine/tests/reconstruction_visualization_e2e.rs`).
 - [x] Governance reconfirm on RFC-005 staking (Q-006 ratification 2026-12-21: 10%/100% slash tiers, 7-day unbonding/appeal)
 - [x] Upgrade authority moved to Squads v4 2-of-3 multisig + 72 h timelock (Q-006; vault `A8N9N…Unt1`)
 - [x] Q-006 mainnet gates ratified; pinned soak log opened (2026-12-21 → 2027-01-20)

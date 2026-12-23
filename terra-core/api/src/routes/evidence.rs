@@ -1,5 +1,5 @@
 use axum::body::Body;
-use axum::extract::{Multipart, Path, Query, State};
+use axum::extract::{Multipart, OriginalUri, Path, Query, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::Response;
 use axum::routing::{get, post};
@@ -15,6 +15,8 @@ use crate::state::AppState;
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/upload", post(upload_evidence))
+        .route("/storage", get(storage_status))
+        .route("/storage/probe", post(storage_probe))
         .route("/", get(list_evidence_uploads))
         .route("/{id}", get(get_evidence_upload))
         .route("/{id}/verification", get(get_evidence_verification))
@@ -29,6 +31,52 @@ pub const VERIFIED_MIN_PROVIDER_CLASSES: i64 = 2;
 /// The scheduler re-challenges replicas hourly; 24 h matches the full-credit
 /// reliability window and leaves room for transient provider outages.
 pub const POP_PROOF_FRESHNESS_HOURS: i64 = 24;
+
+// ---------------------------------------------------------------------------
+// GET  /api/v1/evidence/storage        — active backend durability status
+// POST /api/v1/evidence/storage/probe  — privileged write/read/delete probe
+// ---------------------------------------------------------------------------
+
+pub async fn storage_status(State(state): State<AppState>) -> Json<serde_json::Value> {
+    let status = state.storage.status();
+    Json(serde_json::json!({
+        "backend": status.backend,
+        "replicas": status.replicas,
+        "durable": status.durable,
+    }))
+}
+
+pub async fn storage_probe(
+    State(state): State<AppState>,
+    auth: SignedRequest,
+    headers: HeaderMap,
+    OriginalUri(uri): OriginalUri,
+) -> Result<Json<serde_json::Value>, AppError> {
+    crate::auth::verify_authority_or_wallet_or_pq(
+        &auth,
+        &headers,
+        state.api_authority.0.as_ref(),
+        None,
+        state.api_pq_authority.as_ref(),
+        state.api_slh_dsa_authority.as_ref(),
+        "POST",
+        uri.path(),
+    )?;
+    let probe = state
+        .storage
+        .probe()
+        .await
+        .map_err(|e| AppError::internal(format!("storage probe failed: {e}")))?;
+    Ok(Json(serde_json::json!({
+        "ok": true,
+        "backend": probe.backend,
+        "durable": probe.durable,
+        "bytes": probe.bytes,
+        "content_hash": probe.content_hash,
+        "elapsed_ms": probe.elapsed_ms,
+        "cleanup_ok": probe.cleanup_ok,
+    })))
+}
 
 // ---------------------------------------------------------------------------
 // POST /api/v1/evidence/upload
