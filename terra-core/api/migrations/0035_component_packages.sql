@@ -5,7 +5,7 @@
 -- invalid packages are rejected with 400.
 --
 -- geometry_artifact is a URI (off-chain model file); geometry_digest commits
--- to the canonical geometry document (terra-geom-v1 or terra-geom).
+-- to the canonical geometry document (terra-geom-v1 or terra-geom-v2).
 -- validation_state transitions pending -> technically_valid ->
 -- independently_valid -> rejected; rejected packages are retained, not deleted.
 
