@@ -164,7 +164,11 @@ impl Config {
                 .ok()
                 .and_then(|p| p.parse().ok())
                 .unwrap_or(8080),
-            osm_pbf_path: std::env::var("OSM_PBF_PATH").ok().map(PathBuf::from),
+            osm_pbf_path: std::env::var("OSM_PBF_PATH")
+                .ok()
+                .filter(|value| !value.trim().is_empty())
+                .map(PathBuf::from)
+                .or_else(default_osm_pbf),
             max_body_bytes: std::env::var("MAX_BODY_BYTES")
                 .ok()
                 .and_then(|v| v.parse::<usize>().ok())
@@ -200,6 +204,23 @@ impl Config {
             indexer_account_batch_size: parse_usize_env("TERRA_INDEXER_BATCH_SIZE", 100),
         })
     }
+}
+
+/// Bundled small OSM extract used as a fallback when `OSM_PBF_PATH` is unset.
+/// The repo ships `terra-core/data/liechtenstein-latest.osm.pbf` so a fresh
+/// hosted deployment has a working road/building graph (`osm_loaded: true`)
+/// without an external dataset download. Operators can override with any PBF.
+fn default_osm_pbf() -> Option<PathBuf> {
+    let candidates = [
+        "data/liechtenstein-latest.osm.pbf",
+        "../data/liechtenstein-latest.osm.pbf",
+        "terra-core/data/liechtenstein-latest.osm.pbf",
+        "../terra-core/data/liechtenstein-latest.osm.pbf",
+    ];
+    candidates
+        .iter()
+        .map(PathBuf::from)
+        .find(|path| path.is_file())
 }
 
 /// Parse an env bool. Invalid values fall back to the documented default
@@ -254,6 +275,12 @@ mod tests {
         assert_eq!(parse_u64(None, 30), 30);
         assert_eq!(parse_u64(None, 300), 300);
         assert_eq!(parse_usize(None, 100), 100);
+    }
+
+    #[test]
+    fn bundled_osm_fallback_is_present() {
+        let path = default_osm_pbf().expect("bundled OSM extract is present");
+        assert!(path.is_file());
     }
 
     #[test]

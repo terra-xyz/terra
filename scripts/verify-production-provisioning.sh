@@ -26,7 +26,7 @@ import json, sys
 d = json.load(open(sys.argv[1]))
 checks = [
   ("database up", d.get("database") == "up"),
-  ("storage hybrid >=2 replicas", (d.get("storage") or {}).get("backend") == "hybrid" and (d.get("storage") or {}).get("durable") is True),
+  ("storage durable >=2 paths", (d.get("storage") or {}).get("durable") is True),
   ("OSM graph loaded", d.get("osm_loaded") is True),
   ("VRF oracle configured", d.get("vrf_oracle_configured") is True),
 ]

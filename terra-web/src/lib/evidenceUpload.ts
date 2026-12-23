@@ -150,15 +150,30 @@ async function uploadToArweave(bytes: Uint8Array, file: File): Promise<{ storage
   }
 }
 
+function bytesToBase64(bytes: Uint8Array): string {
+  let binary = ''
+  const chunk = 0x8000
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunk))
+  }
+  return btoa(binary)
+}
+
 async function uploadToConfiguredEndpoint(
   bytes: Uint8Array,
   file: File,
 ): Promise<{ storageReference: string; url: string }> {
   const endpoint = envValue('VITE_EVIDENCE_UPLOAD_URL')
   if (!endpoint) throw new Error('Generic evidence upload endpoint is not configured.')
-  const form = new FormData()
-  form.append('file', new File([bytes as BlobPart], file.name, { type: file.type || 'application/octet-stream' }))
-  const res = await fetch(endpoint, { method: 'POST', body: form })
+  const res = await fetch(endpoint, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      name: file.name,
+      contentType: file.type || 'application/octet-stream',
+      dataBase64: bytesToBase64(bytes),
+    }),
+  })
   if (!res.ok) {
     const detail = await res.text().catch(() => '')
     throw new Error(`Evidence upload failed (${res.status})${detail ? `: ${detail.slice(0, 180)}` : ''}`)

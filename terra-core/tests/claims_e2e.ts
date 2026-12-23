@@ -165,6 +165,30 @@ async function uploadEvidenceIfConfigured(
       notice: null,
     };
   }
+  const uploadUrl = (process.env.EVIDENCE_UPLOAD_URL ?? process.env.VITE_EVIDENCE_UPLOAD_URL ?? "").trim();
+  if (uploadUrl) {
+    const res = await fetch(uploadUrl, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: filename,
+        contentType: "image/png",
+        dataBase64: Buffer.from(bytes).toString("base64"),
+      }),
+    });
+    if (!res.ok) throw new Error(`evidence upload failed: ${res.status} ${await res.text()}`);
+    const body = (await res.json()) as {
+      storage_ref?: string;
+      storageReference?: string;
+      url?: string;
+      cid?: string;
+    };
+    const ref = (body.storageReference ?? body.storage_ref ?? (body.cid ? `ipfs://${body.cid}` : "")).trim();
+    if (!ref) throw new Error("evidence upload endpoint returned no storage reference");
+    const gateway = (process.env.IPFS_GATEWAY_URL ?? "https://ipfs.filebase.io").replace(/\/+$/, "");
+    const url = body.url ?? (ref.startsWith("ipfs://") ? `${gateway}/ipfs/${ref.slice(7)}` : ref);
+    return { storageReference: ref, url, notice: null };
+  }
   const ref = `local://sha256:${hash}`;
   return {
     storageReference: ref,

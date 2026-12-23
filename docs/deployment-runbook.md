@@ -13,8 +13,7 @@ founder can complete them in order.
 > (`.so` sha `c67c0cca…`), identity slot `534097876` (`.so` sha `9bea08f0…`);
 > Q-006 soak open `2026-12-21 → 2027-01-20` with scheduled real-clock RFC-005
 > dry-run `2026-12-22 → 2026-12-30` (`docs/book-of-intents/MAINNET_SOAK_LOG.md`).
-> Hosted Supabase remains at **0071** (repo `0001`–`0079`; `0072`–`0079` not
-> hosted-applied); Render API + Pages live (Pages run `50900405095` for `cd781d6`,
+> Hosted Supabase verified at **0080** on 2026-12-23 (80/80 successful; repo `0001`–`0080`); Render API + Pages live (Pages run `50900405095` for `cd781d6`,
 > live HTML serves `assets/index-CN52gun5.js`; last direct hosted HTTP/smoke
 > verification 2026-12-15 **14/14**; direct HTTPS re-checks from this environment
 > on 2026-12-17 were blocked by a CDN-edge TLS reset). CI run `50902735651` for
@@ -166,7 +165,7 @@ from the public site (Sprint D acceptance).
    postgres://postgres:<password>@db.<project>.supabase.co:5432/postgres?sslmode=require
    ```
 
-4. Apply migrations from a trusted machine (or as Render's pre-deploy step). Hosted is currently at **0071**; repo has `0001`–`0079` (`0072`–`0079` still pending hosted apply):
+4. Apply migrations from a trusted machine (or as Render's pre-deploy step). Hosted Supabase `qgtstweelyankeqftepx` is verified at **0080** (80/80 successful, 2026-12-23); repo has `0001`–`0080` with no pending hosted migrations:
 
    ```bash
    cd terra-core
@@ -224,11 +223,15 @@ Set these in the Render dashboard (see
 
 ### Evidence durability
 
-Render's disk is ephemeral. Production evidence storage is **Hybrid IPFS +
-S3/R2** (`>= 2` independent replicas) selected by `storage::from_env`. The
-API fails closed at startup when `TERRA_ENV=production`, `VERCEL_ENV=production`
-or `RENDER=true` and fewer than two replicas are configured. Local disk
-(`BACKEND_URL=dev`) is development-only and rejected in production.
+Render's disk is ephemeral. Production evidence storage is **Filebase
+S3-IPFS** (`s3-ipfs`: every PUT is IPFS-pinned with a CID in
+`x-amz-meta-cid`, two access paths: S3 + public gateway `https://ipfs.filebase.io`)
+or Hybrid IPFS + S3/R2. The API fails closed at startup when
+`TERRA_ENV=production`, `VERCEL_ENV=production` or `RENDER=true` and fewer than
+two replicas are configured. Local disk (`BACKEND_URL=dev`) is development-only
+and rejected in production. The provisioned bucket is `terra-evidence` at
+`https://s3.filebase.com` (canary round-trip + gateway CID fetch verified
+2026-12-23).
 
 Provision and verify the bucket + optional IPFS endpoint:
 
@@ -251,7 +254,10 @@ Operators can then check the live deployment:
 ```
 
 `GET /health` now exposes `storage: {backend, replicas, durable}`,
-`vrf_oracle_configured`, `zk_mode` and `osm_loaded` (no secrets).
+`vrf_oracle_configured`, `zk_mode` and `osm_loaded` (no secrets). When
+`OSM_PBF_PATH` is unset the API falls back to the bundled
+`terra-core/data/liechtenstein-latest.osm.pbf` extract so `/health` reports
+`osm_loaded:true` on a fresh deployment; set `OSM_PBF_PATH` to override.
 `GET /api/v1/evidence/storage` returns the durability status and
 `POST /api/v1/evidence/storage/probe` (API/PQ-authority signed) performs a
 full write/read/delete round trip against the active backend.
@@ -418,7 +424,7 @@ Status as of 2026-12-21:
 
 - [x] `./preflight-devnet.sh` reported `Preflight PASSED`; deployer `AK3Lm...3` funded (~45.25 SOL devnet)
 - [x] Both programs deployed and upgraded to **SBPFv3** (2026-12-15): registry `GaEDbktvpZ3qiqp4PmFgHwDSa6JsFfVjXFqNb2nTbage`, identity `HyjpaHY9yQg1KneLZGjpLDQfP9WV4LUEbNZcb7C4Vo6p`; ProgramData dumps match local `.so`, `e_flags=3`
-- [x] Migrations applied to managed PostGIS (Supabase `qgtstweelyankeqftepx`, through **0071**; 0071 applied 2026-12-17 14:56 UTC, 26 devnet personhood/MHE accounts mirrored)
+- [x] Migrations applied to managed PostGIS (Supabase `qgtstweelyankeqftepx`, verified **0071** 2026-12-17 and **0080** 2026-12-23: 80/80 successful)
 - [x] Render `/health` returns 200 `{"status":"ok","database":"up","osm_loaded":false}`; `/mirror/audit` 15 tables; read routes 200; worker routes 401
 - [x] `CORS_ALLOWED_ORIGINS` matches Pages origin (`https://terra-xyz.github.io`)
 - [x] Pages bundle verified (run `50900405095` success for `cd781d6`; live HTML serves `assets/index-CN52gun5.js` verified 2026-12-21; no embedded `api-key`/credential)

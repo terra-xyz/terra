@@ -1,6 +1,6 @@
 # Devnet / Hosted Smoke Test
 
-Local checklist for the Terra devnet demo environment. Last full hosted smoke **2026-12-15** (Render + Pages + devnet, **14/14 PASS**). As of **2026-12-21** (`ee2c3d0`), online Pages Deploy run `50900405095` succeeded for `cd781d6` and live HTML serves `assets/index-CN52gun5.js` (verified); CI run `50902735651` is green across all six jobs; hosted Supabase remains at migration **0071** (new code not yet deployed), and both program upgrade authorities are the Squads v4 2-of-3 vault `A8N9N3z8yBdd8cqGD9enJBZjXjPcT8CEYUrtcWFzUNt1` (72 h timelock). Re-run the smoke from a network with direct HTTPS access; the dev environment previously hit a CDN-edge TLS reset on 2026-12-17.
+Local checklist for the Terra devnet demo environment. Last full hosted smoke **2026-12-15** (Render + Pages + devnet, **14/14 PASS**). As of **2026-12-21** (`ee2c3d0`), online Pages Deploy run `50900405095` succeeded for `cd781d6` and live HTML serves `assets/index-CN52gun5.js` (verified); CI run `50902735651` is green across all six jobs; hosted Supabase is verified at migration **0080** (80/80 successful, 2026-12-23; Render API code still the older process), and both program upgrade authorities are the Squads v4 2-of-3 vault `A8N9N3z8yBdd8cqGD9enJBZjXjPcT8CEYUrtcWFzUNt1` (72 h timelock). Re-run the smoke from a network with direct HTTPS access; the dev environment previously hit a CDN-edge TLS reset on 2026-12-17.
 
 ## Quick run
 
@@ -86,5 +86,5 @@ These cannot be fully verified from CLI. Run on https://terra-xyz.github.io/terr
 
 - Full E2E requires a real browser wallet; CLI smoke only proves services/programs are reachable.
 - Dev wallet was funded at ~45 SOL on 2026-12-15; upgrade authority is now the Squads 2-of-3 vault (`A8N9N3z8yBdd8cqGD9enJBZjXjPcT8CEYUrtcWFzUNt1`). Keep a faucet top-up plan and fund/rotate separate operational authority keys (Q-032).
-- Hosted Supabase is still at migration `0071`; repo has `0001`–`0079`. Q-037/Q-039 code and the latest frontend are in `main`/Pages, but hosted/API/devnet deployment still needs the Q-006 re-pin + Squads upgrade path.
+- Hosted Supabase is at migration `0080` (80/80 successful, verified 2026-12-23); repo has `0001`–`0080`. Vercel production now serves public evidence uploads via `/api/evidence-upload` → Filebase S3/IPFS (`ipfs://<cid>` + gateway URL). Render API env update (S3/Filebase, VRF pubkey, OSM, `TERRA_ENV=production`) and redeploy still need the Render dashboard.
 - Secrets exposed in chat must be rotated after demo (Helius key, any DB password shared in chat). Do not commit `.env` files.

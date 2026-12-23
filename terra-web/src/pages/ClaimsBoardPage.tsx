@@ -918,7 +918,9 @@ export default function ClaimsBoardPage() {
                       <p className="nx-panel-note">
                         Storage providers are configured with <span className="nx-mono">VITE_IPFS_API_URL</span>,{' '}
                         <span className="nx-mono">VITE_ARWEAVE_UPLOAD_URL</span> or{' '}
-                        <span className="nx-mono">VITE_EVIDENCE_UPLOAD_URL</span>. Otherwise the blob stays a local preview.
+                        <span className="nx-mono">VITE_EVIDENCE_UPLOAD_URL</span>. Otherwise the blob stays a
+                        local preview and is labelled “Local preview — not publicly resolvable” (never presented
+                        as durable or public).
                       </p>
                       {uploadError && <div className="nx-alert nx-alert-err" role="alert"><XCircle size={14} /> {uploadError}</div>}
                     </div>
@@ -1013,7 +1015,9 @@ export default function ClaimsBoardPage() {
                       <p className="nx-panel-note">
                         Approvals count toward quorum (2 distinct non-owner approvals → VERIFIED);
                         rejections are stored on-chain with their reason and never count toward quorum.
-                        Owners cannot review their own claim.
+                        Owners cannot review their own claim. This 2-approval quorum is the lightweight,
+                        permissionless ClaimReview path; staked/reputation/anti-collusion validator routing
+                        (routing.rs, staking.rs) is the separate higher-assurance path used by the vGIS PoC.
                       </p>
                       <button
                         type="submit"
@@ -1097,7 +1101,8 @@ export default function ClaimsBoardPage() {
         <FileCheck2 size={12} />
         <p>
           Every transaction links to Solana Explorer. Program accounts: Claim, Evidence, EvidenceManifest,
-          EvidenceArtifact, Observation, VerificationAttestation, ClaimReview.
+          EvidenceArtifact, Observation, VerificationAttestation, ClaimReview. Devnet beta — soak running,
+          capped value, no token, no privacy claims (BETA_PRIVACY_CLAIMS=false).
         </p>
       </footer>
     </main>

@@ -81,13 +81,26 @@ pub struct StorageProbe {
     pub cleanup_ok: bool,
 }
 
+/// Filebase's S3-compatible API is IPFS-native: every PUT is pinned and the
+/// CID is returned in `x-amz-meta-cid`, giving the S3 object + IPFS pin pair
+/// (two access paths) from one provider. Recognized by endpoint host.
+fn is_filebase_endpoint(endpoint: &str) -> bool {
+    endpoint.to_ascii_lowercase().contains("filebase.com")
+}
+
 impl StorageBackend {
     /// Short identifier written to the `storage_backend` DB column.
     pub fn backend_name(&self) -> &'static str {
         match self {
             StorageBackend::Local { .. } => "local",
             StorageBackend::Ipfs { .. } => "ipfs",
-            StorageBackend::S3 { .. } => "s3",
+            StorageBackend::S3 { endpoint, .. } => {
+                if is_filebase_endpoint(endpoint) {
+                    "s3-ipfs"
+                } else {
+                    "s3"
+                }
+            }
             StorageBackend::Hybrid { .. } => "hybrid",
         }
     }
@@ -96,7 +109,14 @@ impl StorageBackend {
     pub fn replicas(&self) -> usize {
         match self {
             StorageBackend::Local { .. } => 0,
-            StorageBackend::Ipfs { .. } | StorageBackend::S3 { .. } => 1,
+            StorageBackend::Ipfs { .. } => 1,
+            StorageBackend::S3 { endpoint, .. } => {
+                if is_filebase_endpoint(endpoint) {
+                    2
+                } else {
+                    1
+                }
+            }
             StorageBackend::Hybrid { .. } => 2,
         }
     }
@@ -1440,9 +1460,13 @@ pub fn backend_from_config(env: &StorageEnvConfig) -> Result<StorageBackend> {
             "production evidence storage requires >=2 replicas: configure S3_BUCKET/\
              S3_ENDPOINT/S3_ACCESS_KEY/S3_SECRET_KEY alongside IPFS_API_URL"
         ),
+        (None, Some(s3)) if env.is_production() && s3.is_durable() => {
+            tracing::info!("evidence storage: s3-ipfs (Filebase S3 + IPFS pin, >=2 paths)");
+            Ok(s3)
+        }
         (None, Some(_)) if env.is_production() => anyhow::bail!(
             "production evidence storage requires >=2 replicas: configure IPFS_API_URL \
-             alongside S3_BUCKET/S3_ENDPOINT/S3_ACCESS_KEY/S3_SECRET_KEY"
+             alongside S3_* or use a Filebase S3 endpoint (IPFS-native)"
         ),
         (Some(ipfs), None) => {
             tracing::warn!("evidence storage: ipfs-only; configure S3/R2 for >=2 replicas");
@@ -1580,6 +1604,17 @@ mod tests {
             ..StorageEnvConfig::default()
         };
         assert!(backend_from_config(&render).is_err());
+    }
+
+    #[test]
+    fn filebase_s3_is_ipfs_native_durable() {
+        let mut config = s3_config();
+        config.s3_endpoint = Some("https://s3.filebase.com".into());
+        config.environment = Some("production".into());
+        let backend = backend_from_config(&config).expect("filebase s3 allowed in production");
+        assert_eq!(backend.backend_name(), "s3-ipfs");
+        assert_eq!(backend.replicas(), 2);
+        assert!(backend.is_durable());
     }
 
     #[test]
