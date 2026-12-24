@@ -438,6 +438,36 @@ pub mod terra_identity_program {
     ) -> Result<()> {
         instructions::endorsements::revoke_relationship(ctx, action, scope)
     }
+
+    /// Propose a private bilateral agreement. party_a (signer) proposes to
+    /// party_b; only hashes are stored on-chain.
+    pub fn create_private_agreement(
+        ctx: Context<CreatePrivateAgreement>,
+        party_b: Pubkey,
+        agreement_hash: [u8; 32],
+        terms_hash: [u8; 32],
+        evidence_hash: [u8; 32],
+        scope_notes: String,
+    ) -> Result<()> {
+        instructions::private_agreement::create_private_agreement(
+            ctx, party_b, agreement_hash, terms_hash, evidence_hash, scope_notes,
+        )
+    }
+
+    /// Accept a proposed private agreement. Only party_b may accept.
+    pub fn accept_private_agreement(ctx: Context<AcceptPrivateAgreement>) -> Result<()> {
+        instructions::private_agreement::accept_private_agreement(ctx)
+    }
+
+    /// Revoke a private agreement before acceptance. Either party may revoke.
+    pub fn revoke_private_agreement(ctx: Context<RevokePrivateAgreement>) -> Result<()> {
+        instructions::private_agreement::revoke_private_agreement(ctx)
+    }
+
+    /// Execute an accepted private agreement. Both parties must sign.
+    pub fn execute_private_agreement(ctx: Context<ExecutePrivateAgreement>) -> Result<()> {
+        instructions::private_agreement::execute_private_agreement(ctx)
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -1571,6 +1601,85 @@ pub struct RevokeRelationship<'info> {
     pub authority: Signer<'info>,
 }
 
+#[derive(Accounts)]
+#[instruction(party_b: Pubkey, agreement_hash: [u8; 32], terms_hash: [u8; 32], evidence_hash: [u8; 32], scope_notes: String)]
+pub struct CreatePrivateAgreement<'info> {
+    #[account(
+        init,
+        payer = party_a,
+        space = 8 + state::PrivateAgreement::INIT_SPACE,
+        seeds = [
+            b"private_agreement".as_ref(),
+            party_a.key().as_ref(),
+            party_b.key().as_ref(),
+            agreement_hash.as_ref(),
+        ],
+        bump
+    )]
+    pub agreement: Account<'info, state::PrivateAgreement>,
+    #[account(mut)]
+    pub party_a: Signer<'info>,
+    /// CHECK: counterparty pubkey; validated in handler.
+    pub party_b: UncheckedAccount<'info>,
+    pub system_program: Program<'info, System>,
+}
+
+#[derive(Accounts)]
+pub struct AcceptPrivateAgreement<'info> {
+    #[account(
+        mut,
+        seeds = [
+            b"private_agreement".as_ref(),
+            agreement.party_a.as_ref(),
+            agreement.party_b.as_ref(),
+            agreement.agreement_hash.as_ref(),
+        ],
+        bump
+    )]
+    pub agreement: Account<'info, state::PrivateAgreement>,
+    #[account(mut)]
+    pub party_b: Signer<'info>,
+}
+
+#[derive(Accounts)]
+pub struct RevokePrivateAgreement<'info> {
+    #[account(
+        mut,
+        seeds = [
+            b"private_agreement".as_ref(),
+            agreement.party_a.as_ref(),
+            agreement.party_b.as_ref(),
+            agreement.agreement_hash.as_ref(),
+        ],
+        bump
+    )]
+    pub agreement: Account<'info, state::PrivateAgreement>,
+    pub signer: Signer<'info>,
+}
+
+#[derive(Accounts)]
+pub struct ExecutePrivateAgreement<'info> {
+    #[account(
+        mut,
+        seeds = [
+            b"private_agreement".as_ref(),
+            agreement.party_a.as_ref(),
+            agreement.party_b.as_ref(),
+            agreement.agreement_hash.as_ref(),
+        ],
+        bump
+    )]
+    pub agreement: Account<'info, state::PrivateAgreement>,
+    #[account(
+        constraint = party_a.key() == agreement.party_a @ IdentityError::NotAgreementParty
+    )]
+    pub party_a: Signer<'info>,
+    #[account(
+        constraint = party_b.key() == agreement.party_b @ IdentityError::NotAgreementParty
+    )]
+    pub party_b: Signer<'info>,
+}
+
 // ---------------------------------------------------------------------------
 // SDK metadata (directive §3 / §12): declares the Terra Identity SDK
 // identity, capabilities, schema versions, dependencies, security
@@ -1599,6 +1708,7 @@ pub mod sdk_meta {
             "pq-keyset: request_pq_rotation/cancel_pq_rotation/apply_pq_rotation (timelocked, ADR-030) + migrate_identity_pq",
             "personhood: permissionless issuer registration + admin-curated status, scoped-nullifier attestation/renewal/revocation/verification + legacy reader",
             "mhe: Introduction / Endorsement / Verification relationship edges with epoch caps + expiry + rejection/revocation",
+            "private-agreements: create/accept/revoke/execute bilateral private agreements between identity holders (hashes only on-chain)",
             "governance: timelocked personhood admin transfer + bounded MHE parameters",
         ]
     }

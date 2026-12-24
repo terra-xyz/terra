@@ -87,7 +87,8 @@ fn extract_subjects_from_path(path: &str) -> Vec<String> {
             | "derived"
             | "activity"
             | "threshold-credentials"
-            | "institutional" => {
+            | "institutional"
+            | "assets" => {
                 subjects.push(id.to_string());
             }
             _ => {}

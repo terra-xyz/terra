@@ -18,7 +18,11 @@ export interface WalletRequestSigner {
 export function canonicalSignedPath(path: string): string {
   const base = API_BASE.replace(/\/+$/, '')
   const suffix = path.startsWith('/') ? path : `/${path}`
-  return new URL(`${base}${suffix}`, 'http://terra.invalid').pathname
+  const url = new URL(`${base}${suffix}`, 'http://terra.invalid')
+  // Bind the query string into the signature too: the backend verifies
+  // `METHOD\nPATH?QUERY\nbody_hash\ntimestamp` so a signed request cannot be
+  // replayed against different query parameters.
+  return `${url.pathname}${url.search}`
 }
 
 function bytesToBase64(bytes: Uint8Array): string {

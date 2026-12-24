@@ -6,6 +6,7 @@ import { useAppStore } from '../store/appStore'
 import { YAOUNDE_BUILDINGS, YAOUNDE_BUILDINGS_ATTRIBUTION } from '../lib/yaoundeBuildings'
 import { buildingRing, buildingVisual } from '../lib/atlasLayers'
 import { polygonAreaM2, polygonCentroid } from '../lib/geo'
+import AssetOwnership from '../components/AssetOwnership'
 
 type Source = 'live' | 'demo' | 'pilot-fallback'
 
@@ -104,7 +105,8 @@ function BuildingDetails({ footprint, source }: { footprint: OsmBuildingFootprin
           </div>
         </dl>
         <p className="mt-3 text-xs text-slate-500">
-          Occupies the parcel footprint — does not create separate legal ownership. Height source:{' '}
+          Occupies the parcel footprint. Asset ownership is independent of land/parcel
+          ownership — an asset may belong to someone else or to several people. Height source:{' '}
           {HEIGHT_LABEL[visual.heightSource]}. {YAOUNDE_BUILDINGS_ATTRIBUTION}.
         </p>
         <div className="mt-4 flex flex-wrap gap-2">
@@ -124,11 +126,20 @@ function BuildingDetails({ footprint, source }: { footprint: OsmBuildingFootprin
       </div>
       <aside className="space-y-3">
         <div className="rounded-lg border border-slate-200 bg-white p-4 text-sm shadow-sm">
+          <AssetOwnership osmId={footprint.osm_id} />
+          <Link
+            to={`/building/create?osm_id=${footprint.osm_id}`}
+            className="mt-3 inline-block text-xs font-medium text-emerald-700 hover:underline"
+          >
+            Register or update asset ownership →
+          </Link>
+        </div>
+        <div className="rounded-lg border border-slate-200 bg-white p-4 text-sm shadow-sm">
           <h3 className="font-semibold text-slate-900">Rights & history</h3>
           <p className="mt-2 text-xs text-slate-500">
-            Building components attach to the parcel through USAGE / EASEMENT rights. Parcel-linked
-            buildings inherit the parcel's ownership record; standalone structures can be registered
-            independently. Evidence and version history are anchored per component.
+            Structures and assets carry their own ownership records independent of the parcel.
+            Parcel-linked rights (USAGE / EASEMENT) and asset ownership are separate ledgers;
+            evidence and version history are anchored per component.
           </p>
           <Link to="/building/create" className="mt-3 inline-block text-xs font-medium text-emerald-700 hover:underline">
             Create a building asset →

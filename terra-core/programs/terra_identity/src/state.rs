@@ -372,3 +372,27 @@ pub struct RelationshipBudget {
     pub verifications: u16,
     pub created_at: i64,
 }
+
+/// A private bilateral agreement between two identity holders.
+///
+/// Terms and evidence live off-chain; only hashes and lifecycle state are
+/// anchored on-chain. Either party may revoke before acceptance; both must
+/// sign to execute.
+///
+/// PDA: `["private_agreement", party_a, party_b, agreement_hash]`.
+#[account]
+#[derive(InitSpace)]
+pub struct PrivateAgreement {
+    pub party_a: Pubkey,
+    pub party_b: Pubkey,
+    pub agreement_hash: [u8; 32],
+    pub status: u8,
+    pub terms_hash: [u8; 32],
+    pub evidence_hash: [u8; 32],
+    pub created_at: i64,
+    pub accepted_at: i64,
+    pub revoked_at: i64,
+    pub executed_at: i64,
+    #[max_len(128)]
+    pub scope_notes: String,
+}

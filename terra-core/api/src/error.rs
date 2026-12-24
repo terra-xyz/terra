@@ -33,6 +33,10 @@ impl AppError {
         AppError::Unauthorized(msg.into())
     }
 
+    pub fn forbidden(msg: impl Into<String>) -> Self {
+        AppError::Forbidden(msg.into())
+    }
+
     pub fn internal(msg: impl Into<String>) -> Self {
         AppError::Internal(msg.into())
     }

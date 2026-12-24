@@ -259,7 +259,7 @@ pub fn initiate_shard_rotation(
         super::TerraError::TooManyShardHolders
     );
     require!(
-        new_threshold >= 1 && (new_threshold as usize) <= new_shard_holders.len(),
+        new_threshold >= 2 && (new_threshold as usize) <= new_shard_holders.len(),
         super::TerraError::NewThresholdExceedsHolders
     );
     // `0` is the rotation sentinel for "keep the current algorithm"; other ids
@@ -319,6 +319,12 @@ pub fn endorse_shard_rotation(ctx: Context<super::EndorseShardRotation>) -> Resu
     require!(
         rotation.status == rotation_status::PENDING,
         super::TerraError::RotationAlreadyFinalized
+    );
+    // C-1: bind the rotation to the vault it claims so an attacker cannot
+    // supply a different vault_record to satisfy the shard-holder check.
+    require!(
+        rotation.vault == ctx.accounts.vault_record.key(),
+        super::TerraError::VaultMismatch
     );
     let validator_key = ctx.accounts.validator.key();
     require!(
@@ -383,6 +389,14 @@ pub fn execute_shard_rotation(ctx: Context<super::ExecuteShardRotation>) -> Resu
         rotation.endorsements.len() as u8 >= rotation.required_endorsements,
         super::TerraError::QuorumNotMetForRotation
     );
+    // C-1: every recorded endorser must be a current shard holder of the
+    // vault at execution time, so stale/injected endorsements cannot count.
+    for endorser in &rotation.endorsements {
+        require!(
+            ctx.accounts.vault_record.shard_holders.contains(endorser),
+            super::TerraError::NotActiveValidator
+        );
+    }
 
     let vault = &mut ctx.accounts.vault_record;
     vault.ciphertext_hash = rotation.new_ciphertext_hash;

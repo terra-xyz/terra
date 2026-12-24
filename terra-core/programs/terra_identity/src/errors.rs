@@ -182,4 +182,22 @@ pub enum IdentityError {
     MemberPqKeyRotationNotPending,
     /// Caller is not the institution authority or the affected member.
     NotMemberPqKeyAuthority,
+    /// Private agreement hash is required.
+    EmptyAgreementHash,
+    /// The two parties must be different wallets.
+    PartiesMustDiffer,
+    /// Invalid private agreement status code.
+    InvalidPrivateAgreementStatus,
+    /// Only the counterparty (party_b) can accept a proposed agreement.
+    NotCounterparty,
+    /// Only a party to the agreement can revoke it.
+    NotAgreementParty,
+    /// Agreement is already accepted, revoked, or executed.
+    AgreementAlreadyFinalized,
+    /// Agreement is not yet accepted; cannot revoke or execute.
+    AgreementNotAccepted,
+    /// Both parties must sign to execute the agreement.
+    BothPartiesMustSign,
+    /// Scope notes exceed the maximum length of 128.
+    AgreementNotesTooLong,
 }

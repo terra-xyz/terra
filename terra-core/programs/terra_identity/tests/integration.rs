@@ -14,8 +14,8 @@ use terra_identity::{
     state::{
         Identity, IdentityWalletBinding, InstitutionalIdentity, InstitutionalSignature,
         MemberPqKey, MemberPqKeyRotation, PersonhoodAdminTransfer, PersonhoodIssuer,
-        PersonhoodParameters, PersonhoodRegistry, RelationshipBudget, RelationshipEdge,
-        ScopedNullifier, ScopedPersonhoodAttestation, Succession,
+        PersonhoodParameters, PersonhoodRegistry, PrivateAgreement, RelationshipBudget,
+        RelationshipEdge, ScopedNullifier, ScopedPersonhoodAttestation, Succession,
     },
 };
 
@@ -4961,4 +4961,286 @@ async fn legacy_personhood_accounts_remain_verifiable_as_domain_d0() {
         revoked.is_err(),
         "revoked legacy attestation must not verify"
     );
+}
+
+// ===========================================================================
+// Integration tests — private agreements
+// ===========================================================================
+
+fn private_agreement_pda(
+    party_a: &Pubkey,
+    party_b: &Pubkey,
+    agreement_hash: &[u8; 32],
+) -> (Pubkey, u8) {
+    Pubkey::find_program_address(
+        &[
+            b"private_agreement".as_ref(),
+            party_a.as_ref(),
+            party_b.as_ref(),
+            agreement_hash.as_ref(),
+        ],
+        &PROGRAM_ID,
+    )
+}
+
+fn create_private_agreement_ix(
+    party_a: &Pubkey,
+    party_b: &Pubkey,
+    agreement_hash: &[u8; 32],
+    terms_hash: &[u8; 32],
+    evidence_hash: &[u8; 32],
+    scope_notes: &str,
+) -> Instruction {
+    let (agreement, _) = private_agreement_pda(party_a, party_b, agreement_hash);
+    let mut data = discriminator("global", "create_private_agreement").to_vec();
+    data.extend_from_slice(&party_b.to_bytes());
+    data.extend_from_slice(agreement_hash);
+    data.extend_from_slice(terms_hash);
+    data.extend_from_slice(evidence_hash);
+    data.extend_from_slice(&borsh_ser(&scope_notes.to_string()));
+    Instruction {
+        program_id: PROGRAM_ID,
+        accounts: vec![
+            AccountMeta::new(agreement, false),
+            AccountMeta::new(*party_a, true),
+            AccountMeta::new_readonly(*party_b, false),
+            AccountMeta::new_readonly(system_program_id(), false),
+        ],
+        data,
+    }
+}
+
+fn accept_private_agreement_ix(
+    agreement: &Pubkey,
+    party_b: &Pubkey,
+) -> Instruction {
+    let mut data = discriminator("global", "accept_private_agreement").to_vec();
+    let _ = &mut data;
+    Instruction {
+        program_id: PROGRAM_ID,
+        accounts: vec![
+            AccountMeta::new(*agreement, false),
+            AccountMeta::new(*party_b, true),
+        ],
+        data,
+    }
+}
+
+fn revoke_private_agreement_ix(
+    agreement: &Pubkey,
+    signer: &Pubkey,
+) -> Instruction {
+    Instruction {
+        program_id: PROGRAM_ID,
+        accounts: vec![
+            AccountMeta::new(*agreement, false),
+            AccountMeta::new_readonly(*signer, true),
+        ],
+        data: discriminator("global", "revoke_private_agreement").to_vec(),
+    }
+}
+
+fn execute_private_agreement_ix(
+    agreement: &Pubkey,
+    party_a: &Pubkey,
+    party_b: &Pubkey,
+    party_b_signs: bool,
+) -> Instruction {
+    Instruction {
+        program_id: PROGRAM_ID,
+        accounts: vec![
+            AccountMeta::new(*agreement, false),
+            AccountMeta::new_readonly(*party_a, true),
+            AccountMeta::new_readonly(*party_b, party_b_signs),
+        ],
+        data: discriminator("global", "execute_private_agreement").to_vec(),
+    }
+}
+
+#[tokio::test]
+async fn private_agreement_lifecycle_requires_both_signatures_to_execute() {
+    let (mut ctx, payer) = setup().await;
+    let party_a = payer.pubkey();
+    let party_b = Keypair::new();
+    let hash = [0x51u8; 32];
+    let terms = [0x52u8; 32];
+    let evidence = [0x53u8; 32];
+    let (agreement_pk, _) = private_agreement_pda(&party_a, &party_b.pubkey(), &hash);
+
+    process(
+        &mut ctx,
+        &payer,
+        create_private_agreement_ix(
+            &party_a,
+            &party_b.pubkey(),
+            &hash,
+            &terms,
+            &evidence,
+            "parcel lease",
+        ),
+    )
+    .await
+    .expect("create private agreement");
+
+    let agreement: PrivateAgreement = read_account(&ctx, agreement_pk).await;
+    assert_eq!(agreement.party_a, party_a);
+    assert_eq!(agreement.party_b, party_b.pubkey());
+    assert_eq!(agreement.status, private_agreement_status::PROPOSED);
+    assert_eq!(agreement.scope_notes, "parcel lease");
+
+    // Cannot execute while only proposed.
+    let not_accepted = process_with(
+        &mut ctx,
+        &payer,
+        &[&party_b],
+        execute_private_agreement_ix(&agreement_pk, &party_a, &party_b.pubkey(), true),
+    )
+    .await;
+    assert!(not_accepted.is_err(), "execute before accept must fail");
+
+    // Only party_b can accept.
+    let wrong_acceptor = process(
+        &mut ctx,
+        &payer,
+        accept_private_agreement_ix(&agreement_pk, &party_a),
+    )
+    .await;
+    assert!(wrong_acceptor.is_err(), "party_a cannot accept");
+
+    process_with(
+        &mut ctx,
+        &payer,
+        &[&party_b],
+        accept_private_agreement_ix(&agreement_pk, &party_b.pubkey()),
+    )
+    .await
+    .expect("party_b accepts");
+    let accepted: PrivateAgreement = read_account(&ctx, agreement_pk).await;
+    assert_eq!(accepted.status, private_agreement_status::ACCEPTED);
+
+    // A single party signature is not enough to execute.
+    let single_sig = process(
+        &mut ctx,
+        &payer,
+        execute_private_agreement_ix(&agreement_pk, &party_a, &party_b.pubkey(), false),
+    )
+    .await;
+    assert!(single_sig.is_err(), "execute must require both parties to sign");
+
+    process_with(
+        &mut ctx,
+        &payer,
+        &[&party_b],
+        execute_private_agreement_ix(&agreement_pk, &party_a, &party_b.pubkey(), true),
+    )
+    .await
+    .expect("both parties execute");
+
+    let executed: PrivateAgreement = read_account(&ctx, agreement_pk).await;
+    assert_eq!(executed.status, private_agreement_status::EXECUTED);
+    assert!(executed.executed_at > 0);
+
+    // Terminal state cannot be re-executed or revoked.
+    let reexecute = process_with(
+        &mut ctx,
+        &payer,
+        &[&party_b],
+        execute_private_agreement_ix(&agreement_pk, &party_a, &party_b.pubkey(), true),
+    )
+    .await;
+    assert!(reexecute.is_err(), "executed agreement is final");
+    let revoke_after = process(
+        &mut ctx,
+        &payer,
+        revoke_private_agreement_ix(&agreement_pk, &party_a),
+    )
+    .await;
+    assert!(revoke_after.is_err(), "executed agreement cannot be revoked");
+}
+
+#[tokio::test]
+async fn private_agreement_revoke_preserves_account_and_blocks_further_lifecycle() {
+    let (mut ctx, payer) = setup().await;
+    let party_a = payer.pubkey();
+    let party_b = Keypair::new();
+    let hash = [0x61u8; 32];
+    let terms = [0x62u8; 32];
+    let evidence = [0x63u8; 32];
+    let (agreement_pk, _) = private_agreement_pda(&party_a, &party_b.pubkey(), &hash);
+
+    process(
+        &mut ctx,
+        &payer,
+        create_private_agreement_ix(
+            &party_a,
+            &party_b.pubkey(),
+            &hash,
+            &terms,
+            &evidence,
+            "easement access",
+        ),
+    )
+    .await
+    .expect("create private agreement");
+
+    // A non-party cannot revoke.
+    let outsider = Keypair::new();
+    process(
+        &mut ctx,
+        &payer,
+        fund_ix(&payer.pubkey(), &outsider.pubkey(), 1_000_000_000),
+    )
+    .await
+    .expect("fund outsider");
+    let outsider_revoke = process_with(
+        &mut ctx,
+        &payer,
+        &[&outsider],
+        revoke_private_agreement_ix(&agreement_pk, &outsider.pubkey()),
+    )
+    .await;
+    assert!(outsider_revoke.is_err(), "outsider cannot revoke");
+
+    // Party B may revoke before acceptance.
+    process_with(
+        &mut ctx,
+        &payer,
+        &[&party_b],
+        revoke_private_agreement_ix(&agreement_pk, &party_b.pubkey()),
+    )
+    .await
+    .expect("party_b revokes");
+
+    // Revoke closes no account: the record remains readable with REVOKED
+    // status and evidence of who revoked it / when.
+    let account = ctx
+        .banks_client
+        .get_account(agreement_pk)
+        .await
+        .expect("fetch agreement")
+        .expect("revoked agreement account must not be closed");
+    assert_eq!(account.owner, PROGRAM_ID);
+    let revoked: PrivateAgreement = read_account(&ctx, agreement_pk).await;
+    assert_eq!(revoked.status, private_agreement_status::REVOKED);
+    assert!(revoked.revoked_at > 0);
+    assert_eq!(revoked.party_a, party_a);
+    assert_eq!(revoked.party_b, party_b.pubkey());
+
+    // A revoked agreement can be neither accepted nor executed.
+    let accept_after = process_with(
+        &mut ctx,
+        &payer,
+        &[&party_b],
+        accept_private_agreement_ix(&agreement_pk, &party_b.pubkey()),
+    )
+    .await;
+    assert!(accept_after.is_err(), "revoked agreement cannot be accepted");
+    let execute_after = process_with(
+        &mut ctx,
+        &payer,
+        &[&party_b],
+        execute_private_agreement_ix(&agreement_pk, &party_a, &party_b.pubkey(), true),
+    )
+    .await;
+    assert!(execute_after.is_err(), "revoked agreement cannot be executed");
 }

@@ -412,8 +412,10 @@ pub fn report_equivocation(
     );
 
     let offender_stake = &ctx.accounts.offender_stake;
+    // C-2: validators that have begun unbonding are still slashable, so accept
+    // reports while any stake (staked + unbonding) remains.
     require!(
-        offender_stake.staked_amount > 0,
+        offender_stake.staked_amount > 0 || offender_stake.unbonding_amount > 0,
         TerraError::InsufficientStake
     );
 
@@ -423,8 +425,10 @@ pub fn report_equivocation(
         TerraError::SelfReportNotAllowed
     );
 
-    // Compute required bond.
-    let potential_slash = offender_stake.staked_amount;
+    // Compute required bond against the combined slashable stake.
+    let potential_slash = offender_stake
+        .staked_amount
+        .saturating_add(offender_stake.unbonding_amount);
     let required_bond = potential_slash
         .checked_mul(REPORTER_BOND_BPS as u64)
         .ok_or(TerraError::RightsLimitExceeded)?
@@ -497,8 +501,9 @@ pub fn report_validator_offense(
     let required_bond;
     {
         let offender_stake = &ctx.accounts.offender_stake;
+        // C-2: allow reports against validators that have begun unbonding.
         require!(
-            offender_stake.staked_amount > 0,
+            offender_stake.staked_amount > 0 || offender_stake.unbonding_amount > 0,
             TerraError::InsufficientStake
         );
         require!(
@@ -508,6 +513,7 @@ pub fn report_validator_offense(
         offender_key = offender_stake.validator;
         required_bond = offender_stake
             .staked_amount
+            .saturating_add(offender_stake.unbonding_amount)
             .checked_mul(REPORTER_BOND_BPS as u64)
             .ok_or(TerraError::RightsLimitExceeded)?
             .checked_div(10000)
@@ -600,16 +606,21 @@ pub fn verify_and_slash(ctx: Context<super::VerifyAndSlash>) -> Result<()> {
     let stake = &mut ctx.accounts.offender_stake;
     let pool = &mut ctx.accounts.stake_pool;
 
-    // Increment offense counter at slash time (not report time),
-    // so dismissed reports never poison the offender's tier.
+    // Determine slash percentage based on offense pattern.
+    // compute_pattern_slash_bps expects the offense array WITHOUT the current
+    // offense (it adds 1 internally), so compute BEFORE incrementing to avoid
+    // the double-count (which previously made the first offense 20% instead of 5%).
+    let slash_bps = compute_pattern_slash_bps(&stake.offenses, report_offense_kind)?;
     stake.offenses[report_offense_kind as usize] =
         stake.offenses[report_offense_kind as usize].saturating_add(1);
 
-    // Determine slash percentage based on offense pattern.
-    let slash_bps = compute_pattern_slash_bps(&stake.offenses, report_offense_kind)?;
-
-    let slash_amount = stake
+    // C-2: slash from BOTH staked and unbonding amounts so unbonding cannot
+    // escape slashing. Reduce staked first, then unbonding (unbonding lamports
+    // still live in the stake pool until withdrawn, so they are slashable here).
+    let slashable = stake
         .staked_amount
+        .saturating_add(stake.unbonding_amount);
+    let slash_amount = slashable
         .checked_mul(slash_bps as u64)
         .ok_or(TerraError::RightsLimitExceeded)?
         .checked_div(10000)
@@ -617,7 +628,11 @@ pub fn verify_and_slash(ctx: Context<super::VerifyAndSlash>) -> Result<()> {
 
     let offender_key = stake.validator;
 
-    stake.staked_amount = stake.staked_amount.saturating_sub(slash_amount);
+    // Apply the slash across staked + unbonding, staked first.
+    let from_staked = stake.staked_amount.min(slash_amount);
+    stake.staked_amount = stake.staked_amount.saturating_sub(from_staked);
+    let from_unbonding = slash_amount.saturating_sub(from_staked);
+    stake.unbonding_amount = stake.unbonding_amount.saturating_sub(from_unbonding);
     pool.total_staked = pool.total_staked.saturating_sub(slash_amount);
     stake.slash_history = stake.slash_history.saturating_add(1);
     pool.slash_count = pool.slash_count.saturating_add(1);
@@ -827,7 +842,6 @@ pub fn dismiss_report(ctx: Context<super::DismissReport>) -> Result<()> {
     let reporter_key;
     let stake_pool_key;
     let offender_key;
-    let offense_kind;
     {
         let report = &ctx.accounts.slashing_report;
         require!(
@@ -838,7 +852,6 @@ pub fn dismiss_report(ctx: Context<super::DismissReport>) -> Result<()> {
         reporter_key = report.reporter;
         stake_pool_key = report.stake_pool;
         offender_key = report.offender;
-        offense_kind = report.offense_type;
     }
 
     let now = Clock::get()?.unix_timestamp;
@@ -848,10 +861,10 @@ pub fn dismiss_report(ctx: Context<super::DismissReport>) -> Result<()> {
         report.resolved_at = now;
     }
 
-    // Decrement the offense counter that was incremented at slash time.
-    // This prevents false-report poisoning of the offender's slashing tier.
-    let stake = &mut ctx.accounts.offender_stake;
-    stake.offenses[offense_kind as usize] = stake.offenses[offense_kind as usize].saturating_sub(1);
+    // NOTE: do NOT decrement here. A PENDING/APPEALED report was never slashed,
+    // so its offense was never incremented; subtracting it would erase a
+    // legitimate past offense (laundering a real violation). Offenses are
+    // incremented only inside verify_and_slash and decremented only there.
 
     // slash the reporter's bond on dismiss — previously it was always refunded,
     // enabling "report-and-dismiss" attacks: file 4 false reports (1% bond each,

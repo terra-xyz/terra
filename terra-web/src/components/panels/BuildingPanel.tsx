@@ -4,6 +4,7 @@ import type { OsmBuildingFootprint } from '../../lib/api'
 import { polygonAreaM2, polygonCentroid } from '../../lib/geo'
 import { buildingRing, buildingVisual } from '../../lib/atlasLayers'
 import { useLocale } from '../../lib/locale'
+import AssetOwnership from '../AssetOwnership'
 
 interface Props {
   footprint: OsmBuildingFootprint
@@ -107,6 +108,10 @@ export default function BuildingPanel({
           {metrics.centroid[0].toFixed(5)}
         </p>
       )}
+
+      <div className="rounded-md border border-slate-200 bg-slate-50/70 p-2">
+        <AssetOwnership osmId={footprint.osm_id} />
+      </div>
 
       <button className="btn btn-primary w-full justify-center" onClick={onView3D} disabled={!ring}>
         <Box size={14} /> {t('viewIn3D')}

@@ -211,16 +211,15 @@ impl Config {
 /// hosted deployment has a working road/building graph (`osm_loaded: true`)
 /// without an external dataset download. Operators can override with any PBF.
 fn default_osm_pbf() -> Option<PathBuf> {
+    let manifest_dir = env!("CARGO_MANIFEST_DIR");
     let candidates = [
-        "data/liechtenstein-latest.osm.pbf",
-        "../data/liechtenstein-latest.osm.pbf",
-        "terra-core/data/liechtenstein-latest.osm.pbf",
-        "../terra-core/data/liechtenstein-latest.osm.pbf",
+        PathBuf::from(format!("{}/../data/liechtenstein-latest.osm.pbf", manifest_dir)),
+        PathBuf::from("data/liechtenstein-latest.osm.pbf"),
+        PathBuf::from("../data/liechtenstein-latest.osm.pbf"),
+        PathBuf::from("terra-core/data/liechtenstein-latest.osm.pbf"),
+        PathBuf::from("../terra-core/data/liechtenstein-latest.osm.pbf"),
     ];
-    candidates
-        .iter()
-        .map(PathBuf::from)
-        .find(|path| path.is_file())
+    candidates.into_iter().find(|path| path.is_file())
 }
 
 /// Parse an env bool. Invalid values fall back to the documented default

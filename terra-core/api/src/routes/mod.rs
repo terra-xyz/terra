@@ -2,6 +2,7 @@ use axum::Router;
 
 pub mod activity;
 pub mod assemblies;
+pub mod assets;
 pub mod authority_registry;
 pub mod components;
 pub mod cross_border;
@@ -45,6 +46,7 @@ pub use crate::state::AppState;
 pub fn router() -> Router<AppState> {
     Router::new()
         .nest("/parcels", parcels::router())
+        .nest("/assets", assets::router())
         .nest("/identities", identities::router())
         .nest("/offline", offline::router())
         .nest("/institutional", institutional_signing::router())

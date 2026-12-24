@@ -386,3 +386,37 @@ pub struct RelationshipRevoked {
     pub revoked_by: Pubkey,
     pub revoked_at: i64,
 }
+
+#[event]
+pub struct PrivateAgreementCreated {
+    pub agreement: Pubkey,
+    pub party_a: Pubkey,
+    pub party_b: Pubkey,
+    pub agreement_hash: [u8; 32],
+    pub created_at: i64,
+}
+
+#[event]
+pub struct PrivateAgreementAccepted {
+    pub agreement: Pubkey,
+    pub party_a: Pubkey,
+    pub party_b: Pubkey,
+    pub accepted_at: i64,
+}
+
+#[event]
+pub struct PrivateAgreementRevoked {
+    pub agreement: Pubkey,
+    pub party_a: Pubkey,
+    pub party_b: Pubkey,
+    pub revoked_by: Pubkey,
+    pub revoked_at: i64,
+}
+
+#[event]
+pub struct PrivateAgreementExecuted {
+    pub agreement: Pubkey,
+    pub party_a: Pubkey,
+    pub party_b: Pubkey,
+    pub executed_at: i64,
+}

@@ -136,3 +136,19 @@ pub mod relationship_action {
     pub const VERIFICATION: u8 = 2;
     pub const MAX: u8 = VERIFICATION;
 }
+
+// ---------------------------------------------------------------------------
+// Private Agreements
+// ---------------------------------------------------------------------------
+
+/// Private agreement lifecycle status.
+pub mod private_agreement_status {
+    pub const PROPOSED: u8 = 0;
+    pub const ACCEPTED: u8 = 1;
+    pub const REVOKED: u8 = 2;
+    pub const EXECUTED: u8 = 3;
+    pub const MAX: u8 = EXECUTED;
+}
+
+/// Maximum scope-notes length for a private agreement.
+pub const MAX_PRIVATE_AGREEMENT_NOTES_LEN: usize = 128;

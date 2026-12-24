@@ -14,7 +14,7 @@ Expected: all automated checks pass (`FAIL=0`). Requires `curl`; on-chain checks
 
 | Item | Value |
 |---|---|
-| Frontend (Pages) | https://terra-xyz.github.io/terra/ |
+| Frontend (Vercel) | https://terra-nu-five.vercel.app/ |
 | API (Render) | https://terra-gscx.onrender.com |
 | API health | https://terra-gscx.onrender.com/health |
 | Supabase project | `qgtstweelyankeqftepx` |
@@ -35,7 +35,7 @@ Expected: all automated checks pass (`FAIL=0`). Requires `curl`; on-chain checks
 | Stories | `curl -sS https://terra-gscx.onrender.com/api/v1/stories` | HTTP 200, JSON array |
 | Providers | `curl -sS https://terra-gscx.onrender.com/api/v1/providers` | HTTP 200, JSON array |
 | Settlement assets | `curl -sS https://terra-gscx.onrender.com/api/v1/providers/settlement/assets` | HTTP 200, includes SOL default asset |
-| Pages | `curl -I https://terra-xyz.github.io/terra/` | HTTP 200 |
+| Vercel | `curl -I https://terra-nu-five.vercel.app/` | HTTP 200 |
 | Bundle config | Inspect Pages JS bundle | Contains API base, devnet RPC, registry program ID |
 | Wallet balance | `solana balance AK3LmJmQijTJbsqj1PGt1hfXtdHirhNZybhPrYeRPvs3 --url devnet` | > 0 SOL (top up before heavy demo) |
 | Registry program | `solana program show GaEDbktvpZ3qiqp4PmFgHwDSa6JsFfVjXFqNb2nTbage --url devnet` | Program exists, executable; Authority = Squads vault `A8N9…Unt1` |
@@ -57,7 +57,7 @@ against live Render API, live Pages, and devnet:
 
 ## Manual browser-wallet MVP checklist (required)
 
-These cannot be fully verified from CLI. Run on https://terra-xyz.github.io/terra/ with Phantom set to **Devnet**.
+These cannot be fully verified from CLI. Run on https://terra-nu-five.vercel.app/ with Phantom set to **Devnet**.
 
 - [ ] Page loads without console config errors; no `localhost` in network requests.
 - [ ] Connect Phantom (Devnet) wallet.

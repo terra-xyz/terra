@@ -99,6 +99,75 @@
       "args": []
     },
     {
+      "name": "accept_private_agreement",
+      "docs": [
+        "Accept a proposed private agreement. Only party_b may accept."
+      ],
+      "discriminator": [
+        234,
+        76,
+        186,
+        245,
+        212,
+        70,
+        147,
+        0
+      ],
+      "accounts": [
+        {
+          "name": "agreement",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  114,
+                  105,
+                  118,
+                  97,
+                  116,
+                  101,
+                  95,
+                  97,
+                  103,
+                  114,
+                  101,
+                  101,
+                  109,
+                  101,
+                  110,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "agreement.party_a",
+                "account": "PrivateAgreement"
+              },
+              {
+                "kind": "account",
+                "path": "agreement.party_b",
+                "account": "PrivateAgreement"
+              },
+              {
+                "kind": "account",
+                "path": "agreement.agreement_hash",
+                "account": "PrivateAgreement"
+              }
+            ]
+          }
+        },
+        {
+          "name": "party_b",
+          "writable": true,
+          "signer": true
+        }
+      ],
+      "args": []
+    },
+    {
       "name": "add_identity_wallet",
       "docs": [
         "Add a delegated wallet to an identity (primary admin only). One person",
@@ -1553,6 +1622,116 @@
       ]
     },
     {
+      "name": "create_private_agreement",
+      "docs": [
+        "Propose a private bilateral agreement. party_a (signer) proposes to",
+        "party_b; only hashes are stored on-chain."
+      ],
+      "discriminator": [
+        190,
+        72,
+        133,
+        187,
+        196,
+        163,
+        48,
+        158
+      ],
+      "accounts": [
+        {
+          "name": "agreement",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  114,
+                  105,
+                  118,
+                  97,
+                  116,
+                  101,
+                  95,
+                  97,
+                  103,
+                  114,
+                  101,
+                  101,
+                  109,
+                  101,
+                  110,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "party_a"
+              },
+              {
+                "kind": "arg",
+                "path": "party_b"
+              },
+              {
+                "kind": "arg",
+                "path": "agreement_hash"
+              }
+            ]
+          }
+        },
+        {
+          "name": "party_a",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "party_b"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "party_b",
+          "type": "pubkey"
+        },
+        {
+          "name": "agreement_hash",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        },
+        {
+          "name": "terms_hash",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        },
+        {
+          "name": "evidence_hash",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        },
+        {
+          "name": "scope_notes",
+          "type": "string"
+        }
+      ]
+    },
+    {
       "name": "endorse_claim",
       "discriminator": [
         248,
@@ -1797,6 +1976,75 @@
         {
           "name": "system_program",
           "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "execute_private_agreement",
+      "docs": [
+        "Execute an accepted private agreement. Both parties must sign."
+      ],
+      "discriminator": [
+        82,
+        153,
+        163,
+        222,
+        4,
+        45,
+        94,
+        105
+      ],
+      "accounts": [
+        {
+          "name": "agreement",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  114,
+                  105,
+                  118,
+                  97,
+                  116,
+                  101,
+                  95,
+                  97,
+                  103,
+                  114,
+                  101,
+                  101,
+                  109,
+                  101,
+                  110,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "agreement.party_a",
+                "account": "PrivateAgreement"
+              },
+              {
+                "kind": "account",
+                "path": "agreement.party_b",
+                "account": "PrivateAgreement"
+              },
+              {
+                "kind": "account",
+                "path": "agreement.agreement_hash",
+                "account": "PrivateAgreement"
+              }
+            ]
+          }
+        },
+        {
+          "name": "signer",
+          "writable": true,
+          "signer": true
         }
       ],
       "args": []
@@ -3754,6 +4002,75 @@
       ]
     },
     {
+      "name": "revoke_private_agreement",
+      "docs": [
+        "Revoke a private agreement before acceptance. Either party may revoke."
+      ],
+      "discriminator": [
+        58,
+        85,
+        69,
+        16,
+        48,
+        235,
+        231,
+        115
+      ],
+      "accounts": [
+        {
+          "name": "agreement",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  114,
+                  105,
+                  118,
+                  97,
+                  116,
+                  101,
+                  95,
+                  97,
+                  103,
+                  114,
+                  101,
+                  101,
+                  109,
+                  101,
+                  110,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "agreement.party_a",
+                "account": "PrivateAgreement"
+              },
+              {
+                "kind": "account",
+                "path": "agreement.party_b",
+                "account": "PrivateAgreement"
+              },
+              {
+                "kind": "account",
+                "path": "agreement.agreement_hash",
+                "account": "PrivateAgreement"
+              }
+            ]
+          }
+        },
+        {
+          "name": "signer",
+          "writable": true,
+          "signer": true
+        }
+      ],
+      "args": []
+    },
+    {
       "name": "revoke_relationship",
       "discriminator": [
         32,
@@ -5338,6 +5655,19 @@
       ]
     },
     {
+      "name": "PrivateAgreement",
+      "discriminator": [
+        183,
+        102,
+        158,
+        211,
+        241,
+        49,
+        247,
+        119
+      ]
+    },
+    {
       "name": "RelationshipBudget",
       "discriminator": [
         9,
@@ -5886,6 +6216,58 @@
       ]
     },
     {
+      "name": "PrivateAgreementAccepted",
+      "discriminator": [
+        153,
+        169,
+        246,
+        9,
+        12,
+        21,
+        19,
+        89
+      ]
+    },
+    {
+      "name": "PrivateAgreementCreated",
+      "discriminator": [
+        15,
+        249,
+        191,
+        229,
+        98,
+        196,
+        240,
+        183
+      ]
+    },
+    {
+      "name": "PrivateAgreementExecuted",
+      "discriminator": [
+        74,
+        90,
+        213,
+        29,
+        68,
+        145,
+        84,
+        241
+      ]
+    },
+    {
+      "name": "PrivateAgreementRevoked",
+      "discriminator": [
+        27,
+        159,
+        247,
+        169,
+        8,
+        238,
+        42,
+        21
+      ]
+    },
+    {
       "name": "RelationshipIntroduced",
       "discriminator": [
         65,
@@ -6341,6 +6723,42 @@
     {
       "code": 6085,
       "name": "NotMemberPqKeyAuthority"
+    },
+    {
+      "code": 6086,
+      "name": "EmptyAgreementHash"
+    },
+    {
+      "code": 6087,
+      "name": "PartiesMustDiffer"
+    },
+    {
+      "code": 6088,
+      "name": "InvalidPrivateAgreementStatus"
+    },
+    {
+      "code": 6089,
+      "name": "NotCounterparty"
+    },
+    {
+      "code": 6090,
+      "name": "NotAgreementParty"
+    },
+    {
+      "code": 6091,
+      "name": "AgreementAlreadyFinalized"
+    },
+    {
+      "code": 6092,
+      "name": "AgreementNotAccepted"
+    },
+    {
+      "code": 6093,
+      "name": "BothPartiesMustSign"
+    },
+    {
+      "code": 6094,
+      "name": "AgreementNotesTooLong"
     }
   ],
   "types": [
@@ -8302,6 +8720,191 @@
           {
             "name": "requested_by",
             "type": "pubkey"
+          }
+        ]
+      }
+    },
+    {
+      "name": "PrivateAgreement",
+      "docs": [
+        "A private bilateral agreement between two identity holders.",
+        "",
+        "Terms and evidence live off-chain; only hashes and lifecycle state are",
+        "anchored on-chain. Either party may revoke before acceptance; both must",
+        "sign to execute.",
+        "",
+        "PDA: `[\"private_agreement\", party_a, party_b, agreement_hash]`."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "party_a",
+            "type": "pubkey"
+          },
+          {
+            "name": "party_b",
+            "type": "pubkey"
+          },
+          {
+            "name": "agreement_hash",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "status",
+            "type": "u8"
+          },
+          {
+            "name": "terms_hash",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "evidence_hash",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "created_at",
+            "type": "i64"
+          },
+          {
+            "name": "accepted_at",
+            "type": "i64"
+          },
+          {
+            "name": "revoked_at",
+            "type": "i64"
+          },
+          {
+            "name": "executed_at",
+            "type": "i64"
+          },
+          {
+            "name": "scope_notes",
+            "type": "string"
+          }
+        ]
+      }
+    },
+    {
+      "name": "PrivateAgreementAccepted",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "agreement",
+            "type": "pubkey"
+          },
+          {
+            "name": "party_a",
+            "type": "pubkey"
+          },
+          {
+            "name": "party_b",
+            "type": "pubkey"
+          },
+          {
+            "name": "accepted_at",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "PrivateAgreementCreated",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "agreement",
+            "type": "pubkey"
+          },
+          {
+            "name": "party_a",
+            "type": "pubkey"
+          },
+          {
+            "name": "party_b",
+            "type": "pubkey"
+          },
+          {
+            "name": "agreement_hash",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "created_at",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "PrivateAgreementExecuted",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "agreement",
+            "type": "pubkey"
+          },
+          {
+            "name": "party_a",
+            "type": "pubkey"
+          },
+          {
+            "name": "party_b",
+            "type": "pubkey"
+          },
+          {
+            "name": "executed_at",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "PrivateAgreementRevoked",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "agreement",
+            "type": "pubkey"
+          },
+          {
+            "name": "party_a",
+            "type": "pubkey"
+          },
+          {
+            "name": "party_b",
+            "type": "pubkey"
+          },
+          {
+            "name": "revoked_by",
+            "type": "pubkey"
+          },
+          {
+            "name": "revoked_at",
+            "type": "i64"
           }
         ]
       }

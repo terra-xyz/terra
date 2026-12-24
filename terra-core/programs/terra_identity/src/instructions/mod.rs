@@ -4,6 +4,7 @@ pub mod guardianship;
 pub mod institutional_signing;
 pub mod personhood;
 pub mod pq_rotation;
+pub mod private_agreement;
 pub mod succession;
 pub mod wallet_binding;
 
@@ -13,5 +14,6 @@ pub use guardianship::*;
 pub use institutional_signing::*;
 pub use personhood::*;
 pub use pq_rotation::*;
+pub use private_agreement::*;
 pub use succession::*;
 pub use wallet_binding::*;

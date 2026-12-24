@@ -11,6 +11,18 @@
       "destination": "/api/parcels"
     },
     {
+      "source": "/api/assets/(.*)",
+      "destination": "/api/assets"
+    },
+    {
+      "source": "/api/v1/assets/(.*)",
+      "destination": "/api/assets"
+    },
+    {
+      "source": "/api/v1/assets",
+      "destination": "/api/assets"
+    },
+    {
       "source": "/api/buildings/(.*)",
       "destination": "/api/buildings"
     },

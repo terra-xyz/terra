@@ -206,7 +206,7 @@ Set these in the Render dashboard (see
 | `DATABASE_URL` | yes | Managed PostGIS URL from Supabase + `?sslmode=require` |
 | `TERRA_RPC_URL` | yes | Devnet Helius endpoint: `https://devnet.helius-rpc.com/?api-key=<KEY>&rebate-address=AK3LmJmQijTJbsqj1PGt1hfXtdHirhNZybhPrYeRPvs3` (use your own regenerated key — revoke the old one) |
 | `API_AUTHORITY_PUBKEY` | yes for privileged routes | Base58 Ed25519 key; generate with `solana-keygen new --no-outfile`; absent = fail-closed |
-| `CORS_ALLOWED_ORIGINS` | yes | `https://terra-xyz.github.io` (comma-separated, no trailing slash; `*` only for local testing) |
+| `CORS_ALLOWED_ORIGINS` | yes | `https://terra-nu-five.vercel.app` (comma-separated, no trailing slash; `*` only for local testing) |
 | `VRF_ORACLE_PUBKEY` | yes for storage PoP | Base58 storage-PoP oracle key; absent = fail-closed (no challenges, `prove_replica` 503) |
 | `API_SLH_DSA_AUTHORITY_PUBKEY` | at root ceremony | Hex SLH-DSA-SHA2-256s root authority (59,584-byte signatures, verify-only server-side) |
 | `API_ROOT_ML_DSA_AUTHORITY_PUBKEY` | at root ceremony | Hex ML-DSA-87 root authority (2,592 bytes). When set, root checkpoints require **both** ML-DSA-87 and SLH-DSA signatures; absent keeps legacy single-signature checkpoints readable |
@@ -426,8 +426,8 @@ Status as of 2026-12-21:
 - [x] Both programs deployed and upgraded to **SBPFv3** (2026-12-15): registry `GaEDbktvpZ3qiqp4PmFgHwDSa6JsFfVjXFqNb2nTbage`, identity `HyjpaHY9yQg1KneLZGjpLDQfP9WV4LUEbNZcb7C4Vo6p`; ProgramData dumps match local `.so`, `e_flags=3`
 - [x] Migrations applied to managed PostGIS (Supabase `qgtstweelyankeqftepx`, verified **0071** 2026-12-17 and **0080** 2026-12-23: 80/80 successful)
 - [x] Render `/health` returns 200 `{"status":"ok","database":"up","osm_loaded":false}`; `/mirror/audit` 15 tables; read routes 200; worker routes 401
-- [x] `CORS_ALLOWED_ORIGINS` matches Pages origin (`https://terra-xyz.github.io`)
-- [x] Pages bundle verified (run `50900405095` success for `cd781d6`; live HTML serves `assets/index-CN52gun5.js` verified 2026-12-21; no embedded `api-key`/credential)
+- [x] `CORS_ALLOWED_ORIGINS` matches Vercel origin (`https://terra-nu-five.vercel.app`)
+- [x] Vercel bundle verified (run `50900405095` success for `cd781d6`; live HTML serves `assets/index-CN52gun5.js` verified 2026-12-21; no embedded `api-key`/credential)
 - [x] Hosted smoke **14/14** with live Render API + Pages + devnet (2026-12-15)
 - [ ] OSM graph loaded (`/health` → `osm_loaded:true`; `GET /geo/route` working) — Q-032
 - [ ] `VRF_ORACLE_PUBKEY` configured (fail-closed today: no challenges, `prove_replica` 503) — Q-032
