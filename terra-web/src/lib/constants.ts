@@ -86,7 +86,6 @@ export const API_BASE = resolvePublicEndpoint(
 export const DEPLOYMENT_CONTEXT = {
   isVercel: isVercelDeployment,
   vercelUrl: vercelUrl ? `https://${vercelUrl}` : null,
-  isPages: !isVercelDeployment && import.meta.env.PROD && typeof window !== 'undefined' && window.location.hostname.includes('github.io'),
   isLocalDev: allowDevEndpoints,
 }
 

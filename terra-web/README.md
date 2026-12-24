@@ -8,9 +8,7 @@ surfaces, the scenario player, protocol consoles, and spatial stories.
 > [`../docs/book-of-intents/work/CURRENT.md`](../docs/book-of-intents/work/CURRENT.md)
 > for active state.
 
-**Live site:** <https://terra-xyz.github.io/terra/> — published by
-`.github/workflows/deploy-pages.yml` on pushes to `dev` or `main` touching
-`terra-web/**`. The Pages build points at the hosted API
+**Live site:** <https://terra-nu-five.vercel.app/> — production deployment of the `terra-web` build. The build points at the hosted API
 `https://terra-gscx.onrender.com/api/v1` and the public devnet RPC; the site
 stays usable without the API through the explicit **Demo data** mode and
 honest empty/error states in **Live data** mode.

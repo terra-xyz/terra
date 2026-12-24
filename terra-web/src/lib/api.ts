@@ -106,6 +106,56 @@ export interface BboxQuery {
   maxy: number
 }
 
+export interface AssetOwner {
+  owner: string
+  share_bps: number
+  role: 'owner' | 'co-owner' | 'manager' | 'beneficiary'
+}
+
+export interface AssetRecord {
+  id: string
+  name: string
+  asset_type: 'building' | 'house' | 'structure' | 'infrastructure' | 'other'
+  description: string
+  osm_id: number | null
+  parcel_id: string | null
+  geometry: { type: string; coordinates: unknown } | null
+  metadata: Record<string, unknown>
+  status: 'active' | 'planned' | 'demolished' | 'archived'
+  created_by: string
+  created_at: string
+  updated_at: string
+  owners: AssetOwner[]
+}
+
+export interface CreateAssetInput {
+  name: string
+  asset_type?: AssetRecord['asset_type']
+  description?: string
+  osm_id?: number | null
+  parcel_id?: string | null
+  geometry?: { type: string; coordinates: unknown } | null
+  metadata?: Record<string, unknown>
+  owners?: AssetOwner[]
+}
+
+export interface UpdateAssetInput {
+  name?: string
+  asset_type?: AssetRecord['asset_type']
+  description?: string
+  osm_id?: number | null
+  parcel_id?: string | null
+  geometry?: { type: string; coordinates: unknown } | null
+  metadata?: Record<string, unknown>
+  status?: AssetRecord['status']
+}
+
+export interface UpsertAssetOwnerInput {
+  owner: string
+  share_bps: number
+  role: AssetOwner['role']
+}
+
 export interface OsmBuildingFootprint {
   osm_id: number
   name: string | null
@@ -1322,6 +1372,55 @@ export const api = {
   deleteParcel: (id: string, signer?: WalletRequestSigner) =>
     maybeSignedRequest<void>('DELETE', `/parcels/${id}`, undefined, signer),
 
+  // assets (buildings / houses / structures — ownership independent of parcels)
+  listAssets: (
+    filter?: {
+      bbox?: BboxQuery
+      parcel_id?: string
+      osm_id?: number
+      owner?: string
+      asset_type?: string
+      limit?: number
+      offset?: number
+    },
+    signer?: WalletRequestSigner,
+  ) => {
+    const q = new URLSearchParams()
+    if (filter?.bbox) {
+      q.set('minx', String(filter.bbox.minx))
+      q.set('miny', String(filter.bbox.miny))
+      q.set('maxx', String(filter.bbox.maxx))
+      q.set('maxy', String(filter.bbox.maxy))
+    }
+    if (filter?.parcel_id) q.set('parcel_id', filter.parcel_id)
+    if (filter?.osm_id != null) q.set('osm_id', String(filter.osm_id))
+    if (filter?.owner) q.set('owner', filter.owner)
+    if (filter?.asset_type) q.set('asset_type', filter.asset_type)
+    if (filter?.limit != null) q.set('limit', String(filter.limit))
+    if (filter?.offset != null) q.set('offset', String(filter.offset))
+    const suffix = q.size > 0 ? `?${q.toString()}` : ''
+    return maybeSignedRequest<AssetRecord[]>('GET', `/assets${suffix}`, undefined, signer)
+  },
+  getAsset: (id: string, signer?: WalletRequestSigner) =>
+    maybeSignedRequest<AssetRecord>('GET', `/assets/${id}`, undefined, signer),
+  getAssetByOsm: (osmId: number, signer?: WalletRequestSigner) =>
+    maybeSignedRequest<AssetRecord>('GET', `/assets/by-osm/${osmId}`, undefined, signer),
+  createAsset: (input: CreateAssetInput, signer: WalletRequestSigner) =>
+    maybeSignedRequest<AssetRecord>('POST', '/assets', input, signer),
+  updateAsset: (id: string, input: UpdateAssetInput, signer: WalletRequestSigner) =>
+    maybeSignedRequest<AssetRecord>('PATCH', `/assets/${id}`, input, signer),
+  deleteAsset: (id: string, signer: WalletRequestSigner) =>
+    maybeSignedRequest<void>('DELETE', `/assets/${id}`, undefined, signer),
+  upsertAssetOwner: (id: string, input: UpsertAssetOwnerInput, signer: WalletRequestSigner) =>
+    maybeSignedRequest<AssetRecord>('POST', `/assets/${id}/owners`, input, signer),
+  removeAssetOwner: (id: string, owner: string, signer: WalletRequestSigner) =>
+    maybeSignedRequest<AssetRecord>(
+      'DELETE',
+      `/assets/${id}/owners/${encodeURIComponent(owner)}`,
+      undefined,
+      signer,
+    ),
+
   // geo (in-memory OSM — only when server loaded a PBF)
   nearestRoads: (lon: number, lat: number, limit = 5) =>
     request<RoadAccess[]>(`/geo/nearest-roads?lon=${lon}&lat=${lat}&limit=${limit}`),
@@ -1367,8 +1466,8 @@ export const api = {
   getPilotZone: (id: string) => request<PilotZone>(`/pilot-zones/${id}`),
   createPilotZone: (input: { name: string; description?: string; geometry: unknown }) =>
     request<PilotZone>(`/pilot-zones`, { method: 'POST', body: JSON.stringify(input) }),
-  listAssets: (zoneId: string) => request<PhotogrammetryAsset[]>(`/pilot-zones/${zoneId}/assets`),
-  createAsset: (zoneId: string, input: Partial<PhotogrammetryAsset>) =>
+  listZoneAssets: (zoneId: string) => request<PhotogrammetryAsset[]>(`/pilot-zones/${zoneId}/assets`),
+  createZoneAsset: (zoneId: string, input: Partial<PhotogrammetryAsset>) =>
     request<PhotogrammetryAsset>(`/pilot-zones/${zoneId}/assets`, {
       method: 'POST',
       body: JSON.stringify(input),

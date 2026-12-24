@@ -12,14 +12,16 @@ import {
   Terminal,
   Building2,
 } from 'lucide-react'
-import { api, parseGeoJSON, type OffChainParcel } from '../lib/api'
-import { DEMO_PARCELS } from '../lib/demoData'
-import { polygonCentroid, type LonLat } from '../lib/geo'
+import { api, parseGeoJSON, type OffChainParcel, type OsmBuildingFootprint } from '../lib/api'
+import { DEMO_PARCELS, DEMO_BUILDINGS } from '../lib/demoData'
+import { polygonCentroid, polygonAreaM2, type LonLat } from '../lib/geo'
+import { buildingRing, buildingVisual } from '../lib/atlasLayers'
 import { useAppStore } from '../store/appStore'
 import { useLocale } from '../lib/locale'
 import type { FocusTarget } from '../components/map/TerraGlobe'
 import { useVerificationStates } from '../lib/useVerificationStates'
 import VerificationSummaryCard from '../components/verification/VerificationSummaryCard'
+import AssetOwnership from '../components/AssetOwnership'
 
 // Shared Atlas map element: the same TerraGlobe/Cesium surface (with Leaflet
 // fallback) used on /atlas and /demo, never a separate Leaflet-only map.
@@ -90,15 +92,54 @@ function ParcelAssetCard({ parcel }: { parcel: OffChainParcel }) {
   )
 }
 
+function BuildingAssetCard({ building }: { building: OsmBuildingFootprint }) {
+  const { t } = useLocale()
+  const ring = buildingRing(building)
+  const area = ring ? polygonAreaM2(ring) : 0
+  const visual = buildingVisual(building)
+  const name = building.name || `Building #${building.osm_id}`
+  return (
+    <div className="parcels-map__asset-card">
+      <div className="parcels-map__asset-head">
+        <h4 className="parcels-map__asset-name">{name}</h4>
+        <span className="parcels-map__asset-status lab-badge lab-badge-mut">asset</span>
+      </div>
+      <div className="parcels-map__asset-body">
+        <div className="parcels-map__asset-stat">
+          <span className="parcels-map__asset-stat-label">{t('areaM2')}</span>
+          <span className="parcels-map__asset-stat-value">{area.toLocaleString()} m²</span>
+        </div>
+        <div className="parcels-map__asset-stat">
+          <span className="parcels-map__asset-stat-label">{t('height')}</span>
+          <span className="parcels-map__asset-stat-value">
+            {visual.heightSource === 'mapped' ? '' : '~'}
+            {visual.heightM.toFixed(1)} m
+          </span>
+        </div>
+        <div className="parcels-map__asset-stat">
+          <span className="parcels-map__asset-stat-label">{t('roof')}</span>
+          <span className="parcels-map__asset-stat-value font-mono text-[10px] truncate">
+            {visual.roofShape}
+            {visual.roofShape !== 'flat' ? '' : ''}
+          </span>
+        </div>
+      </div>
+      <AssetOwnership osmId={building.osm_id} />
+    </div>
+  )
+}
+
 export default function ParcelsMapPage() {
   const { t } = useLocale()
   const dataMode = useAppStore((s) => s.dataMode)
   const setDataMode = useAppStore((s) => s.setDataMode)
   const demoMode = dataMode === 'demo'
   const [parcels, setParcels] = useState<OffChainParcel[]>([])
+  const [buildings, setBuildings] = useState<OsmBuildingFootprint[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [selectedParcel, setSelectedParcel] = useState<OffChainParcel | null>(null)
+  const [selectedBuilding, setSelectedBuilding] = useState<OsmBuildingFootprint | null>(null)
   const [refreshTick, setRefreshTick] = useState(0)
 
   useEffect(() => {
@@ -108,26 +149,31 @@ export default function ParcelsMapPage() {
       setError(null)
       if (dataMode === 'demo') {
         setParcels(DEMO_PARCELS)
+        setBuildings(DEMO_BUILDINGS)
         setSelectedParcel((prev) =>
           prev && DEMO_PARCELS.some((p) => p.id === prev.id)
             ? DEMO_PARCELS.find((p) => p.id === prev.id) ?? null
             : null,
         )
+        setSelectedBuilding(null)
         setLoading(false)
         return
       }
       try {
-        const list = await api.listParcels()
+        const [list, bldgs] = await Promise.all([api.listParcels(), api.osmBuildingFootprints(500)])
         if (cancelled) return
         setParcels(list)
+        setBuildings(bldgs)
         setSelectedParcel((prev) =>
           prev && list.some((p) => p.id === prev.id)
             ? list.find((p) => p.id === prev.id) ?? null
             : null,
         )
+        setSelectedBuilding(null)
       } catch (err) {
         if (cancelled) return
         setParcels([])
+        setBuildings([])
         if (err instanceof Error) {
           setError(err.message.includes('404') ? t('noParcels') : err.message)
         } else {
@@ -154,9 +200,13 @@ export default function ParcelsMapPage() {
     <Suspense fallback={<div className="map-boot-status">{t('loadingEllipsis')}</div>}>
       <AtlasMap
         offChainParcels={parcels}
+        buildings={buildings}
+        onBuildingClick={(osmId) => {
+          const found = buildings.find((b) => b.osm_id === osmId)
+          if (found) setSelectedBuilding(found)
+        }}
         roads={[]}
         pois={[]}
-        buildings={[]}
         plannedRoads={[]}
         drawing={false}
         drawKind="parcel"
@@ -165,7 +215,10 @@ export default function ParcelsMapPage() {
         onDrawFinish={() => {}}
         onParcelClick={(id) => {
           const found = parcels.find((p) => p.id === id)
-          if (found) setSelectedParcel(found)
+          if (found) {
+            setSelectedParcel(found)
+            setSelectedBuilding(null)
+          }
         }}
         viewMode="2d"
         focus={focus}
@@ -227,7 +280,18 @@ export default function ParcelsMapPage() {
       <div className="parcels-map__map-container">{mapElement}</div>
 
       <aside className="parcels-map__sidebar">
-        {selectedParcel ? (
+        {selectedBuilding ? (
+          <div className="parcels-map__asset-detail">
+            <button
+              className="parcels-map__asset-detail-close"
+              onClick={() => setSelectedBuilding(null)}
+              aria-label={t('close')}
+            >
+              <XCircle size={16} />
+            </button>
+            <BuildingAssetCard building={selectedBuilding} />
+          </div>
+        ) : selectedParcel ? (
           <div className="parcels-map__asset-detail">
             <button
               className="parcels-map__asset-detail-close"

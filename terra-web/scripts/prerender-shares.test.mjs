@@ -217,15 +217,15 @@ describe('prerenderShares build step', () => {
     vi.stubEnv('TERRA_PUBLIC_URL', '')
     vi.stubEnv('TERRA_PUBLIC_ORIGIN', '')
     const distDir = mkdtempSync(join(tmpdir(), 'terra-prerender-'))
-    writeDistIndex(distDir)
+    writeDistIndex(distDir, '/favicon.svg')
     const result = prerenderShares({ distDir, log: false })
     expect(result.address).toBe(PILOT_SHARE_ADDRESS)
-    expect(result.basePath).toBe('/terra/')
+    expect(result.basePath).toBe('/')
     expect(result.shareUrl).toBe(
-      `https://terra-xyz.github.io/terra/parcel/${PILOT_SHARE_ADDRESS}/`,
+      `https://terra-nu-five.vercel.app/parcel/${PILOT_SHARE_ADDRESS}/`,
     )
     expect(result.imageUrl).toBe(
-      `https://terra-xyz.github.io/terra/parcel/${PILOT_SHARE_ADDRESS}/card.png`,
+      `https://terra-nu-five.vercel.app/parcel/${PILOT_SHARE_ADDRESS}/card.png`,
     )
     expect(existsSync(result.pagePath)).toBe(true)
     expect(existsSync(result.cardPath)).toBe(true)

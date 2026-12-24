@@ -22,7 +22,7 @@ const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url))
 const DIST_DIR = join(SCRIPT_DIR, '..', 'dist')
 const MANIFEST_PATH = join(SCRIPT_DIR, '..', 'public', 'pilot', 'odm', 'manifest.json')
 
-export const DEFAULT_SITE_ORIGIN = 'https://terra-xyz.github.io'
+export const DEFAULT_SITE_ORIGIN = 'https://terra-nu-five.vercel.app'
 export const PILOT_SHARE_ADDRESS = '5TCC6Ruf6Z9GKWNCQftTEUUzKA2daFFFze7GHMLW8rbK'
 export const SHARE_CARD_WIDTH = 1200
 export const SHARE_CARD_HEIGHT = 630
@@ -660,7 +660,7 @@ export function renderShareCard(input = {}) {
   const linkUrl =
     typeof input.link === 'string' && input.link.trim()
       ? input.link.trim()
-      : `https://terra-xyz.github.io/terra/parcel/${address}/`
+      : `https://terra-nu-five.vercel.app/parcel/${address}/`
   const linkScale = measureCardText(linkUrl, 2) <= 780 ? 2 : 1
   drawText(img, linkUrl, 48, 576, linkScale, cyan)
   drawText(img, 'CAPTURED', 1152 - measureCardText('CAPTURED', 1), 556, 1, '#a7f3d0cc')

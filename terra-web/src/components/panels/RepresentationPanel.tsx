@@ -87,7 +87,7 @@ export default function RepresentationPanel({ title, ring, source, onBack }: Pro
         const hits = zones.filter((zone) => zoneCoversZone(zone.geometry, target as BBox))
         const lists = await Promise.all(
           hits.map((zone) =>
-            api.listAssets(zone.id).catch(() => [] as PhotogrammetryAsset[]),
+            api.listZoneAssets(zone.id).catch(() => [] as PhotogrammetryAsset[]),
           ),
         )
         return lists.flat()

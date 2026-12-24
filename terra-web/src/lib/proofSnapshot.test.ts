@@ -55,7 +55,7 @@ describe('proof card model', () => {
     geometryVersion: 1,
     accuracyClass: 'A3',
     capturedAt: 1_700_000_000,
-    link: 'https://terra-xyz.github.io/terra/parcel/5TCC6Ruf6Z9GKWNCQftTEUUzKA2daFFFze7GHMLW8rbK',
+    link: 'https://terra-nu-five.vercel.app/parcel/5TCC6Ruf6Z9GKWNCQftTEUUzKA2daFFFze7GHMLW8rbK',
   }
 
   it('binds the card to the verification state colour and disclosure', () => {
