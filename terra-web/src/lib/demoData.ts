@@ -27,20 +27,45 @@ function parcel(
 
 // Compact illustrative lot envelopes for offline UI. Not OSM features or
 // cadastral boundaries; the live demo prefers actual mapped OSM footprints.
-const DEMO_LOT_SEEDS: { id: string; name: string; dx: number; dy: number; w: number; h: number }[] = [
-  { id: 'a11e0001d50c0a9f6b2e4c7d8f3a5b1c0d2e3f4a5b6c7d8e9f0a1b2c3d4e5f60', name: 'Soa Sample Lot 01', dx: 0, dy: 0, w: 0.00026, h: 0.00031 },
-  { id: 'a11e0002d50c0a9f6b2e4c7d8f3a5b1c0d2e3f4a5b6c7d8e9f0a1b2c3d4e5f61', name: 'Soa Sample Lot 02', dx: 0.00034, dy: 0.00003, w: 0.00021, h: 0.00029 },
-  { id: 'a11e0003d50c0a9f6b2e4c7d8f3a5b1c0d2e3f4a5b6c7d8e9f0a1b2c3d4e5f62', name: 'Soa Sample Lot 03', dx: -0.00031, dy: 0.00015, w: 0.00022, h: 0.00025 },
-  { id: 'a11e0004d50c0a9f6b2e4c7d8f3a5b1c0d2e3f4a5b6c7d8e9f0a1b2c3d4e5f63', name: 'Soa Sample Lot 04', dx: 0.00018, dy: 0.00038, w: 0.00029, h: 0.00024 },
-  { id: 'a11e0005d50c0a9f6b2e4c7d8f3a5b1c0d2e3f4a5b6c7d8e9f0a1b2c3d4e5f64', name: 'Soa Sample Lot 05', dx: -0.00016, dy: -0.00034, w: 0.0002, h: 0.00026 },
-  { id: 'a11e0006d50c0a9f6b2e4c7d8f3a5b1c0d2e3f4a5b6c7d8e9f0a1b2c3d4e5f65', name: 'Soa Sample Lot 06', dx: 0.00043, dy: -0.00028, w: 0.00024, h: 0.00023 },
-  { id: 'a11e0007d50c0a9f6b2e4c7d8f3a5b1c0d2e3f4a5b6c7d8e9f0a1b2c3d4e5f66', name: 'Soa Sample Lot 07', dx: -0.00048, dy: -0.00023, w: 0.0002, h: 0.00028 },
-  { id: 'a11e0008d50c0a9f6b2e4c7d8f3a5b1c0d2e3f4a5b6c7d8e9f0a1b2c3d4e5f67', name: 'Soa Sample Lot 08', dx: 0.00061, dy: 0.00012, w: 0.0002, h: 0.00025 },
-  { id: 'a11e0009d50c0a9f6b2e4c7d8f3a5b1c0d2e3f4a5b6c7d8e9f0a1b2c3d4e5f68', name: 'Soa Sample Lot 09', dx: -0.00055, dy: 0.00038, w: 0.00023, h: 0.00022 },
-  { id: 'a11e0010d50c0a9f6b2e4c7d8f3a5b1c0d2e3f4a5b6c7d8e9f0a1b2c3d4e5f69', name: 'Soa Sample Lot 10', dx: 0.00075, dy: -0.00016, w: 0.00018, h: 0.00027 },
-  { id: 'a11e0011d50c0a9f6b2e4c7d8f3a5b1c0d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a', name: 'Soa Sample Lot 11', dx: -0.00075, dy: -0.00008, w: 0.00024, h: 0.0002 },
-  { id: 'a11e0012d50c0a9f6b2e4c7d8f3a5b1c0d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6b', name: 'Soa Sample Lot 12', dx: 0.00002, dy: 0.00069, w: 0.0002, h: 0.00026 },
+// Generate demo parcels dynamically across multiple world cities so the demo
+// mode always has varied, geo-distributed content with real coordinates.
+const CITIES: { name: string; lon: number; lat: number }[] = [
+  { name: 'Soa', lon: 11.501, lat: 3.847 },
+  { name: 'Paris', lon: 2.3522, lat: 48.8566 },
+  { name: 'Tokyo', lon: 139.6917, lat: 35.6895 },
+  { name: 'New York', lon: -74.006, lat: 40.7128 },
+  { name: 'London', lon: -0.1276, lat: 51.5074 },
+  { name: 'Sydney', lon: 151.2093, lat: -33.8688 },
+  { name: 'Rio', lon: -43.1729, lat: -22.9068 },
+  { name: 'Cairo', lon: 31.2357, lat: 30.0444 },
 ]
+
+function seededRand(seed: number) {
+  let x = Math.sin(seed) * 10000
+  return x - Math.floor(x)
+}
+
+const DEMO_LOT_SEEDS: { id: string; name: string; dx: number; dy: number; w: number; h: number }[] = []
+let counter = 0
+for (const city of CITIES) {
+  for (let i = 0; i < 4; i++) {
+    const r = seededRand(counter + 1)
+    const r2 = seededRand(counter + 2)
+    const w = 0.00018 + r * 0.00012
+    const h = 0.0002 + r2 * 0.00012
+    const dx = (r - 0.5) * 0.002
+    const dy = (r2 - 0.5) * 0.002
+    DEMO_LOT_SEEDS.push({
+      id: `a11e${String(counter + 1).padStart(4, '0')}d50c0a9f6b2e4c7d8f3a5b1c0d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6${counter}`,
+      name: `${city.name} Sample Lot ${String(i + 1).padStart(2, '0')}`,
+      dx: city.lon - 11.501 + dx,
+      dy: city.lat - 3.847 + dy,
+      w,
+      h,
+    })
+    counter++
+  }
+}
 
 export const DEMO_PARCELS: OffChainParcel[] = DEMO_LOT_SEEDS.map((lot, index) => {
   const west = 11.501 + lot.dx
