@@ -5,6 +5,10 @@ was written first (Sprint 024, commit `d293b0e`); the code followed immediately
 after (2026-11-02/03). All interfaces and assembly rules below are now backed by
 real routes, migrations, and a conformance validator. **Not yet exercised against
 a live cluster** — B6 devnet funding blocks that (see `IMPLEMENTATION_STATUS.md`).
+**2026-12-25 amendment (§11.8):** adds the evidence-to-asset pipeline, accuracy
+discipline, five essential protections and evidence-access principle; the
+accuracy policy module (`terra-web/src/lib/reconstructionAccuracy.ts`) is a
+reference with tests, not yet wired into live validation/API.
 
 **See:** RFC-013, RFC-014, RFC-015, `docs/canonical-geometry-digest.md`,
 Chapter 3, Chapter 12, Chapter 13.
@@ -221,3 +225,90 @@ flowchart TD
 
 The specification is implemented. Remaining work is live-cluster verification
 (B6 devnet funding) and the reconstruction-task economic model (founder decision).
+
+---
+
+## 11.8 Evidence-to-asset pipeline, accuracy discipline and protections (2026-12-25 amendment)
+
+### Pipeline
+
+```
+PHOTO / VIDEO / DRONE / LIDAR
+             |
+             v
+      EVIDENCE INTAKE
+             |
+             v
+     QUALITY ASSESSMENT
+             |
+             v
+      PRIVACY PROCESSING
+             |
+             v
+   IMAGE-BASED RECONSTRUCTION
+             |
+             v
+     POINT CLOUD / MESH
+             |
+             v
+    SEMANTIC SEGMENTATION
+             |
+             v
+    GEOREFERENCING + QA
+             |
+             v
+   RFC-015 COMPONENT PACKAGE
+             |
+             v
+     INDEPENDENT VALIDATION
+             |
+             v
+   SPATIAL ASSET VERSIONING
+             |
+             v
+       TERRA ATLAS
+```
+
+Anyone may contribute evidence. **Not every contribution is automatically
+trusted, verified or accepted as authoritative**; each stage records
+provenance (who submitted what, when, through which capture method and with what
+verification), and independent validation is distinct from technical
+conformance and engine confidence.
+
+### Accuracy discipline
+
+- Distinguish **relative accuracy** (internal geometry consistency), **absolute
+  accuracy** (placement in a declared CRS/elevation reference), **resolution**
+  (smallest represented detail/GSD) and **uncertainty** (confidence bound).
+- **GSD alone does not establish accuracy.** Accuracy also depends on camera
+  calibration, image geometry, control-point distribution, CRS, elevation
+  reference, processing quality and independent checkpoints.
+- **Phone capture without survey control must never automatically receive a
+  centimeter-grade accuracy label.**
+- **A fixed number of control points is not universally sufficient.** Two GCPs
+  are not a universal rule; distribution (non-collinear, spanning extent) and
+  independent checkpoints held out from calibration/registration matter.
+  Clustered, collinear or duplicate points are rejected/flagged.
+- Numeric thresholds are **verifier-side reference defaults, not protocol
+  guarantees**. Reference implementation: `assessReconstructionAccuracy`
+  (`terra-web/src/lib/reconstructionAccuracy.ts`, tests
+  `reconstructionAccuracy.test.ts`); not yet wired into RFC-015 validation,
+  reconstruction jobs or Atlas UI.
+
+### Five essential protections
+
+1. **Sybil resistance** — prevent cheap manufacture of many identities to
+   manipulate validation (TDUN/MHE, RFC-006).
+2. **Evidence provenance** — who submitted what, when, capture method and
+   verification.
+3. **Privacy** — protect identifiable people, sensitive locations and private
+   information (RFC-016).
+4. **Quality assurance** — distinguish unverified observations from
+   independently validated information.
+5. **Dispute resolution** — allow challenging incorrect records without
+   silently erasing history; rejected versions remain retained.
+
+**Access principle:** public participation is not unrestricted public access to
+every original upload. Access to original uploads depends on consent,
+sensitivity and legitimate purpose; derived, validated components follow their
+declared `privacy_classification` / `access_policy` (RFC-015).

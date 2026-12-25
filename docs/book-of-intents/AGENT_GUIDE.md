@@ -219,7 +219,8 @@ These are permanent and apply to every agent session.
   deployed; never add `v2`/`v3` merely because a feature is being reworked.
 - **No new RFCs.** Amend the existing RFC that owns the subject in place
   (e.g. RFC-006 for identity/TDUN/credentials; RFC-012 for observation/evidence
-  architecture). RFC-017 stays unused.
+  architecture). RFC-017 stays unused; its secure ID-document intake
+  requirements are folded into RFC-006 §1.B.6.
 - **Audits are advisory, never a gate.** Never make a cryptographic, privacy,
   financial, or protocol audit a prerequisite for implementing, merging, or
   shipping code, and never write "audit mandatory before production" as a
@@ -238,6 +239,51 @@ These are permanent and apply to every agent session.
   documented threat model (document duplication, issuer compromise, collusion);
   public passport chip fields/MRZ are not automatically secret. Scans stay at
   the issuer/secure hardware; only hashes/scoped nullifiers go on-chain.
+- **ICAO NFC issuer domain + undocumented path (RFC-006 §1.B.6).** Reuse open
+  ICAO/NFC circuits (ZKPassport/Rarimo) rather than writing one; pin Terra's own
+  CSCA list; Passive Authentication is mandatory, Active Authentication is
+  preferred with an explicit `not_aa_verified` fallback flag and failed AA is
+  rejected; strict fresh DG2 face-match at the issuer. Hash the SOD signature
+  as a domain-separated document dedup key but never publish it raw on-chain
+  (use it in a dedup set/OPRF input). Support any device/OS through a
+  native/hybrid bridge (`IcaoNfcBridge`), never assume Web NFC APDU access.
+  Undocumented people keep unconditional A0 existence; A1/A2 use independent
+  community roots + validator-confirmed birth-certificate OCR + physical
+  evidence; verifiers set thresholds and the protocol never bans. Publish the
+  residual cross-document sybil multiplier honestly and do not claim
+  Aadhaar-level uniqueness before an independent threshold pilot.
+- **Honest identity claim + replaceable issuer interface.** Terra provides
+  persistent identity and increasingly strong personhood assurance; never claim
+  mathematically perfect one-human-one-identity or that a passport proves global
+  uniqueness (one person can hold multiple documents/renewals/nationalities).
+  Government documents are never mandatory for basic A0 participation; passport
+  NFC is an optional `IssuerCapability` adapter (`createIcaoIssuerCapability`),
+  not TDUN's foundation. Flow: present evidence → local/authorized issuer
+  verifies → signed attestation → TDUN domain-scoped uniqueness → application
+  receives only authorized attributes/assurance. OCR extracts, never decides
+  personhood; issuers never control identity/wallet (`primary_admin` or
+  bindings); biometrics stay out of the global uniqueness preimage; no
+  centralized biometric database; device-local passkeys remain the default.
+- **Reconstruction accuracy, pipeline & evidence access.** GSD/resolution alone
+  never establishes accuracy; report relative accuracy, absolute accuracy,
+  resolution and uncertainty separately, considering camera calibration, image
+  geometry, control-point distribution, CRS, elevation reference, processing
+  quality and independent checkpoints. Phone capture without survey control
+  must never automatically receive a centimeter-grade label; a fixed GCP count
+  is not universally sufficient — spatial distribution and independent holdout
+  checkpoints matter. Accuracy thresholds are verifier-side reference defaults
+  (`reconstructionAccuracy.ts`), not protocol guarantees. Pipeline:
+  capture/evidence intake → quality assessment → privacy processing →
+  reconstruction → point cloud/mesh → segmentation → georeferencing + QA →
+  RFC-015 package → independent validation → spatial asset versioning → Atlas.
+  Contributions are not automatically trusted/verified/authoritative. Preserve
+  the five protections (Sybil resistance, evidence provenance, privacy, quality
+  assurance, dispute resolution). Public participation never means unrestricted
+  public access to every original upload: access depends on consent,
+  sensitivity and legitimate purpose (`evidenceAccess.ts` defaults anonymous
+  public participation to Tier 0 attribute proofs and never exposes originals).
+  Issuer compromise/suspension/revocation and attestation revocations must fail
+  closed and propagate to offline verifier registries.
 - **De-versioned canonical names.** `Observation` (multi-source;
   `submit_observation`, seed `observation`, event `ObservationSubmitted`) is
   canonical; the legacy claim-bound observation is `ClaimObservation`

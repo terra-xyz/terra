@@ -18,6 +18,9 @@ use uuid::Uuid;
 use crate::auth::SignedRequest;
 use crate::error::AppError;
 use crate::state::AppState;
+use terra_geo::reconstruction_accuracy::{
+    AccuracyAssessment, ReconstructionAccuracyInput, assess_reconstruction_accuracy,
+};
 
 pub fn router() -> Router<AppState> {
     Router::new()
@@ -285,7 +288,7 @@ const REGISTRY_PROGRAM_ID: &str = "GaEDbktvpZ3qiqp4PmFgHwDSa6JsFfVjXFqNb2nTbage"
 /// How long a worker keeps its lease on a job before others may reclaim it.
 const LEASE_TTL_SECS: i64 = 15 * 60;
 
-const SELECT_DRAFT: &str = "SELECT id, reconstruction_job_id, parcel_id, method, geometry_geojson, geometry_hash, storage_reference, source, dimension, elevation_min_mm, elevation_max_mm, elevation_source, anchor_status, anchor_signature, provenance_kind, model_provider, model_name, model_version, model_confidence, created_at";
+const SELECT_DRAFT: &str = "SELECT id, reconstruction_job_id, parcel_id, method, geometry_geojson, geometry_hash, storage_reference, source, dimension, elevation_min_mm, elevation_max_mm, elevation_source, anchor_status, anchor_signature, provenance_kind, model_provider, model_name, model_version, model_confidence, accuracy_assessment, created_at";
 
 #[derive(Debug, Clone, Serialize, sqlx::FromRow)]
 pub struct GeometryDraft {
@@ -311,6 +314,9 @@ pub struct GeometryDraft {
     pub model_version: Option<String>,
     /// Model-reported confidence (0.0–1.0), not a protocol truth score.
     pub model_confidence: Option<f64>,
+    /// Structured RFC-013 / RFC-015 §4.1 accuracy assessment, kept separate
+    /// from resolution and from model confidence (policy input, not a guarantee).
+    pub accuracy_assessment: Option<serde_json::Value>,
     pub created_at: chrono::DateTime<chrono::Utc>,
 }
 
@@ -358,6 +364,12 @@ pub struct CompleteInput {
     pub model_version: Option<String>,
     /// Model-reported confidence in 0.0..=1.0. Not a protocol truth score.
     pub model_confidence: Option<f64>,
+    /// Optional reconstruction accuracy policy input (resolution/GSD, capture
+    /// method, survey/RTK control points, independent checkpoints, uncertainty).
+    /// Assessed by the shared verifier-side policy; invalid resolution or
+    /// malformed input fails closed with 400.
+    #[serde(default)]
+    pub accuracy: Option<ReconstructionAccuracyInput>,
 }
 
 #[derive(Debug, Serialize)]
@@ -365,6 +377,9 @@ pub struct CompleteResponse {
     pub job: ReconstructionJob,
     pub model: Option<ThreeDModel>,
     pub draft: GeometryDraft,
+    /// Structured accuracy assessment for this completion, if `accuracy` was
+    /// supplied. Kept separate from resolution/GSD and model confidence.
+    pub accuracy_assessment: Option<AccuracyAssessment>,
     /// Ready-to-submit `append_geometry_version` payload; null when the
     /// session's parcel has no on-chain identity yet.
     pub anchor_prep: Option<AnchorPrep>,
@@ -636,6 +651,19 @@ pub async fn job_progress(
     Ok(Json(job))
 }
 
+fn assess_completion_accuracy(
+    input: &CompleteInput,
+) -> Result<Option<AccuracyAssessment>, AppError> {
+    input
+        .accuracy
+        .as_ref()
+        .map(|accuracy| {
+            assess_reconstruction_accuracy(accuracy)
+                .map_err(|e| AppError::bad_request(e.to_string()))
+        })
+        .transpose()
+}
+
 const PROVENANCE_KINDS: [&str; 3] = ["deterministic", "ai-inference", "ai-assisted"];
 const MAX_PROVENANCE_LEN: usize = 120;
 
@@ -710,6 +738,12 @@ pub async fn job_complete(
         &format!("/api/v1/reconstruction/jobs/{id}/complete"),
     )?;
     validate_provenance(&input)?;
+    let accuracy_assessment = assess_completion_accuracy(&input)?;
+    let accuracy_assessment_json = accuracy_assessment
+        .as_ref()
+        .map(serde_json::to_value)
+        .transpose()
+        .map_err(|e| AppError::internal(format!("serialize accuracy assessment: {e}")))?;
     let wallet = caller_wallet(headers);
 
     // Must hold the lease (running); queued → conflict, missing → 404.
@@ -792,8 +826,8 @@ pub async fn job_complete(
              geometry_hash, storage_reference, source, dimension,
              elevation_min_mm, elevation_max_mm, elevation_source,
              provenance_kind, model_provider, model_name, model_version,
-             model_confidence
-         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)",
+             model_confidence, accuracy_assessment
+         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)",
     )
     .bind(&draft_id)
     .bind(&id)
@@ -818,6 +852,7 @@ pub async fn job_complete(
     .bind(&input.model_name)
     .bind(&input.model_version)
     .bind(input.model_confidence)
+    .bind(&accuracy_assessment_json)
     .execute(&state.pool)
     .await?;
 
@@ -922,6 +957,7 @@ pub async fn job_complete(
             job,
             model,
             draft,
+            accuracy_assessment,
             anchor_prep,
         }),
     ))
@@ -1012,6 +1048,7 @@ mod tests {
             model_name: None,
             model_version: None,
             model_confidence: None,
+            accuracy: None,
         }
     }
 
@@ -1218,6 +1255,7 @@ mod tests {
             model_name: None,
             model_version: None,
             model_confidence: None,
+            accuracy_assessment: None,
             created_at: chrono::Utc::now(),
         };
         let prep = build_anchor_prep(Some(&parcel_hex), 3, &draft, "Wallet111")
@@ -1242,4 +1280,54 @@ mod tests {
         assert!(build_anchor_prep(Some("not-hex32"), 0, &draft, "w").is_none());
         assert!(build_anchor_prep(None, 0, &draft, "w").is_none());
     }
+    fn accuracy_input(resolution: f64) -> ReconstructionAccuracyInput {
+        ReconstructionAccuracyInput {
+            resolution_m: resolution,
+            capture_method: terra_geo::reconstruction_accuracy::ReconstructionCaptureMethod::Phone,
+            camera_calibrated: Some(false),
+            crs: Some("EPSG:4326".into()),
+            elevation_reference: Some("EGM2008".into()),
+            processing_quality: Some(terra_geo::reconstruction_accuracy::ProcessingQuality::Medium),
+            control_points: Some(vec![]),
+            independent_checkpoints: Some(vec![]),
+            relative_accuracy_m: None,
+            uncertainty_m: Some(0.2),
+            claimed_absolute_accuracy_m: Some(0.01),
+        }
+    }
+
+    #[test]
+    fn completion_accuracy_is_assessed_and_phone_capture_stays_unverified() {
+        let mut input = complete_input();
+        input.accuracy = Some(accuracy_input(0.01));
+        let assessment = assess_completion_accuracy(&input)
+            .expect("valid input assesses")
+            .expect("assessment present");
+        assert_eq!(
+            assessment.absolute.grade,
+            terra_geo::reconstruction_accuracy::AccuracyGrade::Unverified
+        );
+        assert!(!assessment.absolute.independently_validated);
+        assert!(
+            assessment
+                .warnings
+                .join(" ")
+                .contains("Phone capture without survey control")
+        );
+        assert!(
+            assessment
+                .labels
+                .join(" ")
+                .contains("resolution: 0.01 m (GSD, not accuracy)")
+        );
+    }
+
+    #[test]
+    fn invalid_completion_accuracy_resolution_fails_closed() {
+        let mut input = complete_input();
+        input.accuracy = Some(accuracy_input(0.0));
+        let err = assess_completion_accuracy(&input).unwrap_err();
+        assert!(matches!(err, AppError::BadRequest(_)));
+    }
+
 }

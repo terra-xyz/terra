@@ -407,11 +407,11 @@ pub fn reconstruct(request: &ReconstructionRequest) -> Result<ReconstructionOutp
         })),
         creation_timestamp,
         resource_usage_receipt: None,
-        accuracy: Some(if method == "parcel-footprint" {
-            5.0
-        } else {
-            0.5
-        }),
+        // The deterministic engine cannot claim independently validated
+        // absolute accuracy (RFC-015 §4.1): leave the numeric claim empty and
+        // report only a coarse uncertainty bound until an accuracy assessment
+        // with distributed survey control and checkpoints is supplied.
+        accuracy: None,
         uncertainty: Some(if method == "parcel-footprint" {
             10.0
         } else {
@@ -426,6 +426,7 @@ pub fn reconstruct(request: &ReconstructionRequest) -> Result<ReconstructionOutp
         access_policy: json!({ "read": "public" }),
         validation_state: "pending".to_string(),
         version_lineage: json!({ "previous_version_id": null }),
+        accuracy_input: None,
     };
 
     // Fail closed: the package must pass every RFC-015 rule including the

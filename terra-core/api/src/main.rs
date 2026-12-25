@@ -1,6 +1,7 @@
 mod auth;
 mod config;
 mod db;
+mod document_intake;
 mod error;
 mod geoutil;
 mod identity_indexer;
@@ -174,6 +175,13 @@ async fn main() -> Result<()> {
                 }
                 Ok(_) => {}
                 Err(err) => tracing::warn!(error = %err, "evidence TTL purge failed"),
+            }
+            match routes::documents::purge_expired_documents(&maintenance_state).await {
+                Ok(purged) if purged > 0 => {
+                    tracing::info!(purged, "document intake TTL purge");
+                }
+                Ok(_) => {}
+                Err(err) => tracing::warn!(error = %err, "document intake TTL purge failed"),
             }
             match routes::providers::schedule_pop_challenges(&maintenance_state, 50).await {
                 Ok(issued) if issued > 0 => {

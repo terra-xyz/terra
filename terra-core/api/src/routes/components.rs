@@ -24,7 +24,9 @@ use crate::privacy::{self, PrivacyState};
 use crate::state::AppState;
 
 use terra_geo::ContentAddress;
-use terra_geo::component_package::{ComponentPackage, validate_with_geometry};
+use terra_geo::component_package::{
+    ComponentPackage, assess_package_accuracy, validate_with_geometry,
+};
 
 pub fn router() -> Router<AppState> {
     Router::new()
@@ -66,6 +68,9 @@ pub struct ComponentRow {
     pub privacy_classification: String,
     pub access_policy: serde_json::Value,
     pub version_lineage: serde_json::Value,
+    /// Structured RFC-015 §4.1 accuracy assessment (resolution, relative,
+    /// absolute, uncertainty, warnings). Policy input, not a protocol guarantee.
+    pub accuracy_assessment: Option<serde_json::Value>,
     pub created_at: chrono::DateTime<chrono::Utc>,
 }
 
@@ -107,6 +112,13 @@ pub async fn submit_component(
     // geometry document is available).
     validate_with_geometry(pkg, input.geometry.as_deref())
         .map_err(|e| AppError::bad_request(e.to_string()))?;
+    let accuracy_assessment = assess_package_accuracy(pkg)
+        .map_err(|e| AppError::bad_request(e.to_string()))?;
+    let accuracy_assessment_json = accuracy_assessment
+        .as_ref()
+        .map(serde_json::to_value)
+        .transpose()
+        .map_err(|e| AppError::internal(format!("serialize accuracy assessment: {e}")))?;
 
     // Reject application-layer provenance at the protocol boundary. RFC-015
     // §3 admits imported/observed/surveyed/reconstructed/inferred/
@@ -147,11 +159,11 @@ pub async fn submit_component(
             resource_usage_receipt, accuracy, uncertainty, coverage,
             confidence, provenance_classification, dependencies, overlap_ids,
             privacy_classification, access_policy, validation_state,
-            version_lineage
+            version_lineage, accuracy_assessment
         )
         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,
                 $18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,
-                $33,$34,$35)
+                $33,$34,$35,$36)
         RETURNING id, component_id, physical_entity_id, component_type,
                   validation_state, geometry_digest, digest_algorithm_version,
                   crs, elevation_ref, vertical_units, bounding_volume,
@@ -159,7 +171,7 @@ pub async fn submit_component(
                   reconstruction_engine_id, reconstruction_engine_version,
                   creation_timestamp, provenance_classification,
                   privacy_classification, access_policy, version_lineage,
-                  created_at
+                  accuracy_assessment, created_at
         "#,
     )
     .bind(&pkg.component_id)
@@ -201,6 +213,7 @@ pub async fn submit_component(
     .bind(serde_json::to_value(&pkg.access_policy).unwrap_or(Value::Null))
     .bind("pending") // validation_state forced server-side; submitters cannot self-declare trust
     .bind(serde_json::to_value(&pkg.version_lineage).unwrap_or(Value::Null))
+    .bind(&accuracy_assessment_json)
     .fetch_one(&state.pool)
     .await
     .map_err(|e| AppError::internal(format!("insert failed: {e}")))?;
@@ -218,7 +231,7 @@ const SELECT_COMPONENT: &str = "SELECT id, component_id, physical_entity_id, \
     bounding_volume, spatial_extent, resolution, lod, \
     reconstruction_engine_id, reconstruction_engine_version, \
     creation_timestamp, provenance_classification, privacy_classification, \
-    access_policy, version_lineage, created_at \
+    access_policy, version_lineage, accuracy_assessment, created_at \
     FROM component_packages WHERE id = $1";
 
 pub async fn get_component(
@@ -288,6 +301,7 @@ fn redact_component(mut row: ComponentRow) -> ComponentRow {
     row.spatial_extent = serde_json::Value::Null;
     row.access_policy = serde_json::json!({ "redacted": true });
     row.version_lineage = serde_json::Value::Null;
+    row.accuracy_assessment = None;
     row.privacy_classification = "redacted".into();
     row.physical_entity_id = "redacted".into();
     row
@@ -713,7 +727,7 @@ const LIST_COMPONENTS: &str = "SELECT id, component_id, physical_entity_id, \
     bounding_volume, spatial_extent, resolution, lod, \
     reconstruction_engine_id, reconstruction_engine_version, \
     creation_timestamp, provenance_classification, privacy_classification, \
-    access_policy, version_lineage, created_at \
+    access_policy, version_lineage, accuracy_assessment, created_at \
     FROM component_packages";
 
 pub async fn list_components(
@@ -858,7 +872,7 @@ mod tests {
             processing_configuration: None,
             creation_timestamp: "2026-11-02T20:00:00Z".into(),
             resource_usage_receipt: None,
-            accuracy: Some(0.05),
+            accuracy: None,
             uncertainty: Some(0.1),
             coverage: None,
             confidence: Some(0.95),
@@ -869,6 +883,7 @@ mod tests {
             access_policy: serde_json::json!({ "read": "public" }),
             validation_state: "pending".into(),
             version_lineage: serde_json::json!({ "previous_version_id": null }),
+            accuracy_input: None,
         }
     }
 
@@ -1375,4 +1390,118 @@ mod tests {
             other => panic!("expected BadRequest, got {:?}", other),
         }
     }
+    #[tokio::test]
+    async fn submit_component_persists_accuracy_assessment_and_rejects_unsupported_claim() {
+        let Ok(database_url) = std::env::var("DATABASE_URL") else {
+            eprintln!("skipping DB-backed accuracy test: DATABASE_URL is not set");
+            return;
+        };
+        let pool = sqlx::PgPool::connect(&database_url)
+            .await
+            .expect("connect test database");
+        let dir = tempfile::tempdir().expect("temp storage dir");
+        let state = AppState {
+            pool: pool.clone(),
+            geo: None,
+            api_authority: ApiAuthority(Some(VerifyingKey::from(&SigningKey::from_bytes(
+                &[13u8; 32],
+            )))),
+            api_pq_authority: None,
+            api_slh_dsa_authority: None,
+            api_root_ml_dsa_authority: None,
+            vrf_oracle_pubkey: None,
+            storage: Arc::new(StorageBackend::Local {
+                root: dir.path().to_path_buf(),
+            }),
+            zk: None,
+        };
+
+        let mut pkg = base_package();
+        pkg.component_id = format!("comp-accuracy-{}", Uuid::new_v4());
+        pkg.accuracy_input = Some(terra_geo::reconstruction_accuracy::ReconstructionAccuracyInput {
+            resolution_m: pkg.resolution,
+            capture_method: terra_geo::reconstruction_accuracy::ReconstructionCaptureMethod::Drone,
+            camera_calibrated: Some(true),
+            crs: Some("EPSG:4326".into()),
+            elevation_reference: Some("EGM2008".into()),
+            processing_quality: Some(terra_geo::reconstruction_accuracy::ProcessingQuality::High),
+            control_points: Some(vec![
+                terra_geo::reconstruction_accuracy::ReconstructionControlPoint {
+                    id: "gcp-1".into(),
+                    point_type: terra_geo::reconstruction_accuracy::ControlPointType::Survey,
+                    x: Some(0.1),
+                    y: Some(0.1),
+                    residual_m: None,
+                },
+                terra_geo::reconstruction_accuracy::ReconstructionControlPoint {
+                    id: "gcp-2".into(),
+                    point_type: terra_geo::reconstruction_accuracy::ControlPointType::Survey,
+                    x: Some(0.9),
+                    y: Some(0.1),
+                    residual_m: None,
+                },
+                terra_geo::reconstruction_accuracy::ReconstructionControlPoint {
+                    id: "gcp-3".into(),
+                    point_type: terra_geo::reconstruction_accuracy::ControlPointType::Survey,
+                    x: Some(0.5),
+                    y: Some(0.9),
+                    residual_m: None,
+                },
+            ]),
+            independent_checkpoints: Some(vec![
+                terra_geo::reconstruction_accuracy::IndependentCheckpoint {
+                    id: "cp-1".into(),
+                    residual_m: 0.02,
+                },
+                terra_geo::reconstruction_accuracy::IndependentCheckpoint {
+                    id: "cp-2".into(),
+                    residual_m: 0.03,
+                },
+            ]),
+            relative_accuracy_m: Some(0.02),
+            uncertainty_m: Some(0.03),
+            claimed_absolute_accuracy_m: None,
+        });
+        pkg.accuracy = Some(0.05);
+
+        let (status, Json(row)) = submit_component(
+            State(state.clone()),
+            signed_submit_request(&pkg),
+            HeaderMap::new(),
+            Json(SubmitComponent {
+                package: pkg.clone(),
+                geometry: None,
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(status, StatusCode::CREATED);
+        let assessment = row.accuracy_assessment.expect("assessment persisted");
+        assert_eq!(assessment["absolute"]["grade"], "centimeter");
+        assert_eq!(assessment["resolution"]["value_m"], 0.1);
+
+        let mut unsupported = pkg.clone();
+        unsupported.component_id = format!("comp-accuracy-claim-{}", Uuid::new_v4());
+        unsupported.accuracy_input.as_mut().unwrap().independent_checkpoints = None;
+        unsupported.accuracy = Some(0.02);
+        let err = submit_component(
+            State(state.clone()),
+            signed_submit_request(&unsupported),
+            HeaderMap::new(),
+            Json(SubmitComponent {
+                package: unsupported,
+                geometry: None,
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, AppError::BadRequest(_)));
+
+        sqlx::query("DELETE FROM component_packages WHERE id = $1")
+            .bind(row.id)
+            .execute(&pool)
+            .await
+            .expect("clean up test component");
+    }
+
 }

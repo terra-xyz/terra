@@ -12,6 +12,7 @@ export default function TDUNPage() {
         <p>TDUN composition: federated uniqueness + threshold modes.</p>
         <p>Hybrid validator registry: on-chain AuthorityRegistry + off-chain validator profiles.</p>
         <p>ZK identity integration: Groth16 proof generation for ownership without revealing docs.</p>
+        <p><strong>Assurance level:</strong> A0 — unconditional. No document requirements. Pure federated uniqueness composition.</p>
       </div>
       <Link className="btn btn-secondary px-3 py-1.5" to="/tdun/verify/demo">Verify →</Link>
     </div>

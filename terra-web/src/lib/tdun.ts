@@ -187,6 +187,24 @@ function lagrangeAtZero(ids: number[], ownId: number): bigint {
   return mod(numerator * modInv(denominator, ED25519_ORDER), ED25519_ORDER)
 }
 
+/** Recover the shared secret f(0) from at least `threshold` distinct Shamir shares. */
+export function recoverSecret(shares: ShamirShare[], threshold: number): bigint {
+  if (threshold < 1) throw new Error('Invalid threshold')
+  const unique = new Map<number, ShamirShare>()
+  for (const share of shares) {
+    if (unique.has(share.id)) throw new Error(`Duplicate share id ${share.id}`)
+    unique.set(share.id, share)
+  }
+  if (unique.size < threshold) throw new Error('Below threshold')
+  const used = [...unique.values()].slice(0, threshold)
+  const ids = used.map((share) => share.id)
+  let secret = 0n
+  for (const share of used) {
+    secret = mod(secret + share.share * lagrangeAtZero(ids, share.id))
+  }
+  return secret
+}
+
 export interface ShamirShare {
   id: number
   share: bigint
@@ -428,6 +446,77 @@ export function verifyThresholdSignature(
     return ed25519.verify(signature, message, publicKey)
   } catch {
     return false
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Holder secret, document dedup, scoped nullifier (RFC-006 §1.B.5–§1.B.7)
+// ---------------------------------------------------------------------------
+
+/** Minimum entropy-bearing input length for each K contribution. */
+export const MIN_HOLDER_ENTROPY_BYTES = 16
+export const HOLDER_SECRET_DOMAIN = `${TDUN_DOMAIN}.holder-secret`
+export const DOCUMENT_DEDUP_DOMAIN = `${TDUN_DOMAIN}.document`
+
+/**
+ * Derive holder secret K from a chip/document secret plus holder randomness.
+ * Never use the MRZ or public chip fields alone: both inputs must carry at
+ * least 16 bytes of high-entropy material. The result stays in the vault.
+ */
+export async function deriveHolderSecret(
+  chipSecret: Uint8Array,
+  holderRandomness: Uint8Array,
+): Promise<Uint8Array> {
+  if (chipSecret.length < MIN_HOLDER_ENTROPY_BYTES || holderRandomness.length < MIN_HOLDER_ENTROPY_BYTES) {
+    throw new Error('Holder secret requires high-entropy chip secret and holder randomness.')
+  }
+  return sha256(concatBytes(enc.encode(HOLDER_SECRET_DOMAIN), chipSecret, holderRandomness))
+}
+
+/** x = H(TDUN_DOMAIN || "personhood" || K): deterministic non-biometric OPRF input. */
+export async function tdunUniquenessInput(holderSecret: Uint8Array): Promise<Uint8Array> {
+  if (holderSecret.length !== 32) throw new Error('Holder secret must be 32 bytes.')
+  return sha256(concatBytes(enc.encode(TDUN_DOMAIN), enc.encode('personhood'), holderSecret))
+}
+
+/** N_s = H(y || scope): scoped nullifier from the threshold OPRF output y. */
+export async function scopedNullifier(oprfOutput: Uint8Array, scope: string): Promise<Uint8Array> {
+  if (oprfOutput.length < 16 || scope.length === 0) {
+    throw new Error('Scoped nullifier requires OPRF output and a non-empty scope.')
+  }
+  return sha256(concatBytes(oprfOutput, enc.encode(scope)))
+}
+
+/**
+ * Document-level dedup key = H("terra.tdun.document" || H(SOD signature)).
+ * The same physical document presented through two issuer domains yields the
+ * same SOD signature, hence the same key. The key is a correlation handle:
+ * never publish it raw on-chain; use it inside a dedup set / OPRF input.
+ */
+export async function documentDedupKey(sodSignature: Uint8Array): Promise<Uint8Array> {
+  if (sodSignature.length === 0) throw new Error('SOD signature required.')
+  return sha256(concatBytes(enc.encode(DOCUMENT_DEDUP_DOMAIN), await sha256(sodSignature)))
+}
+
+export interface ResidualSybilMultiplier {
+  multiplier: number
+  note: string
+}
+
+/**
+ * Honest residual bound for cross-document duplicates: each independent
+ * document/issuer credential a person can obtain can mint a separate nullifier.
+ * MHE graphs, issuer face-match and verifier thresholds reduce but cannot
+ * cryptographically eliminate this multiplier.
+ */
+export function residualSybilMultiplier(independentDocumentsPerPerson: number): ResidualSybilMultiplier {
+  if (!Number.isFinite(independentDocumentsPerPerson) || independentDocumentsPerPerson < 1) {
+    throw new Error('Independent document count must be at least 1.')
+  }
+  const multiplier = Math.floor(independentDocumentsPerPerson)
+  return {
+    multiplier,
+    note: `${multiplier} independent document credential(s) per person can each mint a scoped identity; publish this residual and rely on MHE graphs, issuer face-match and verifier thresholds.`,
   }
 }
 

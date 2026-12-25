@@ -39,6 +39,7 @@ pub mod osm;
 pub mod poi;
 pub mod reach;
 pub mod reconstruct;
+pub mod reconstruction_accuracy;
 pub mod spatial_index;
 
 pub use access::{AccessPoint, nearest_road_access, road_access_along_boundary};
@@ -61,6 +62,12 @@ pub use reach::{
 pub use reconstruct::{
     ENGINE_ID as RECONSTRUCTION_ENGINE_ID, ENGINE_VERSION as RECONSTRUCTION_ENGINE_VERSION,
     ReconstructionOutput, ReconstructionRequest, ReconstructionSummary, reconstruct,
+};
+pub use reconstruction_accuracy::{
+    AccuracyAssessment, AccuracyGrade, AccuracyPolicyError, ControlDistribution, ControlPointType,
+    IndependentCheckpoint, ProcessingQuality, ReconstructionAccuracyInput,
+    ReconstructionCaptureMethod, ReconstructionControlPoint, assess_reconstruction_accuracy,
+    control_distribution,
 };
 pub use sdk_meta::{
     sdk_capabilities, sdk_name, sdk_schemas, sdk_security_assumptions, sdk_upgrade_migration,
@@ -96,6 +103,7 @@ pub mod sdk_meta {
             "quadtree-discovery: ADR-020 global-discovery cells (q/level/x/y)",
             "spatial-access: nearest-road access, road graph, OSM data, POIs, reachability",
             "automated-reconstruction: deterministic footprint/hull -> 3D RFC-015 component package",
+            "reconstruction-accuracy: separate resolution/relative/absolute/uncertainty policy assessment",
         ]
     }
 

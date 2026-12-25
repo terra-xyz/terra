@@ -11,6 +11,7 @@
   Chapter 13 (global spatial data delivery & progressive visualization).
 - **Implements:** REQ-026 (distributed spatial component package & assembly).
 - **Related:** `docs/canonical-geometry-digest.md` (`terra-geom`; v1 removed),
+- **Amended:** 2026-12-25 — accuracy/resolution/uncertainty separation, independent-validation discipline, contribution/access principle (reference policy `terra-web/src/lib/reconstructionAccuracy.ts`; verifier-side defaults, not yet wired into the conformance validator)
   `docs/book-of-intents/chapters/11-distributed-spatial-reconstruction-and-assembly.md`,
   `docs/book-of-intents/chapters/12-world-runtime-and-synchronized-rendering.md`.
 
@@ -147,6 +148,46 @@ GeoJSON file. A package passes conformance only if:
 The conformance test is a standalone validator (Rust or TS) that rejects any
 package violating these rules. It is the gate before a component can enter the
 Component Registry (Chapter 11 §11.3).
+
+---
+
+## 4.1 Accuracy, resolution, uncertainty and access (2026-12-25 amendment)
+
+The schema fields `resolution`, `accuracy`, `uncertainty` and `confidence` are
+**not interchangeable** and must not be collapsed into a single score:
+
+- **`resolution`** is the smallest spatial detail represented (nominal GSD/LOD).
+  It is **not** an accuracy claim; GSD alone never establishes absolute
+  accuracy.
+- **Relative accuracy** is internal model consistency; **absolute accuracy** is
+  real-world coordinate placement (declared CRS + elevation reference). A
+  package claiming absolute accuracy must declare how it was independently
+  validated (control-point distribution + independent checkpoints held out from
+  calibration/registration). Engine `confidence` is a description, not
+  verification.
+- **Uncertainty** is reported separately from accuracy and resolution. Missing
+  CRS/elevation reference/calibration or invalid checkpoint data must produce a
+  warning, not an inferred high grade.
+- **Phone capture without survey control** must never automatically receive a
+  centimeter-grade label. A fixed control-point count (e.g. two GCPs) is not
+  universally sufficient — spatial distribution and independent validation
+  matter; clustered, collinear or duplicate points are rejected/flagged.
+- Numeric accuracy thresholds are **verifier/engine policy defaults, not
+  protocol guarantees** and must not become universal consensus constants. The
+  reference implementation `assessReconstructionAccuracy`
+  (`terra-web/src/lib/reconstructionAccuracy.ts`, tests in
+  `reconstructionAccuracy.test.ts`) reports resolution, relative accuracy,
+  absolute accuracy, validation state and uncertainty separately. It is a
+  policy module only — not yet wired into the Rust conformance validator or
+  reconstruction API.
+- **Contributions are not automatically trusted, verified or authoritative.**
+  `validation_state` moves through technical conformance to independent
+  validation; rejected candidates stay retained in version history rather than
+  being erased.
+- **Access:** `privacy_classification` / `access_policy` govern evidence use.
+  Public participation does not grant unrestricted public access to every
+  original upload; access to originals depends on consent, sensitivity and
+  legitimate purpose (RFC-016; Chapter 11 §11.8).
 
 ---
 

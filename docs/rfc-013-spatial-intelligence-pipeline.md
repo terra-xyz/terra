@@ -4,6 +4,7 @@
 - **Depends on:** [RFC-012](rfc-012-global-physical-digital-trust-architecture.md) (architecture contract: §5 entity catalog, Design Rules 9 & 10, core invariant §0)
 - **Implements:** `SpatialAsset`, `GeometryVersion` (Phase A) · evidence-anchored append, elevation provenance, validator-quorum verification (Phase B) · `ThreeDModel`, `SpatialSnapshot` on-chain accounts + API mirror + globe history UI (Phases C–E core, 2026-10-13)
 - **Related:** [`docs/VISION.md`](VISION.md) Domain 5 (2D → 3D → 4D) and the stage map §13
+- **Amended:** 2026-12-25 — accuracy discipline & evidence-to-asset pipeline (reference policy module `terra-web/src/lib/reconstructionAccuracy.ts` + tests; verifier-side defaults, not protocol guarantees, not yet wired into workers/API)
 
 ---
 
@@ -48,6 +49,106 @@ satellite — Phase 9)     geometry, elevation raster         storage_reference)
 **Design Rule 10 (RFC-012) is the split:** geometry, rasters and 3D models
 stay **off-chain**; the chain stores only `geometry_hash`, provenance codes,
 version indexes and `storage_reference` pointers.
+
+## 2.1 Accuracy discipline and end-to-end reconstruction pipeline (2026-12-25 amendment)
+
+### End-to-end pipeline
+
+```
+PHOTO / VIDEO / DRONE / LIDAR
+             |
+             v
+      EVIDENCE INTAKE
+             |
+             v
+     QUALITY ASSESSMENT
+             |
+             v
+      PRIVACY PROCESSING
+             |
+             v
+   IMAGE-BASED RECONSTRUCTION
+             |
+             v
+     POINT CLOUD / MESH
+             |
+             v
+    SEMANTIC SEGMENTATION
+             |
+             v
+    GEOREFERENCING + QA
+             |
+             v
+   RFC-015 COMPONENT PACKAGE
+             |
+             v
+     INDEPENDENT VALIDATION
+             |
+             v
+   SPATIAL ASSET VERSIONING
+             |
+             v
+       TERRA ATLAS
+```
+
+Anyone can contribute evidence, but a contribution is **not automatically
+trusted, verified or accepted as authoritative**. Each stage records
+provenance (who submitted what, when, through which capture method and with
+what verification); validation distinguishes unverified observations from
+independently validated information. Versioning is append-only and never
+silently overwrites history.
+
+### Four distinct properties
+
+| Property | Meaning | Common error |
+|---|---|---|
+| **Relative accuracy** | How accurately the model represents geometry internally (consistency between its own features) | Treating good internal fit as real-world placement |
+| **Absolute accuracy** | How accurately the model is positioned in the real-world coordinate system (CRS + elevation reference) | Accepting engine claims without independent checkpoints |
+| **Resolution** | Smallest spatial detail represented (e.g. nominal GSD/LOD) | Calling `resolution` an accuracy label |
+| **Uncertainty** | Confidence/bound associated with measured geometry | Collapsing it into accuracy or omitting it |
+
+### Discipline rules (policy, not protocol guarantees)
+
+- **GSD alone does not establish accuracy.** Accuracy also depends on camera
+  calibration, image geometry, control-point distribution, CRS, elevation
+  reference, processing quality and independent checkpoints.
+- **Phone capture without survey control must never automatically receive a
+  centimeter-grade accuracy label.** It can be useful evidence at a lower
+  grade; a centimeter claim requires appropriate survey/RTK control and
+  independent validation.
+- **A fixed number of control points is not universally sufficient.** Two GCPs
+  (or any fixed count) cannot demonstrate distribution or holdout error;
+  clustered, collinear or duplicate control points are rejected/flagged.
+  Well-distributed survey/RTK control plus independent checkpoints held out
+  from calibration/registration is required.
+- **Verifier-side reference defaults.** The thresholds in
+  `assessReconstructionAccuracy` (`terra-web/src/lib/reconstructionAccuracy.ts`,
+  tested in `reconstructionAccuracy.test.ts`) are configurable reference
+  defaults for verifier/engine policy — **not** consensus rules and not
+  universal protocol guarantees. Reports return `resolution`, `relative`,
+  `absolute` (value, grade, independent-validation flag, control distribution)
+  and `uncertainty` separately, ignore unsupported claimed absolute accuracy,
+  and warn when CRS, elevation reference, calibration, processing quality,
+  checkpoints or uncertainty are missing. The module is a reference policy
+  component, not yet wired into reconstruction jobs/API/validator.
+
+### Five essential protections
+
+1. **Sybil resistance** — contributors cannot cheaply manufacture thousands of
+   identities to manipulate validation (TDUN/MHE in RFC-006).
+2. **Evidence provenance** — who submitted what, when, through which capture
+   method and with what verification.
+3. **Privacy** — protect identifiable people, sensitive locations and private
+   information (RFC-016 as amended).
+4. **Quality assurance** — distinguish unverified observations from
+   independently validated information.
+5. **Dispute resolution** — contributors can challenge incorrect records
+   without silently erasing history.
+
+**Access principle.** Public participation does not mean unrestricted public
+access to every original upload. Access to original evidence depends on
+consent, sensitivity and legitimate purpose; derived/verified representations
+follow their own disclosure rules.
 
 ## 3. Entities (Phases A + B, delivered)
 

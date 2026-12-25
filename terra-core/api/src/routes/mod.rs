@@ -9,6 +9,7 @@ pub mod cross_border;
 pub mod demo_scenarios;
 pub mod derived;
 pub mod disputes;
+pub mod documents;
 pub mod escrows;
 pub mod evidence;
 pub mod fusion;
@@ -80,6 +81,7 @@ pub fn router() -> Router<AppState> {
         .nest("/recovery", recovery::router())
         .nest("/credentials", threshold_credentials::router())
         .nest("/evidence", evidence::router())
+        .nest("/documents", documents::router())
         .nest("/reconstruction", reconstruction::router())
         .merge(workers::router())
         .nest("/derived", derived::router())

@@ -13,6 +13,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::canonical3d::{canonicalize, geometry_digest_hex};
+use crate::reconstruction_accuracy::{
+    AccuracyAssessment, AccuracyGrade, ReconstructionAccuracyInput,
+    assess_reconstruction_accuracy,
+};
 
 /// A Terra Spatial Component Package (RFC-015 §3).
 #[derive(Deserialize, Serialize, Debug, Clone)]
@@ -53,6 +57,12 @@ pub struct ComponentPackage {
     pub access_policy: Value,
     pub validation_state: String,
     pub version_lineage: Value,
+    /// Optional verifier-side accuracy policy input (RFC-015 §4.1 / RFC-013).
+    /// When absent no accuracy grade is certified; when present it is assessed
+    /// and any declared numeric `accuracy` must be consistent with the
+    /// independently validated result.
+    #[serde(default)]
+    pub accuracy_input: Option<ReconstructionAccuracyInput>,
 }
 
 /// Axis-aligned bounding volume (RFC-015 §3).
@@ -83,6 +93,8 @@ pub enum ConformanceError {
     ProvenanceIncomplete,
     #[error("rule 8: privacy_classification/access_policy must be present and consistent")]
     PrivacyInvalid,
+    #[error("accuracy policy: {0}")]
+    AccuracyInvalid(String),
 }
 
 /// Validate a component package against RFC-015 conformance rules 2–8
@@ -135,7 +147,84 @@ pub fn validate(pkg: &ComponentPackage) -> Result<()> {
         bail!(ConformanceError::PrivacyInvalid);
     }
 
+    // RFC-015 §4.1 — Accuracy discipline. Resolution is not accuracy and a
+    // declared numeric accuracy claim needs independent validation.
+    assess_package_accuracy(pkg)?;
+
     Ok(())
+}
+
+/// Assess reconstruction accuracy for a package under RFC-015 §4.1.
+///
+/// - `resolution` must always be a positive finite number of metres.
+/// - A numeric `accuracy` claim without `accuracy_input` is rejected: an
+///   unvalidated number must not be persisted as a verified accuracy.
+/// - When `accuracy_input` is present it is assessed with the shared policy;
+///   invalid input fails closed. A declared `accuracy` must not be tighter than
+///   the independently validated RMS, and a `claimed_absolute_accuracy_m` that
+///   the checkpoints/control cannot support is rejected rather than accepted.
+/// - Packages without any numeric accuracy claim (only resolution/uncertainty
+///   or an assessment that is explicitly `unverified`) remain conformant; the
+///   returned assessment reports the warnings separately.
+pub fn assess_package_accuracy(
+    pkg: &ComponentPackage,
+) -> Result<Option<AccuracyAssessment>, ConformanceError> {
+    if !pkg.resolution.is_finite() || pkg.resolution <= 0.0 {
+        return Err(ConformanceError::AccuracyInvalid(
+            "resolution/GSD must be a positive finite number of metres".into(),
+        ));
+    }
+    let Some(input) = pkg.accuracy_input.as_ref() else {
+        if pkg.accuracy.is_some() {
+            return Err(ConformanceError::AccuracyInvalid(
+                "numeric accuracy claim requires accuracy_input with independent validation"
+                    .into(),
+            ));
+        }
+        return Ok(None);
+    };
+    if !input.resolution_m.is_finite() || (input.resolution_m - pkg.resolution).abs() > 1e-9 {
+        return Err(ConformanceError::AccuracyInvalid(format!(
+            "accuracy_input.resolution_m ({}) must match package resolution ({})",
+            input.resolution_m, pkg.resolution
+        )));
+    }
+    let assessment = assess_reconstruction_accuracy(input)
+        .map_err(|e| ConformanceError::AccuracyInvalid(e.to_string()))?;
+
+    if let Some(claimed) = input.claimed_absolute_accuracy_m
+        && (!assessment.absolute.independently_validated
+            || assessment.absolute.grade == AccuracyGrade::Unverified)
+    {
+        return Err(ConformanceError::AccuracyInvalid(format!(
+            "claimed absolute accuracy ({claimed} m) is not supported by independent validation"
+        )));
+    }
+
+    if let Some(declared) = pkg.accuracy {
+        if !declared.is_finite() || declared < 0.0 {
+            return Err(ConformanceError::AccuracyInvalid(
+                "numeric accuracy must be a finite non-negative number of metres".into(),
+            ));
+        }
+        match assessment.absolute.value_m {
+            Some(rms) if assessment.absolute.independently_validated && assessment.absolute.grade != AccuracyGrade::Unverified => {
+                if declared + 1e-9 < rms {
+                    return Err(ConformanceError::AccuracyInvalid(format!(
+                        "declared accuracy ({declared} m) is tighter than validated RMS ({rms} m)"
+                    )));
+                }
+            }
+            _ => {
+                return Err(ConformanceError::AccuracyInvalid(
+                    "numeric accuracy claim is not supported by independently validated checkpoints and distributed survey control"
+                        .into(),
+                ));
+            }
+        }
+    }
+
+    Ok(Some(assessment))
 }
 
 /// Validate a component package against all RFC-015 conformance rules,
@@ -326,7 +415,7 @@ mod tests {
             processing_configuration: None,
             creation_timestamp: "2026-11-02T20:00:00Z".into(),
             resource_usage_receipt: None,
-            accuracy: Some(0.05),
+            accuracy: None,
             uncertainty: Some(0.1),
             coverage: None,
             confidence: Some(0.95),
@@ -337,6 +426,7 @@ mod tests {
             access_policy: serde_json::json!({ "read": "public" }),
             validation_state: "pending".into(),
             version_lineage: serde_json::json!({ "previous_version_id": null }),
+            accuracy_input: None,
         }
     }
 
@@ -442,4 +532,120 @@ mod tests {
         };
         assert!(validate(&pkg).is_err());
     }
+    fn accuracy_input(resolution: f64) -> ReconstructionAccuracyInput {
+        ReconstructionAccuracyInput {
+            resolution_m: resolution,
+            capture_method: crate::reconstruction_accuracy::ReconstructionCaptureMethod::Drone,
+            camera_calibrated: Some(true),
+            crs: Some("EPSG:4326".into()),
+            elevation_reference: Some("EGM2008".into()),
+            processing_quality: Some(crate::reconstruction_accuracy::ProcessingQuality::High),
+            control_points: Some(
+                [(0.1, 0.1), (0.9, 0.1), (0.5, 0.9)]
+                    .into_iter()
+                    .enumerate()
+                    .map(|(index, (x, y))| crate::reconstruction_accuracy::ReconstructionControlPoint {
+                        id: format!("gcp-{}", index + 1),
+                        point_type: crate::reconstruction_accuracy::ControlPointType::Survey,
+                        x: Some(x),
+                        y: Some(y),
+                        residual_m: None,
+                    })
+                    .collect(),
+            ),
+            independent_checkpoints: Some(vec![
+                crate::reconstruction_accuracy::IndependentCheckpoint {
+                    id: "cp-1".into(),
+                    residual_m: 0.02,
+                },
+                crate::reconstruction_accuracy::IndependentCheckpoint {
+                    id: "cp-2".into(),
+                    residual_m: 0.03,
+                },
+                crate::reconstruction_accuracy::IndependentCheckpoint {
+                    id: "cp-3".into(),
+                    residual_m: 0.04,
+                },
+            ]),
+            relative_accuracy_m: Some(0.015),
+            uncertainty_m: Some(0.03),
+            claimed_absolute_accuracy_m: None,
+        }
+    }
+
+    #[test]
+    fn numeric_accuracy_claim_requires_accuracy_input() {
+        let mut pkg = base_pkg();
+        pkg.accuracy = Some(0.05);
+        let err = assess_package_accuracy(&pkg).unwrap_err();
+        assert!(err.to_string().contains("requires accuracy_input"));
+        assert!(validate(&pkg).is_err());
+    }
+
+    #[test]
+    fn non_positive_or_mismatched_resolution_rejected() {
+        for bad in [0.0, -1.0, f64::NAN, f64::INFINITY] {
+            let mut pkg = base_pkg();
+            pkg.resolution = bad;
+            assert!(validate(&pkg).is_err());
+        }
+        let mut pkg = base_pkg();
+        pkg.accuracy_input = Some(accuracy_input(0.2));
+        assert!(validate(&pkg).is_err());
+    }
+
+    #[test]
+    fn assessed_accuracy_is_exposed_and_declared_claim_must_not_be_tighter_than_rms() {
+        let mut pkg = base_pkg();
+        pkg.accuracy_input = Some(accuracy_input(0.1));
+        pkg.accuracy = Some(0.05);
+        let assessment = assess_package_accuracy(&pkg).unwrap().unwrap();
+        assert_eq!(assessment.absolute.grade, AccuracyGrade::Centimeter);
+        assert!(assessment.absolute.independently_validated);
+        assert!(validate(&pkg).is_ok());
+        let json = serde_json::to_value(&assessment).unwrap();
+        assert!(json["absolute"]["grade"] == "centimeter");
+        assert!(json["resolution"]["value_m"] == 0.1);
+
+        pkg.accuracy = Some(0.01);
+        let err = assess_package_accuracy(&pkg).unwrap_err();
+        assert!(err.to_string().contains("tighter than validated RMS"));
+        assert!(validate(&pkg).is_err());
+    }
+
+    #[test]
+    fn unsupported_absolute_claim_and_unvalidated_numeric_accuracy_rejected() {
+        let mut pkg = base_pkg();
+        let mut input = accuracy_input(0.1);
+        input.independent_checkpoints = None;
+        input.claimed_absolute_accuracy_m = Some(0.02);
+        pkg.accuracy_input = Some(input);
+        let err = assess_package_accuracy(&pkg).unwrap_err();
+        assert!(err.to_string().contains("not supported by independent validation"));
+
+        let mut pkg = base_pkg();
+        pkg.accuracy_input = Some(accuracy_input(0.1));
+        pkg.accuracy = Some(0.05);
+        let mut input = pkg.accuracy_input.take().unwrap();
+        input.control_points = Some(vec![]);
+        input.capture_method = crate::reconstruction_accuracy::ReconstructionCaptureMethod::Phone;
+        pkg.accuracy_input = Some(input);
+        let err = assess_package_accuracy(&pkg).unwrap_err();
+        assert!(err.to_string().contains("not supported by independently validated"));
+    }
+
+    #[test]
+    fn unverified_assessment_without_numeric_claim_stays_conformant_with_warnings() {
+        let mut pkg = base_pkg();
+        let mut input = accuracy_input(0.1);
+        input.capture_method = crate::reconstruction_accuracy::ReconstructionCaptureMethod::Phone;
+        input.control_points = Some(vec![]);
+        input.independent_checkpoints = Some(vec![]);
+        pkg.accuracy_input = Some(input);
+        assert!(validate(&pkg).is_ok());
+        let assessment = assess_package_accuracy(&pkg).unwrap().unwrap();
+        assert_eq!(assessment.absolute.grade, AccuracyGrade::Unverified);
+        assert!(!assessment.warnings.is_empty());
+    }
+
 }

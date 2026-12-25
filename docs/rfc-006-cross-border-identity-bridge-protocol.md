@@ -4,8 +4,8 @@
 
 ## 1. Status
 
-- **Status:** Rev. B upgraded — Partially implemented: Sprint 088 personhood MVP + Sprint 089 (RFC-006 Rev. B P0/P1) scoped nullifiers, issuer lifecycle, MHE endorsements, recovery continuity, timelocked governance, API mirror/offline sync queue + local `/offline` presentation/queue workspace UI with live signed sync push/fetch + payload-backed server queue merge + installable PWA shell (manifest/service worker/icons) + local `/passkey` PWA passkey custody workspace wired to the in-memory signer flow with mocked-WebAuthn/tx-signing tests (2026-12-18), identity↔wallet bindings (`IdentityWalletBinding`, PWA-first `primary_admin` model), PRF-encrypted wallet seed custody, and TDUN federated/threshold modes. **Audits are advisory only** (AI-run internally, never a coding prerequisite or feature gate); TDUN threshold mode is a reference implementation and one-human-one-identity is not claimed at Aadhaar-level guarantees until it is piloted. Cross-border bridge (`cross_border.rs`) remains implemented from Rev. A.
-- **Revision:** Rev. B (2026-12-17, amended 2026-12-18) — merged identity core + TIP/MHE/TVCP/TDUN modules inside `terra_identity` (no new program; no RFC-017). Supersedes Rev. A guidance for personhood, credentials, recovery and offline use; §5–§14 cross-border bridge sections remain valid. 2026-12-18 amendments: identity≠wallet decoupling (`primary_admin` + `IdentityWalletBinding`, PWA-first), deterministic non-biometric TDUN preimage + threat model, PRF-encrypted seed custody, de-versioned TDUN mode names, advisory-only audit wording.
+- **Status:** Rev. B upgraded — Partially implemented: Sprint 088 personhood MVP + Sprint 089 (RFC-006 Rev. B P0/P1) scoped nullifiers, issuer lifecycle, MHE endorsements, recovery continuity, timelocked governance, API mirror/offline sync queue + local `/offline` presentation/queue workspace UI with live signed sync push/fetch + payload-backed server queue merge + installable PWA shell (manifest/service worker/icons) + local `/passkey` PWA passkey custody workspace wired to the in-memory signer flow with mocked-WebAuthn/tx-signing tests (2026-12-18), identity↔wallet bindings (`IdentityWalletBinding`, PWA-first `primary_admin` model), PRF-encrypted wallet seed custody, and TDUN federated/threshold modes. 2026-12-25 amendment adds the replaceable issuer interface reference (`issuer.ts`, with ICAO NFC as one optional capability under `icao.ts`), undocumented A0–A2 evaluation (`undocumented.ts`), folds the secure ID-document intake requirements into this RFC (RFC-017 remains unused), and states the honest uniqueness claim. **Audits are advisory only** (AI-run internally, never a coding prerequisite or feature gate); TDUN threshold mode is a reference implementation and one-human-one-identity is not claimed at Aadhaar-level guarantees until it is piloted. Cross-border bridge (`cross_border.rs`) remains implemented from Rev. A.
+- **Revision:** Rev. B (2026-12-17, amended 2026-12-18, 2026-12-25) — merged identity core + TIP/MHE/TVCP/TDUN modules inside `terra_identity` (no new program; no new RFC; RFC-017 remains unused and its ID-document intake requirements are folded into §1.B.6 here). Supersedes Rev. A guidance for personhood, credentials, recovery and offline use; §5–§14 cross-border bridge sections remain valid. 2026-12-18 amendments: identity≠wallet decoupling (`primary_admin` + `IdentityWalletBinding`, PWA-first), deterministic non-biometric TDUN preimage + threat model, PRF-encrypted seed custody, de-versioned TDUN mode names, advisory-only audit wording. 2026-12-25 amendments: replaceable issuer interface (`issuer.ts`), optional ICAO NFC capability (pinned CSCA, active/passive authentication, DG2 face-match, SOD document dedup key, hybrid native bridge), undocumented A0–A2 path, ID-document intake pipeline, total-loss re-enrollment, threshold pilot/demo plan, honest uniqueness claim.
 - **Created:** 2026-09-03 (Rev. A); Rev. B 2026-12-17; amended 2026-12-18
 - **Target Phase:** 7 (Regional Expansion) at earliest; personhood pilot-ready on devnet
 - **Supersedes:** None (upgrades this RFC in place)
@@ -19,9 +19,15 @@
 > **modules inside `terra_identity`**, not four new protocols or a new program.
 > Policy lives at verifier/application boundaries; the protocol never bans users.
 >
-> **No new RFC.** RFC-017 remains unused; this RFC is the identity contract.
+> **No new RFC.** RFC-017 remains unused; its ID-document intake requirements are folded into §1.B.6 of this RFC, which is the identity contract.
 > RFC-003 (vault shards), RFC-010 (guardianship/recovery), RFC-011 (ZK) and
 > `pq_rotation.rs` / `terra-crypto` are reused as assets.
+>
+> **Honest claim.** Terra provides persistent identity and increasingly strong
+> personhood assurance. It does not claim mathematically perfect
+> one-human-one-identity enforcement. Government documents are never mandatory
+> for basic A0 participation, and passport NFC is an optional issuer capability,
+> not the identity foundation.
 
 ### 1.B.1 Identity core and lifecycle
 - Self-sovereign identity document (did:pkh/did:key), hash anchored on chain.
@@ -73,8 +79,12 @@ operations, never existence.
 | Governance actions | A3 + role | council membership, timelock |
 
 Formal/legalized areas bind jurisdiction credentials via §5; informal areas
-use A1–A2 community MHE + physical evidence + validator quorum. Verifiers set
-thresholds — Terra supplies signals and never confers legal title.
+use A1–A2 community MHE + physical evidence + validator quorum. Undocumented
+people follow the explicit A0–A2 path in §1.B.6 (no document required for A0;
+A1 from independent community roots; A2 adds birth-certificate OCR confirmed by
+a validator plus a physical-evidence validator quorum). Verifiers set
+thresholds — Terra supplies signals and never confers legal title and never
+excludes a person from A0 existence.
 
 **Wallet-binding note (2026-12-18).** Creating an identity and adding/revoking
 its own `IdentityWalletBinding` records are A0 (they are local key-management
@@ -190,6 +200,145 @@ implemented; advisory audit, not a ship gate).**
    mode is piloted and independently evaluated; label it honestly as a
    reference mode.
 
+**Honest uniqueness claim (2026-12-25 amendment).** Terra provides persistent
+identity and increasingly strong personhood assurance; it does not claim
+mathematically perfect one-human-one-identity enforcement. An A0 identity does
+not prove a unique human enrolled only once, and a passport-only system cannot
+establish global human uniqueness (one person can hold multiple documents,
+nationalities or renewals). TDUN makes duplicate identities costly and
+detectable, MHE adds social relationships/endorsements, and scoped nullifiers
+prevent reuse within the relevant domain and scope. Government documents are
+never mandatory for basic participation; such a rule would undermine TDUN's
+unconditional A0 existence. Claims must state their assurance level and domain
+honestly rather than implying global perfection.
+
+**Replaceable issuer interface (reference implemented in
+`terra-web/src/lib/issuer.ts`).** Passport NFC is one issuer capability, not the
+foundation of identity. The generic interface supports multiple evidence types
+(`icao-nfc-passport`, `national-id`, `birth-certificate-ocr`,
+`institutional-credential`, `community-attestation`) and multiple independent
+issuer domains through one flow:
+
+1. A person presents a credential or document.
+2. A local or authorized issuer verifies the evidence (`IssuerCapability.verify`).
+3. The issuer creates a signed attestation (`IssuerAttestationDraft` /
+   `SignedIssuerAttestation`: issuer identity/domain, subject commitment,
+   optional document dedup key, assurance, attributes, flags, validity window and
+   scope).
+4. TDUN processes the attestation (`processIssuerAttestation`) and produces the
+   appropriate domain-scoped uniqueness signal (`composeIssuerUniqueness` for
+   federated thresholds).
+5. The application receives only the attributes and assurance it is authorized
+   to request (`requestedAttributes` ∩ `authorizedAttributes`), never the full
+   credential.
+
+`IssuerRegistry` (`registerIssuer`/`findIssuer`/`listIssuersFor`) holds
+per-domain Ed25519 public keys and supported evidence types. Attestation
+verification rejects tampering, unknown domains, invalid windows, scope
+mismatch, insufficient assurance and capability output mismatches. The issuer
+**never controls the holder's identity or wallet**: there are no
+wallet/`primary_admin`/recovery fields in the contract, and unknown extra fields
+(collaborating/malicious payloads) are never signed, returned or disclosed. OCR
+only extracts information — it never decides whether someone is a real person.
+Biometrics stay out of the global uniqueness preimage; no centralized biometric
+database is created; device-local passkeys remain the default. ICAO NFC plugs in
+as the optional `createIcaoIssuerCapability` adapter; TDUN core does not depend
+on the ICAO module. Issuer registrations carry an operational status
+(`active`/`suspended`/`compromised`/`revoked`; non-active issuers fail closed),
+attestations can be revoked by canonical payload digest, and
+`exportIssuerStatusSnapshot`/`applyIssuerStatusSnapshot` sync status and
+revocations to offline verifier registries. This module is a reference contract
+with tests, not yet wired to on-chain accounts or API routes.
+
+**ICAO NFC issuer domain — optional issuer capability (reference implemented in
+`terra-web/src/lib/icao.ts`).** `createIcaoIssuerCapability` adapts this domain
+to the generic replaceable issuer interface; TDUN does not depend on it.
+- Reuse open ICAO/NFC circuit tooling (ZKPassport Apache-2.0 SDK or Rarimo
+  Active Authentication circuits) rather than writing a circuit; register it as
+  an issuer domain under `TDUN_DOMAIN` (`ICAO_NFC_ISSUER_DOMAIN = "icao.nfc"`,
+  document protocol `icao-9303`).
+- **Pinned CSCA list.** Terra pins its own copy of the ICAO CSCA master list
+  (`createPinnedCscaList`: version, publication time, per-country SHA-256
+  fingerprint, validity window, revocation); never trust a vendor registry root
+  directly. A new list version is required for rotation. Only certificates in
+  the pinned list and valid at issuance time are trusted (`isCscaTrusted`).
+- **Passive vs Active Authentication.** Passive Authentication (SOD integrity
+  + CSCA chain) is mandatory. Active Authentication is preferred and yields
+  `aaStatus = "verified"`; chips that do not support it, or reads that do not
+  perform it, use the documented fallback via Passive Authentication +
+  strict DG2 face-match and MUST carry the explicit flag `aaStatus =
+  "not_aa_verified"` / `aaVerified = false`. A performed-but-failed AA proof is
+  always rejected. High-assurance verifiers may set `requireActiveAuthentication`
+  and require `aaStatus = "verified"`.
+- **Strict face-match.** The issuer must perform face-match against the
+  passport DG2 photo (`performed`, `passed`, `reference === "dg2"`); a match
+  older than `maxFaceMatchAgeSeconds` (default 24 h) is rejected. Biometric
+  templates/reference photos are never stored on-chain and never become the
+  uniqueness preimage.
+- **Holder secret `K`.** `K = H("terra.tdun.holder-secret" || chipSecret ||
+  holderRandomness)` with at least 16 bytes from each contribution; the MRZ or
+  public chip fields alone are rejected (`deriveHolderSecret`). Scans stay
+  on-device/at the issuer; only the subject commitment, hashes and scoped
+  nullifiers leave the boundary.
+- **Document-level dedup.** `documentDedupKey = H("terra.tdun.document" ||
+  H(SOD signature))`. The same physical document presented through two issuer
+  domains produces the same SOD signature and therefore the same key
+  (`documentDedupKey`); a document's attestation includes only the key hex, not
+  the SOD/MRZ/chip data. **Privacy caveat:** this key is a cross-issuer
+  correlation handle — never publish it raw on-chain; use it only inside a
+  dedup set or as an OPRF input. Cross-document duplicates (e.g. passport +
+  national ID of one person) are not cryptographically solvable: rely on MHE
+  endorsement graphs, issuer-side face-match and federated k-domain thresholds,
+  and publish the residual bound honestly with `residualSybilMultiplier(n)`
+  (each independent document credential can mint a scoped identity).
+- **Native/hybrid NFC wrapper.** Web NFC cannot perform ISO 7816 APDU passport
+  reads and iOS/HarmonyOS browsers lack Web NFC, so the client uses a
+  ZKPassport-style native/hybrid bridge interface (`IcaoNfcBridge`,
+  `readIcaoDocument`) over iOS, Android, HarmonyOS Next and web shells. The
+  bridge fails closed when unavailable and keeps raw reads on-device.
+- Issuance evaluation returns `{ accepted, reasons, warnings, aaStatus,
+  subjectCommitment, documentDedupKey, publicAttestation }`; public
+  attestations contain no holder secret, biometrics, SOD bytes or MRZ.
+
+**Undocumented people — explicit A0/A1/A2 path (reference implemented in
+`terra-web/src/lib/undocumented.ts`).**
+- **A0** is unconditional free existence: no document, vouch or issuer
+  required; the protocol never excludes or bans a person.
+- **A1** requires independent community roots (introductions and/or
+  `personhood` endorsements): default 2 distinct `fromRoot`/`fromIdentity`
+  roots; duplicate roots, revoked or expired edges do not count.
+- **A2** requires A1 plus a birth-certificate OCR/AI extraction with a SHA-256
+  commitment and validator confirmation, plus a physical-evidence manifest
+  confirmed by an independent validator quorum (default 2 distinct roots,
+  capability ≥1, matching manifest). AI extracts, the validator confirms or
+  rejects; verifiers set thresholds (`minCommunityRoots`,
+  `minValidatorQuorum`, `minValidatorCapability`,
+  `requireBirthCertificateForA2`) and may decline A2 without ever blocking A0.
+- Returned `{ level, reasons, missingForA2, protocolExcluded: false,
+  communityRoots, validatorRoots }` is signal-only policy input.
+
+**Secure ID-document intake pipeline (folded from RFC-017; RFC-017 remains
+unused).** ID-document evidence uses this pipeline order: upload (authenticated,
+quota) → size/page/pixel/expansion-ratio limits → magic-byte sniffing and
+format allowlist → private encrypted quarantine with TTL → unprivileged
+no-network sandbox → malware scan (encrypted originals decrypted only with
+escrowed key inside the sandbox) → active-content disarm and safe rendition
+(CDR) → OCR/AI extraction on the safe rendition only, with validator
+confirmation → minimal provenance + keyed commitment; reject/expire purges
+bytes and destroys the key, retaining only a non-identifying audit line.
+Decrypted originals never enter the API process; raw document bytes never go
+on-chain or into the relational database; the signed original is never modified.
+Derived renditions carry per-session forensic marks; disclosure defaults to
+Tier 0 attribute proofs. **Implementation status:** `api/src/document_intake.rs`
+provides pure validation, crypto/sealing, quota constants, mock sandbox and
+fail-closed default processor; `api/src/routes/documents.rs` wires
+`POST /documents/upload`, `GET /documents/{id}`, `POST /documents/{id}/process`,
+`POST /documents/{id}/confirm` and `POST /documents/{id}/reject` with migration
+`0082_document_intake_and_accuracy.sql` and maintenance-loop TTL purge, storing
+only ciphertext and returning Tier 0 attribute commitments. No real isolated
+sandbox, CDR/malware engine or live threshold pilot is claimed yet: the default
+processor returns `503 Unavailable` and keeps quarantine until one is deployed.
+
 ### 1.B.7 Recovery and continuity
 RFC-003 vault shards hold `K`; RFC-010 guardianship supplies threshold ≥3,
 ≥90-day grace, court `case_hash`, revocation and appeal. Identity PDA and
@@ -211,6 +360,20 @@ does not lose the seed. Authenticators without PRF capability are detected and
 routed to the recovery path rather than a weaker wrap. Rotating the passkey
 re-wraps the existing seed; rotating `primary_admin` does not change the seed's
 ability to recover credentials/nullifiers.
+
+**Total-loss re-enrollment.** Guardian shards restore `K` → same threshold OPRF
+output `y` → same scoped nullifier → identity continuity. `recoverSecret`
+reconstructs the secret from any threshold subset of shares (e.g. 3-of-5) and
+rejects below-threshold or duplicate shares; re-splitting the recovered secret
+produces the same OPRF output/nullifier. If `K` and all guardian shards are
+lost, the same nullifier cannot be recomputed; the strongest available
+re-binding is issuer-side face-match against the passport DG2 photo under a new
+holder secret (`evaluateTotalLossReenrollment`: same SOD document dedup key, new
+`subjectCommitment`, `bindingKind = "re-binding"`, `recoveredSameIdentity =
+false`). The issuer/verifier policy decides whether to link the new enrollment
+to prior history via MHE/endorsement evidence; it is not silent recovery and
+never places a biometric template or global identifier on-chain. The old
+secret/nullifier remains dead and a fresh document-level enrollment is required.
 
 ### 1.B.8 Offline-first layer
 - **Custody:** PWA-first with passkeys/secure enclave where available (PRF
@@ -262,6 +425,11 @@ ability to recover credentials/nullifiers.
 | Collusion rings | k independent domains/jurisdictions, graph analysis | costly/detectable |
 | Cross-issuer duplicates | TDUN federated composition → threshold OPRF mode | federated mode eventual detection |
 | Document duplication / shared document data | high-entropy holder secret + document/issuer commitment; same secret → same nullifier rejected; mismatch → fraud evidence | issuer verification quality |
+| Cross-document duplicates (passport + national ID) | MHE endorsement graphs, issuer face-match, federated k-domain thresholds; publish residual `residualSybilMultiplier(n)` honestly | not cryptographically solvable; residual multiplier |
+| SOD document dedup key correlation | domain-separated key never published raw; used only inside a dedup set / OPRF input | cross-issuer metadata correlation if mishandled |
+| AA unsupported / not performed | Passive Authentication + strict DG2 face-match + explicit `not_aa_verified` flag; high-assurance verifier policies may require AA | cloned-chip risk on non-AA documents |
+| OCR/AI extraction error or malicious document | extraction only from sandboxed safe rendition; validator confirms/rejects before commitment; raw bytes off-chain | validator error/collusion |
+| NFC bridge / device compromise | native/hybrid bridge fails closed, reads on-device, raw read never uploaded | device compromise |
 | Issuer compromise/failure | suspended ≠ revoked; credential review; identity survives; issuer never controls `primary_admin` | verifier policy |
 | TDUN node collusion (≥k) | jurisdiction diversity, rotation, transparency logs, appeals | social/legal layer |
 | Biometric template leak | biometrics never the preimage; high-entropy document/chip secret + holder secret; scans at issuer/secure hardware, only hashes/scoped nullifiers on-chain | issuer-side data handling |
@@ -311,6 +479,40 @@ ability to recover credentials/nullifiers.
   assurance matrix, MHE scorer, TDUN federated/threshold reference, offline
   presentation/sync conflict detection, and the local `/offline` workspace
   (`OfflineIdentityPage.tsx`: builder/verifier/queue-merge UI, no network calls).
+- `terra-web/src/lib/icao.ts` + `icao.test.ts`: ICAO NFC issuer domain
+  reference — pinned CSCA list (`createPinnedCscaList`/`isCscaTrusted`),
+  Passive Authentication + Active Authentication states with explicit
+  `not_aa_verified` fallback flag, strict fresh DG2 face-match, holder secret
+  `K` (`deriveHolderSecret`), SOD document dedup key, residual sybil
+  multiplier, redacted public attestation, and `IcaoNfcBridge`/`readIcaoDocument`
+  native/hybrid wrapper interface across iOS, Android, HarmonyOS Next and web
+  shells. `tdun.ts` adds `tdunUniquenessInput`, `scopedNullifier`,
+  `documentDedupKey`.
+- `terra-web/src/lib/issuer.ts` + `issuer.test.ts`: replaceable
+  `IssuerCapability` contract, domain registry (`registerIssuer`/`findIssuer`/
+  `listIssuersFor`), signed attestation issue/verify, authorized-attribute
+  disclosure, capability identity/scope enforcement, and federated uniqueness
+  composition. Issuer operational status (`setIssuerStatus`, non-active issuers
+  fail closed), canonical-digest attestation revocation
+  (`revokeIssuerAttestation`), and offline-syncable status/revocation snapshots
+  (`exportIssuerStatusSnapshot`/`applyIssuerStatusSnapshot`). ICAO NFC is
+  exposed as an optional capability adapter (`createIcaoIssuerCapability` in
+  `icao.ts`); issuer payloads carry no wallet or identity-authority fields, and
+  unknown extra fields are dropped.
+- `terra-web/src/lib/undocumented.ts` + `undocumented.test.ts`: A0
+  unconditional existence, A1 independent community roots, A2 confirmed
+  birth-certificate OCR commitment + independent physical-evidence validator
+  quorum with verifier-configurable thresholds and `protocolExcluded: false`.
+- `terra-web/src/lib/evidenceAccess.ts` + `evidenceAccess.test.ts`: pure
+  verifier-side evidence access policy — anonymous public participation never
+  reads originals and defaults to Tier 0 attribute proofs; originals require
+  consent + legitimate purpose; restricted sensitivity is limited to authority
+  requests; derived renditions follow sensitivity.
+- ID-document intake: folded requirements in RFC-006 §1.B.6 implemented in
+  `api/src/document_intake.rs`, `api/src/routes/documents.rs`, migration
+  `0082_document_intake_and_accuracy.sql` and maintenance-loop TTL purge
+  (default processor fails closed with 503; no live isolated sandbox/CDR engine
+  claimed yet).
 - `api/migrations/0071_identity_personhood_mhe_offline.sql`,
   `api/migrations/0072_identity_wallet_bindings.sql` (identity column renames,
   `wallet_count`, `identity_wallet_bindings` mirror + hash triggers),
@@ -338,6 +540,16 @@ ability to recover credentials/nullifiers.
 | Governance capture | non-admin/timelock/parameter bounds enforced | `personhood_admin_transfer_timelock_and_parameters_bounds` |
 | TDUN federated/threshold reference | federated composition counts distinct domains; any k-subset produces same OPRF output; tampered DLEQ rejected; threshold Ed25519 verifies as standard Ed25519 | `tdun.test.ts` |
 | Sybil ring | three introductions sharing one assurance root count as one signal and do not promote past A0 | `assurance.test.ts` Sybil-ring test |
+| ICAO NFC issuer domain | pinned CSCA only; AA fallback emits explicit `not_aa_verified`; failed AA rejects; strict fresh DG2 face-match; SOD/Passive/expiry/low-entropy K reject; same SOD yields same dedup key across issuers; duplicate same document yields same nullifier rejected on first use | `icao.test.ts` |
+| Hybrid NFC wrapper | iOS/Android/HarmonyOS Next/web shells through one interface; unavailable, wrong protocol and issuer mismatch fail closed | `icao.test.ts` |
+| Holder secret + residual sybil bound | chip secret + holder randomness required (≥16 bytes each), deterministic; cross-document multiplier published honestly | `icao.test.ts` |
+| Undocumented A0–A2 | A0 unconditional; A1 needs independent community roots; A2 adds OCR-confirmed birth certificate + independent validator quorum; verifier thresholds; never excluded | `undocumented.test.ts` |
+| Replaceable issuer interface | multiple independent issuer domains and evidence types (document, institutional, community); signed attestation tamper/unknown/expired/scope/assurance rejects; only requested ∩ authorized attributes disclosed; issuer-supplied wallet/admin fields dropped; capability mismatch/rejection rejected; ICAO NFC adapter is optional | `issuer.test.ts` |
+| Issuer compromise + revocation + offline sync | compromised/suspended/revoked issuer fails closed while other domains keep working; revoked attestation digest rejected; offline verifier registry syncing the status/revocation snapshot rejects the same attestation | `issuer.test.ts` |
+| Total-loss re-enrollment | same physical document creates a fresh holder secret/nullifier labeled `re-binding`, not same-nullifier recovery; failed face-match, different document and scope mismatch reject | `icao.test.ts` |
+| Guardian share recovery | any 3-of-5 shares reconstruct the same secret and OPRF nullifier; below-threshold and duplicate shares reject | `icao.test.ts` |
+| Evidence access by consent/sensitivity/purpose | anonymous public participation never reads originals and defaults to Tier 0; originals require consent + legitimate purpose; restricted sensitivity limited to authority | `evidenceAccess.test.ts` |
+| ID-document intake | encrypted quarantine + fail-closed processor; reject/expiry purge ciphertext and destroy wrapped key; Tier 0 commitments hide raw OCR values; quota enforced; no bytes/storage refs/keys in views | `documents::tests` + `document_intake::tests` |
 
 ### 1.B.13 Phasing (audits advisory, never a code gate)
 - **P0 (implemented Sprint 089):** scoped nullifiers, issuer lifecycle fix,
@@ -355,7 +567,21 @@ ability to recover credentials/nullifiers.
   run internally; **no audit is a prerequisite for code implementation or A2
   MVP shipping**, and no protocol-audit spend is committed before code is
   complete.
-- **P4 (planned):** OpenID4VCI/VP, cross-jurisdiction federation, privacy review.
+- **P3.1 (reference implemented 2026-12-25):** replaceable issuer interface
+  (`issuer.ts`) with optional ICAO NFC capability (`icao.ts`), undocumented
+  A0–A2 path (`undocumented.ts`) + folded ID-document intake pipeline; contract
+  tests pass. Not wired to on-chain accounts/API routes and not yet piloted with
+  real independent nodes or a production CSCA list.
+- **P3.2 (plan):** threshold pilot with real independent nodes and a 2–4 week
+  organization demo (passport tap → ZK proof → devnet nullifier → duplicate
+  rejected on-chain → lost-phone 3-of-5 guardian recovery → same identity →
+  A1 community-endorsement enrollment), documented in
+  `sprints/098-icao-nfc-issuer-undocumented-intake.md`. Pilot criteria:
+  independent node operators/jurisdictions, published CSCA list version,
+  duplicate/recovery/rejection evidence, honest `not_aa_verified` labeling,
+  residual sybil-multiplier reporting, and no Aadhaar-level claim.
+- **P4 (planned):** OpenID4VCI/VP, cross-jurisdiction federation, privacy review,
+  full RFC-017 intake sandbox/CDR/TTL wiring for ID documents.
 - **Do not:** create RFC-017; require biometrics/vouching/deposit for basic A0;
   publish a global nullifier; ban users at protocol level; claim
   one-human-one-identity at Aadhaar-level guarantees before TDUN threshold mode
