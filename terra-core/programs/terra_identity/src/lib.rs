@@ -450,7 +450,12 @@ pub mod terra_identity_program {
         scope_notes: String,
     ) -> Result<()> {
         instructions::private_agreement::create_private_agreement(
-            ctx, party_b, agreement_hash, terms_hash, evidence_hash, scope_notes,
+            ctx,
+            party_b,
+            agreement_hash,
+            terms_hash,
+            evidence_hash,
+            scope_notes,
         )
     }
 

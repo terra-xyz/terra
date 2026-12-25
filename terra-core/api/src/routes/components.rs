@@ -112,8 +112,8 @@ pub async fn submit_component(
     // geometry document is available).
     validate_with_geometry(pkg, input.geometry.as_deref())
         .map_err(|e| AppError::bad_request(e.to_string()))?;
-    let accuracy_assessment = assess_package_accuracy(pkg)
-        .map_err(|e| AppError::bad_request(e.to_string()))?;
+    let accuracy_assessment =
+        assess_package_accuracy(pkg).map_err(|e| AppError::bad_request(e.to_string()))?;
     let accuracy_assessment_json = accuracy_assessment
         .as_ref()
         .map(serde_json::to_value)
@@ -1418,50 +1418,55 @@ mod tests {
 
         let mut pkg = base_package();
         pkg.component_id = format!("comp-accuracy-{}", Uuid::new_v4());
-        pkg.accuracy_input = Some(terra_geo::reconstruction_accuracy::ReconstructionAccuracyInput {
-            resolution_m: pkg.resolution,
-            capture_method: terra_geo::reconstruction_accuracy::ReconstructionCaptureMethod::Drone,
-            camera_calibrated: Some(true),
-            crs: Some("EPSG:4326".into()),
-            elevation_reference: Some("EGM2008".into()),
-            processing_quality: Some(terra_geo::reconstruction_accuracy::ProcessingQuality::High),
-            control_points: Some(vec![
-                terra_geo::reconstruction_accuracy::ReconstructionControlPoint {
-                    id: "gcp-1".into(),
-                    point_type: terra_geo::reconstruction_accuracy::ControlPointType::Survey,
-                    x: Some(0.1),
-                    y: Some(0.1),
-                    residual_m: None,
-                },
-                terra_geo::reconstruction_accuracy::ReconstructionControlPoint {
-                    id: "gcp-2".into(),
-                    point_type: terra_geo::reconstruction_accuracy::ControlPointType::Survey,
-                    x: Some(0.9),
-                    y: Some(0.1),
-                    residual_m: None,
-                },
-                terra_geo::reconstruction_accuracy::ReconstructionControlPoint {
-                    id: "gcp-3".into(),
-                    point_type: terra_geo::reconstruction_accuracy::ControlPointType::Survey,
-                    x: Some(0.5),
-                    y: Some(0.9),
-                    residual_m: None,
-                },
-            ]),
-            independent_checkpoints: Some(vec![
-                terra_geo::reconstruction_accuracy::IndependentCheckpoint {
-                    id: "cp-1".into(),
-                    residual_m: 0.02,
-                },
-                terra_geo::reconstruction_accuracy::IndependentCheckpoint {
-                    id: "cp-2".into(),
-                    residual_m: 0.03,
-                },
-            ]),
-            relative_accuracy_m: Some(0.02),
-            uncertainty_m: Some(0.03),
-            claimed_absolute_accuracy_m: None,
-        });
+        pkg.accuracy_input = Some(
+            terra_geo::reconstruction_accuracy::ReconstructionAccuracyInput {
+                resolution_m: pkg.resolution,
+                capture_method:
+                    terra_geo::reconstruction_accuracy::ReconstructionCaptureMethod::Drone,
+                camera_calibrated: Some(true),
+                crs: Some("EPSG:4326".into()),
+                elevation_reference: Some("EGM2008".into()),
+                processing_quality: Some(
+                    terra_geo::reconstruction_accuracy::ProcessingQuality::High,
+                ),
+                control_points: Some(vec![
+                    terra_geo::reconstruction_accuracy::ReconstructionControlPoint {
+                        id: "gcp-1".into(),
+                        point_type: terra_geo::reconstruction_accuracy::ControlPointType::Survey,
+                        x: Some(0.1),
+                        y: Some(0.1),
+                        residual_m: None,
+                    },
+                    terra_geo::reconstruction_accuracy::ReconstructionControlPoint {
+                        id: "gcp-2".into(),
+                        point_type: terra_geo::reconstruction_accuracy::ControlPointType::Survey,
+                        x: Some(0.9),
+                        y: Some(0.1),
+                        residual_m: None,
+                    },
+                    terra_geo::reconstruction_accuracy::ReconstructionControlPoint {
+                        id: "gcp-3".into(),
+                        point_type: terra_geo::reconstruction_accuracy::ControlPointType::Survey,
+                        x: Some(0.5),
+                        y: Some(0.9),
+                        residual_m: None,
+                    },
+                ]),
+                independent_checkpoints: Some(vec![
+                    terra_geo::reconstruction_accuracy::IndependentCheckpoint {
+                        id: "cp-1".into(),
+                        residual_m: 0.02,
+                    },
+                    terra_geo::reconstruction_accuracy::IndependentCheckpoint {
+                        id: "cp-2".into(),
+                        residual_m: 0.03,
+                    },
+                ]),
+                relative_accuracy_m: Some(0.02),
+                uncertainty_m: Some(0.03),
+                claimed_absolute_accuracy_m: None,
+            },
+        );
         pkg.accuracy = Some(0.05);
 
         let (status, Json(row)) = submit_component(
@@ -1482,7 +1487,11 @@ mod tests {
 
         let mut unsupported = pkg.clone();
         unsupported.component_id = format!("comp-accuracy-claim-{}", Uuid::new_v4());
-        unsupported.accuracy_input.as_mut().unwrap().independent_checkpoints = None;
+        unsupported
+            .accuracy_input
+            .as_mut()
+            .unwrap()
+            .independent_checkpoints = None;
         unsupported.accuracy = Some(0.02);
         let err = submit_component(
             State(state.clone()),
@@ -1503,5 +1512,4 @@ mod tests {
             .await
             .expect("clean up test component");
     }
-
 }

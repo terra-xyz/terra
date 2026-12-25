@@ -1329,5 +1329,4 @@ mod tests {
         let err = assess_completion_accuracy(&input).unwrap_err();
         assert!(matches!(err, AppError::BadRequest(_)));
     }
-
 }

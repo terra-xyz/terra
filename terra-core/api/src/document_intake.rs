@@ -22,7 +22,6 @@ use std::sync::{Arc, OnceLock};
 use aes_gcm::aead::Payload;
 use aes_gcm::{Aes256Gcm, KeyInit, Nonce, aead::Aead};
 use hmac::{Hmac, Mac};
-use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::Sha256;
 use zeroize::Zeroize;
@@ -62,6 +61,7 @@ const EICAR_TEST_MARKER: &[u8] =
     b"X5O!P%@AP[4\\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*";
 
 #[derive(Debug, thiserror::Error)]
+#[allow(dead_code)] // Some variants are only constructed by the test-only sandbox boundary.
 pub enum DocumentIntakeError {
     #[error("document encryption failed")]
     Encryption,
@@ -190,12 +190,10 @@ impl DocumentIntakeConfig {
     /// Build from an explicit 32-byte master key and policy (tests / secret
     /// manager injection).
     pub fn with_policy(master_key: [u8; 32], policy: DocumentIntakePolicy) -> Self {
-        Self {
-            master_key,
-            policy,
-        }
+        Self { master_key, policy }
     }
 
+    #[cfg(test)]
     pub fn from_master_key(master_key: [u8; 32]) -> Self {
         Self::with_policy(master_key, DocumentIntakePolicy::default())
     }
@@ -335,6 +333,7 @@ fn seal_with_key(
     Ok(out)
 }
 
+#[cfg(test)]
 fn open_with_key(
     key: &[u8; 32],
     sealed: &[u8],
@@ -367,6 +366,7 @@ fn wrap_document_key_with_master(
     seal_with_key(&wrap_key, document_key, aad.as_bytes()).map_err(|_| DocumentIntakeError::KeyWrap)
 }
 
+#[cfg(test)]
 fn unwrap_document_key_with_master(
     master: &[u8; 32],
     request_id: &str,
@@ -517,8 +517,8 @@ pub fn validate_document_upload(
             // RGBA decode expansion guard: a tiny compressed header claiming a
             // huge raster is rejected before any decoder touches it.
             let decoded_bytes = pixels.saturating_mul(4);
-            let allowed = (bytes.len() as u64)
-                .saturating_mul(policy.max_decode_expansion_ratio.max(1));
+            let allowed =
+                (bytes.len() as u64).saturating_mul(policy.max_decode_expansion_ratio.max(1));
             if decoded_bytes > allowed {
                 return Err(validation_error(
                     "decode_expansion_limit",
@@ -574,6 +574,7 @@ fn count_pdf_pages(bytes: &[u8]) -> Result<u32, &'static str> {
 /// Result of sandbox/CDR/OCR processing. `safe_rendition` and OCR come only
 /// from the sandbox-produced safe rendition; the API never modifies originals.
 #[derive(Debug, Clone)]
+#[allow(dead_code)] // Fields are the sandbox boundary contract; a real processor reads them.
 pub struct SandboxRequest {
     pub request_id: String,
     pub content_type: String,
@@ -603,6 +604,7 @@ pub struct SandboxOutcome {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[allow(dead_code)] // `Failed` is constructed by the test/replaceable sandbox implementation.
 pub enum DocumentProcessorError {
     #[error("document processing sandbox unavailable: {0}")]
     Unavailable(String),
@@ -692,15 +694,10 @@ pub(crate) mod testing {
         while i < bytes.len() {
             if bytes[i].is_ascii_alphabetic() || bytes[i] == b'_' {
                 let start = i;
-                while i < bytes.len()
-                    && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'_')
-                {
+                while i < bytes.len() && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'_') {
                     i += 1;
                 }
-                if i < bytes.len()
-                    && bytes[i] == b'='
-                    && (2..=64).contains(&(i - start))
-                {
+                if i < bytes.len() && bytes[i] == b'=' && (2..=64).contains(&(i - start)) {
                     let key = text[start..i].to_string();
                     let value_start = i + 1;
                     let mut j = value_start;
@@ -743,10 +740,11 @@ pub(crate) mod testing {
                 continue;
             }
             for pair in line.split(';') {
-                if let Some((key, value)) = pair.split_once('=') {
-                    if !key.is_empty() && !value.is_empty() {
-                        map.insert(key.to_string(), Value::String(value.to_string()));
-                    }
+                if let Some((key, value)) = pair.split_once('=')
+                    && !key.is_empty()
+                    && !value.is_empty()
+                {
+                    map.insert(key.to_string(), Value::String(value.to_string()));
                 }
             }
         }
@@ -940,8 +938,8 @@ mod tests {
         assert_eq!(err.code, "pdf_page_limit");
 
         // Malformed PDF without page objects.
-        let err = validate_document_upload("application/pdf", b"%PDF-1.4\n%%EOF", &policy())
-            .unwrap_err();
+        let err =
+            validate_document_upload("application/pdf", b"%PDF-1.4\n%%EOF", &policy()).unwrap_err();
         assert_eq!(err.code, "malformed_pdf");
     }
 
@@ -963,12 +961,8 @@ mod tests {
         // (625x). Ratio cap 100 rejects it even though pixel/dimension caps pass.
         let mut expansion_policy = policy();
         expansion_policy.max_decode_expansion_ratio = 100;
-        let err = validate_document_upload(
-            "image/png",
-            &png_bytes(100, 100),
-            &expansion_policy,
-        )
-        .unwrap_err();
+        let err = validate_document_upload("image/png", &png_bytes(100, 100), &expansion_policy)
+            .unwrap_err();
         assert_eq!(err.code, "decode_expansion_limit");
     }
 
@@ -983,22 +977,26 @@ mod tests {
         assert_eq!(sealed.wrapped_key.len(), 1 + NONCE_LEN + 32 + 16);
 
         // Sandbox boundary can unwrap + open.
-        let mut key = unwrap_document_key_with_master(&[0x42u8; 32], "req-1", &sealed.wrapped_key)
-            .unwrap();
+        let mut key =
+            unwrap_document_key_with_master(&[0x42u8; 32], "req-1", &sealed.wrapped_key).unwrap();
         let aad = format!("{CIPHERTEXT_AAD_PREFIX}req-1");
-        assert_eq!(open_with_key(&key, &sealed.ciphertext, aad.as_bytes()).unwrap(), plaintext);
+        assert_eq!(
+            open_with_key(&key, &sealed.ciphertext, aad.as_bytes()).unwrap(),
+            plaintext
+        );
         key.zeroize();
 
         // Wrong request id / master key / tampered ciphertext fail closed.
-        let other_key = unwrap_document_key_with_master(&[0x43u8; 32], "req-1", &sealed.wrapped_key);
+        let other_key =
+            unwrap_document_key_with_master(&[0x43u8; 32], "req-1", &sealed.wrapped_key);
         assert!(other_key.is_err());
         assert!(
             unwrap_document_key_with_master(&[0x42u8; 32], "req-2", &sealed.wrapped_key).is_err()
         );
         let mut tampered = sealed.ciphertext.clone();
         tampered[20] ^= 0x01;
-        let key = unwrap_document_key_with_master(&[0x42u8; 32], "req-1", &sealed.wrapped_key)
-            .unwrap();
+        let key =
+            unwrap_document_key_with_master(&[0x42u8; 32], "req-1", &sealed.wrapped_key).unwrap();
         assert!(open_with_key(&key, &tampered, aad.as_bytes()).is_err());
     }
 
@@ -1074,9 +1072,7 @@ mod tests {
         );
 
         // EICAR marker is rejected by the mock scan.
-        let malicious = config
-            .seal_document("req-bad", EICAR_TEST_MARKER)
-            .unwrap();
+        let malicious = config.seal_document("req-bad", EICAR_TEST_MARKER).unwrap();
         let bad_outcome = mock
             .process(SandboxRequest {
                 request_id: "req-bad".into(),

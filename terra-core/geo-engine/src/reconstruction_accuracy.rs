@@ -339,7 +339,8 @@ pub fn assess_reconstruction_accuracy(
     let relative = match relative_value {
         Some(value) => RelativeAssessment {
             value_m: Some(value),
-            note: "Internal model consistency only; does not establish real-world placement.".into(),
+            note: "Internal model consistency only; does not establish real-world placement."
+                .into(),
         },
         None => RelativeAssessment {
             value_m: None,
@@ -364,9 +365,7 @@ pub fn assess_reconstruction_accuracy(
     let elevation_missing = input
         .elevation_reference
         .as_deref()
-        .map(|value| {
-            value.trim().is_empty() || value.trim().eq_ignore_ascii_case("unknown")
-        })
+        .map(|value| value.trim().is_empty() || value.trim().eq_ignore_ascii_case("unknown"))
         .unwrap_or(true);
     if elevation_missing {
         warnings.push(
@@ -380,9 +379,8 @@ pub fn assess_reconstruction_accuracy(
         );
     }
     if input.processing_quality == Some(ProcessingQuality::Low) {
-        warnings.push(
-            "Low processing quality reported; do not present a high accuracy label.".into(),
-        );
+        warnings
+            .push("Low processing quality reported; do not present a high accuracy label.".into());
     }
     if !points.is_empty() && survey.is_empty() {
         warnings.push(
@@ -405,6 +403,14 @@ pub fn assess_reconstruction_accuracy(
     let mut absolute_value: Option<f64> = None;
     let mut absolute_grade = AccuracyGrade::Unverified;
     let mut independently_validated = false;
+    let phone_without_control = input.capture_method == ReconstructionCaptureMethod::Phone
+        && (survey.is_empty() || distribution != ControlDistribution::WellDistributed);
+    if phone_without_control {
+        warnings.push(
+            "Phone capture without survey control can never automatically receive a centimeter-grade label."
+                .into(),
+        );
+    }
 
     match rms {
         None => {
@@ -428,8 +434,8 @@ pub fn assess_reconstruction_accuracy(
                         .into(),
                 );
             }
-            let survey_controlled = !survey.is_empty()
-                && distribution == ControlDistribution::WellDistributed;
+            let survey_controlled =
+                !survey.is_empty() && distribution == ControlDistribution::WellDistributed;
             if !survey_controlled {
                 warnings.push(
                     "Absolute accuracy not certified: well-distributed survey/RTK control is required in addition to independent checkpoints."
@@ -437,13 +443,7 @@ pub fn assess_reconstruction_accuracy(
                 );
                 absolute_grade = AccuracyGrade::Unverified;
             }
-            if input.capture_method == ReconstructionCaptureMethod::Phone
-                && (survey.is_empty() || distribution != ControlDistribution::WellDistributed)
-            {
-                warnings.push(
-                    "Phone capture without survey control can never automatically receive a centimeter-grade label."
-                        .into(),
-                );
+            if phone_without_control {
                 absolute_grade = AccuracyGrade::Unverified;
             }
         }
@@ -462,9 +462,7 @@ pub fn assess_reconstruction_accuracy(
     let rms_suffix = absolute_value
         .map(|value| format!(" (RMS {value} m)"))
         .unwrap_or_default();
-    labels.push(format!(
-        "absolute accuracy: {absolute_grade}{rms_suffix}"
-    ));
+    labels.push(format!("absolute accuracy: {absolute_grade}{rms_suffix}"));
 
     Ok(AccuracyAssessment {
         resolution,
@@ -542,7 +540,12 @@ mod tests {
 
         let result = assess_reconstruction_accuracy(&input).unwrap();
         assert_eq!(result.resolution.value_m, 0.01);
-        assert!(result.resolution.note.contains("GSD; not an absolute accuracy claim"));
+        assert!(
+            result
+                .resolution
+                .note
+                .contains("GSD; not an absolute accuracy claim")
+        );
         assert_eq!(result.absolute.grade, AccuracyGrade::Unverified);
         assert_eq!(result.absolute.value_m, None);
         assert!(!result.absolute.independently_validated);
@@ -562,9 +565,17 @@ mod tests {
         let mut input = base_input();
         input.control_points = Some(two_points);
         let result = assess_reconstruction_accuracy(&input).unwrap();
-        assert_eq!(result.absolute.control_distribution, ControlDistribution::Unknown);
+        assert_eq!(
+            result.absolute.control_distribution,
+            ControlDistribution::Unknown
+        );
         assert_eq!(result.absolute.grade, AccuracyGrade::Unverified);
-        assert!(result.warnings.join(" ").contains("point count alone is not sufficient"));
+        assert!(
+            result
+                .warnings
+                .join(" ")
+                .contains("point count alone is not sufficient")
+        );
 
         let mut good = base_input();
         good.control_points = Some(survey_points(&[
@@ -609,7 +620,10 @@ mod tests {
         assert_eq!(clustered_result.absolute.grade, AccuracyGrade::Unverified);
 
         let collinear = survey_points(&[(0.0, 0.0), (0.5, 0.5), (1.0, 1.0)]);
-        assert_eq!(control_distribution(&collinear), ControlDistribution::Clustered);
+        assert_eq!(
+            control_distribution(&collinear),
+            ControlDistribution::Clustered
+        );
         let mut collinear_input = base_input();
         collinear_input.control_points = Some(collinear);
         assert_eq!(
@@ -621,7 +635,10 @@ mod tests {
         );
 
         let duplicate = survey_points(&[(0.5, 0.5), (0.5, 0.5), (0.5, 0.5)]);
-        assert_eq!(control_distribution(&duplicate), ControlDistribution::Clustered);
+        assert_eq!(
+            control_distribution(&duplicate),
+            ControlDistribution::Clustered
+        );
 
         let mut consumer_only = base_input();
         consumer_only.control_points = Some(vec![
@@ -673,7 +690,12 @@ mod tests {
         let expected_rms = ((0.02_f64.powi(2) + 0.03_f64.powi(2) + 0.04_f64.powi(2)) / 3.0).sqrt();
         assert!((result.absolute.value_m.unwrap() - expected_rms).abs() < 1e-10);
         assert_eq!(result.absolute.grade, AccuracyGrade::Centimeter);
-        assert!(result.warnings.join(" ").contains("Claimed absolute accuracy"));
+        assert!(
+            result
+                .warnings
+                .join(" ")
+                .contains("Claimed absolute accuracy")
+        );
         let warnings = result.warnings.join(" ");
         assert!(!warnings.contains("not certified"));
         assert!(!warnings.contains("unverified"));
@@ -707,7 +729,12 @@ mod tests {
         assert!(warnings.contains("Phone capture without survey control"));
         assert!(warnings.contains("Camera calibration is missing"));
         assert!(warnings.contains("not certified"));
-        assert!(!result.labels.join(" ").contains("absolute accuracy: centimeter"));
+        assert!(
+            !result
+                .labels
+                .join(" ")
+                .contains("absolute accuracy: centimeter")
+        );
     }
 
     #[test]

@@ -15,9 +15,9 @@ export default function AllAssetsPage() {
       </ul>
       <h2>Buildings ({DEMO_BUILDINGS.length})</h2>
       <ul>
-        {DEMO_BUILDINGS.map((b: any) => (
-          <li key={b.id ?? b.osm_id}>
-            <Link to={`/building/${b.id ?? b.osm_id}`}>{b.name ?? 'Building'}</Link>
+        {DEMO_BUILDINGS.map((b) => (
+          <li key={b.osm_id}>
+            <Link to={`/building/${b.osm_id}`}>{b.name ?? 'Building'}</Link>
           </li>
         ))}
       </ul>

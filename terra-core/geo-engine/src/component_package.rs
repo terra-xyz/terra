@@ -14,8 +14,7 @@ use serde_json::Value;
 
 use crate::canonical3d::{canonicalize, geometry_digest_hex};
 use crate::reconstruction_accuracy::{
-    AccuracyAssessment, AccuracyGrade, ReconstructionAccuracyInput,
-    assess_reconstruction_accuracy,
+    AccuracyAssessment, AccuracyGrade, ReconstructionAccuracyInput, assess_reconstruction_accuracy,
 };
 
 /// A Terra Spatial Component Package (RFC-015 §3).
@@ -177,8 +176,7 @@ pub fn assess_package_accuracy(
     let Some(input) = pkg.accuracy_input.as_ref() else {
         if pkg.accuracy.is_some() {
             return Err(ConformanceError::AccuracyInvalid(
-                "numeric accuracy claim requires accuracy_input with independent validation"
-                    .into(),
+                "numeric accuracy claim requires accuracy_input with independent validation".into(),
             ));
         }
         return Ok(None);
@@ -208,7 +206,10 @@ pub fn assess_package_accuracy(
             ));
         }
         match assessment.absolute.value_m {
-            Some(rms) if assessment.absolute.independently_validated && assessment.absolute.grade != AccuracyGrade::Unverified => {
+            Some(rms)
+                if assessment.absolute.independently_validated
+                    && assessment.absolute.grade != AccuracyGrade::Unverified =>
+            {
                 if declared + 1e-9 < rms {
                     return Err(ConformanceError::AccuracyInvalid(format!(
                         "declared accuracy ({declared} m) is tighter than validated RMS ({rms} m)"
@@ -544,12 +545,14 @@ mod tests {
                 [(0.1, 0.1), (0.9, 0.1), (0.5, 0.9)]
                     .into_iter()
                     .enumerate()
-                    .map(|(index, (x, y))| crate::reconstruction_accuracy::ReconstructionControlPoint {
-                        id: format!("gcp-{}", index + 1),
-                        point_type: crate::reconstruction_accuracy::ControlPointType::Survey,
-                        x: Some(x),
-                        y: Some(y),
-                        residual_m: None,
+                    .map(|(index, (x, y))| {
+                        crate::reconstruction_accuracy::ReconstructionControlPoint {
+                            id: format!("gcp-{}", index + 1),
+                            point_type: crate::reconstruction_accuracy::ControlPointType::Survey,
+                            x: Some(x),
+                            y: Some(y),
+                            residual_m: None,
+                        }
                     })
                     .collect(),
             ),
@@ -621,7 +624,10 @@ mod tests {
         input.claimed_absolute_accuracy_m = Some(0.02);
         pkg.accuracy_input = Some(input);
         let err = assess_package_accuracy(&pkg).unwrap_err();
-        assert!(err.to_string().contains("not supported by independent validation"));
+        assert!(
+            err.to_string()
+                .contains("not supported by independent validation")
+        );
 
         let mut pkg = base_pkg();
         pkg.accuracy_input = Some(accuracy_input(0.1));
@@ -631,7 +637,10 @@ mod tests {
         input.capture_method = crate::reconstruction_accuracy::ReconstructionCaptureMethod::Phone;
         pkg.accuracy_input = Some(input);
         let err = assess_package_accuracy(&pkg).unwrap_err();
-        assert!(err.to_string().contains("not supported by independently validated"));
+        assert!(
+            err.to_string()
+                .contains("not supported by independently validated")
+        );
     }
 
     #[test]
@@ -647,5 +656,4 @@ mod tests {
         assert_eq!(assessment.absolute.grade, AccuracyGrade::Unverified);
         assert!(!assessment.warnings.is_empty());
     }
-
 }

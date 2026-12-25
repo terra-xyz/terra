@@ -203,6 +203,14 @@ export function assessReconstructionAccuracy(
   let absoluteValue: number | undefined
   let absoluteGrade: AccuracyGrade = 'unverified'
   let independentlyValidated = false
+  const phoneWithoutControl =
+    input.captureMethod === 'phone' &&
+    (survey.length === 0 || distribution !== 'well-distributed')
+  if (phoneWithoutControl) {
+    warnings.push(
+      'Phone capture without survey control can never automatically receive a centimeter-grade label.',
+    )
+  }
 
   if (rms === undefined) {
     warnings.push(
@@ -229,13 +237,7 @@ export function assessReconstructionAccuracy(
       )
       absoluteGrade = 'unverified'
     }
-    if (
-      input.captureMethod === 'phone' &&
-      (survey.length === 0 || distribution !== 'well-distributed')
-    ) {
-      warnings.push(
-        'Phone capture without survey control can never automatically receive a centimeter-grade label.',
-      )
+    if (phoneWithoutControl) {
       absoluteGrade = 'unverified'
     }
   }

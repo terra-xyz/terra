@@ -30,8 +30,8 @@ use zeroize::Zeroize;
 
 use crate::auth::{SignedRequest, verify_pq_from_headers};
 use crate::document_intake::{
-    DocumentIntakeConfig, DocumentIntakePolicy, DocumentProcessor, SandboxRequest,
-    default_processor, normalize_reason_code, validate_document_upload,
+    DocumentIntakeConfig, DocumentProcessor, SandboxRequest, default_processor,
+    normalize_reason_code, validate_document_upload,
 };
 use crate::error::AppError;
 use crate::state::AppState;
@@ -188,7 +188,7 @@ const REQUEST_SELECT: &str = "SELECT id, uploaded_by, content_type, size_bytes, 
     page_count, keyed_commitment, storage_ref, storage_backend, escrowed_key, \
     forensic_session, status, scan_passed, scan_engine, cdr_applied, \
     safe_rendition_commitment, forensic_mark, ocr_extraction, ocr_commitment, \
-    confirmed_by, confirmed_at, rejection_reason, expires_at, created_at, updated_at \
+    confirmed_by, confirmed_at, expires_at, created_at, updated_at \
     FROM document_intake_requests";
 
 #[derive(sqlx::FromRow)]
@@ -213,16 +213,12 @@ struct DocumentRequestRow {
     ocr_commitment: Option<String>,
     confirmed_by: Option<String>,
     confirmed_at: Option<DateTime<Utc>>,
-    rejection_reason: Option<String>,
     expires_at: DateTime<Utc>,
     created_at: DateTime<Utc>,
     updated_at: DateTime<Utc>,
 }
 
-async fn fetch_request_row(
-    pool: &sqlx::PgPool,
-    id: Uuid,
-) -> Result<DocumentRequestRow, AppError> {
+async fn fetch_request_row(pool: &sqlx::PgPool, id: Uuid) -> Result<DocumentRequestRow, AppError> {
     sqlx::query_as::<_, DocumentRequestRow>(&format!("{REQUEST_SELECT} WHERE id = $1"))
         .bind(id)
         .fetch_optional(pool)
@@ -369,12 +365,10 @@ pub(crate) async fn create_document_request(
     let id = Uuid::new_v4();
     let forensic_session = format!("doc-{}", Uuid::new_v4().simple());
     let keyed_commitment = config.commitment("document", bytes);
-    let sealed = config
-        .seal_document(&id.to_string(), bytes)
-        .map_err(|e| {
-            tracing::error!(error = %e, "document sealing failed");
-            AppError::internal("document sealing failed")
-        })?;
+    let sealed = config.seal_document(&id.to_string(), bytes).map_err(|e| {
+        tracing::error!(error = %e, "document sealing failed");
+        AppError::internal("document sealing failed")
+    })?;
 
     let artifact = state
         .storage
@@ -390,8 +384,7 @@ pub(crate) async fn create_document_request(
         })?;
 
     let created_at = Utc::now();
-    let expires_at =
-        created_at + chrono::Duration::seconds(config.policy.ttl_seconds.max(1));
+    let expires_at = created_at + chrono::Duration::seconds(config.policy.ttl_seconds.max(1));
 
     let mut tx = state.pool.begin().await?;
     let insert = sqlx::query(
@@ -551,9 +544,7 @@ pub(crate) async fn process_document_with(
         }
         Err(error) => {
             tracing::error!(request_id = %row.id, error = %error, "loading quarantined document failed");
-            return Err(AppError::internal(
-                "failed to load quarantined document",
-            ));
+            return Err(AppError::internal("failed to load quarantined document"));
         }
     };
 
@@ -700,15 +691,7 @@ pub(crate) async fn process_document_with(
             "document request state changed during processing",
         ));
     }
-    record_audit(
-        &mut *tx,
-        row.id,
-        "processed",
-        "ok",
-        None,
-        &actor_commitment,
-    )
-    .await?;
+    record_audit(&mut *tx, row.id, "processed", "ok", None, &actor_commitment).await?;
     tx.commit().await?;
 
     let updated_row = fetch_request_row(&state.pool, row.id).await?;
@@ -766,15 +749,7 @@ pub(crate) async fn confirm_document_with(
             "document request state changed during confirmation",
         ));
     }
-    record_audit(
-        &mut *tx,
-        row.id,
-        "confirmed",
-        "ok",
-        None,
-        &actor_commitment,
-    )
-    .await?;
+    record_audit(&mut *tx, row.id, "confirmed", "ok", None, &actor_commitment).await?;
     tx.commit().await?;
 
     Ok(TierZeroDisclosure {
@@ -867,13 +842,7 @@ pub async fn upload_document(
     headers: HeaderMap,
     mut multipart: Multipart,
 ) -> Result<(StatusCode, Json<DocumentRequestView>), AppError> {
-    let caller = resolve_caller(
-        &state,
-        &auth,
-        &headers,
-        "POST",
-        "/api/v1/documents/upload",
-    )?;
+    let caller = resolve_caller(&state, &auth, &headers, "POST", "/api/v1/documents/upload")?;
     let config = DocumentIntakeConfig::from_env();
 
     let mut content_type = String::from("application/octet-stream");
@@ -915,8 +884,7 @@ pub async fn upload_document(
     }
 
     let mut bytes = data.ok_or_else(|| AppError::bad_request("missing 'file' field"))?;
-    let result =
-        create_document_request(&state, &config, &caller, &content_type, &bytes).await;
+    let result = create_document_request(&state, &config, &caller, &content_type, &bytes).await;
     bytes.zeroize();
     Ok((StatusCode::CREATED, Json(result?)))
 }
@@ -930,9 +898,7 @@ pub async fn get_document(
     let path = format!("/api/v1/documents/{id}");
     let caller = resolve_caller(&state, &auth, &headers, "GET", &path)?;
     let config = DocumentIntakeConfig::from_env();
-    Ok(Json(
-        get_document_with(&state, &config, &caller, id).await?,
-    ))
+    Ok(Json(get_document_with(&state, &config, &caller, id).await?))
 }
 
 pub async fn process_document(
@@ -983,7 +949,7 @@ mod tests {
     use super::*;
     use crate::document_intake::testing::{MockMode, MockSandboxProcessor};
     use crate::document_intake::{
-        BoxFuture, DocumentProcessorError, SandboxOutcome,
+        BoxFuture, DocumentIntakePolicy, DocumentProcessorError, SandboxOutcome,
     };
     use crate::routes::test_support;
     use sqlx::PgPool;
@@ -1027,13 +993,11 @@ mod tests {
                 .execute(pool)
                 .await
                 .expect("cleanup document requests by actor");
-            sqlx::query(
-                "DELETE FROM document_intake_audit WHERE actor_commitment = ANY($1)",
-            )
-            .bind(&actor_commitments)
-            .execute(pool)
-            .await
-            .expect("cleanup document audit by actor");
+            sqlx::query("DELETE FROM document_intake_audit WHERE actor_commitment = ANY($1)")
+                .bind(&actor_commitments)
+                .execute(pool)
+                .await
+                .expect("cleanup document audit by actor");
         }
     }
 
@@ -1087,15 +1051,9 @@ mod tests {
         let validator = Caller::Wallet(format!("doc-validator-{}", Uuid::new_v4()));
         let pdf = sample_pdf();
 
-        let view = create_document_request(
-            &state,
-            &config,
-            &uploader,
-            "application/pdf",
-            &pdf,
-        )
-        .await
-        .expect("upload");
+        let view = create_document_request(&state, &config, &uploader, "application/pdf", &pdf)
+            .await
+            .expect("upload");
         assert_eq!(view.status, "quarantined");
         assert_eq!(view.page_count, 1);
         assert_eq!(view.size_bytes, pdf.len() as i64);
@@ -1131,16 +1089,14 @@ mod tests {
         assert!(!stored.windows(5).any(|window| window == b"%PDF-"));
 
         let clean = mock_for(&config, MockMode::Clean);
-        let forbidden_process =
-            process_document_with(&state, &config, &clean, &validator, view.id)
-                .await
-                .unwrap_err();
+        let forbidden_process = process_document_with(&state, &config, &clean, &validator, view.id)
+            .await
+            .unwrap_err();
         assert!(matches!(forbidden_process, AppError::Forbidden(_)));
 
-        let processed =
-            process_document_with(&state, &config, &clean, &uploader, view.id)
-                .await
-                .expect("process");
+        let processed = process_document_with(&state, &config, &clean, &uploader, view.id)
+            .await
+            .expect("process");
         assert_eq!(processed.status, "processed");
         assert_eq!(processed.scan_passed, Some(true));
         assert!(processed.cdr_applied);
@@ -1202,14 +1158,8 @@ mod tests {
         assert_eq!(audit_rows[0].1, "quarantined");
         assert_eq!(audit_rows[1].1, "ok");
         assert_eq!(audit_rows[2].1, "ok");
-        assert_eq!(
-            audit_rows[0].3,
-            config.actor_commitment(uploader.id())
-        );
-        assert_eq!(
-            audit_rows[2].3,
-            config.actor_commitment(validator.id())
-        );
+        assert_eq!(audit_rows[0].3, config.actor_commitment(uploader.id()));
+        assert_eq!(audit_rows[2].3, config.actor_commitment(validator.id()));
         for row in &audit_rows {
             assert_ne!(row.3, uploader.id());
             assert_ne!(row.3, validator.id());
@@ -1234,29 +1184,17 @@ mod tests {
         let uploader = Caller::Wallet(format!("doc-uploader-{}", Uuid::new_v4()));
         let validator = Caller::Wallet(format!("doc-validator-{}", Uuid::new_v4()));
 
-        let view = create_document_request(
-            &state,
-            &config,
-            &uploader,
-            "application/pdf",
-            &sample_pdf(),
-        )
-        .await
-        .expect("upload");
+        let view =
+            create_document_request(&state, &config, &uploader, "application/pdf", &sample_pdf())
+                .await
+                .expect("upload");
         let storage_ref: String =
             sqlx::query_scalar("SELECT storage_ref FROM document_intake_requests WHERE id = $1")
                 .bind(view.id)
                 .fetch_one(&pool)
                 .await
                 .unwrap();
-        assert!(
-            state
-                .storage
-                .load(&storage_ref)
-                .await
-                .unwrap()
-                .is_some()
-        );
+        assert!(state.storage.load(&storage_ref).await.unwrap().is_some());
 
         let receipt = reject_document_with(&state, &config, &validator, view.id)
             .await
@@ -1265,21 +1203,15 @@ mod tests {
         assert!(receipt.storage_purged);
         assert!(receipt.key_destroyed);
         assert!(
-            state
-                .storage
-                .load(&storage_ref)
-                .await
-                .unwrap()
-                .is_none(),
+            state.storage.load(&storage_ref).await.unwrap().is_none(),
             "ciphertext must be purged"
         );
-        let remaining: i64 = sqlx::query_scalar(
-            "SELECT count(*) FROM document_intake_requests WHERE id = $1",
-        )
-        .bind(view.id)
-        .fetch_one(&pool)
-        .await
-        .unwrap();
+        let remaining: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM document_intake_requests WHERE id = $1")
+                .bind(view.id)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
         assert_eq!(remaining, 0);
 
         let audit: Vec<(String, String, Option<String>, String)> = sqlx::query_as(
@@ -1320,10 +1252,7 @@ mod tests {
                     threat_code: None,
                     cdr_applied: true,
                     safe_rendition: Some(b"terra-safe-rendition\n".to_vec()),
-                    forensic_mark: Some(format!(
-                        "terra-forensic:{}",
-                        request.forensic_session
-                    )),
+                    forensic_mark: Some(format!("terra-forensic:{}", request.forensic_session)),
                     ocr_extraction: None,
                 })
             })
@@ -1363,35 +1292,23 @@ mod tests {
             .await
             .unwrap();
             let processor = mock_for(&config, mode);
-            let err = process_document_with(
-                &state,
-                &config,
-                &processor,
-                &uploader,
-                view.id,
-            )
-            .await
-            .unwrap_err();
+            let err = process_document_with(&state, &config, &processor, &uploader, view.id)
+                .await
+                .unwrap_err();
             assert!(
                 matches!(err, AppError::BadRequest(_)),
                 "mode {mode:?} should fail as bad request, got {err:?}"
             );
             assert!(
-                state
-                    .storage
-                    .load(&storage_ref)
-                    .await
-                    .unwrap()
-                    .is_none(),
+                state.storage.load(&storage_ref).await.unwrap().is_none(),
                 "mode {mode:?} must purge stored bytes"
             );
-            let row_count: i64 = sqlx::query_scalar(
-                "SELECT count(*) FROM document_intake_requests WHERE id = $1",
-            )
-            .bind(view.id)
-            .fetch_one(&pool)
-            .await
-            .unwrap();
+            let row_count: i64 =
+                sqlx::query_scalar("SELECT count(*) FROM document_intake_requests WHERE id = $1")
+                    .bind(view.id)
+                    .fetch_one(&pool)
+                    .await
+                    .unwrap();
             assert_eq!(row_count, 0, "mode {mode:?} must destroy wrapped key");
             let reason: Option<String> = sqlx::query_scalar(
                 "SELECT reason_code FROM document_intake_audit \
@@ -1412,32 +1329,20 @@ mod tests {
         }
 
         let uploader = Caller::Wallet(format!("doc-uploader-{}", Uuid::new_v4()));
-        let view = create_document_request(
-            &state,
-            &config,
-            &uploader,
-            "application/pdf",
-            &sample_pdf(),
-        )
-        .await
-        .expect("upload for missing OCR");
-        let err = process_document_with(
-            &state,
-            &config,
-            &MissingOcrProcessor,
-            &uploader,
-            view.id,
-        )
-        .await
-        .unwrap_err();
+        let view =
+            create_document_request(&state, &config, &uploader, "application/pdf", &sample_pdf())
+                .await
+                .expect("upload for missing OCR");
+        let err = process_document_with(&state, &config, &MissingOcrProcessor, &uploader, view.id)
+            .await
+            .unwrap_err();
         assert!(matches!(err, AppError::BadRequest(_)));
-        let row_count: i64 = sqlx::query_scalar(
-            "SELECT count(*) FROM document_intake_requests WHERE id = $1",
-        )
-        .bind(view.id)
-        .fetch_one(&pool)
-        .await
-        .unwrap();
+        let row_count: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM document_intake_requests WHERE id = $1")
+                .bind(view.id)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
         assert_eq!(row_count, 0);
         let reason: Option<String> = sqlx::query_scalar(
             "SELECT reason_code FROM document_intake_audit \
@@ -1463,26 +1368,15 @@ mod tests {
         let state = test_support::state(pool.clone());
         let config = test_config(DocumentIntakePolicy::default());
         let uploader = Caller::Wallet(format!("doc-uploader-{}", Uuid::new_v4()));
-        let view = create_document_request(
-            &state,
-            &config,
-            &uploader,
-            "application/pdf",
-            &sample_pdf(),
-        )
-        .await
-        .expect("upload");
+        let view =
+            create_document_request(&state, &config, &uploader, "application/pdf", &sample_pdf())
+                .await
+                .expect("upload");
 
         let unavailable = mock_for(&config, MockMode::Unavailable);
-        let err = process_document_with(
-            &state,
-            &config,
-            &unavailable,
-            &uploader,
-            view.id,
-        )
-        .await
-        .unwrap_err();
+        let err = process_document_with(&state, &config, &unavailable, &uploader, view.id)
+            .await
+            .unwrap_err();
         assert!(matches!(err, AppError::Unavailable(_)));
         let still = get_document_with(&state, &config, &uploader, view.id)
             .await
@@ -1509,13 +1403,7 @@ mod tests {
         .unwrap();
         assert_eq!(outcomes, vec!["unavailable", "failed"]);
 
-        cleanup_document_test(
-            &pool,
-            &config,
-            &[uploader.id().to_string()],
-            &[view.id],
-        )
-        .await;
+        cleanup_document_test(&pool, &config, &[uploader.id().to_string()], &[view.id]).await;
     }
 
     #[tokio::test]
@@ -1526,15 +1414,10 @@ mod tests {
         let state = test_support::state(pool.clone());
         let config = test_config(DocumentIntakePolicy::default());
         let uploader = Caller::Wallet(format!("doc-uploader-{}", Uuid::new_v4()));
-        let view = create_document_request(
-            &state,
-            &config,
-            &uploader,
-            "application/pdf",
-            &sample_pdf(),
-        )
-        .await
-        .expect("upload");
+        let view =
+            create_document_request(&state, &config, &uploader, "application/pdf", &sample_pdf())
+                .await
+                .expect("upload");
         let storage_ref: String =
             sqlx::query_scalar("SELECT storage_ref FROM document_intake_requests WHERE id = $1")
                 .bind(view.id)
@@ -1554,21 +1437,13 @@ mod tests {
             .await
             .expect("purge expired");
         assert!(purged >= 1);
-        assert!(
-            state
-                .storage
-                .load(&storage_ref)
+        assert!(state.storage.load(&storage_ref).await.unwrap().is_none());
+        let row_count: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM document_intake_requests WHERE id = $1")
+                .bind(view.id)
+                .fetch_one(&pool)
                 .await
-                .unwrap()
-                .is_none()
-        );
-        let row_count: i64 = sqlx::query_scalar(
-            "SELECT count(*) FROM document_intake_requests WHERE id = $1",
-        )
-        .bind(view.id)
-        .fetch_one(&pool)
-        .await
-        .unwrap();
+                .unwrap();
         assert_eq!(row_count, 0);
 
         let audit: Vec<(String, String, Option<String>, String)> = sqlx::query_as(
@@ -1588,13 +1463,7 @@ mod tests {
             config.actor_commitment("system:document-expiry")
         );
 
-        cleanup_document_test(
-            &pool,
-            &config,
-            &[uploader.id().to_string()],
-            &[view.id],
-        )
-        .await;
+        cleanup_document_test(&pool, &config, &[uploader.id().to_string()], &[view.id]).await;
     }
 
     #[tokio::test]
@@ -1604,10 +1473,12 @@ mod tests {
         };
         let state = test_support::state(pool.clone());
         let uploader_a = Caller::Wallet(format!("doc-uploader-{}", Uuid::new_v4()));
-        let mut policy = DocumentIntakePolicy::default();
-        policy.max_uploads_per_window = 1;
-        policy.max_uploads_per_day = 100;
-        policy.max_pending_requests = 10;
+        let policy = DocumentIntakePolicy {
+            max_uploads_per_window: 1,
+            max_uploads_per_day: 100,
+            max_pending_requests: 10,
+            ..Default::default()
+        };
         let config_a = test_config(policy);
 
         create_document_request(
@@ -1630,19 +1501,15 @@ mod tests {
         .unwrap_err();
         assert!(matches!(err, AppError::TooManyRequests(_)));
 
-        cleanup_document_test(
-            &pool,
-            &config_a,
-            &[uploader_a.id().to_string()],
-            &[],
-        )
-        .await;
+        cleanup_document_test(&pool, &config_a, &[uploader_a.id().to_string()], &[]).await;
 
         let uploader_b = Caller::Wallet(format!("doc-uploader-{}", Uuid::new_v4()));
-        let mut policy_b = DocumentIntakePolicy::default();
-        policy_b.max_uploads_per_window = 100;
-        policy_b.max_uploads_per_day = 100;
-        policy_b.max_pending_requests = 1;
+        let policy_b = DocumentIntakePolicy {
+            max_uploads_per_window: 100,
+            max_uploads_per_day: 100,
+            max_pending_requests: 1,
+            ..Default::default()
+        };
         let config_b = test_config(policy_b);
         create_document_request(
             &state,
@@ -1664,12 +1531,6 @@ mod tests {
         .unwrap_err();
         assert!(matches!(err, AppError::TooManyRequests(_)));
 
-        cleanup_document_test(
-            &pool,
-            &config_b,
-            &[uploader_b.id().to_string()],
-            &[],
-        )
-        .await;
+        cleanup_document_test(&pool, &config_b, &[uploader_b.id().to_string()], &[]).await;
     }
 }

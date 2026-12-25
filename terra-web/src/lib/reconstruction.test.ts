@@ -158,7 +158,11 @@ describe('reconstruction accuracy wire conversion', () => {
 
 describe('completeReconstructionJob signed client', () => {
   it('posts signed snake_case completion payload to the job route', async () => {
-    const fetchMock = vi.fn(async () => {
+    let capturedUrl = ''
+    let capturedInit: RequestInit | undefined
+    const fetchMock = vi.fn(async (input: string, init?: RequestInit) => {
+      capturedUrl = input
+      capturedInit = init
       const response: ReconstructionCompleteResponse = {
         job: {
           id: 'job-1',
@@ -206,17 +210,14 @@ describe('completeReconstructionJob signed client', () => {
 
     expect(signMessage).toHaveBeenCalledTimes(1)
     expect(fetchMock).toHaveBeenCalledTimes(1)
-    const recorded = fetchMock.mock.calls[0] as any
-    const url = recorded[0]
-    const init = recorded[1]
-    expect(url).toMatch(/\/reconstruction\/jobs\/job-1\/complete$/)
-    expect(init!.method).toBe('POST')
-    const headers = init!.headers as Record<string, string>
+    expect(capturedUrl).toMatch(/\/reconstruction\/jobs\/job-1\/complete$/)
+    expect(capturedInit!.method).toBe('POST')
+    const headers = capturedInit!.headers as Record<string, string>
     expect(headers.Authorization).toMatch(/^Signature /)
     expect(headers['x-wallet']).toBe('wallet-1')
     expect(headers['x-timestamp']).toMatch(/^\d+$/)
     expect(headers['x-body-hash']).toMatch(/^[0-9a-f]{64}$/)
-    const body = JSON.parse(init!.body as string)
+    const body = JSON.parse(capturedInit!.body as string)
     expect(body.format).toBe('glb')
     expect(body.accuracy.resolution_m).toBe(0.02)
     expect(body.accuracy.uncertainty_m).toBe(0.03)

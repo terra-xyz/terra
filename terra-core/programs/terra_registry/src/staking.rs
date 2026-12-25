@@ -617,9 +617,7 @@ pub fn verify_and_slash(ctx: Context<super::VerifyAndSlash>) -> Result<()> {
     // C-2: slash from BOTH staked and unbonding amounts so unbonding cannot
     // escape slashing. Reduce staked first, then unbonding (unbonding lamports
     // still live in the stake pool until withdrawn, so they are slashable here).
-    let slashable = stake
-        .staked_amount
-        .saturating_add(stake.unbonding_amount);
+    let slashable = stake.staked_amount.saturating_add(stake.unbonding_amount);
     let slash_amount = slashable
         .checked_mul(slash_bps as u64)
         .ok_or(TerraError::RightsLimitExceeded)?

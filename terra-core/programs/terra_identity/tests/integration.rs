@@ -5010,10 +5010,7 @@ fn create_private_agreement_ix(
     }
 }
 
-fn accept_private_agreement_ix(
-    agreement: &Pubkey,
-    party_b: &Pubkey,
-) -> Instruction {
+fn accept_private_agreement_ix(agreement: &Pubkey, party_b: &Pubkey) -> Instruction {
     let mut data = discriminator("global", "accept_private_agreement").to_vec();
     let _ = &mut data;
     Instruction {
@@ -5026,10 +5023,7 @@ fn accept_private_agreement_ix(
     }
 }
 
-fn revoke_private_agreement_ix(
-    agreement: &Pubkey,
-    signer: &Pubkey,
-) -> Instruction {
+fn revoke_private_agreement_ix(agreement: &Pubkey, signer: &Pubkey) -> Instruction {
     Instruction {
         program_id: PROGRAM_ID,
         accounts: vec![
@@ -5125,7 +5119,10 @@ async fn private_agreement_lifecycle_requires_both_signatures_to_execute() {
         execute_private_agreement_ix(&agreement_pk, &party_a, &party_b.pubkey(), false),
     )
     .await;
-    assert!(single_sig.is_err(), "execute must require both parties to sign");
+    assert!(
+        single_sig.is_err(),
+        "execute must require both parties to sign"
+    );
 
     process_with(
         &mut ctx,
@@ -5155,7 +5152,10 @@ async fn private_agreement_lifecycle_requires_both_signatures_to_execute() {
         revoke_private_agreement_ix(&agreement_pk, &party_a),
     )
     .await;
-    assert!(revoke_after.is_err(), "executed agreement cannot be revoked");
+    assert!(
+        revoke_after.is_err(),
+        "executed agreement cannot be revoked"
+    );
 }
 
 #[tokio::test]
@@ -5234,7 +5234,10 @@ async fn private_agreement_revoke_preserves_account_and_blocks_further_lifecycle
         accept_private_agreement_ix(&agreement_pk, &party_b.pubkey()),
     )
     .await;
-    assert!(accept_after.is_err(), "revoked agreement cannot be accepted");
+    assert!(
+        accept_after.is_err(),
+        "revoked agreement cannot be accepted"
+    );
     let execute_after = process_with(
         &mut ctx,
         &payer,
@@ -5242,5 +5245,8 @@ async fn private_agreement_revoke_preserves_account_and_blocks_further_lifecycle
         execute_private_agreement_ix(&agreement_pk, &party_a, &party_b.pubkey(), true),
     )
     .await;
-    assert!(execute_after.is_err(), "revoked agreement cannot be executed");
+    assert!(
+        execute_after.is_err(),
+        "revoked agreement cannot be executed"
+    );
 }

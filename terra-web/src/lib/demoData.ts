@@ -41,7 +41,7 @@ const CITIES: { name: string; lon: number; lat: number }[] = [
 ]
 
 function seededRand(seed: number) {
-  let x = Math.sin(seed) * 10000
+  const x = Math.sin(seed) * 10000
   return x - Math.floor(x)
 }
 
@@ -49,12 +49,15 @@ const DEMO_LOT_SEEDS: { id: string; name: string; dx: number; dy: number; w: num
 let counter = 0
 for (const city of CITIES) {
   for (let i = 0; i < 4; i++) {
+    // Keep the first Soa lot pinned to the OpenDroneMap pilot fixture ring
+    // (see public/pilot/odm/manifest.json); later lots are generated.
+    const isPilot = counter === 0
     const r = seededRand(counter + 1)
     const r2 = seededRand(counter + 2)
-    const w = 0.00018 + r * 0.00012
-    const h = 0.0002 + r2 * 0.00012
-    const dx = (r - 0.5) * 0.002
-    const dy = (r2 - 0.5) * 0.002
+    const w = isPilot ? 0.00026 : 0.00018 + r * 0.00012
+    const h = isPilot ? 0.00031 : 0.0002 + r2 * 0.00012
+    const dx = isPilot ? 0 : (r - 0.5) * 0.002
+    const dy = isPilot ? 0 : (r2 - 0.5) * 0.002
     DEMO_LOT_SEEDS.push({
       id: `a11e${String(counter + 1).padStart(4, '0')}d50c0a9f6b2e4c7d8f3a5b1c0d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6${counter}`,
       name: `${city.name} Sample Lot ${String(i + 1).padStart(2, '0')}`,

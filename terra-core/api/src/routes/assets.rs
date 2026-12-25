@@ -154,7 +154,9 @@ pub fn decode_wallet(raw: &str) -> Result<[u8; 32], AppError> {
 /// Validate a requested ownership set for an asset.
 pub fn validate_owner_set(owners: &[AssetOwner]) -> Result<(), AppError> {
     if owners.is_empty() {
-        return Err(AppError::bad_request("an asset must have at least one owner"));
+        return Err(AppError::bad_request(
+            "an asset must have at least one owner",
+        ));
     }
     if owners.len() > 32 {
         return Err(AppError::bad_request("too many owners (max 32)"));
@@ -331,12 +333,15 @@ async fn apply_read_policy(
         let owners = owners_map.remove(&row.id).unwrap_or_default();
         let authorized = caller.authority || caller_owns_any(caller, &owners);
         // Asset-level subjects: the asset id and optional parcel context.
-        let asset_state = [Some(row.id.to_string()), row.parcel_id.map(|id| id.to_string())]
-            .into_iter()
-            .flatten()
-            .map(|key| state_of(&key))
-            .max_by_key(|s| s.severity())
-            .unwrap_or(privacy::PrivacyState::Public);
+        let asset_state = [
+            Some(row.id.to_string()),
+            row.parcel_id.map(|id| id.to_string()),
+        ]
+        .into_iter()
+        .flatten()
+        .map(|key| state_of(&key))
+        .max_by_key(|s| s.severity())
+        .unwrap_or(privacy::PrivacyState::Public);
         match privacy::public_read_action(asset_state, authorized) {
             PublicReadAction::NotFound => continue,
             PublicReadAction::Redact => {
@@ -386,13 +391,13 @@ async fn apply_read_policy(
             }
         }
         let mut asset = row.into_asset(disclosed_owners);
-        if protected_count > 0 {
-            if let Some(obj) = asset.metadata.as_object_mut() {
-                obj.insert(
-                    "owners_protected_count".into(),
-                    serde_json::json!(protected_count),
-                );
-            }
+        if protected_count > 0
+            && let Some(obj) = asset.metadata.as_object_mut()
+        {
+            obj.insert(
+                "owners_protected_count".into(),
+                serde_json::json!(protected_count),
+            );
         }
         // Fully private owner lists only add the count hint; if every owner
         // was hidden, expose an explicit marker so the UI can say so.
@@ -446,16 +451,14 @@ async fn list_assets(
     let offset = params.offset.max(0);
     if let (Some(minx), Some(miny), Some(maxx), Some(maxy)) =
         (params.minx, params.miny, params.maxx, params.maxy)
-    {
-        if !(-180.0..=180.0).contains(&minx)
+        && (!(-180.0..=180.0).contains(&minx)
             || !(-180.0..=180.0).contains(&maxx)
             || !(-90.0..=90.0).contains(&miny)
             || !(-90.0..=90.0).contains(&maxy)
             || minx > maxx
-            || miny > maxy
-        {
-            return Err(AppError::bad_request("invalid bbox"));
-        }
+            || miny > maxy)
+    {
+        return Err(AppError::bad_request("invalid bbox"));
     }
     if let Some(asset_type) = params.asset_type.as_deref()
         && !valid_asset_type(asset_type)
@@ -536,13 +539,11 @@ async fn get_asset_by_osm(
         .map(|q| q.as_str())
         .unwrap_or_else(|| uri.path());
     let caller = privacy::caller_auth(&state, signed.0.as_ref(), &headers, "GET", path);
-    let row: AssetRow = sqlx::query_as(&format!(
-        "{ASSET_SELECT} WHERE a.osm_id = $1"
-    ))
-    .bind(osm_id)
-    .fetch_optional(&state.pool)
-    .await?
-    .ok_or_else(|| AppError::not_found("no registered asset for this OSM id"))?;
+    let row: AssetRow = sqlx::query_as(&format!("{ASSET_SELECT} WHERE a.osm_id = $1"))
+        .bind(osm_id)
+        .fetch_optional(&state.pool)
+        .await?
+        .ok_or_else(|| AppError::not_found("no registered asset for this OSM id"))?;
     let mut assets = apply_read_policy(&state, &caller, vec![row]).await?;
     assets
         .pop()
@@ -846,7 +847,9 @@ async fn remove_owner(
         return Err(AppError::not_found("owner not found on asset"));
     }
     if owners.len() <= 1 {
-        return Err(AppError::bad_request("an asset must retain at least one owner"));
+        return Err(AppError::bad_request(
+            "an asset must retain at least one owner",
+        ));
     }
     sqlx::query("DELETE FROM asset_owners WHERE asset_id = $1 AND owner = $2")
         .bind(id)
@@ -1145,13 +1148,9 @@ mod tests {
         let owner_b = test_support::wallet(&owner_b_key);
         let parcel_holder = test_support::wallet(&parcel_holder_key);
         let onchain = bs58::encode(Uuid::new_v4().as_bytes()).into_string();
-        let parcel_id = test_support::seed_parcel(
-            &pool,
-            "asset-independence-parcel",
-            &parcel_holder,
-            &onchain,
-        )
-        .await;
+        let parcel_id =
+            test_support::seed_parcel(&pool, "asset-independence-parcel", &parcel_holder, &onchain)
+                .await;
         let osm_id = 990_000 + (Uuid::new_v4().as_u128() % 10_000) as i64;
 
         let body = serde_json::json!({
@@ -1186,11 +1185,12 @@ mod tests {
         assert_eq!(created.parcel_id, Some(parcel_id));
 
         // The parcel holder is NOT an asset owner.
-        let holder: String = sqlx::query_scalar("SELECT holder FROM parcel_ownership WHERE parcel_id = $1")
-            .bind(parcel_id)
-            .fetch_one(&pool)
-            .await
-            .expect("parcel holder");
+        let holder: String =
+            sqlx::query_scalar("SELECT holder FROM parcel_ownership WHERE parcel_id = $1")
+                .bind(parcel_id)
+                .fetch_one(&pool)
+                .await
+                .expect("parcel holder");
         assert_eq!(holder, parcel_holder);
 
         // Public read by OSM id (map click) discloses both owners.
@@ -1205,8 +1205,18 @@ mod tests {
         .await
         .expect("public asset by osm");
         assert_eq!(public_asset.owners.len(), 2);
-        assert!(public_asset.owners.iter().any(|o| o.owner == owner_a && o.share_bps == 6000));
-        assert!(public_asset.owners.iter().any(|o| o.owner == owner_b && o.share_bps == 4000));
+        assert!(
+            public_asset
+                .owners
+                .iter()
+                .any(|o| o.owner == owner_a && o.share_bps == 6000)
+        );
+        assert!(
+            public_asset
+                .owners
+                .iter()
+                .any(|o| o.owner == owner_b && o.share_bps == 4000)
+        );
 
         // The parcel holder cannot modify the asset.
         let patch_path = format!("/api/v1/assets/{}", created.id);
@@ -1324,7 +1334,12 @@ mod tests {
         .await
         .expect("asset by osm with protected owner");
         assert!(owner_redacted.owners.iter().any(|o| o.owner == owner_a));
-        assert!(owner_redacted.owners.iter().any(|o| o.owner == "[redacted]"));
+        assert!(
+            owner_redacted
+                .owners
+                .iter()
+                .any(|o| o.owner == "[redacted]")
+        );
         assert_eq!(
             owner_redacted.metadata["owners_protected_count"],
             serde_json::json!(1)
