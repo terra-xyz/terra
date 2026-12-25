@@ -8077,8 +8077,6 @@ pub enum TerraError {
     VaultAlreadyExists,
     #[msg("Vault not found")]
     VaultNotFound,
-    #[msg("Rotation does not belong to the supplied vault")]
-    VaultMismatch,
     #[msg("Threshold exceeds the number of shard holders")]
     ThresholdExceedsHolders,
     #[msg("Signer is not a shard holder for this vault")]
@@ -8651,6 +8649,8 @@ pub enum TerraError {
     ReviewReasonTooLong,
     #[msg("Protocol candidate discovery produced fewer than 2 eligible validators")]
     InsufficientRouteCandidates,
+    #[msg("Rotation does not belong to the supplied vault")]
+    VaultMismatch,
 }
 
 #[cfg(test)]

@@ -23481,6 +23481,11 @@
       "code": 6283,
       "name": "InsufficientRouteCandidates",
       "msg": "Protocol candidate discovery produced fewer than 2 eligible validators"
+    },
+    {
+      "code": 6284,
+      "name": "VaultMismatch",
+      "msg": "Rotation does not belong to the supplied vault"
     }
   ],
   "types": [
