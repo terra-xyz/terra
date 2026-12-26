@@ -16,9 +16,10 @@ import {
   LogIn,
   ShieldCheck,
   Sun,
-  Terminal,
-  FileCheck2,
-  WifiOff,
+Terminal,
+   FileCheck2,
+   WifiOff,
+   Layers,
 } from 'lucide-react'
 import TerraLogo from '../brand/TerraLogo'
 import { useWallet } from '../../lib/wallet'
@@ -76,6 +77,7 @@ const navigation: Array<{
   { to: '/welcome', label: 'home' as TranslationKey, icon: Compass, end: true },
   { to: '/atlas', label: 'hubExplore' as TranslationKey, icon: Compass },
   { to: '/buildings', label: 'hubBuildings' as TranslationKey, icon: BuildingIcon },
+  { to: '/assets', label: 'hubAssets' as TranslationKey, icon: Layers },
   { to: '/claims', label: 'hubVerify' as TranslationKey, icon: FileCheck2 },
   { to: '/demo', label: 'hubLearn' as TranslationKey, icon: BookOpen },
   { to: '/stories', label: 'stories' as TranslationKey, icon: BookOpen },

@@ -20,6 +20,7 @@ const MvpFlowPage = lazy(() => import('./pages/MvpFlowPage'))
 const NetworkPage = lazy(() => import('./pages/NetworkPage'))
 const ParcelsMapPage = lazy(() => import('./pages/ParcelsMapPage'))
 const AllAssetsPage = lazy(() => import('./pages/AllAssetsPage'))
+const AssetPublicPage = lazy(() => import('./pages/AssetPublicPage'))
 const ParcelPublicPage = lazy(() => import('./pages/ParcelPublicPage'))
 const PortfolioPage = lazy(() => import('./pages/PortfolioPage'))
 const TransactionsPage = lazy(() => import('./pages/TransactionsPage'))
@@ -158,6 +159,7 @@ function App() {
               <Route path="/escrow-flow" element={<EscrowFlowPage />} />
               <Route path="/parcels-map" element={<ParcelsMapPage />} />
               <Route path="/assets" element={<AllAssetsPage />} />
+              <Route path="/asset/:id" element={<AssetPublicPage />} />
               <Route path="/zk-identity" element={<ZKIdentityPage />} />
               <Route path="/building/:id" element={<BuildingPublicPage />} />
               <Route path="/building/create" element={<BuildingCreatePage />} />
