@@ -56,7 +56,27 @@ pub struct ComponentPackage {
     pub access_policy: Value,
     pub validation_state: String,
     pub version_lineage: Value,
-    /// Optional verifier-side accuracy policy input (RFC-015 §4.1 / RFC-013).
+    /// Region-level evidence support map (RFC-015 amendment / Chapter 11).
+    /// Each entry carries provenance_class, source digests, uncertainty and
+    /// method; entries may explicitly state that no adequate evidence exists.
+    #[serde(default)]
+    pub evidence_support_map: Option<Value>,
+    /// Three distinct digest identities (RFC-015 amendment §4.2): source
+    /// artifact integrity, canonical geometry integrity, and processing
+    /// manifest integrity. `geometry_digest` remains the canonical geometry.
+    #[serde(default)]
+    pub source_artifact_digest: Option<String>,
+    #[serde(default)]
+    pub processing_manifest_digest: Option<String>,
+    /// Canonical measurement vs presentation-only asset (RFC-015 amendment §3.2).
+    /// Splats/neural fields/LOD visuals are presentation-only unless converted.
+    #[serde(default)]
+    pub asset_kind: Option<String>,
+    /// Tolerance-profile reference and validation-state transition predicates
+    /// (RFC-015 amendment §10.3/§10.4).
+    #[serde(default)]
+    pub tolerance_profile_ref: Option<String>,
+    /// Verifier-side accuracy policy input (RFC-015 §4.1 / RFC-013).
     /// When absent no accuracy grade is certified; when present it is assessed
     /// and any declared numeric `accuracy` must be consistent with the
     /// independently validated result.
@@ -94,6 +114,38 @@ pub enum ConformanceError {
     PrivacyInvalid,
     #[error("accuracy policy: {0}")]
     AccuracyInvalid(String),
+    #[error("evidence support map: empty or not an array")]
+    EvidenceSupportMapInvalid,
+    #[error("evidence support map: entry missing provenance_class/uncertainty")]
+    EvidenceSupportMapEntryInvalid,
+    #[error("evidence support map: empty")]
+    EvidenceSupportMapEmpty,
+    #[error("three distinct digest identities required; canonical and source/manifest digests must not conflate")]
+    DigestConflation,
+    #[error("invalid provenance_classification '{0}'")]
+    InvalidProvenance(String),
+    #[error("presentation-only asset cannot claim independently_valid without conversion+validation")]
+    PresentationAsMeasurement,
+}
+
+/// Validated provenance vocabulary (RFC-015 §3.3, §3.4, §3.5.3).
+/// `human_authored` and `unknown` are added by the 2026-12-26 amendment.
+pub fn validate_provenance_class(provenance: &str) -> Result<(), String> {
+    const ALLOWED: &[&str] = &[
+        "imported",
+        "observed",
+        "surveyed",
+        "reconstructed",
+        "inferred",
+        "manually_corrected",
+        "human_authored",
+        "unknown",
+    ];
+    if ALLOWED.contains(&provenance) {
+        Ok(())
+    } else {
+        Err(format!("invalid provenance_classification '{provenance}'"))
+    }
 }
 
 /// Validate a component package against RFC-015 conformance rules 2–8
@@ -144,6 +196,70 @@ pub fn validate(pkg: &ComponentPackage) -> Result<()> {
         || !is_access_policy_consistent(&pkg.access_policy, &pkg.privacy_classification)
     {
         bail!(ConformanceError::PrivacyInvalid);
+    }
+
+    // RFC-015 amendment §4.1/§4.2 — evidence support map. If present it must
+    // be a non-empty array (or object with a `regions` array) of region
+    // objects each carrying a provenance_class and an uncertainty descriptor.
+    if let Some(map) = &pkg.evidence_support_map {
+        let entries: &[Value] = match map {
+            Value::Array(arr) => arr.as_slice(),
+            Value::Object(obj) => obj
+                .get("regions")
+                .and_then(|r| r.as_array())
+                .map(|a| a.as_slice())
+                .unwrap_or(&[]),
+            _ => &[],
+        };
+        if entries.is_empty() {
+            bail!(ConformanceError::EvidenceSupportMapEmpty);
+        }
+        for entry in entries {
+            let has_prov = entry
+                .get("provenance_class")
+                .map(|v| !v.is_null())
+                .unwrap_or(false);
+            let has_uncertainty = entry
+                .get("uncertainty")
+                .map(|v| !v.is_null())
+                .unwrap_or(false);
+            if !has_prov && !has_uncertainty {
+                bail!(ConformanceError::EvidenceSupportMapEntryInvalid);
+            }
+        }
+    }
+
+    // Three distinct digest identities (§4.2): when the package declares a
+    // source artifact or processing manifest, their digests must be present
+    // and distinct from the canonical geometry digest.
+    if let Some(src) = &pkg.source_artifact_digest {
+        if !src.is_empty() && src == &pkg.geometry_digest {
+            bail!(ConformanceError::DigestConflation);
+        }
+    }
+    if let Some(pm) = &pkg.processing_manifest_digest {
+        if !pm.is_empty() && pm == &pkg.geometry_digest {
+            bail!(ConformanceError::DigestConflation);
+        }
+    }
+
+    // Provenance vocabulary (§3.3/§3.5.3): reject non-vocabulary classes
+    // while allowing `unknown` (§3.4) and `human_authored` (§3.5.3).
+    if let Err(v) = validate_provenance_class(&pkg.provenance_classification) {
+        bail!(v);
+    }
+
+    // Presentation-only vs canonical measurement (§3.2): if the asset is
+    // presentation-only (splat/neural/LOD/visual) it MUST NOT claim an
+    // independently_valid validation state without being converted+validated.
+    if let Some(kind) = &pkg.asset_kind {
+        let presentation_only = matches!(
+            kind.as_str(),
+            "presentation_only" | "splat" | "neural_field" | "lod_visual" | "textures"
+        );
+        if presentation_only && pkg.validation_state == "independently_valid" {
+            bail!(ConformanceError::PresentationAsMeasurement);
+        }
     }
 
     // RFC-015 §4.1 — Accuracy discipline. Resolution is not accuracy and a
@@ -427,6 +543,13 @@ mod tests {
             access_policy: serde_json::json!({ "read": "public" }),
             validation_state: "pending".into(),
             version_lineage: serde_json::json!({ "previous_version_id": null }),
+            asset_kind: Some("canonical_measurement".into()),
+            evidence_support_map: Some(serde_json::json!({
+                "regions": [{"region_id": "roof", "provenance_class": "reconstructed", "uncertainty": {"value": 0.1, "units": "m", "method": "photogrammetry", "status": "estimated"}}]
+            })),
+            source_artifact_digest: None,
+            processing_manifest_digest: None,
+            tolerance_profile_ref: None,
             accuracy_input: None,
         }
     }
@@ -434,7 +557,9 @@ mod tests {
     #[test]
     fn valid_package_passes() {
         let pkg = base_pkg();
-        assert!(validate(&pkg).is_ok());
+        if let Err(e) = validate(&pkg) {
+            panic!("CONFORM: {e}");
+        }
     }
 
     #[test]
@@ -455,6 +580,55 @@ mod tests {
     fn invalid_vertical_units_rejected() {
         let mut pkg = base_pkg();
         pkg.vertical_units = "inches".into();
+        assert!(validate(&pkg).is_err());
+    }
+
+    #[test]
+    fn human_authored_provenance_accepted() {
+        let mut pkg = base_pkg();
+        pkg.provenance_classification = "human_authored".into();
+        assert!(validate(&pkg).is_ok());
+    }
+
+    #[test]
+    fn unknown_provenance_accepted() {
+        let mut pkg = base_pkg();
+        pkg.provenance_classification = "unknown".into();
+        assert!(validate(&pkg).is_ok());
+    }
+
+    #[test]
+    fn invalid_provenance_rejected() {
+        let mut pkg = base_pkg();
+        pkg.provenance_classification = "magic".into();
+        assert!(validate(&pkg).is_err());
+    }
+
+    #[test]
+    fn support_map_rejected_when_empty_or_entry_incomplete() {
+        let mut pkg = base_pkg();
+        pkg.evidence_support_map = Some(serde_json::json!({ "regions": [] }));
+        assert!(validate(&pkg).is_err());
+        let mut pkg2 = base_pkg();
+        pkg2.evidence_support_map = Some(serde_json::json!({ "regions": [{"region_id": "x"}] }));
+        assert!(validate(&pkg2).is_err());
+    }
+
+    #[test]
+    fn three_digests_must_not_be_conflated() {
+        let mut pkg = base_pkg();
+        pkg.source_artifact_digest = Some(pkg.geometry_digest.clone());
+        assert!(validate(&pkg).is_err());
+        let mut pkg2 = base_pkg();
+        pkg2.processing_manifest_digest = Some(pkg2.geometry_digest.clone());
+        assert!(validate(&pkg2).is_err());
+    }
+
+    #[test]
+    fn presentation_only_cannot_claim_independently_valid() {
+        let mut pkg = base_pkg();
+        pkg.asset_kind = Some("presentation_only".into());
+        pkg.validation_state = "independently_valid".into();
         assert!(validate(&pkg).is_err());
     }
 

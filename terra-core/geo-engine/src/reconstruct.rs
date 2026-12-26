@@ -426,6 +426,20 @@ pub fn reconstruct(request: &ReconstructionRequest) -> Result<ReconstructionOutp
         access_policy: json!({ "read": "public" }),
         validation_state: "pending".to_string(),
         version_lineage: json!({ "previous_version_id": null }),
+        // RFC-015 amendment: canonical measurement + region support map and
+        // the three distinct digest identities.
+        asset_kind: Some("canonical_measurement".to_string()),
+        evidence_support_map: Some(json!({
+            "regions": [{
+                "region_id": "extrusion-body",
+                "component_type": "footprint",
+                "provenance_class": "reconstructed",
+                "uncertainty": { "value": 1.0, "units": request.vertical_units, "method": "capture-hull", "status": "estimated" },
+            }]
+        })),
+        source_artifact_digest: None,
+        processing_manifest_digest: None,
+        tolerance_profile_ref: None,
         accuracy_input: None,
     };
 
