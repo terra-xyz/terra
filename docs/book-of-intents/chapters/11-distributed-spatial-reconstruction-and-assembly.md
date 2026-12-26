@@ -220,6 +220,8 @@ flowchart TD
 | `routing.rs` (nine-factor, seeded randomness) | Provider selection primitives | Needs reconstruction-task routing and capability gating |
 | `canonical3d.rs` (`terra-geom`, 3D digest) | Canonical geometry digest | Only digest in use; `terra-geom-v1` (2D) removed in Sprint 053, existing v1 values are historical anchors only |
 | `component_package.rs` (`validate`, `ComponentPackage`, RFC-015 conformance test) | **New (2026-11-02)** — RFC-015 conformance validator | — |
+| `cad_bim.rs` (**2026-12-26**) — `build_cad_package`, `apply_component_change` | Human-authored CAD/BIM ingestion: preserves source digest separately, emits `human_authored` + design-only `pending`, reports conversion loss, scoped component change sets, stale-base conflict (no silent apply) | — |
+| `compute_market.rs` (**2026-12-26**) — `select_offer`, `dedup_key`, `incremental_scope`, `finalize_benchmark` | Cost-aware compute-provider market: eligibility/capability/privacy/acceptance filters, budget ceiling (no silent lowering), min cost×(1+risk) selection, processing-key dedup, dependency-aware incremental recompute, cost-per-accepted benchmark | — |
 | `api/src/routes/components.rs` (`POST /components`, `GET /components/{id}`, `GET /components`) | **New (2026-11-02)** — component submission + conformance-validation middleware | — |
 | `api/src/routes/assemblies.rs` (`POST /assemblies`, `GET /assemblies/{id}`, conflict detection) | **New (2026-11-02)** — assembly registration + alignment | — |
 
@@ -312,3 +314,44 @@ conformance and engine confidence.
 every original upload. Access to original uploads depends on consent,
 sensitivity and legitimate purpose; derived, validated components follow their
 declared `privacy_classification` / `access_policy` (RFC-015).
+---
+
+## 11.9 Human-authored CAD/BIM ingestion and incremental component authoring (2026-12-26 amendment)
+
+Independent human-authored CAD/BIM is a first-class contribution pathway (§3.5).
+The canonical implementation is `geo-engine/src/cad_bim.rs`:
+
+- **`CadSourceSubmission`** preserves the original source digest separately from
+  canonical geometry, plus authoring tool/version, units, CRS, semantic
+  hierarchy (site → building → floor → room → element), and conversion loss.
+- **`build_cad_package`** emits a package with `provenance_classification =
+  "human_authored"`, `validation_state = "pending"` (design-only never claims
+  physical verification), `source_artifact_digest` set, and conversion loss
+  reported (not silently dropped).
+- **`apply_component_change`** applies a scoped added/changed/removed change set
+  against a base version; a stale base returns `ConflictStaleBase` and preserves
+  competing changes for resolution rather than silently applying, averaging, or
+  modifying unrelated components.
+
+**Design-only vs verified:** a CAD submission may be published as design
+contribution/candidate without physical corroboration. Legal/cadastral/
+engineering use requires the applicable evidence and acceptance profile.
+
+## 11.10 Cost-aware compute-provider market (2026-12-26 amendment)
+
+Compute is a competitive, optional resource market (§11.1); RFC-014 remains the
+economics/settlement owner. The canonical implementation is
+`geo-engine/src/compute_market.rs`:
+
+- **`ProviderOffer`** / **`TaskBudget`** / **`select_offer`**: filter by accepted
+  profile, privacy, and acceptance; enforce the budget ceiling (no silent
+  lowering or overrun — returns `OverBudget` or `NoEligibleOffer`); among
+  eligible offers minimize `price × (1 + risk)` (cheapest sufficient engine
+  optimizing total expected cost + delivery risk).
+- **`dedup_key`** (§11.4.1): processing-key dedup by inputs + manifest digest +
+  dependencies.
+- **`incremental_scope`** / **`recompute_affected`** (§11.4.2 / §9.7): recompute
+  only affected components when dependency rules permit.
+- **`ResourceReceipt`** (§11.2) and **`BenchmarkReport`/`finalize_benchmark`**
+  (§11.5): cost per *accepted* result under a declared quality profile; a
+  cheaper-but-rejected result is not a lower-cost accepted result.

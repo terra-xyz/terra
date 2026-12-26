@@ -165,3 +165,26 @@ outputs become facts only after validation and assembly acceptance.
 - Confidence calibration is not validated; it is recorded as reported.
 - Institutional scoping of the authority key is `PROPOSED` (Chapter 8,
   Q-003) — today the key is a single operator authority, not a federation.
+
+---
+
+## 45. Reconstruction cross-reference (2026-12-26 amendment)
+
+This chapter retains the generic derived-compute and provenance mechanics
+(processing-key dedup, request authenticity, dependency invalidation, AI
+provenance field validation, model metadata). It does **not** define a second
+AI protocol and does not break shipped behavior.
+
+Reconstruction-specific AI semantics — when/how AI is used in reconstruction,
+`ai_assisted` vs `ai_inference` region meaning, model/checkpoint identity in
+the processing manifest, and the rule that model confidence is descriptive and
+never a validator score — are owned by **Chapter 11 §11.4/§11.9**. This chapter
+only guarantees the generic implementation contracts remain compatible:
+
+- processing-key dedup (`compute_market::dedup_key` on inputs + manifest digest +
+  deps);
+- signed request authenticity for privileged derived/reconstruction mutations;
+- dependency invalidation and incremental recompute (`compute_market::incremental_scope`);
+- existing `deterministic` / `ai-assisted` / `ai-inference` provenance handling
+  and required model metadata for `ai-inference` drafts;
+- model-reported confidence stays descriptive, not a protocol trust score.
