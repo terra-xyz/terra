@@ -162,8 +162,9 @@ Architecture guidance following Sprint 098:
   `cargo clippy -p terra-api --all-targets -- -D warnings` clean, API **401
   passed** (all DB-gated document/queue tests skipped locally without
   `DATABASE_URL`), geo **62 passed + 1 ignored + 1 integration passed**. Hosted
-  Supabase remains at 0080; migrations 0081/0082 are repo-only. Signed
-  `GET /api/v1/documents/queue` was added for the validator dashboard; default
+  Supabase is at **0082** (`0081`/`0082` hosted-applied). Signed
+  `GET /api/v1/documents/queue` was added for the validator dashboard but is not
+  live on Render (deploy fails at instance startup — infra-wide issue); default
   processor still fails closed 503.
 
 ## Gaps / next steps

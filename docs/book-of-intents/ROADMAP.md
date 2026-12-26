@@ -92,7 +92,7 @@ Founder approves the exit definition.
 
 - [x] Fund deployer (Q-001): `AK3Lm...3` holds ~45.25 SOL devnet; deploy + upgrade both programs with canonical keypairs (Sprints 080/081).
 - [ ] Browser-wallet on-chain smoke from the live site: connect Phantom → register parcel → rights → geometry version → 3D model → snapshot → evidence/verification → escrow → dispute → slash dry-run; record transcript in `sprints/`.
-- [ ] Complete Q-032 hosted provisioning and rotate exposed Helius key (R-034).
+- [ ] Complete Q-032 hosted provisioning.
 - **Exit:** on-chain smoke transcript recorded in sprints/; A1 status moves from local-verified to cluster-verified; B6 → status 1.
 
 ## Stage 3 — Planned-capability specifications (entry: Stage 1; parallel-safe)

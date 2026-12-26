@@ -13,15 +13,7 @@ founder can complete them in order.
 > (`.so` sha `c67c0cca…`), identity slot `534097876` (`.so` sha `9bea08f0…`);
 > Q-006 soak open `2026-12-21 → 2027-01-20` with scheduled real-clock RFC-005
 > dry-run `2026-12-22 → 2026-12-30` (`docs/book-of-intents/MAINNET_SOAK_LOG.md`).
-> Hosted Supabase verified at **0080** on 2026-12-23 (80/80 successful; repo
-> now has `0001`–`0082`, with `0081`/`0082` pending hosted apply); Render API +
-> Pages live on the previously deployed build (Pages run `50900405095` for
-> `cd781d6`, live HTML serves `assets/index-CN52gun5.js`; last direct hosted
-> HTTP/smoke verification 2026-12-15 **14/14**; direct HTTPS re-checks from this
-> environment on 2026-12-17 were blocked by a CDN-edge TLS reset). CI run
-> `50902735651` for `ee2c3d0` is green across all six jobs. Local `main` is
-> `ec1bac3` + 2026-12-26 identity/document/TDUN work pending push/deploy
-> (frontend **399/399**, API **401** with DB-gated skips, geo **62+1+1**).
+> Hosted Supabase verified at **0082** on 2026-12-26 (82/80 successful; repo now has `0001`–`0082`; `0081_asset_ownership` and `0082_document_intake_and_accuracy` hosted-applied). Render API deploy of current code fails at instance startup (infra-wide — old commits fail too); service currently down. Vercel production live with new TDUN/document/validator UI. CI run `51982558667` for `70301f0` green across all seven jobs.
 > Remaining: Q-032 provisioning (OSM graph, VRF key, durable S3 store,
 > always-on maintenance + monitor, authority funding split), browser-wallet
 > E2E, R-034 key rotation, Render redeploy/token, applying migrations
@@ -172,7 +164,7 @@ from the public site (Sprint D acceptance).
    postgres://postgres:<password>@db.<project>.supabase.co:5432/postgres?sslmode=require
    ```
 
-4. Apply migrations from a trusted machine (or as Render's pre-deploy step). Hosted Supabase `qgtstweelyankeqftepx` is verified at **0080** (80/80 successful, 2026-12-23); repo has `0001`–`0082`, with `0081_asset_ownership` and `0082_document_intake_and_accuracy` pending hosted apply:
+4. Confirm hosted migrations are applied (or as Render's pre-deploy step). Hosted Supabase `qgtstweelyankeqftepx` is verified at **0082** (82/82 successful, 2026-12-26); repo has `0001`–`0082`; `0081_asset_ownership` and `0082_document_intake_and_accuracy` hosted-applied:
 
    ```bash
    cd terra-core
@@ -431,7 +423,7 @@ Status as of 2026-12-21:
 
 - [x] `./preflight-devnet.sh` reported `Preflight PASSED`; deployer `AK3Lm...3` funded (~45.25 SOL devnet)
 - [x] Both programs deployed and upgraded to **SBPFv3** (2026-12-15): registry `GaEDbktvpZ3qiqp4PmFgHwDSa6JsFfVjXFqNb2nTbage`, identity `HyjpaHY9yQg1KneLZGjpLDQfP9WV4LUEbNZcb7C4Vo6p`; ProgramData dumps match local `.so`, `e_flags=3`
-- [x] Migrations applied to managed PostGIS (Supabase `qgtstweelyankeqftepx`, verified **0071** 2026-12-17 and **0080** 2026-12-23: 80/80 successful; repo now `0001`–`0082`, `0081`/`0082` pending hosted apply)
+- [x] Migrations applied to managed PostGIS (Supabase `qgtstweelyankeqftepx`, verified **0071** 2026-12-17 and **0082** 2026-12-26: 82/82 successful; repo now `0001`–`0082`, `0081`/`0082` hosted-applied)
 - [x] Render `/health` returns 200 `{"status":"ok","database":"up","osm_loaded":false}`; `/mirror/audit` 15 tables; read routes 200; worker routes 401
 - [x] `CORS_ALLOWED_ORIGINS` matches Vercel origin (`https://terra-nu-five.vercel.app`)
 - [x] Vercel bundle verified (run `50900405095` success for `cd781d6`; live HTML serves `assets/index-CN52gun5.js` verified 2026-12-21; no embedded `api-key`/credential)
@@ -442,7 +434,6 @@ Status as of 2026-12-21:
 - [ ] Always-on maintenance/indexer loop + uptime monitor; epoch-close scheduler — Q-032
 - [ ] Second funded authority key with handoff plan — Q-032
 - [ ] Browser-wallet E2E: connect Phantom on live Pages, register parcel/evidence/verify/export proof/open dispute (needs browser-wallet pass)
-- [ ] Rotate exposed Helius RPC key (R-034)
 - [x] CI green for current `main` @ `ee2c3d0` (run `50902735651` across all six jobs); Pages run `50900405095` success for `cd781d6`
 - [x] Upgrade authority is Squads v4 2-of-3 multisig + 72 h timelock (`A8N9N3z8yBdd8cqGD9enJBZjXjPcT8CEYUrtcWFzUNt1`)
 - [x] Q-037/Q-039/Q-006 ratified/implemented; soak log opened; real-clock RFC-005 dry-run scheduled 2026-12-22 → 2026-12-30

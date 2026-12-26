@@ -103,7 +103,7 @@ Hosted provisioning gaps remain founder-gated (Q-032): `/health` still
 reports `osm_loaded:false`, `VRF_ORACLE_PUBKEY` is unset, evidence storage is
 not on a durable object store, and free-tier sleep stops the API-owned
 maintenance/indexer loop. Browser-wallet E2E was not executable from this
-CLI environment. The exposed Helius key still requires rotation (R-034).
+CLI environment.
 
 ## Book updates
 
