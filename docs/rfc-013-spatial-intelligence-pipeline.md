@@ -301,3 +301,31 @@ slice from §7. Stage 3 remains 🟡 until both programs land on devnet
 (faucet-limited at time of writing); the AI/GIS loop (D) and the mirror +
 REST (E core) already run end-to-end. Stages 4–5 build on
 `ThreeDModel`/`SpatialSnapshot` (C).
+
+---
+
+## 11. Reconstruction workflow ownership and evidence support (2026-12-26 amendment)
+
+RFC-013 retains the end-to-end evidence → spatial-asset pipeline. Per the
+consolidated architecture, the full reconstruction workflow, engine adapters,
+support maps, uncertainty, adversarial validation, and cost-aware compute
+selection are owned by **Book of Intents Chapter 11 (§11.4/§11.9/§11.10)**.
+This section records the pipeline amendments that stay with RFC-013:
+
+- **Region-level evidence support and explicit unknown regions** are required:
+  a package/pipeline result must carry an evidence support map (semantic
+  object / surface patch granularity for v1) and must be able to state
+  `unknown` / `unavailable` — missing support is not a successful validation
+  result (RFC-015 §4.1, Chapter 11 §11.9).
+- **The 2026-12-25 accuracy amendment is a policy/reference layer**, not a
+  universal protocol guarantee and not fully wired into worker/API/validator
+  paths unless implementation evidence proves it. Numeric thresholds are
+  verifier-side defaults; phone-only capture never auto-receives a
+  centimeter-grade label (see RFC-015 §4.1).
+- **Uncertainty-to-capture feedback loop**: unknown/high-uncertainty regions may
+  generate capture/verification tasks through existing task/economic primitives
+  (RFC-014), with dependency-aware recompute and version lineage (§9.7,
+  Chapter 11 §11.10).
+- **Three digest identities** (source artifact, canonical geometry, processing
+  manifest) reconcile with existing field names without a second digest system
+  (RFC-015 §4.2).
