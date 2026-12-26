@@ -119,6 +119,20 @@ package. The package is a JSON document with the following fields:
 | `access_policy` | object | yes | Capability-based access rules (Chapter 13 §13.8 / Chapter 10 §44) |
 | `validation_state` | string | yes | `pending`, `technically_valid`, `independently_valid`, `rejected` |
 | `version_lineage` | object | yes | `{ previous_version_id, superseded_by, assembly_version }` |
+| `evidence_support_map` | object `{regions: [{region_id, component_type, provenance_class, uncertainty:{value,units,method,status}, source_digests[], processing_manifest_ref, human_review_ref?}]}` | no | Region-level (semantic object / surface patch v1) evidence support; entries may state `status:"unavailable"` when no adequate evidence exists (§4.1). Empty array is rejected (missing support is not validation). |
+| `source_artifact_digest` | hex-64 | no | `source_artifact_digest` — integrity of original source artifact(s) (images/video/LiDAR/CAD) |
+| `processing_manifest_digest` | hex-64 | no | `processing_manifest_digest` — integrity of declared recipe + execution identity (engine/model/runtime/config/seed) |
+| `asset_kind` | string | no | `canonical_measurement` vs presentation-only (`presentation_only`, `splat`, `neural_field`, `lod_visual`, `textures`). Presentation-only cannot claim `independently_valid` without conversion+validation (§3.2). |
+| `tolerance_profile_ref` | string | no | Reference to the tolerance profile + validation-state transition predicates for the claim/use class (§10.3/§10.4). |
+
+### 3.1 Provenance vocabulary (§3.3/§3.4/§3.5.3)
+
+The `provenance_classification` controlled vocabulary now includes, compatibly:
+`imported`, `observed`, `surveyed`, `reconstructed`, `inferred`,
+`manually_corrected`, **`human_authored`**, **`unknown`**.
+`human_authored` = geometry originated through direct human design/modeling;
+`manually_corrected` = human modified an existing representation; `unknown` =
+not sufficiently supported (§3.4). These do not imply physical truth.
 
 ---
 
@@ -144,6 +158,7 @@ GeoJSON file. A package passes conformance only if:
    within declared tolerance.
 7. **Provenance completeness:** AI-kind packages (`provenance_classification == reconstructed` with AI engine) must declare `reconstruction_engine_id`, `reconstruction_engine_version`, and `confidence` ∈ [0,1]. Deterministic packages must not carry AI model metadata.
 8. **Privacy:** `privacy_classification` and `access_policy` are present and internally consistent.
+9. **Evidence support map (§4.1):** if present, non-empty with each region carrying a provenance_class and uncertainty descriptor; empty is rejected. **Three digest identities (§4.2):** `source_artifact_digest` and `processing_manifest_digest` must not equal the canonical `geometry_digest` (no conflation). **Provenance vocabulary:** must be within §3.1 (incl. `human_authored`/`unknown`). **Presentation-only guard (§3.2):** `asset_kind` presentation-only cannot be `independently_valid`.
 
 The conformance test is a standalone validator (Rust or TS) that rejects any
 package violating these rules. It is the gate before a component can enter the
