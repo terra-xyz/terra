@@ -13,7 +13,7 @@ founder can complete them in order.
 > (`.so` sha `c67c0cca…`), identity slot `534097876` (`.so` sha `9bea08f0…`);
 > Q-006 soak open `2026-12-21 → 2027-01-20` with scheduled real-clock RFC-005
 > dry-run `2026-12-22 → 2026-12-30` (`docs/book-of-intents/MAINNET_SOAK_LOG.md`).
-> Hosted Supabase verified at **0082** on 2026-12-26 (82/80 successful; repo now has `0001`–`0082`; `0081_asset_ownership` and `0082_document_intake_and_accuracy` hosted-applied). Render API deploy of current code fails at instance startup (infra-wide — old commits fail too); service currently down. Vercel production live with new TDUN/document/validator UI. CI run `51982558667` for `70301f0` green across all seven jobs.
+> Hosted Supabase verified at **0082** on 2026-12-26 (82/82 successful; repo now has `0001`–`0082`; `0081_asset_ownership` and `0082_document_intake_and_accuracy` hosted-applied). Render API is live at `https://terra-gscx.onrender.com` — `/health` returns 200, `GET /api/v1/documents/queue` and `POST /api/v1/documents/upload` return 401 for unsigned requests (routes registered, auth required). Fix: set `TERRA_ZK_MODE=disabled`. Vercel production live with new TDUN/document/validator UI. CI run `51982558667` for `70301f0` green across all seven jobs.
 > Remaining: Q-032 provisioning (OSM graph, VRF key, durable S3 store,
 > always-on maintenance + monitor, authority funding split), browser-wallet
 > E2E, R-034 key rotation, Render redeploy/token, applying migrations
