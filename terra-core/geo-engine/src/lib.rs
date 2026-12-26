@@ -31,7 +31,9 @@
 //! module or application to upgrade.
 
 pub mod access;
+pub mod cad_bim;
 pub mod canonical3d;
+pub mod compute_market;
 pub mod component_package;
 pub mod graph;
 pub mod manifest;
@@ -43,6 +45,8 @@ pub mod reconstruction_accuracy;
 pub mod spatial_index;
 
 pub use access::{AccessPoint, nearest_road_access, road_access_along_boundary};
+pub use cad_bim::{apply_component_change, build_cad_package, source_digest, ChangeOutcome, CadSourceSubmission, ComponentChangeSet};
+pub use compute_market::{select_offer, dedup_key, incremental_scope, finalize_benchmark, BenchmarkReport, Outcome as ComputeOutcome, ProviderOffer, ResourceReceipt, TaskBudget};
 pub use canonical3d::{
     GEOMETRY_DIGEST_DOMAIN, canonicalize as canonicalize_geometry, geometry_digest,
     geometry_digest_hex,
