@@ -149,7 +149,6 @@ function App() {
               <Route path="/offline" element={<OfflineIdentityPage />} />
               <Route path="/passkey" element={<PasskeyWalletPage />} />
               <Route path="/sign-in" element={<SignInPage />} />
-              <Route path="/buildings" element={<BuildingPublicPage />} />
               <Route path="/transactions" element={<TransactionsPage />} />
               <Route path="/console" element={<ProtocolConsolePage />} />
               <Route path="/worker" element={<WorkerConsolePage />} />
@@ -158,7 +157,8 @@ function App() {
               <Route path="/disputes" element={<DisputeGovernancePage />} />
               <Route path="/escrow-flow" element={<EscrowFlowPage />} />
               <Route path="/parcels-map" element={<ParcelsMapPage />} />
-              <Route path="/assets" element={<AllAssetsPage />} />
+              <Route path="/assets" element={<AssetsPage />} />
+              <Route path="/buildings" element={<BuildingsPage />} />
               <Route path="/asset/:id" element={<AssetPublicPage />} />
               <Route path="/zk-identity" element={<ZKIdentityPage />} />
               <Route path="/building/:id" element={<BuildingPublicPage />} />
