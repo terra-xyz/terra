@@ -39,6 +39,7 @@ use crate::state::AppState;
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/upload", post(upload_document))
+        .route("/queue", get(list_document_queue))
         .route("/{id}", get(get_document))
         .route("/{id}/process", post(process_document))
         .route("/{id}/confirm", post(confirm_document))
@@ -152,6 +153,48 @@ impl DocumentRequestView {
                 .as_deref()
                 .map(|actor| config.actor_commitment(actor)),
             confirmed_at: row.confirmed_at,
+            expires_at: row.expires_at,
+            created_at: row.created_at,
+            updated_at: row.updated_at,
+        }
+    }
+}
+
+/// Queue view for processed requests awaiting distinct-validator review.
+/// Contains only keyed commitments and metadata — never raw bytes, storage
+/// refs, wrapped keys, raw actor strings or OCR values.
+#[derive(Debug, Serialize)]
+pub struct DocumentQueueItemView {
+    pub id: Uuid,
+    pub status: String,
+    pub content_type: String,
+    pub size_bytes: i64,
+    pub page_count: i32,
+    pub scan_passed: Option<bool>,
+    pub scan_engine: Option<String>,
+    pub cdr_applied: bool,
+    pub ocr_attributes: Vec<String>,
+    pub keyed_commitment: String,
+    pub uploaded_by_commitment: String,
+    pub expires_at: DateTime<Utc>,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+impl DocumentQueueItemView {
+    fn from_row(config: &DocumentIntakeConfig, row: &DocumentRequestRow) -> Self {
+        Self {
+            id: row.id,
+            status: row.status.clone(),
+            content_type: row.content_type.clone(),
+            size_bytes: row.size_bytes,
+            page_count: row.page_count,
+            scan_passed: row.scan_passed,
+            scan_engine: row.scan_engine.clone(),
+            cdr_applied: row.cdr_applied,
+            ocr_attributes: ocr_attribute_names(row.ocr_extraction.as_ref()),
+            keyed_commitment: row.keyed_commitment.clone(),
+            uploaded_by_commitment: config.actor_commitment(&row.uploaded_by),
             expires_at: row.expires_at,
             created_at: row.created_at,
             updated_at: row.updated_at,
@@ -443,6 +486,23 @@ pub(crate) async fn get_document_with(
 ) -> Result<DocumentRequestView, AppError> {
     let row = fetch_request_row(&state.pool, id).await?;
     Ok(DocumentRequestView::from_row(config, &row))
+}
+
+/// Processed, unexpired requests awaiting a distinct validator's confirmation.
+pub(crate) async fn list_document_queue_with(
+    state: &AppState,
+    config: &DocumentIntakeConfig,
+) -> Result<Vec<DocumentQueueItemView>, AppError> {
+    let rows = sqlx::query_as::<_, DocumentRequestRow>(&format!(
+        "{REQUEST_SELECT} WHERE status = 'processed' AND expires_at > now() \
+         ORDER BY created_at ASC LIMIT 100"
+    ))
+    .fetch_all(&state.pool)
+    .await?;
+    Ok(rows
+        .iter()
+        .map(|row| DocumentQueueItemView::from_row(config, row))
+        .collect())
 }
 
 async fn purge_stored_bytes(state: &AppState, row: &DocumentRequestRow) -> bool {
@@ -901,6 +961,16 @@ pub async fn get_document(
     Ok(Json(get_document_with(&state, &config, &caller, id).await?))
 }
 
+pub async fn list_document_queue(
+    State(state): State<AppState>,
+    auth: SignedRequest,
+    headers: HeaderMap,
+) -> Result<Json<Vec<DocumentQueueItemView>>, AppError> {
+    resolve_caller(&state, &auth, &headers, "GET", "/api/v1/documents/queue")?;
+    let config = DocumentIntakeConfig::from_env();
+    Ok(Json(list_document_queue_with(&state, &config).await?))
+}
+
 pub async fn process_document(
     State(state): State<AppState>,
     Path(id): Path<Uuid>,
@@ -1163,6 +1233,72 @@ mod tests {
         for row in &audit_rows {
             assert_ne!(row.3, uploader.id());
             assert_ne!(row.3, validator.id());
+        }
+
+        cleanup_document_test(
+            &pool,
+            &config,
+            &[uploader.id().to_string(), validator.id().to_string()],
+            &[view.id],
+        )
+        .await;
+    }
+
+    #[tokio::test]
+    async fn queue_lists_only_processed_requests_without_raw_values() {
+        let Some(pool) = test_support::pool().await else {
+            return;
+        };
+        let state = test_support::state(pool.clone());
+        let config = test_config(DocumentIntakePolicy::default());
+        let uploader = Caller::Wallet(format!("doc-uploader-{}", Uuid::new_v4()));
+        let validator = Caller::Wallet(format!("doc-validator-{}", Uuid::new_v4()));
+
+        let view =
+            create_document_request(&state, &config, &uploader, "application/pdf", &sample_pdf())
+                .await
+                .expect("upload");
+        let before = list_document_queue_with(&state, &config)
+            .await
+            .expect("queue");
+        assert!(
+            !before.iter().any(|item| item.id == view.id),
+            "quarantined upload must not appear in the confirmation queue"
+        );
+
+        let clean = mock_for(&config, MockMode::Clean);
+        process_document_with(&state, &config, &clean, &uploader, view.id)
+            .await
+            .expect("process");
+
+        let queue = list_document_queue_with(&state, &config)
+            .await
+            .expect("queue");
+        let item = queue
+            .iter()
+            .find(|item| item.id == view.id)
+            .expect("processed upload should be queued");
+        assert_eq!(item.status, "processed");
+        assert_eq!(item.scan_passed, Some(true));
+        assert!(item.cdr_applied);
+        assert_eq!(
+            item.ocr_attributes,
+            vec!["birth_date".to_string(), "full_name".to_string()]
+        );
+        assert_eq!(
+            item.uploaded_by_commitment,
+            config.actor_commitment(uploader.id())
+        );
+        let serialized = serde_json::to_string(&queue).unwrap();
+        for forbidden in [
+            "storage_ref",
+            "escrowed_key",
+            "Ada",
+            "1990-01-01",
+            uploader.id(),
+            validator.id(),
+        ] {
+            assert!(!serialized.contains(forbidden), "queue leaked {forbidden}");
         }
 
         cleanup_document_test(

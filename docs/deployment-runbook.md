@@ -13,14 +13,21 @@ founder can complete them in order.
 > (`.so` sha `c67c0cca…`), identity slot `534097876` (`.so` sha `9bea08f0…`);
 > Q-006 soak open `2026-12-21 → 2027-01-20` with scheduled real-clock RFC-005
 > dry-run `2026-12-22 → 2026-12-30` (`docs/book-of-intents/MAINNET_SOAK_LOG.md`).
-> Hosted Supabase verified at **0080** on 2026-12-23 (80/80 successful; repo `0001`–`0080`); Render API + Pages live (Pages run `50900405095` for `cd781d6`,
-> live HTML serves `assets/index-CN52gun5.js`; last direct hosted HTTP/smoke
-> verification 2026-12-15 **14/14**; direct HTTPS re-checks from this environment
-> on 2026-12-17 were blocked by a CDN-edge TLS reset). CI run `50902735651` for
-> `ee2c3d0` is green across all six jobs. Remaining: Q-032 provisioning (OSM graph,
-> VRF key, durable S3 store, always-on maintenance + monitor, authority funding
-> split), browser-wallet E2E, R-034 key rotation, and deploying migrations
-> `0072`–`0079`/current code through Squads after re-pinning the soak clock.
+> Hosted Supabase verified at **0080** on 2026-12-23 (80/80 successful; repo
+> now has `0001`–`0082`, with `0081`/`0082` pending hosted apply); Render API +
+> Pages live on the previously deployed build (Pages run `50900405095` for
+> `cd781d6`, live HTML serves `assets/index-CN52gun5.js`; last direct hosted
+> HTTP/smoke verification 2026-12-15 **14/14**; direct HTTPS re-checks from this
+> environment on 2026-12-17 were blocked by a CDN-edge TLS reset). CI run
+> `50902735651` for `ee2c3d0` is green across all six jobs. Local `main` is
+> `ec1bac3` + 2026-12-26 identity/document/TDUN work pending push/deploy
+> (frontend **399/399**, API **401** with DB-gated skips, geo **62+1+1**).
+> Remaining: Q-032 provisioning (OSM graph, VRF key, durable S3 store,
+> always-on maintenance + monitor, authority funding split), browser-wallet
+> E2E, R-034 key rotation, Render redeploy/token, applying migrations
+> `0081`–`0082` and deploying current
+> code through Squads after re-pinning the soak clock. Document-intake
+> processing stays fail-closed (`503`) until a real isolated sandbox exists.
 
 The code side is done: `deploy.sh` verifies deploy keypairs against
 `declare_id!`, and `preflight-devnet.sh` reports the rent estimate, balance and
@@ -165,7 +172,7 @@ from the public site (Sprint D acceptance).
    postgres://postgres:<password>@db.<project>.supabase.co:5432/postgres?sslmode=require
    ```
 
-4. Apply migrations from a trusted machine (or as Render's pre-deploy step). Hosted Supabase `qgtstweelyankeqftepx` is verified at **0080** (80/80 successful, 2026-12-23); repo has `0001`–`0080` with no pending hosted migrations:
+4. Apply migrations from a trusted machine (or as Render's pre-deploy step). Hosted Supabase `qgtstweelyankeqftepx` is verified at **0080** (80/80 successful, 2026-12-23); repo has `0001`–`0082`, with `0081_asset_ownership` and `0082_document_intake_and_accuracy` pending hosted apply:
 
    ```bash
    cd terra-core
@@ -424,7 +431,7 @@ Status as of 2026-12-21:
 
 - [x] `./preflight-devnet.sh` reported `Preflight PASSED`; deployer `AK3Lm...3` funded (~45.25 SOL devnet)
 - [x] Both programs deployed and upgraded to **SBPFv3** (2026-12-15): registry `GaEDbktvpZ3qiqp4PmFgHwDSa6JsFfVjXFqNb2nTbage`, identity `HyjpaHY9yQg1KneLZGjpLDQfP9WV4LUEbNZcb7C4Vo6p`; ProgramData dumps match local `.so`, `e_flags=3`
-- [x] Migrations applied to managed PostGIS (Supabase `qgtstweelyankeqftepx`, verified **0071** 2026-12-17 and **0080** 2026-12-23: 80/80 successful)
+- [x] Migrations applied to managed PostGIS (Supabase `qgtstweelyankeqftepx`, verified **0071** 2026-12-17 and **0080** 2026-12-23: 80/80 successful; repo now `0001`–`0082`, `0081`/`0082` pending hosted apply)
 - [x] Render `/health` returns 200 `{"status":"ok","database":"up","osm_loaded":false}`; `/mirror/audit` 15 tables; read routes 200; worker routes 401
 - [x] `CORS_ALLOWED_ORIGINS` matches Vercel origin (`https://terra-nu-five.vercel.app`)
 - [x] Vercel bundle verified (run `50900405095` success for `cd781d6`; live HTML serves `assets/index-CN52gun5.js` verified 2026-12-21; no embedded `api-key`/credential)

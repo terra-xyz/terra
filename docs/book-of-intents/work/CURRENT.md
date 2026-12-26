@@ -1,7 +1,7 @@
 # Current Work Ledger
 
 Authoritative record of active execution. Phase derives from evidence here.
-Last reconciled: 2026-12-21. Previous ledger archived at
+Last reconciled: 2026-12-26. Previous ledger archived at
 `work/archive/CURRENT-2026-11-16.md` (sprints 001–062).
 
 ## Objective
@@ -28,6 +28,7 @@ with no “SIMULATION” chips on any step of that path.
 
 > Historical sprint bullets below were written at sprint close; labels such as "uncommitted/NOT deployed" describe that snapshot. All code through Sprint 081 is committed and was deployed/upgraded on devnet/hosted during Sprint 080; Sprint 082 code is committed in `6082ca9` + `773c977` and docs sync in `75ad296`; hosted Pages for `773c977` is run `49676568804`. Sprint 083 frontend map/editor/geolocation/detail/speed work is committed in `ef799e7` with docs in `def6d3c`; CI run `49688333182` and Pages run `49688333147` are green for `def6d3c`.
 
+- **2026-12-26 — Identity/Document/TDUN completion (local working tree on `main` @ `ec1bac3`, ahead of `origin/main` by the recovered chain + uncommitted work):** recovered commits (`81c180d`…`ec1bac3`, incl. security audit C-1/C-2/H-2/M-4, Sprint 098/099 modules, migrations `0081`/`0082`, document intake + fail-closed processor) applied directly to `main` (the deleted `reconcile/spatial-governance-hosted` branch was not recreated; backup `backup/main-pre-recovery` at `5ac1df0`). Added frontend TDUN reference labs (`FederationLab`, `RecoveryLab`, `ReenrollmentLab`, `UndocumentedLab`, all labeled browser-only with no API/chain tx), replaced `TDUNVerificationPage` (real Ed25519/digest/status/revocation verification over browser-local `publicAttestation` store, fail-closed on missing record, raw values never shown), `DocumentVerificationPage` (live signed upload/get/process/confirm/reject with explicit 503 fail-closed quarantine handling), `ValidatorDashboardPage` (live signed queue + confirm/reject; no hard-coded rows), added `AccuracyDisclosurePanel`/`EvidenceAccessPolicyPanel` and backend signed `GET /api/v1/documents/queue` (keyed commitments/metadata only, DB-gated queue test). Local gates: frontend **399/399** (53 files), `tsc -b --noEmit` clean, `eslint .` clean, `build:check` PASS (entry 343.1 KB gz / initial 364.7 KB gz / lazy Cesium 1025.0 KB gz / total **2079.5 KB gz**; total ceiling 2060→**2090**, R-012); Rust fmt + clippy `-D warnings` clean; API **401 passed** (DB-gated tests skipped without `DATABASE_URL`), geo **62 passed + 1 ignored + 1 integration**. Removed generated artifacts accidentally committed in `cec4c23` (root `pnpm-lock.yaml`/`pnpm-workspace.yaml`, `terra-core/pnpm-lock.yaml`, generated `terra-core/tests/*.js`, `terra-core/tsconfig.tsbuildinfo`) and ignored them. **Not yet committed/pushed/CI/deployed:** hosted Supabase still **0080** (migrations `0081`/`0082` pending; no `DATABASE_URL`/password locally), Render/Vercel still serve old code, processor remains fail-closed 503. Detail: `CHANGELOG.md` 2026-12-26.
 - **2026-12-23 — Hosted DB 0080, Filebase public IPFS upload, devnet claims E2E, /buildings hub:** Supabase verified 80/80 (`0080`); Filebase bucket `terra-evidence` provisioned + canary/gateway probe PASS; Vercel `api/evidence-upload.ts` live (`ipfs://QmRNCUsVjDBAgHqSmcX628Lxqgm41FeSgABD3nmjuK5W1L`, SHA-256 match); devnet claims E2E PASS with public IPFS (`y97veQzSm11X8wwzEjeJv7q1hhuhVuaXE5av3vDbL9R`, VERIFIED 2/2) and public page hash re-check; `/buildings` real hub/detail page; Claims Board quorum/vGIS and devnet-beta/no-token/no-privacy copy updated. Soak dry-run rows remain honestly SCHEDULED (missing validator keys, 24h review period, 5% vs ratified 10% tier discrepancy noted in `MAINNET_SOAK_LOG.md`); Render env/redeploy pending Render API token.
 - **2026-12-23 — Production storage, ZK ceremony tooling, reconstruction engine:** staged production evidence-storage hardening (Hybrid selection fix, production fail-closed guard, `/health` readiness fields, `/api/v1/evidence/storage` + signed probe, provisioning/verification scripts), native arkworks multi-party delta ceremony binary + transcript verifier + stress runner, `terra-geo::reconstruct` automated engine wired into reconstruction job completion, and reconstruction→signed-manifest→quadtree discovery E2E test. Provider credentials, independent ceremony execution/VK pin, and hosted OSM/VRF provisioning remain operational founder-gated steps (Q-009/Q-032). Detail: `CHANGELOG.md` 2026-12-23.
 - **Sprint B** — Real write path: deleted `tx_prep.rs` placeholder builders and route registration; every write now uses client-side IDL `program.methods` with real PDAs, discriminators and signers; fixed `identityPda`/`successionPda` to derive on `terra_identity` program ID; generated and checked in IDLs (`idl/terra_registry.json` 176 instructions, `idl/terra_identity.json` 8 instructions); wired `/console` and parcel panels to the real loop; commit `76d85df`.
@@ -121,10 +122,12 @@ with no “SIMULATION” chips on any step of that path.
   `assets/index-DC7xSsYt.js` from deploy run `50372696315` for `a2a0a15`; no
   deploy for docs/API-only `94ddfee`; prior recorded deploy `50116037864`
   success for `566a182` with the restored `main` routes and no keyed RPC URL).
-  Supabase project `qgtstweelyankeqftepx` is migrated through **0071** (0070 applied
-  2026-12-15; 0071 applied 2026-12-17 14:56 UTC; hosted indexer mirrors 26 devnet
-  personhood/MHE accounts in `identity_personhood_accounts`, last write
-  2026-12-17 17:47 UTC; `offline_sync_queue` present, 0 pending rows).
+  Supabase project `qgtstweelyankeqftepx` was migrated through **0080** (80/80
+  successful on 2026-12-23; repo now has `0001`–`0082`, with `0081_asset_ownership`
+  and `0082_document_intake_and_accuracy` not yet hosted-applied; hosted indexer
+  mirrors 26 devnet personhood/MHE accounts in `identity_personhood_accounts`,
+  last write 2026-12-17 17:47 UTC; `offline_sync_queue` present, 0 pending rows;
+  hosted `0081`/`0082` apply is blocked locally without `DATABASE_URL`/password).
   **Render API last directly verified healthy (2026-12-15):**
   `https://terra-gscx.onrender.com/health` returns HTTP 200
   `{"database":"up","osm_loaded":false,"status":"ok"}`; `/api/v1/mirror/audit`
@@ -206,7 +209,7 @@ with no “SIMULATION” chips on any step of that path.
 
 ## Next up
 
-- **[P0] Apply hosted migrations `0072`–`0079` and deploy current code after re-pinning soak.** Hosted Supabase is still at `0071`; devnet binaries are the pinned Sprint 087 / Rev. B soak baseline. Deploying Q-037/Q-039 code or newer registry changes must stop/re-pin the soak clock (Q-006). Deploy via the Squads vault (2-of-3 + 72h timelock), not the old single deployer key.
+- **[P0] Apply hosted migrations `0081`–`0082` and deploy current code after re-pinning soak.** Hosted Supabase is at **0080** (repo `0001`–`0082`; `0081_asset_ownership` and `0082_document_intake_and_accuracy` pending; local apply needs a `DATABASE_URL` with password); devnet binaries are the pinned Sprint 087 / Rev. B soak baseline. Deploying Q-037/Q-039/newer code must stop/re-pin the soak clock (Q-006). Render redeploy needs a Render token/dashboard access; Vercel deploys via CLI. Deploy via the Squads vault (2-of-3 + 72h timelock), not the old single deployer key.
 - **[P0] Complete Q-032 hosted provisioning:** load OSM graph (`osm_loaded:true`, `GET /geo/route` working), configure `VRF_ORACLE_PUBKEY`, provision durable S3/object storage with ≥2 replicas, move maintenance/indexer/epoch-close to an always-on worker + uptime monitor, and fund/rotate separate authority keys.
 - **[P0] Browser-wallet "stranger on devnet" E2E** from live Pages with Phantom: register parcel → upload evidence → verify/quorum → proof export → dispute; record transcript.
 - **[P0] Execute the Q-006 scheduled real-clock RFC-005 dry-run** (2026-12-22 start; 7-day unbond withdraw on 2026-12-29; appeal window closes 2026-12-30) and record evidence in `MAINNET_SOAK_LOG.md`; keep pinned `.so` hashes unchanged through soak close 2027-01-20.
@@ -219,7 +222,14 @@ with no “SIMULATION” chips on any step of that path.
 - **[P2] Verify P0/indexer flows on hosted devnet** once migrations/deployment complete: real Claim PDA provenance, geometry/rights/3D/snapshot mirrors `chain_verified`, Q-035 upload→register→materialize flow, RPC rate-limit watch.
 - **Docs cadence:** update active registers (`BOOK_OF_INTENTS`, `IMPLEMENTATION_STATUS`, `OPEN_QUESTIONS`, `RISK_REGISTER`, `ROADMAP`, `work/CURRENT`, top-level README/SECURITY) in the same change as code/tests; keep `MAINNET_SOAK_LOG.md` dated entries current.
 
-Current verified state (2026-12-21):
+Current verified state (2026-12-26):
+- `main` is at `ec1bac3` (6 recovered commits ahead of `origin/main`) plus local uncommitted identity/document/TDUN work described above; `dev` is still at `5ac1df0` locally until synced to `main`. Live (Vercel) `https://terra-nu-five.vercel.app/` serves the previously deployed build; Render API and hosted Supabase (`0080`) still run pre-recovery code/config.
+- Latest CI/Pages evidence remains run `50902735651` for `ee2c3d0` (2026-12-21); new commits/working tree have **not** been CI-verified or deployed.
+- Local gates (2026-12-26): API **401 passed** (DB-gated tests skipped without `DATABASE_URL`), geo **62 passed + 1 ignored + 1 integration**, frontend vitest **399/399** (53 files), tsc/ESLint clean, `build:check` PASS (entry 343.1 KB gz / initial 364.7 KB gz / lazy Cesium 1025.0 KB gz / total **2079.5 KB gz**; budgets 350/375/1200/**2090**), `cargo fmt --check` + `cargo clippy -p terra-api --all-targets -- -D warnings` clean.
+- Migrations: repo `0001`–`0082`; hosted Supabase `qgtstweelyankeqftepx` applied through **0080** (`0081`/`0082` pending).
+- Document intake default processor is fail-closed `503` (`UnavailableDocumentProcessor`); signed `GET /api/v1/documents/queue` returns processed/unexpired metadata and keyed commitments only.
+
+Previous verified state (2026-12-21):
 - `main` pushed at `ee2c3d0` (parallel-safe pq_custody list assertion; parent `cd781d6` = Q-037/Q-039/Q-006 ratification + implementation). Live (Vercel) `https://terra-nu-five.vercel.app/` serves `assets/index-CN52gun5.js` (Deploy run `50900405095` success for `cd781d6`).
 - CI run `50902735651` for `ee2c3d0` completed **success across all six jobs** (API Tests, Frontend Type Check + Tests, Secret Scan, On-chain Program Tests, API Build Check, Localnet Lifecycle E2E).
 - Local gates: identity BPF **41/41** (+ lib **8/8**), registry BPF **319/319** + lib **172**, RFC-012 structure **21**, API **373/373** serial against throwaway Postgres 16 migrations `0001`–`0079`, geo **46 (+1 ignored)**, zk **6**, crypto **37 lib + 6 ACVP (+1 ignored)**, local preview auth **7/7**, frontend vitest **319/319** (42 files), tsc/ESLint clean, build:check PASS (entry 331.3 KB gz / initial 349.8 KB gz / lazy Cesium 1004.3 KB gz / total 2003.1 KB gz; budgets 340/360/1200/2050), `cargo fmt --check` + targeted clippy `-D warnings` clean.
@@ -232,7 +242,8 @@ Current verified state (2026-12-21):
 
 ## Known deployment gaps (honest state)
 
-- Local `main` tree is ahead of deployed devnet binaries and hosted Supabase (`0071`).
+- Local `main` tree is ahead of deployed Vercel/Render and hosted Supabase (`0080`); migrations `0081`/`0082` are not hosted-applied and Render/Vercel need redeploy after push/CI.
+- Document-intake processor is intentionally unavailable (`503`) until a real isolated malware/CDR/OCR sandbox exists; no raw document bytes route exists.
 - Q-006 soak is **open, not closed**; dry-run is scheduled, not yet executed; capped-value beta is not live.
 - Q-032 provisioning, live Phantom E2E, R-034 key rotation, and personhood/registry admin handoff remain open.
 - External audit is advisory only and not commissioned; no production-privacy claims until Q-009 closes.

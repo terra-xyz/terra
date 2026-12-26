@@ -54,3 +54,11 @@ Thumbs.db
 .zk/
 **/.zk/
 .vercel
+
+# Root pnpm files were deliberately removed (terra-core uses npm; terra-web has its own pnpm-lock)
+/pnpm-lock.yaml
+/pnpm-workspace.yaml
+/terra-core/pnpm-lock.yaml
+# TypeScript build artifacts
+*.tsbuildinfo
+/terra-core/tests/*.js

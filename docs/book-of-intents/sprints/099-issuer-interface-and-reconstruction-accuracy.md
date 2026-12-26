@@ -1,10 +1,14 @@
 # Sprint 099 — Replaceable issuer interface, honest identity claims, reconstruction accuracy discipline & evidence access
 
-**Date:** 2026-12-25 · **Status:** reference modules + tests + docs implemented
-locally (uncommitted). Follow-up completed issuer compromise/revocation/offline
-sync, total-loss re-enrollment, guardian share recovery and evidence-access
-policy with tests. No real NFC SDK or production CSCA list, no live isolated
-intake sandbox, no threshold pilot executed.
+**Date:** 2026-12-25 (reconciled 2026-12-26) · **Status:** reference modules,
+tests, docs, Rust accuracy engine wiring and follow-up frontend labs wired;
+committed in the recovered `main` history (`e442000` → `ec1bac3`), with
+2026-12-26 additions (TDUN federation/recovery/reenrollment/undocumented labs,
+signed verification/intake/validator pages, browser-local attestation store,
+signed `GET /api/v1/documents/queue`) in the local working tree pending
+commit/push. No real NFC SDK or production CSCA list, no live isolated intake
+sandbox (default processor fails closed 503), no threshold pilot executed,
+migrations `0081`/`0082` not hosted-applied.
 
 ## Trigger
 
@@ -89,7 +93,12 @@ Architecture guidance following Sprint 098:
   reference/calibration/checkpoints/uncertainty produce warnings; invalid
   resolution throws.
 - Thresholds are documented as configurable verifier-side reference defaults, not
-  protocol/consensus guarantees. Module is not wired into API/jobs/validator.
+  protocol/consensus guarantees. **2026-12-26 reconciliation:** the Rust
+  `terra-geo::reconstruction_accuracy` engine assessment is wired into
+  reconstruction job completion (`GET/POST /api/v1/reconstruction/...` stores
+  `accuracy_assessment`) and component-package submission
+  (`assess_package_accuracy` in `routes/components.rs`); it remains
+  verifier-configurable and is not a protocol guarantee.
 
 ### Documentation amended in place
 
@@ -144,6 +153,18 @@ Architecture guidance following Sprint 098:
   unmodified `demoData.ts`).
 - Full `eslint .`: two pre-existing errors in unmodified
   `src/lib/demoData.ts:44` and `src/pages/AllAssetsPage.tsx:18`.
+- **2026-12-26 reconciliation:** those pre-existing failures were fixed in the
+  recovered `ec1bac3` history. Final local gates after the TDUN/document/validator
+  UI integration: frontend vitest **399/399** (53 files), `tsc -b --noEmit` and
+  `eslint .` clean, `build:check` PASS (entry 343.1 KB gz / initial 364.7 KB gz /
+  lazy Cesium 1025.0 KB gz / total **2079.5 KB gz**; total ceiling raised
+  2060→**2090**, R-012). Rust: `cargo fmt --all -- --check` clean,
+  `cargo clippy -p terra-api --all-targets -- -D warnings` clean, API **401
+  passed** (all DB-gated document/queue tests skipped locally without
+  `DATABASE_URL`), geo **62 passed + 1 ignored + 1 integration passed**. Hosted
+  Supabase remains at 0080; migrations 0081/0082 are repo-only. Signed
+  `GET /api/v1/documents/queue` was added for the validator dashboard; default
+  processor still fails closed 503.
 
 ## Gaps / next steps
 

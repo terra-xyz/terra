@@ -1,10 +1,12 @@
 # Sprint 098 — ICAO NFC issuer domain, undocumented A0–A2 path, folded ID-document intake, threshold pilot & demo plan
 
-**Date:** 2026-12-25 · **Status:** reference implementation + tests + docs
-implemented locally (uncommitted); no on-chain program/IDL/API/schema change,
-no real NFC SDK dependency, no production CSCA list, no threshold pilot
-executed. Follow-up replaceable issuer interface, honest claims and
-reconstruction-accuracy work is recorded in
+**Date:** 2026-12-25 (reconciled 2026-12-26) · **Status:** reference modules,
+tests, docs and follow-up UI wired; committed in the recovered `main` history
+(`e442000` → `ec1bac3`), with frontend reference labs added 2026-12-26 (local
+working tree pending commit/push). No on-chain program/IDL change, no real NFC
+SDK dependency, no production CSCA list, no threshold pilot executed, default
+document processor remains fail-closed (503). Follow-up replaceable issuer
+interface, honest claims and reconstruction-accuracy work is recorded in
 `sprints/099-issuer-interface-and-reconstruction-accuracy.md`.
 
 ## Trigger
@@ -62,6 +64,7 @@ requirements were specced but unused. The founder confirmed:
 - Targeted run: `vitest run icao.test.ts undocumented.test.ts tdun.test.ts assurance.test.ts` → **26/26 passed**.
 - Targeted `tsc -b --noEmit` and `eslint` on changed TS files → clean.
 - Full frontend suite on this branch: **363/364 passed**, with one pre-existing unrelated failure in `src/lib/pilotFixture.test.ts` (`DEMO_ANCHORED_VERSIONS[1].geometryHash` expects `348d7b9a`, got `f45efbdb` in unmodified `demoData.ts`); full `eslint .` reports two pre-existing errors in unmodified `src/lib/demoData.ts` and `src/pages/AllAssetsPage.tsx`.
+- **2026-12-26 reconciliation:** those pre-existing failures were later fixed in the recovered `ec1bac3` history; full frontend suite is now **399/399** (53 files), `tsc`/`eslint` clean, `build:check` PASS at total **2079.5 / 2090 KB gz** after wiring the identity reference labs into `TDUNPage`. Rust `cargo test -p terra-api -p terra-geo`: API **401 passed** (DB-gated tests skip without `DATABASE_URL`), geo **62 passed + 1 ignored + 1 integration**. No real NFC SDK, CSCA list or threshold pilot exists.
 
 ## 2–4 week organization demo plan (P3.2, not yet built)
 

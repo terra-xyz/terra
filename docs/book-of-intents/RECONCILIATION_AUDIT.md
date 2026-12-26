@@ -1,9 +1,18 @@
 # TERRA Repository Reconciliation Audit
 
-**Branch:** reconcile/spatial-governance-hosted  
-**Baseline commit:** 5ac1df00aa30802340a411bc093660974ff37cc8  
+**Branch:** originally authored on `reconcile/spatial-governance-hosted` (that
+branch was deliberately NOT recreated; its recovered commits were applied
+directly to `main`)  
+**Baseline commit at audit:** `5ac1df00aa30802340a411bc093660974ff37cc8`  
 **Date:** 2026-12-23  
-**Working tree:** dirty (private agreements protocol added; frontend pages complete)
+**Reconciliation note (2026-12-26):** this document is a point-in-time audit of
+the old baseline; the audit's stale local test results (identity BPF needing a
+rebuilt `.so`, vitest 346/346) are superseded. Current `main` is
+`ec1bac3` plus local identity/document/TDUN work (frontend **399/399**,
+API **401** with DB-gated tests skipped without `DATABASE_URL`, geo
+**62 + 1 ignored + 1 integration**). The findings below remain the design
+rationale; the recovered security fixes (C-1, C-2, H-2, M-4) are already in the
+`main` history.
 
 ---
 
