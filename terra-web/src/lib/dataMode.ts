@@ -5,12 +5,12 @@
 // writes to the API or chain. There is no silent fallback between the two.
 import type { OffChainParcel } from './api'
 
-export type DataMode = 'live' | 'demo'
+export type DataMode = 'live' | 'demo' | 'demo-open'
 
 export const DEFAULT_DATA_MODE: DataMode = 'live'
 
 export function parseDataMode(value: string | null | undefined): DataMode {
-  return value === 'demo' ? 'demo' : DEFAULT_DATA_MODE
+  return value === 'demo' ? 'demo' : value === 'demo-open' ? 'demo-open' : DEFAULT_DATA_MODE
 }
 
 /** First list wins on duplicate ids (locals are prepended, so they stay on top). */

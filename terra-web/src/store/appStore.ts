@@ -1,10 +1,11 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
-import { api, type OffChainParcel, type GeoStats, type FusionStats } from '../lib/api'
+import { api, type OffChainParcel, type GeoStats, type FusionStats, type OsmBuildingFootprint } from '../lib/api'
 import { DEMO_PARCELS, DEMO_GEO_STATS, DEMO_FUSION_STATS } from '../lib/demoData'
 import { DEFAULT_DATA_MODE, mergeParcels, parcelsForMode, type DataMode } from '../lib/dataMode'
 import { bytesToHex } from '../lib/codec'
 import type { ParcelAccount, RightsAccount } from '../lib/program'
+import type { OpenDataSourceEvidence, IllustrativeRight, IllustrativeParty, BuildingParcelLink } from '../lib/openData/types'
 
 export interface OnChainParcelItem {
   address: string
@@ -47,8 +48,23 @@ interface AppState {
   selectedOffChain: OffChainParcel | null
   selectOffChain: (p: OffChainParcel | null) => void
 
-  lastSignature: string | null
-  setLastSignature: (sig: string | null) => void
+      lastSignature: string | null
+      setLastSignature: (sig: string | null) => void
+
+      // Open Data Demo (demo-open): read-only external geospatial data.
+      // Never written to the API, mirror, database or chain.
+      openDataParcels: OffChainParcel[]
+      openDataBuildings: OsmBuildingFootprint[]
+      openDataLinks: BuildingParcelLink[]
+      openDataRights: IllustrativeRight[]
+      openDataParties: IllustrativeParty[]
+      openDataEvidence: Record<string, OpenDataSourceEvidence>
+      openDataAttribution: string[]
+      openDataLoading: boolean
+      openDataError: string | null
+      openDataEvents: string[]
+      addOpenDataEvent: (ev: string) => void
+      setOpenData: (state: Partial<AppState>) => void
 }
 
 export const useAppStore = create<AppState>()(
@@ -116,6 +132,11 @@ export const useAppStore = create<AppState>()(
         const mode = get().dataMode
         const locals = get().localParcels
         set({ loadingOffChain: true, offChainError: null })
+        if (mode === 'demo-open') {
+          // Open data is fetched via refreshOpenData, not the off-chain API.
+          set({ offChainParcels: [], loadingOffChain: false })
+          return
+        }
         if (mode === 'demo') {
           set({
             offChainParcels: parcelsForMode(mode, locals, [], DEMO_PARCELS),
@@ -175,6 +196,19 @@ export const useAppStore = create<AppState>()(
 
       lastSignature: null,
       setLastSignature: (sig) => set({ lastSignature: sig }),
+
+      openDataParcels: [],
+      openDataBuildings: [],
+      openDataLinks: [],
+      openDataRights: [],
+      openDataParties: [],
+      openDataEvidence: {},
+      openDataAttribution: [],
+      openDataLoading: false,
+      openDataError: null,
+      openDataEvents: [],
+      addOpenDataEvent: (ev: string) => set((s) => ({ openDataEvents: [ev, ...s.openDataEvents].slice(0, 50) })),
+      setOpenData: (state) => set(state as Partial<AppState>),
     }),
     {
       name: 'terra.demo',

@@ -561,6 +561,39 @@ header .wallet-adapter-button {
   font-size: 12px;
   font-weight: 600;
 }
+.dm-mode-badge {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 10px;
+  margin: 8px 12px;
+  border-radius: 999px;
+  border: 1px solid;
+  background: #f0fdf4;
+  color: #14532d;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  z-index: 950;
+}
+.dm-mode-badge-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+}
+.dm-mode-badge-sub {
+  font-size: 11px;
+  font-weight: 500;
+  opacity: 0.8;
+  margin-left: 6px;
+}
+body.atlas-immersive .dm-mode-badge {
+  position: fixed;
+  top: 72px;
+  left: 50%;
+  transform: translatex(-50%);
+}
 .globe-map {
   flex: 1 1 0%;
   min-height: 0;

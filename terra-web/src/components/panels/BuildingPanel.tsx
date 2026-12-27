@@ -1,6 +1,7 @@
 import { useMemo } from 'react'
 import { Box, Eye, Footprints, X } from 'lucide-react'
 import type { OsmBuildingFootprint } from '../../lib/api'
+import type { OpenDataSourceEvidence } from '../../lib/openData/types'
 import { polygonAreaM2, polygonCentroid } from '../../lib/geo'
 import { buildingRing, buildingVisual } from '../../lib/atlasLayers'
 import { useLocale } from '../../lib/locale'
@@ -107,6 +108,40 @@ export default function BuildingPanel({
           osm: {footprint.osm_id} · centroid: {metrics.centroid[1].toFixed(5)},{' '}
           {metrics.centroid[0].toFixed(5)}
         </p>
+      )}
+
+      {(footprint as { __evidence?: OpenDataSourceEvidence }).__evidence && (
+        <div className="border rounded p-2 text-[11px] space-y-1 bg-amber-50 border-amber-200">
+          <h4 className="font-semibold flex items-center gap-1 text-amber-800">
+            <Eye size={12} /> {t('openDataEvidenceTitle')}
+          </h4>
+          <p className="text-[10px] text-amber-700">
+            {t('openDataEvidenceFootnote')}
+          </p>
+          <dl className="grid grid-cols-2 gap-x-2 gap-y-1 text-[10px]">
+            <div className="flex justify-between">
+              <dt className="text-muted">{t('openDataSource')}</dt>
+              <dd className="font-medium break-all text-right">
+                {`${(footprint as { __evidence?: OpenDataSourceEvidence }).__evidence!.sourceId}`}
+              </dd>
+            </div>
+            <div className="flex justify-between">
+              <dt className="text-muted">{t('openDataLicense')}</dt>
+              <dd className="font-medium text-right">
+                {`${(footprint as { __evidence?: OpenDataSourceEvidence }).__evidence!.license}`}
+              </dd>
+            </div>
+            <div className="flex justify-between">
+              <dt className="text-muted">{t('openDataCache')}</dt>
+              <dd className="font-mono text-right capitalize">
+                {`${(footprint as { __evidence?: OpenDataSourceEvidence }).__evidence!.cacheStatus}`}
+              </dd>
+            </div>
+          </dl>
+          <p className="text-[10px] text-amber-700 leading-snug">
+            {t('openDataNotVerified')}
+          </p>
+        </div>
       )}
 
       <div className="rounded-md border border-slate-200 bg-slate-50/70 p-2">

@@ -14,6 +14,7 @@ import BuildingPanel from '../components/panels/BuildingPanel'
 import RepresentationPanel from '../components/panels/RepresentationPanel'
 import PlanRoadPanel from '../components/panels/PlanRoadPanel'
 import { useAppStore, type OnChainParcelItem } from '../store/appStore'
+import type { OpenDataFetcher } from '../lib/openData/engine'
 import { DEMO_BUILDINGS } from '../lib/demoData'
 import {
   api,
@@ -97,6 +98,7 @@ import {
   Camera as CameraIcon,
   Clock,
   Compass,
+  Eye,
   Layers,
   LocateFixed,
   Map as MapIcon,
@@ -204,7 +206,15 @@ export default function GlobePage() {
   const selectOffChain = useAppStore((s) => s.selectOffChain)
   const dataMode = useAppStore((s) => s.dataMode)
   const demoMode = dataMode === 'demo'
+  const demoOpenMode = dataMode === 'demo-open'
   const setDataMode = useAppStore((s) => s.setDataMode)
+  const openDataParcels = useAppStore((s) => s.openDataParcels)
+  const openDataBuildings = useAppStore((s) => s.openDataBuildings)
+  const openDataRights = useAppStore((s) => s.openDataRights)
+  const openDataParties = useAppStore((s) => s.openDataParties)
+  const openDataLoading = useAppStore((s) => s.openDataLoading)
+  const openDataEvents = useAppStore((s) => s.openDataEvents)
+  const setOpenData = useAppStore((s) => s.setOpenData)
   const initialUrlState = useMemo(() => parseAtlasUrl(window.location.search), [])
   const [lite, setLite] = useState(() => initialUrlState.lite === true)
   const [reducedMotion, setReducedMotion] = useState(
@@ -328,6 +338,7 @@ export default function GlobePage() {
     height: number
     groundHeight?: number
   }>({ ...focus })
+  const openDataFetcherRef = useRef<OpenDataFetcher | null>(null)
   // Mirror of the camera for render output: refs must not be read during
   // render (React compiler rule), so the status bar reads this state instead.
   const [cameraReadout, setCameraReadout] = useState({ ...focus })
@@ -468,6 +479,50 @@ export default function GlobePage() {
     }
   }, [])
 
+  // ---- open data demo: viewport-bounded parcels + buildings (demo-open only) ----
+  // The open-data engine is lazy-loaded so it stays out of the initial bundle.
+  useEffect(() => {
+    let mounted = true
+    ;(async () => {
+      const { OpenDataFetcher } = await import('../lib/openData/engine')
+      if (!mounted) return
+      if (openDataFetcherRef.current === null) {
+        openDataFetcherRef.current = new OpenDataFetcher((state) => {
+          setOpenData({
+            openDataParcels: state.parcels,
+            openDataBuildings: state.buildings,
+            openDataLinks: state.links,
+            openDataRights: state.rights,
+            openDataParties: state.parties,
+            openDataEvidence: state.evidence,
+            openDataAttribution: state.attributionLines,
+            openDataLoading: state.loading,
+            openDataError: state.error,
+          })
+        })
+      }
+    })()
+    return () => {
+      mounted = false
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!demoOpenMode) {
+      openDataFetcherRef.current?.cancel()
+      return
+    }
+    const cam = lastCamRef.current
+    const span = Math.min(0.04, Math.max(0.015, Math.max(1, cam.height - (cam.groundHeight ?? 0)) / 9000))
+    const bbox = {
+      minx: cam.longitude - span,
+      miny: cam.latitude - span * 0.7,
+      maxx: cam.longitude + span,
+      maxy: cam.latitude + span * 0.7,
+    }
+    openDataFetcherRef.current?.request(bbox)
+  }, [demoOpenMode, camMoveTick, setOpenData])
+
   const onCameraMoved = useCallback((cam: {
     longitude: number
     latitude: number
@@ -567,8 +622,13 @@ export default function GlobePage() {
   // reaches its level (parcels at neighborhood, buildings at parcel level),
   // so a zoomed-out globe never renders a whole collection at once.
   const shownParcels = useMemo(
-    () => (layers.parcels && lod >= 4 ? offChainParcels : []),
-    [layers.parcels, lod, offChainParcels],
+    () =>
+      layers.parcels && lod >= 4
+        ? demoOpenMode
+          ? openDataParcels
+          : offChainParcels
+        : [],
+    [layers.parcels, lod, offChainParcels, demoOpenMode, openDataParcels],
   )
   // Chain-truth verification states (live: ClaimBundle + ClaimReview derived;
   // demo: deterministic 7-state fixture cycle). Styling is keyed by geometry
@@ -587,8 +647,13 @@ export default function GlobePage() {
     [layers.pois, lod, pois, demoMode],
   )
   const modeBuildings = useMemo(
-    () => (demoMode ? (layers.buildings ? DEMO_BUILDINGS : []) : buildings ?? []),
-    [demoMode, layers.buildings, buildings],
+    () =>
+      demoOpenMode
+        ? (layers.buildings ? openDataBuildings : [])
+        : demoMode
+          ? (layers.buildings ? DEMO_BUILDINGS : [])
+          : buildings ?? [],
+    [demoOpenMode, demoMode, layers.buildings, openDataBuildings, buildings],
   )
   const visibleBuildings = useMemo(() => {
     if (lod < 5 || !layers.buildings) return []
@@ -740,7 +805,7 @@ export default function GlobePage() {
       tier: GraphicsTier,
       layerOn: boolean,
     ) => {
-      if (demoMode) return
+      if (demoMode || demoOpenMode) return
       const cap = TIER_SETTINGS[tier].buildingCap
       const aglHeight = Math.max(1, cam.height - (cam.groundHeight ?? 0))
       // Buildings become visible at LOD 5 (<=3 km); fetch only once near that
@@ -791,7 +856,7 @@ export default function GlobePage() {
           }
         })
     },
-    [demoMode],
+    [demoMode, demoOpenMode],
   )
   useEffect(() => {
     refreshBuildings(lastCamRef.current, resolvedTier, layers.buildings)
@@ -1716,6 +1781,21 @@ export default function GlobePage() {
             {t('atlasWebglNotice', { status: webglStatus })}
           </div>
         )}
+        {dataMode !== 'live' && (
+          <div className="dm-mode-badge">
+            <span
+              className={`dm-mode-badge-dot ${demoOpenMode ? 'bg-emerald-500' : 'bg-indigo-500'}`} aria-hidden="true"
+            />
+            <span className="dm-mode-badge-label">
+              {demoOpenMode
+                ? t('atlasModeOpenDataDemo')
+                : t('atlasModeDemo')}
+            </span>
+            {demoOpenMode && openDataLoading && (
+              <span className="dm-mode-badge-sub">fetching open data…</span>
+            )}
+          </div>
+        )}
         <div
           className="globe-stage"
           onPointerDown={markUserCameraInteraction}
@@ -2498,13 +2578,41 @@ export default function GlobePage() {
               onClose={() => setSelectedBuilding(null)}
             />
           ) : (
-            <ParcelListPanel
-              onSelect={onSelectParcel}
-              onSelectOffChain={onSelectOffChain}
-              buildings={modeBuildings}
-              onSelectBuilding={(building) => onBuildingClick(building.osm_id)}
-              selectedBuildingId={null}
-            />
+            <>
+              {demoOpenMode && openDataParcels.length > 0 && (
+                <div className="px-3 pt-2 pb-1">
+                  <div className="border rounded p-2 text-[11px] space-y-1 bg-amber-50/60 border-amber-200">
+                    <div className="font-semibold flex items-center gap-1 text-amber-800">
+                      <Eye size={12} /> {t('illustrativeLegalTitle')}
+                    </div>
+                    <p className="text-[10px] text-amber-700 leading-snug">
+                      {t('illustrativeLegalFootnote')}
+                    </p>
+                    <div className="flex gap-2">
+                      <span className="inline-block rounded border border-amber-300 bg-amber-100 px-1.5 py-0.5 text-[10px] text-amber-800">{openDataRights.length} illustrative right(s)</span>
+                      <span className="inline-block rounded border border-amber-300 bg-amber-100 px-1.5 py-0.5 text-[10px] text-amber-800">{openDataParties.length} party(ies)</span>
+                    </div>
+                  </div>
+                </div>
+              )}
+              {demoOpenMode && openDataEvents.length > 0 && (
+                <div className="px-3 pt-1 pb-2 border-b border-slate-200">
+                  <div className="font-semibold text-[10px] uppercase tracking-wide text-slate-500 mb-1">Source activity</div>
+                  <ul className="space-y-1 text-[10px] text-slate-600">
+                    {openDataEvents.slice(0, 6).map((ev, i) => (
+                      <li key={i} className="truncate">{ev}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              <ParcelListPanel
+                onSelect={onSelectParcel}
+                onSelectOffChain={onSelectOffChain}
+                buildings={modeBuildings}
+                onSelectBuilding={(building) => onBuildingClick(building.osm_id)}
+                selectedBuildingId={null}
+              />
+              </>
           )}
         </div>
 

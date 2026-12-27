@@ -5,7 +5,7 @@
 // ?scenario=&seed=&stage=N. Parsing is pure and defensive so malformed or
 // legacy links never throw; unknown params are preserved on writes.
 
-export type UrlDataMode = 'live' | 'demo'
+export type UrlDataMode = 'live' | 'demo' | 'demo-open'
 
 export interface AtlasUrlState {
   camera?: [number, number, number]

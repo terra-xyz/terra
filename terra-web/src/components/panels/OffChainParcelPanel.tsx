@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { OffChainParcel } from '../../lib/api'
+import type { OpenDataSourceEvidence } from '../../lib/openData/types'
 import type { LonLat } from '../../lib/geo'
 import { polygonAreaM2, polygonBbox, polygonCentroid, polygonPerimeterM, ringDigest } from '../../lib/geo'
 import { Box, Eye, Footprints, MapPin, Loader2 } from 'lucide-react'
@@ -117,6 +118,46 @@ export default function OffChainParcelPanel({
         <p className="font-mono text-[10px] text-muted break-all">
           {t('labelOnchainPda')}: {parcel.onchain_id}
         </p>
+      )}
+
+      {(parcel as { __evidence?: OpenDataSourceEvidence }).__evidence && (
+        <div className="border rounded p-2 text-[11px] space-y-1 bg-amber-50 border-amber-200">
+          <h4 className="font-semibold flex items-center gap-1 text-amber-800">
+            <Eye size={12} /> {t('openDataEvidenceTitle')}
+          </h4>
+          <p className="text-[10px] text-amber-700">
+            {t('openDataEvidenceFootnote')}
+          </p>
+          <dl className="grid grid-cols-2 gap-x-2 gap-y-1 text-[10px]">
+            <div className="flex justify-between">
+              <dt className="text-muted">{t('openDataSource')}</dt>
+              <dd className="font-medium break-all text-right">
+                {`${(parcel as { __evidence?: OpenDataSourceEvidence }).__evidence!.sourceId}`}
+              </dd>
+            </div>
+            <div className="flex justify-between">
+              <dt className="text-muted">{t('openDataLicense')}</dt>
+              <dd className="font-medium text-right">
+                {`${(parcel as { __evidence?: OpenDataSourceEvidence }).__evidence!.license}`}
+              </dd>
+            </div>
+            <div className="flex justify-between">
+              <dt className="text-muted">{t('openDataRetrieved')}</dt>
+              <dd className="font-mono text-right">
+                {`${(parcel as { __evidence?: OpenDataSourceEvidence }).__evidence!.retrievedAt.slice(0, 16)}`}
+              </dd>
+            </div>
+            <div className="flex justify-between">
+              <dt className="text-muted">{t('openDataCache')}</dt>
+              <dd className="font-mono text-right capitalize">
+                {`${(parcel as { __evidence?: OpenDataSourceEvidence }).__evidence!.cacheStatus}`}
+              </dd>
+            </div>
+          </dl>
+          <p className="text-[10px] text-amber-700 leading-snug">
+            {t('openDataNotVerified')}
+          </p>
+        </div>
       )}
 
       {metrics && (
