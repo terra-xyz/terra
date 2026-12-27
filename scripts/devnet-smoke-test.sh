@@ -59,7 +59,8 @@ check_http "Pages root" "$WEB"
 echo
 echo "-- Frontend bundle config --"
 if command -v curl >/dev/null 2>&1; then
-  js_paths=$(curl -sS --max-time "$HTTP_TIMEOUT" "$WEB" | grep -oE '/terra/assets/[^\"]+\.js' || true)
+  # GitHub Pages serves the app under /terra/, Vercel production at the root.
+  js_paths=$(curl -sS --max-time "$HTTP_TIMEOUT" "$WEB" | grep -oE '/(terra/)?assets/[^\"]+\.js' || true)
   if [ -n "$js_paths" ]; then
     bundle=$(mktemp)
     : > "$bundle"

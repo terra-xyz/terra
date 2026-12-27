@@ -107,7 +107,7 @@ const SELECT_MODEL: &str =
 // Capture sessions
 // ---------------------------------------------------------------------------
 
-fn caller_wallet(headers: axum::http::HeaderMap) -> Option<String> {
+fn caller_wallet(headers: &axum::http::HeaderMap) -> Option<String> {
     headers
         .get("x-wallet")
         .and_then(|v| v.to_str().ok())
@@ -120,12 +120,30 @@ pub async fn create_capture_session(
     headers: axum::http::HeaderMap,
     Json(input): Json<NewCaptureSession>,
 ) -> Result<(StatusCode, Json<CaptureSession>), AppError> {
-    // The signed request proves *a* key signed the body; if the caller also
-    // sent x-wallet we verify it owns that key and record it as the surveyor.
+    // Require a verified signature (connected wallet, API authority, or PQ).
+    // Only record captured_by when the wallet signature itself verifies.
+    let wallet = caller_wallet(&headers);
     let mut captured_by: Option<String> = None;
-    if let Some(wallet) = caller_wallet(headers) {
-        auth.verify_wallet(&wallet, "POST", "/api/v1/reconstruction/sessions")?;
-        captured_by = Some(wallet);
+    let mut wallet_verified = false;
+    if let Some(wallet_ref) = wallet.as_deref()
+        && auth
+            .verify_wallet(wallet_ref, "POST", "/api/v1/reconstruction/sessions")
+            .is_ok()
+    {
+        captured_by = Some(wallet_ref.to_string());
+        wallet_verified = true;
+    }
+    if !wallet_verified {
+        crate::auth::verify_authority_or_wallet_or_pq(
+            &auth,
+            &headers,
+            state.api_authority.0.as_ref(),
+            None,
+            state.api_pq_authority.as_ref(),
+            state.api_slh_dsa_authority.as_ref(),
+            "POST",
+            "/api/v1/reconstruction/sessions",
+        )?;
     }
 
     let id = Uuid::new_v4().to_string();
@@ -538,14 +556,30 @@ pub async fn lease_reconstruction_job(
     auth: SignedRequest,
     headers: axum::http::HeaderMap,
 ) -> Result<Json<LeasedJob>, AppError> {
-    // Ed25519 signature verification — fail-closed when authority is not configured.
-    let key = state.api_authority.0.ok_or_else(|| {
-        AppError::unauthorized("privileged endpoint: API_AUTHORITY_PUBKEY not configured")
-    })?;
-    auth.verify(&key, "POST", "/api/v1/reconstruction/jobs/lease")?;
-    let claimed_by = caller_wallet(headers);
-    if let Some(ref wallet) = claimed_by {
-        auth.verify_wallet(wallet, "POST", "/api/v1/reconstruction/jobs/lease")?;
+    // Accept a connected worker-wallet signature or the API/PQ authority.
+    // Verify the wallet signature itself before recording claimed_by.
+    let wallet = caller_wallet(&headers);
+    let mut claimed_by: Option<String> = None;
+    let mut wallet_verified = false;
+    if let Some(wallet_ref) = wallet.as_deref()
+        && auth
+            .verify_wallet(wallet_ref, "POST", "/api/v1/reconstruction/jobs/lease")
+            .is_ok()
+    {
+        claimed_by = Some(wallet_ref.to_string());
+        wallet_verified = true;
+    }
+    if !wallet_verified {
+        crate::auth::verify_authority_or_wallet_or_pq(
+            &auth,
+            &headers,
+            state.api_authority.0.as_ref(),
+            None,
+            state.api_pq_authority.as_ref(),
+            state.api_slh_dsa_authority.as_ref(),
+            "POST",
+            "/api/v1/reconstruction/jobs/lease",
+        )?;
     }
 
     // Reclaim expired leases first so a crashed worker does not strand jobs.
@@ -744,7 +778,7 @@ pub async fn job_complete(
         .map(serde_json::to_value)
         .transpose()
         .map_err(|e| AppError::internal(format!("serialize accuracy assessment: {e}")))?;
-    let wallet = caller_wallet(headers);
+    let wallet = caller_wallet(&headers);
 
     // Must hold the lease (running); queued → conflict, missing → 404.
     let job = sqlx::query_as::<_, ReconstructionJob>(&format!(
