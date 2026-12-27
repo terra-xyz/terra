@@ -68,6 +68,14 @@ fn actor(headers: &HeaderMap) -> String {
         .to_string()
 }
 
+fn signed_wallet(headers: &HeaderMap) -> Option<&str> {
+    headers
+        .get("x-wallet")
+        .and_then(|value| value.to_str().ok())
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+}
+
 fn verify_signed(
     state: &AppState,
     auth: &SignedRequest,
@@ -78,7 +86,7 @@ fn verify_signed(
         auth,
         headers,
         state.api_authority.0.as_ref(),
-        None,
+        signed_wallet(headers),
         state.api_pq_authority.as_ref(),
         state.api_slh_dsa_authority.as_ref(),
         "POST",
@@ -2292,6 +2300,47 @@ mod tests {
             .unwrap();
         sqlx::query("DELETE FROM processing_benchmarks WHERE id = ANY($1)")
             .bind(vec![bench.id, rejected_bench.id])
+            .execute(&pool)
+            .await
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn wallet_signed_amendment_request_is_accepted() {
+        let Some((pool, state, _authority_key)) = test_db().await else {
+            return;
+        };
+        let wallet_key = SigningKey::from_bytes(&[24u8; 32]);
+        let wallet = bs58::encode(wallet_key.verifying_key().as_bytes()).into_string();
+        let mut headers = HeaderMap::new();
+        headers.insert("x-wallet", wallet.parse().unwrap());
+        let provider_id = format!("prov-wallet-{}", Uuid::new_v4());
+        let (status, Json(row)) = create_offer(
+            State(state.clone()),
+            signed(&wallet_key, "POST", "/api/v1/reconstruction/compute/offers"),
+            headers,
+            Json(ProviderOffer {
+                provider_id: provider_id.clone(),
+                capability_class: "gpu".into(),
+                accepted_task_profile: true,
+                privacy_ok: true,
+                acceptance_ok: true,
+                price: 500,
+                expected_hours: 1.0,
+                risk: 0.05,
+                sponsored: false,
+                capability_classes: vec!["gpu".into()],
+                output_profiles: vec!["standard".into()],
+                privacy_classes: vec!["private".into()],
+                data_residency: None,
+            }),
+        )
+        .await
+        .expect("wallet-signed offer accepted");
+        assert_eq!(status, StatusCode::CREATED);
+        assert_eq!(row.provider_id, provider_id);
+        sqlx::query("DELETE FROM compute_offers WHERE provider_id = $1")
+            .bind(&provider_id)
             .execute(&pool)
             .await
             .unwrap();

@@ -103,6 +103,14 @@ pub struct SubmitComponent {
     pub processing_manifest: Option<ProcessingManifest>,
 }
 
+fn signed_wallet(headers: &HeaderMap) -> Option<&str> {
+    headers
+        .get("x-wallet")
+        .and_then(|value| value.to_str().ok())
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+}
+
 pub async fn submit_component(
     State(state): State<AppState>,
     auth: SignedRequest,
@@ -111,12 +119,13 @@ pub async fn submit_component(
 ) -> Result<(axum::http::StatusCode, Json<ComponentRow>), AppError> {
     let pkg = &input.package;
 
-    // Classical authority, ML-DSA-65, or SLH-DSA root-of-trust signature.
+    // Classical wallet/authority, ML-DSA-65, or SLH-DSA root-of-trust signature.
+    // The browser client signs with the connected wallet and sends x-wallet.
     crate::auth::verify_authority_or_wallet_or_pq(
         &auth,
         &headers,
         state.api_authority.0.as_ref(),
-        None,
+        signed_wallet(&headers),
         state.api_pq_authority.as_ref(),
         state.api_slh_dsa_authority.as_ref(),
         "POST",
@@ -545,7 +554,7 @@ pub async fn update_validation_state(
         &auth,
         &headers,
         state.api_authority.0.as_ref(),
-        None,
+        signed_wallet(&headers),
         state.api_pq_authority.as_ref(),
         state.api_slh_dsa_authority.as_ref(),
         "POST",
@@ -1258,6 +1267,69 @@ mod tests {
             content_type.parse().expect("valid content type"),
         );
         headers
+    }
+
+    #[tokio::test]
+    async fn wallet_signed_component_submission_is_accepted() {
+        use ed25519_dalek::Signer;
+
+        let Ok(database_url) = std::env::var("DATABASE_URL") else {
+            eprintln!("skipping DB-backed wallet component test: DATABASE_URL is not set");
+            return;
+        };
+        let pool = sqlx::PgPool::connect(&database_url)
+            .await
+            .expect("connect test database");
+        let dir = tempfile::tempdir().expect("temp storage dir");
+        let state = AppState {
+            pool: pool.clone(),
+            geo: None,
+            api_authority: ApiAuthority(Some(VerifyingKey::from(&SigningKey::from_bytes(
+                &[13u8; 32],
+            )))),
+            api_pq_authority: None,
+            api_slh_dsa_authority: None,
+            api_root_ml_dsa_authority: None,
+            vrf_oracle_pubkey: None,
+            storage: Arc::new(StorageBackend::Local {
+                root: dir.path().to_path_buf(),
+            }),
+            zk: None,
+        };
+        let wallet_key = SigningKey::from_bytes(&[14u8; 32]);
+        let wallet = bs58::encode(wallet_key.verifying_key().as_bytes()).into_string();
+        let mut pkg = base_package();
+        pkg.component_id = format!("comp-wallet-{}", Uuid::new_v4());
+        let expected_component_id = pkg.component_id.clone();
+        let body_hash = "a".repeat(64);
+        let timestamp = chrono::Utc::now().timestamp();
+        let payload = format!("POST\n/api/v1/components\n{body_hash}\n{timestamp}");
+        let auth = SignedRequest {
+            signature: wallet_key.sign(payload.as_bytes()),
+            timestamp,
+            body_hash_hex: body_hash,
+        };
+        let mut headers = HeaderMap::new();
+        headers.insert("x-wallet", wallet.parse().unwrap());
+        let (status, Json(row)) = submit_component(
+            State(state.clone()),
+            auth,
+            headers,
+            Json(SubmitComponent {
+                package: pkg,
+                geometry: None,
+                processing_manifest: None,
+            }),
+        )
+        .await
+        .expect("wallet-signed component submission");
+        assert_eq!(status, StatusCode::CREATED);
+        assert_eq!(row.component_id, expected_component_id);
+        sqlx::query("DELETE FROM component_packages WHERE id = $1")
+            .bind(row.id)
+            .execute(&pool)
+            .await
+            .expect("clean up wallet component");
     }
 
     #[tokio::test]

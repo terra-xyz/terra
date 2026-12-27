@@ -233,23 +233,37 @@ pub async fn upload_evidence(
     headers: HeaderMap,
     mut multipart: Multipart,
 ) -> Result<(StatusCode, Json<UploadResponse>), AppError> {
-    // Verify the signed request against the API authority key. Required for
-    // every upload — without this, anyone could forge evidence uploads.
-    if let Some(key) = &state.api_authority.0 {
-        auth.verify(key, "POST", "/api/v1/evidence/upload")?;
-    } else {
-        return Err(AppError::unauthorized("API authority not configured"));
-    }
-
-    // Optional caller wallet: proof of who uploaded, stored as uploaded_by.
-    let mut uploaded_by: Option<String> = None;
-    if let Some(wallet) = headers
+    // Require an authenticated signer: a connected wallet (the browser upload
+    // client), the API authority, or the PQ authority. A wallet header alone
+    // is never attribution — uploaded_by is set only when the wallet
+    // signature itself verifies.
+    let wallet = headers
         .get("x-wallet")
         .and_then(|value| value.to_str().ok())
-        .map(str::to_string)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_string);
+    let mut uploaded_by: Option<String> = None;
+    let mut wallet_verified = false;
+    if let Some(wallet_ref) = wallet.as_deref()
+        && auth
+            .verify_wallet(wallet_ref, "POST", "/api/v1/evidence/upload")
+            .is_ok()
     {
-        auth.verify_wallet(&wallet, "POST", "/api/v1/evidence/upload")?;
-        uploaded_by = Some(wallet);
+        uploaded_by = Some(wallet_ref.to_string());
+        wallet_verified = true;
+    }
+    if !wallet_verified {
+        crate::auth::verify_authority_or_wallet_or_pq(
+            &auth,
+            &headers,
+            state.api_authority.0.as_ref(),
+            None,
+            state.api_pq_authority.as_ref(),
+            state.api_slh_dsa_authority.as_ref(),
+            "POST",
+            "/api/v1/evidence/upload",
+        )?;
     }
 
     let mut filename = String::from("unknown");
@@ -1436,6 +1450,110 @@ mod tests {
             .execute(&pool)
             .await
             .expect("clean up providers");
+    }
+
+    #[tokio::test]
+    async fn upload_route_accepts_wallet_signature_and_does_not_misattribute_authority() {
+        use base64::Engine as _;
+        use ed25519_dalek::{Signer, SigningKey};
+
+        let Ok(database_url) = std::env::var("DATABASE_URL") else {
+            eprintln!("skipping DB-backed wallet upload test: DATABASE_URL is not set");
+            return;
+        };
+        let pool = sqlx::PgPool::connect(&database_url)
+            .await
+            .expect("connect test database");
+        let dir = tempfile::tempdir().expect("temp storage dir");
+        let authority = SigningKey::from_bytes(&[0x78u8; 32]);
+        let wallet = SigningKey::from_bytes(&[0x79u8; 32]);
+        let wallet_b58 = bs58::encode(wallet.verifying_key().as_bytes()).into_string();
+        let fake_wallet = bs58::encode(
+            SigningKey::from_bytes(&[0x7au8; 32])
+                .verifying_key()
+                .as_bytes(),
+        )
+        .into_string();
+        let state = AppState {
+            pool: pool.clone(),
+            geo: None,
+            api_authority: crate::auth::ApiAuthority(Some(authority.verifying_key())),
+            api_pq_authority: None,
+            api_slh_dsa_authority: None,
+            api_root_ml_dsa_authority: None,
+            vrf_oracle_pubkey: None,
+            storage: Arc::new(crate::storage::StorageBackend::Local {
+                root: dir.path().to_path_buf(),
+            }),
+            zk: None,
+        };
+        let app = axum::Router::new()
+            .nest("/api/v1/evidence", crate::routes::evidence::router())
+            .with_state(state);
+
+        let sign_request = |key: &SigningKey, x_wallet: Option<&str>| {
+            let body = build_multipart("note.txt", "text/plain", b"wallet signed upload");
+            let body_hash = hex::encode(sha2::Sha256::digest(&body));
+            let timestamp = chrono::Utc::now().timestamp();
+            let payload = format!("POST\n/api/v1/evidence/upload\n{body_hash}\n{timestamp}");
+            let signature = base64::engine::general_purpose::STANDARD
+                .encode(key.sign(payload.as_bytes()).to_bytes());
+            let mut builder = Request::builder()
+                .method("POST")
+                .uri("/api/v1/evidence/upload")
+                .header(
+                    "content-type",
+                    "multipart/form-data; boundary=----TerraTestBoundary",
+                )
+                .header("authorization", format!("Signature {signature}"))
+                .header("x-timestamp", timestamp.to_string())
+                .header("x-body-hash", body_hash);
+            if let Some(wallet) = x_wallet {
+                builder = builder.header("x-wallet", wallet);
+            }
+            builder.body(Body::from(body)).unwrap()
+        };
+
+        // 1. Wallet-signed upload works and records the signer.
+        let request = sign_request(&wallet, Some(&wallet_b58));
+        let resp = app.clone().oneshot(request).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::CREATED);
+        let response_bytes = axum::body::to_bytes(resp.into_body(), 1_000_000)
+            .await
+            .expect("read upload response");
+        let response: UploadResponse =
+            serde_json::from_slice(&response_bytes).expect("parse upload response");
+        let uploaded_by: Option<String> =
+            sqlx::query_scalar("SELECT uploaded_by FROM evidence_uploads WHERE id = $1")
+                .bind(response.id)
+                .fetch_one(&pool)
+                .await
+                .expect("read uploaded_by");
+        assert_eq!(uploaded_by.as_deref(), Some(wallet_b58.as_str()));
+
+        // 2. Authority-signed upload with a spoofed x-wallet still succeeds but
+        //    is not attributed to the unrelated wallet.
+        let request = sign_request(&authority, Some(&fake_wallet));
+        let resp = app.oneshot(request).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::CREATED);
+        let response_bytes = axum::body::to_bytes(resp.into_body(), 1_000_000)
+            .await
+            .expect("read upload response");
+        let authority_response: UploadResponse =
+            serde_json::from_slice(&response_bytes).expect("parse upload response");
+        let authority_uploaded_by: Option<String> =
+            sqlx::query_scalar("SELECT uploaded_by FROM evidence_uploads WHERE id = $1")
+                .bind(authority_response.id)
+                .fetch_one(&pool)
+                .await
+                .expect("read uploaded_by");
+        assert_eq!(authority_uploaded_by, None);
+
+        sqlx::query("DELETE FROM evidence_uploads WHERE id = ANY($1)")
+            .bind(vec![response.id, authority_response.id])
+            .execute(&pool)
+            .await
+            .expect("clean up evidence rows");
     }
 
     #[tokio::test]
