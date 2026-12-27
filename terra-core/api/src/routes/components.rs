@@ -106,20 +106,6 @@ pub async fn submit_component(
         "/api/v1/components",
     )?;
 
-    // RFC-015 §4 conformance. Rule 1 (digest integrity) is checked when the
-    // caller submits the geometry document inline; otherwise only structural
-    // rules 2–8 are validated (the digest can be verified later once the
-    // geometry document is available).
-    validate_with_geometry(pkg, input.geometry.as_deref())
-        .map_err(|e| AppError::bad_request(e.to_string()))?;
-    let accuracy_assessment =
-        assess_package_accuracy(pkg).map_err(|e| AppError::bad_request(e.to_string()))?;
-    let accuracy_assessment_json = accuracy_assessment
-        .as_ref()
-        .map(serde_json::to_value)
-        .transpose()
-        .map_err(|e| AppError::internal(format!("serialize accuracy assessment: {e}")))?;
-
     // Reject application-layer provenance at the protocol boundary. RFC-015
     // §3 admits imported/observed/surveyed/reconstructed/inferred/
     // manually_corrected component packages; simulated/designed/proposed
@@ -145,6 +131,20 @@ pub async fn submit_component(
              an app overlay (see docs/app-overlay-anchoring.md).",
         ));
     }
+
+    // RFC-015 §4 conformance. Rule 1 (digest integrity) is checked when the
+    // caller submits the geometry document inline; otherwise only structural
+    // rules 2–8 are validated (the digest can be verified later once the
+    // geometry document is available).
+    validate_with_geometry(pkg, input.geometry.as_deref())
+        .map_err(|e| AppError::bad_request(e.to_string()))?;
+    let accuracy_assessment =
+        assess_package_accuracy(pkg).map_err(|e| AppError::bad_request(e.to_string()))?;
+    let accuracy_assessment_json = accuracy_assessment
+        .as_ref()
+        .map(serde_json::to_value)
+        .transpose()
+        .map_err(|e| AppError::internal(format!("serialize accuracy assessment: {e}")))?;
 
     let row = sqlx::query_as::<_, ComponentRow>(
         r#"
