@@ -1,11 +1,10 @@
-//! Cost-aware compute-provider market and task budgeting (RFC-014 economics
-//! + §11.1/§11.2/§11.4/§11.5 of the consolidation). Providers make voluntary
+//! Cost-aware compute-provider market and task budgeting (RFC-014 economics,
+//! consolidation sections 11.1/11.2/11.4/11.5). Providers make voluntary
 //! offers; the planner filters by capability/privacy/acceptance, enforces a
-//! budget ceiling, optimizes total expected cost + delivery risk among eligible
-//! offers, and emits a resource receipt. No silent quality/budget lowering.
+//! budget ceiling, optimizes total expected cost plus delivery risk among
+//! eligible offers, and emits a resource receipt. No silent quality/budget lowering.
 
 use serde::{Deserialize, Serialize};
-use serde_json::json;
 use sha2::{Digest, Sha256};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -30,9 +29,9 @@ pub struct TaskBudget {
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub enum Outcome {
-    Assigned(String),      // provider_id
-    OverBudget,            // eligible offers exceed ceiling -> defer/re-scope
-    NoEligibleOffer,       // nothing meets capability/privacy/acceptance
+    Assigned(String), // provider_id
+    OverBudget,       // eligible offers exceed ceiling -> defer/re-scope
+    NoEligibleOffer,  // nothing meets capability/privacy/acceptance
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -142,10 +141,7 @@ pub fn recompute_affected(
             break;
         }
     }
-    all.iter()
-        .filter(|c| seen.contains(*c))
-        .cloned()
-        .collect()
+    all.iter().filter(|c| seen.contains(*c)).cloned().collect()
 }
 
 /// Incremental processing: when only a scoped component changes, unrelated
@@ -184,6 +180,7 @@ pub fn finalize_benchmark(mut b: BenchmarkReport) -> BenchmarkReport {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     fn offer(id: &str, price: u64, risk: f64, ok: bool) -> ProviderOffer {
         ProviderOffer {
@@ -201,8 +198,15 @@ mod tests {
 
     #[test]
     fn picks_lower_cost_eligible_offer() {
-        let offers = vec![offer("cheap", 100, 0.1, true), offer("pricy", 300, 0.0, true)];
-        let budget = TaskBudget { max_cost: 1000, deadline_hours: 10.0, min_quality: "min".into() };
+        let offers = vec![
+            offer("cheap", 100, 0.1, true),
+            offer("pricy", 300, 0.0, true),
+        ];
+        let budget = TaskBudget {
+            max_cost: 1000,
+            deadline_hours: 10.0,
+            min_quality: "min".into(),
+        };
         let (o, receipt) = select_offer(&offers, &budget);
         assert_eq!(o, Outcome::Assigned("cheap".into()));
         assert_eq!(receipt.unwrap().provider_id, "cheap");
@@ -211,7 +215,11 @@ mod tests {
     #[test]
     fn rejects_offer_failing_capability_or_acceptance() {
         let offers = vec![offer("bad", 10, 0.0, false)];
-        let budget = TaskBudget { max_cost: 1000, deadline_hours: 10.0, min_quality: "min".into() };
+        let budget = TaskBudget {
+            max_cost: 1000,
+            deadline_hours: 10.0,
+            min_quality: "min".into(),
+        };
         let (o, _) = select_offer(&offers, &budget);
         assert_eq!(o, Outcome::NoEligibleOffer);
     }
@@ -219,7 +227,11 @@ mod tests {
     #[test]
     fn enforces_budget_ceiling_without_lowering_quality() {
         let offers = vec![offer("ok", 5000, 0.0, true)];
-        let budget = TaskBudget { max_cost: 1000, deadline_hours: 10.0, min_quality: "min".into() };
+        let budget = TaskBudget {
+            max_cost: 1000,
+            deadline_hours: 10.0,
+            min_quality: "min".into(),
+        };
         let (o, _) = select_offer(&offers, &budget);
         assert_eq!(o, Outcome::OverBudget);
     }
@@ -239,7 +251,16 @@ mod tests {
         deps.insert("B".into(), vec!["A".into()]);
         deps.insert("C".into(), vec!["B".into()]);
         deps.insert("D".into(), vec![]);
-        let affected = incremental_scope(&["A".to_string()], &deps, &["A".to_string(), "B".to_string(), "C".to_string(), "D".to_string()]);
+        let affected = incremental_scope(
+            &["A".to_string()],
+            &deps,
+            &[
+                "A".to_string(),
+                "B".to_string(),
+                "C".to_string(),
+                "D".to_string(),
+            ],
+        );
         assert!(affected.contains(&"A".to_string()));
         assert!(affected.contains(&"B".to_string()));
         assert!(affected.contains(&"C".to_string()));
@@ -249,15 +270,25 @@ mod tests {
     #[test]
     fn benchmark_cost_per_accepted_only_when_accepted() {
         let ok = finalize_benchmark(BenchmarkReport {
-            dataset: "d".into(), engine: "e".into(), engine_version: "1".into(),
-            hardware_class: "cpu".into(), provider_price: 42, accepted: true,
-            cost_per_accepted: None, quality_metrics: json!({}),
+            dataset: "d".into(),
+            engine: "e".into(),
+            engine_version: "1".into(),
+            hardware_class: "cpu".into(),
+            provider_price: 42,
+            accepted: true,
+            cost_per_accepted: None,
+            quality_metrics: json!({}),
         });
         assert_eq!(ok.cost_per_accepted, Some(42));
         let bad = finalize_benchmark(BenchmarkReport {
-            dataset: "d".into(), engine: "e".into(), engine_version: "1".into(),
-            hardware_class: "cpu".into(), provider_price: 99, accepted: false,
-            cost_per_accepted: None, quality_metrics: json!({}),
+            dataset: "d".into(),
+            engine: "e".into(),
+            engine_version: "1".into(),
+            hardware_class: "cpu".into(),
+            provider_price: 99,
+            accepted: false,
+            cost_per_accepted: None,
+            quality_metrics: json!({}),
         });
         assert_eq!(bad.cost_per_accepted, None);
     }

@@ -18,7 +18,7 @@ fn hex_encode(bytes: &[u8]) -> String {
     out
 }
 
-use crate::component_package::{validate, BoundingVolume, ComponentPackage};
+use crate::component_package::{BoundingVolume, ComponentPackage, validate};
 
 /// A human-authored source file/submission with its original digest preserved.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -79,8 +79,8 @@ pub fn build_cad_package(
     // Reject if the adapter dropped everything it should report (i.e. empty
     // semantic hierarchy with non-zero loss is a red flag, but still allowed
     // as long as loss is reported).
-    let extent: serde_json::Value = serde_json::from_str(canonical_geometry)
-            .map_err(|e| e.to_string())?;
+    let extent: serde_json::Value =
+        serde_json::from_str(canonical_geometry).map_err(|e| e.to_string())?;
     // Compute a bounding volume that encloses the polygon extents (rule 6).
     let coords = extent
         .get("coordinates")

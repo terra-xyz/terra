@@ -883,6 +883,11 @@ mod tests {
             access_policy: serde_json::json!({ "read": "public" }),
             validation_state: "pending".into(),
             version_lineage: serde_json::json!({ "previous_version_id": null }),
+            evidence_support_map: None,
+            source_artifact_digest: None,
+            processing_manifest_digest: None,
+            asset_kind: None,
+            tolerance_profile_ref: None,
             accuracy_input: None,
         }
     }

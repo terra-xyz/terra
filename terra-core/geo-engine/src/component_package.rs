@@ -120,11 +120,15 @@ pub enum ConformanceError {
     EvidenceSupportMapEntryInvalid,
     #[error("evidence support map: empty")]
     EvidenceSupportMapEmpty,
-    #[error("three distinct digest identities required; canonical and source/manifest digests must not conflate")]
+    #[error(
+        "three distinct digest identities required; canonical and source/manifest digests must not conflate"
+    )]
     DigestConflation,
     #[error("invalid provenance_classification '{0}'")]
     InvalidProvenance(String),
-    #[error("presentation-only asset cannot claim independently_valid without conversion+validation")]
+    #[error(
+        "presentation-only asset cannot claim independently_valid without conversion+validation"
+    )]
     PresentationAsMeasurement,
 }
 
@@ -232,15 +236,17 @@ pub fn validate(pkg: &ComponentPackage) -> Result<()> {
     // Three distinct digest identities (§4.2): when the package declares a
     // source artifact or processing manifest, their digests must be present
     // and distinct from the canonical geometry digest.
-    if let Some(src) = &pkg.source_artifact_digest {
-        if !src.is_empty() && src == &pkg.geometry_digest {
-            bail!(ConformanceError::DigestConflation);
-        }
+    if let Some(src) = &pkg.source_artifact_digest
+        && !src.is_empty()
+        && src == &pkg.geometry_digest
+    {
+        bail!(ConformanceError::DigestConflation);
     }
-    if let Some(pm) = &pkg.processing_manifest_digest {
-        if !pm.is_empty() && pm == &pkg.geometry_digest {
-            bail!(ConformanceError::DigestConflation);
-        }
+    if let Some(pm) = &pkg.processing_manifest_digest
+        && !pm.is_empty()
+        && pm == &pkg.geometry_digest
+    {
+        bail!(ConformanceError::DigestConflation);
     }
 
     // Provenance vocabulary (§3.3/§3.5.3): reject non-vocabulary classes
