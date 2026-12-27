@@ -227,7 +227,10 @@ impl StorageBackend {
                 .await?;
                 Ok(StoredArtifact {
                     content_hash,
-                    storage_ref: _stored_ref,
+                    // Persist the bare object key (not the endpoint URL):
+                    // load()/delete() take the key and derive the URL, and
+                    // legacy prefixed refs are normalized on read.
+                    storage_ref,
                     size_bytes,
                     backend_name: self.backend_name().to_string(),
                 })
@@ -369,8 +372,7 @@ impl StorageBackend {
                 access_key,
                 secret_key,
             } => {
-                let prefix = format!("{}/{}/", endpoint.trim_end_matches('/'), bucket);
-                let key = storage_ref.strip_prefix(&prefix).unwrap_or(storage_ref);
+                let key = s3_object_key(endpoint, bucket, storage_ref);
                 delete_s3(bucket, region, endpoint, access_key, secret_key, key).await
             }
             StorageBackend::Hybrid { ipfs, s3 } => {
@@ -398,15 +400,10 @@ impl StorageBackend {
                 access_key,
                 secret_key,
             } => {
-                load_s3(
-                    bucket,
-                    region,
-                    endpoint,
-                    access_key,
-                    secret_key,
-                    storage_ref,
-                )
-                .await
+                // Normalize both bare object keys and legacy refs that were
+                // stored with the endpoint/bucket prefix.
+                let key = s3_object_key(endpoint, bucket, storage_ref);
+                load_s3(bucket, region, endpoint, access_key, secret_key, key).await
             }
             StorageBackend::Hybrid { ipfs, s3 } => {
                 // Content-addressed refs resolve on the S3 replica first (the
@@ -558,7 +555,7 @@ impl StorageBackend {
                 .await?;
                 Ok(StoredArtifact {
                     content_hash,
-                    storage_ref: _stored_ref,
+                    storage_ref,
                     size_bytes,
                     backend_name: self.backend_name().to_string(),
                 })
@@ -964,6 +961,13 @@ fn aws_signature_v4(
         "AWS4-HMAC-SHA256 Credential={}/{}, SignedHeaders={}, Signature={}",
         access_key, credential_scope, signed_headers, signature
     )
+}
+
+/// Normalize an S3 storage reference to its bare object key. New writes store
+/// the bare key; older rows may carry the full `endpoint/bucket/key` URL.
+fn s3_object_key<'a>(endpoint: &str, bucket: &str, storage_ref: &'a str) -> &'a str {
+    let prefix = format!("{}/{}/", endpoint.trim_end_matches('/'), bucket);
+    storage_ref.strip_prefix(&prefix).unwrap_or(storage_ref)
 }
 
 #[allow(clippy::too_many_arguments)] // one argument per S3 connection field
@@ -1633,6 +1637,16 @@ mod tests {
         .expect("local dev config allowed");
         assert_eq!(local.backend_name(), "local");
         assert_eq!(local.replicas(), 0);
+    }
+
+    #[test]
+    fn s3_refs_normalize_bare_and_legacy_prefix() {
+        let endpoint = "https://s3.filebase.com/";
+        let bucket = "terra-evidence";
+        let bare = "content/sha256/ab/cd/abcd";
+        assert_eq!(s3_object_key(endpoint, bucket, bare), bare);
+        let legacy = "https://s3.filebase.com/terra-evidence/content/sha256/ab/cd/abcd";
+        assert_eq!(s3_object_key(endpoint, bucket, legacy), bare);
     }
 
     #[tokio::test]
