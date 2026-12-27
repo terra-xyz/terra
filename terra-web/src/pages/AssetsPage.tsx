@@ -1,27 +1,40 @@
-// AssetsPage — cloud‑frontend classification, Terra theme
-// Mirrors the layout of a Solana‑style explorer but with Terra colours,
-// categories, and the full asset catalogue from the backed API.
-import { useEffect, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+// /assets — Solana-Explorer style layout + Terra theme (light/dark tokens).
+// Lists every available asset (live API index, demo bundle fallback) with the
+// cloud-frontend classification system (kind + status filters).
+import { useEffect, useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
 import {
-  Folder,
-  Building,
+  Activity,
+  Building2,
+  ChevronRight,
+  Gauge,
   Home,
+  Layers,
   MapPin,
+  Menu,
+  Search,
+  Server,
   Settings,
 } from 'lucide-react'
 import { api, type AssetRecord } from '../lib/api'
+import { DEMO_BUILDINGS, DEMO_PARCELS } from '../lib/demoData'
+import TerraLogo from '../components/brand/TerraLogo'
 
-const CATEGORY_COLORS = {
-  building: 'bg-emerald-500',
-  house: 'bg-sky-500',
-  structure: 'bg-violet-600',
-  infrastructure: 'bg-amber-500',
-  other: 'bg-slate-500',
-  land: 'bg-lime-600',
-} as const
+type Kind = 'building' | 'house' | 'structure' | 'infrastructure' | 'other' | 'land'
 
-const KIND_LABEL: Record<string, string> = {
+interface AssetItem {
+  key: string
+  name: string
+  kind: Kind
+  status: string
+  owner: string
+  height_m?: number
+  osm_id?: number
+  parcel_id?: string | null
+  to: string
+}
+
+const KIND_LABEL: Record<Kind, string> = {
   building: 'Building',
   house: 'House',
   structure: 'Structure',
@@ -30,126 +43,351 @@ const KIND_LABEL: Record<string, string> = {
   land: 'Land / Parcel',
 }
 
-// ---------- Helpers ----------
-function categoryColor(kind: string) {
-  return CATEGORY_COLORS[kind as keyof typeof CATEGORY_COLORS] || 'bg-slate-500'
+const TABS: Array<'all' | Kind> = [
+  'all',
+  'building',
+  'house',
+  'structure',
+  'infrastructure',
+  'other',
+  'land',
+]
+
+const STATUSES = [
+  'all',
+  'active',
+  'registered',
+  'verified',
+  'planned',
+  'pending',
+  'demolished',
+  'archived',
+]
+
+function demoItems(): AssetItem[] {
+  const buildings: AssetItem[] = DEMO_BUILDINGS.map((b) => ({
+    key: `b-${b.osm_id}`,
+    name: b.name ?? `Building #${b.osm_id}`,
+    kind: 'building',
+    status: 'active',
+    owner: 'demo1111111111111111111111111111111',
+    height_m: b.height_m ?? undefined,
+    osm_id: b.osm_id,
+    parcel_id: null,
+    to: `/building/${b.osm_id}`,
+  }))
+  const parcels: AssetItem[] = DEMO_PARCELS.map((p) => ({
+    key: `p-${p.id}`,
+    name: p.name,
+    kind: 'land',
+    status: p.status,
+    owner: p.holder,
+    parcel_id: p.id,
+    to: `/parcel/${p.id}`,
+  }))
+  return [...buildings, ...parcels]
 }
 
-function categoryBg(kind: string) {
-  return `border-${CATEGORY_COLORS[kind as keyof typeof CATEGORY_COLORS]?.replace('bg-', '') || 'slate-200'}`
+function KindGlyph({ kind }: { kind: Kind }) {
+  if (kind === 'building') return <Building2 size={15} />
+  if (kind === 'house') return <Home size={15} />
+  if (kind === 'structure') return <Layers size={15} />
+  if (kind === 'infrastructure') return <Settings size={15} />
+  if (kind === 'land') return <MapPin size={15} />
+  return <Layers size={15} />
 }
 
-// ---------- Page ----------
+function shortOwner(owner: string): string {
+  return owner.length > 14 ? `${owner.slice(0, 6)}…${owner.slice(-4)}` : owner
+}
+
+function fmt(n: number): string {
+  return n.toLocaleString('en-US')
+}
+
 export default function AssetsPage() {
-  const [assets, setAssets] = useState<AssetRecord[] | null>(null)
+  const [live, setLive] = useState<AssetRecord[] | null>(null)
+  const [liveFailed, setLiveFailed] = useState(false)
   const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
+  const [tab, setTab] = useState<'all' | Kind>('all')
+  const [status, setStatus] = useState('all')
+  const [query, setQuery] = useState('')
 
   useEffect(() => {
+    let cancelled = false
     api
-      .listAssets()
-      .then((a) => {
-        setAssets(a)
+      .listAssets({ limit: 200 })
+      .then((list) => {
+        if (cancelled) return
+        setLive(list)
+        setLiveFailed(false)
         setLoading(false)
       })
-      .catch((e) => {
-        setError((e as Error).message)
+      .catch(() => {
+        if (cancelled) return
+        setLive(null)
+        setLiveFailed(true)
         setLoading(false)
       })
+    return () => {
+      cancelled = true
+    }
   }, [])
 
-  if (loading) return <div className="min-h-screen flex items-center justify-center p-6">Loading…</div>
-  if (error) return <div className="min-h-screen p-6">Error loading assets: {error}</div>
-  if (!assets) return <div className="min-h-screen p-6">No assets found</div>
+  const items: AssetItem[] = useMemo(() => {
+    if (live && live.length > 0) {
+      return live.map((a: AssetRecord) => ({
+        key: a.id,
+        name: a.name,
+        kind: (a.asset_type as Kind) ?? 'other',
+        status: a.status,
+        owner: a.owners?.[0]?.owner ?? a.created_by,
+        osm_id: a.osm_id ?? undefined,
+        parcel_id: a.parcel_id,
+        to: a.osm_id != null ? `/building/${a.osm_id}` : `/asset/${a.id}`,
+      }))
+    }
+    return demoItems()
+  }, [live])
+
+  const isLiveIndex = Boolean(live && live.length > 0)
+
+  const counts = useMemo(() => {
+    const c: Record<string, number> = { all: items.length }
+    for (const it of items) c[it.kind] = (c[it.kind] ?? 0) + 1
+    return c
+  }, [items])
+
+  const statusCounts = useMemo(() => {
+    const c: Record<string, number> = { all: items.length }
+    for (const it of items) c[it.status] = (c[it.status] ?? 0) + 1
+    return c
+  }, [items])
+
+  const verifiedActive = useMemo(
+    () => items.filter((it) => it.status === 'verified' || it.status === 'active' || it.status === 'registered').length,
+    [items],
+  )
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase()
+    return items.filter((it) => {
+      if (tab !== 'all' && it.kind !== tab) return false
+      if (status !== 'all' && it.status !== status) return false
+      if (!q) return true
+      return `${it.name} ${it.kind} ${it.status} ${it.owner} ${it.osm_id ?? ''} ${it.parcel_id ?? ''}`
+        .toLowerCase()
+        .includes(q)
+    })
+  }, [items, tab, status, query])
+
+  const verifiedPct = items.length > 0 ? ((verifiedActive / items.length) * 100).toFixed(1) : '0.0'
+
+  if (loading) {
+    return (
+      <div className="ex-shell exa">
+        <div className="ex-state">
+          <strong>Loading assets…</strong>
+        </div>
+      </div>
+    )
+  }
 
   return (
-    <div className="min-h-screen bg-slate-50">
-      {/* Header */}
-      <header className="border-b border-slate-200 bg-slate-800">
-        <div className="max-w-7xl mx-auto px-6 py-4 flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <Folder className="text-2xl text-emerald-400" />
-            <div>
-              <h1 className="text-2xl font-bold text-white">Assets</h1>
-              <p className="text-slate-300 text-sm">All available assets on Terra</p>
-            </div>
+    <div className="ex-shell exa">
+      {/* Top bar (mirrors Solana Explorer header) */}
+      <header className="exa-top">
+        <Link to="/welcome" className="exa-brand" aria-label="Terra home">
+          <TerraLogo size={28} />
+          <span className="exa-brand-name">
+            terra<span>.</span>
+          </span>
+        </Link>
+        <label className="exa-search">
+          <Search size={15} />
+          <input
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search for assets, buildings, parcels, owners…"
+            aria-label="Search assets"
+          />
+          <kbd>/</kbd>
+        </label>
+        <div className="exa-top-actions">
+          <div className="exa-net">
+            <span className="exa-net-label">Terra Registry</span>
+            <span className="exa-net-state">
+              <i /> CONNECTED
+            </span>
           </div>
-          <Link
-            to="/"
-            className="text-sm text-slate-300 hover:text-emerald-300 transition-colors"
-          >
-            ← Home
+          <Link to="/welcome" className="exa-menu" aria-label="Home">
+            <Menu size={17} />
           </Link>
         </div>
       </header>
 
-      {/* Main content */}
-      <main className="max-w-7xl mx-auto px-6 py-6">
-        {/* Filters / search bar */}
-        <div className="mb-6 rounded-lg border border-slate-300 bg-white p-4">
-          <div className="flex flex-col sm:flex-row gap-2">
-            <div className="flex-1">
-              <input
-                type="text"
-                id="assets-search"
-                placeholder="Search assets…"
-                className="w-full rounded-lg border border-slate-300 p-2 focus:outline-none focus:ring-2 focus:ring-emerald-400"
-              />
-            </div>
-            <div className="flex items-center gap-2">
-              <Link
-                to="/assets/filter/building"
-                className="text-sm font-medium text-emerald-600 hover:text-emerald-400 transition-colors"
-              >
-                All kinds
-              </Link>
-            </div>
+      {/* Overview stat cards */}
+      <section className="exa-stats-row">
+        <div className="exa-stat">
+          <div className="exa-stat-label">Total Assets</div>
+          <div className="exa-stat-box">
+            <span className="exa-stat-big">{fmt(items.length)}</span>
+            <span className="exa-stat-max">/ {fmt(items.length)}</span>
+          </div>
+          <div className="exa-stat-sub">
+            <b>{filtered.length}</b> shown · {isLiveIndex ? 'live API index' : 'demo bundle'}
           </div>
         </div>
-
-        {/* Asset grid */}
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-          {assets!.map((a) => {
-            const kind = a.asset_type ?? 'other'
-            return (
-              <article
-                key={a.id}
-                className={`group rounded-lg border-2 ${categoryBg(kind)} transition-colors hover:border-emerald-400 hover:bg-emerald-50`}
-              >
-                <div className="p-4 flex flex-col min-h-[160px]">
-                  <div className="h-24 rounded-md bg-slate-100 flex items-center justify-center group-hover:h-32 transition-height">
-                    <Building
-                      className={`text-emerald-600 ${categoryColor(kind)}`}
-                      size={20}
-                    />
-                  </div>
-                  <h3 className="mt-2 text-sm font-medium text-slate-800 group-hover:text-emerald-600 transition-colors">
-                    {a.name}
-                  </h3>
-                  <p className="mt-1 text-xs text-slate-500 truncate">
-                    {a.description ?? '—'}
-                  </p>
-                  <div className="mt-2 flex justify-between text-xs text-slate-500">
-                    <span>Type: {KIND_LABEL[kind] ?? kind}</span>
-                    <span>Status: {a.status}</span>
-                  </div>
-                </div>
-                <Link
-                  to={`/asset/${a.id}`}
-                  className="mt-2 inline-flex items-center gap-1 text-sm font-medium text-emerald-600 hover:underline">
-                    View details
-                  </Link>
-                </article>
-              )}
-              {assets.length === 0 && (
-                <div className="col-span-full text-center py-12 text-slate-400">
-                  No assets found. <Link to="/asset/create" className="text-emerald-600 hover:text-emerald-400">Create an asset</Link>
-                </div>
-              )}
-            </div>
-          )
+        <div className="exa-stat">
+          <div className="exa-stat-label">Verified &amp; Active</div>
+          <div className="exa-stat-box">
+            <span className="exa-stat-big">{fmt(verifiedActive)}</span>
+            <span className="exa-stat-max">/ {fmt(items.length)}</span>
+          </div>
+          <div className="exa-stat-sub">
+            <b>{verifiedPct}%</b> classified &amp; tracked
+          </div>
         </div>
-      </main>
+      </section>
+
+      {/* Live stats (mirrors "Live Cluster Stats") */}
+      <h2 className="exa-h2">Live Asset Stats</h2>
+      <div className="exa-panel">
+        <div className="exa-panel-row">
+          <span>Source</span>
+          <strong>{isLiveIndex ? 'live index (API)' : liveFailed ? 'demo bundle (API unavailable)' : 'demo bundle'}</strong>
+        </div>
+        <div className="exa-panel-row">
+          <span>Total assets</span>
+          <strong>{fmt(items.length)}</strong>
+        </div>
+        <div className="exa-panel-row">
+          <span>Buildings</span>
+          <strong>{fmt(counts.building ?? 0)}</strong>
+        </div>
+        <div className="exa-panel-row">
+          <span>Houses</span>
+          <strong>{fmt(counts.house ?? 0)}</strong>
+        </div>
+        <div className="exa-panel-row">
+          <span>Structures</span>
+          <strong>{fmt(counts.structure ?? 0)}</strong>
+        </div>
+        <div className="exa-panel-row">
+          <span>Infrastructure</span>
+          <strong>{fmt(counts.infrastructure ?? 0)}</strong>
+        </div>
+        <div className="exa-panel-row">
+          <span>Other</span>
+          <strong>{fmt(counts.other ?? 0)}</strong>
+        </div>
+        <div className="exa-panel-row">
+          <span>Land / parcels</span>
+          <strong>{fmt(counts.land ?? 0)}</strong>
+        </div>
+        <div className="exa-panel-row">
+          <span>Active / verified</span>
+          <strong>{fmt(verifiedActive)}</strong>
+        </div>
+      </div>
+
+      {/* Cloud-frontend classification system */}
+      <h2 className="exa-h2">Classification</h2>
+      <div className="exa-tabs" role="tablist" aria-label="Asset kind">
+        {TABS.map((t) => (
+          <button
+            key={t}
+            role="tab"
+            aria-selected={tab === t}
+            className={`exa-tab${tab === t ? ' is-active' : ''}`}
+            onClick={() => setTab(t)}
+          >
+            {t === 'all' ? 'All' : KIND_LABEL[t]}
+            <i>{counts[t] ?? 0}</i>
+          </button>
+        ))}
+      </div>
+      <div className="exa-chips">
+        <span className="exa-chips-label">Status</span>
+        {STATUSES.map((s) => (
+          <button
+            key={s}
+            className={`exa-chip${status === s ? ' is-active' : ''}`}
+            onClick={() => setStatus(s)}
+          >
+            {s}
+            {s !== 'all' && <span> {statusCounts[s] ?? 0}</span>}
+          </button>
+        ))}
+      </div>
+
+      {/* Live assets list (mirrors live transactions) */}
+      <h2 className="exa-h2">Live Assets</h2>
+      <div className="exa-list">
+        {filtered.length === 0 && (
+          <div className="ex-state">
+            <strong>No assets match the current filters.</strong>
+            <button
+              className="ex-link-btn"
+              onClick={() => {
+                setTab('all')
+                setStatus('all')
+                setQuery('')
+              }}
+            >
+              Clear filters
+            </button>
+          </div>
+        )}
+        {filtered.map((it) => (
+          <Link key={it.key} to={it.to} className="exa-row">
+            <span className="exa-row-icon">
+              <KindGlyph kind={it.kind} />
+            </span>
+            <span className="exa-row-name">{it.name}</span>
+            <span className="exa-row-tags">
+              <span className={`exa-kind exa-kind-${it.kind}`}>
+                <i />
+                {KIND_LABEL[it.kind]}
+                {it.height_m != null && <span> · {it.height_m.toFixed(1)} m</span>}
+              </span>
+              <span className={`exa-status exa-status-${it.status}`}>{it.status}</span>
+            </span>
+            <span className="exa-row-owner">
+              {shortOwner(it.owner)}
+              {it.parcel_id && <span> · parcel {it.parcel_id.slice(0, 6)}…</span>}
+            </span>
+            <ChevronRight size={15} className="exa-row-chev" />
+          </Link>
+        ))}
+      </div>
+
+      <p className="exa-note">
+        {!isLiveIndex && liveFailed
+          ? 'Live asset index unavailable — showing bundled demo buildings and parcels. '
+          : ''}
+        Classification is a cloud-frontend presentation layer over Terra asset records; it does not
+        change ownership or on-chain state.
+      </p>
+
+      {/* small footer shortcuts */}
+      <div style={{ display: 'flex', gap: 8, marginTop: 18, flexWrap: 'wrap' }}>
+        <Link to="/atlas" className="ex-link-btn">
+          <MapPin size={13} /> Atlas
+        </Link>
+        <Link to="/buildings" className="ex-link-btn">
+          <Building2 size={13} /> Buildings
+        </Link>
+        <Link to="/transactions" className="ex-link-btn">
+          <Activity size={13} /> Transactions
+        </Link>
+        <Link to="/claims" className="ex-link-btn">
+          <Gauge size={13} /> Claims
+        </Link>
+        <Link to="/console" className="ex-link-btn">
+          <Server size={13} /> Console
+        </Link>
+      </div>
     </div>
   )
 }

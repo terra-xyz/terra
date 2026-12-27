@@ -1,28 +1,39 @@
-// BuildingsPage — Terra colour theme, Blockstream‑info layout
-// Shows building assets with height/roof details and OSM footprint preview.
-import { useEffect, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+// /buildings — Blockstream.info style layout + Terra theme (light/dark tokens).
+// Lists building footprints (live OSM index, demo bundle / pilot fallback) with
+// height, roof, material and footprint area derived from the same helpers the
+// atlas and building detail page use.
+import { useEffect, useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
 import {
   Building2,
+  ChevronDown,
+  ExternalLink,
+  Info,
   MapPin,
+  Menu,
+  Plus,
   Ruler,
-  Clock,
-  Eye,
+  Search,
 } from 'lucide-react'
 import { api, type OsmBuildingFootprint } from '../lib/api'
 import { useAppStore } from '../store/appStore'
+import { YAOUNDE_BUILDINGS, YAOUNDE_BUILDINGS_ATTRIBUTION } from '../lib/yaoundeBuildings'
+import { buildingRing, buildingVisual } from '../lib/atlasLayers'
+import { polygonAreaM2 } from '../lib/geo'
+import TerraLogo from '../components/brand/TerraLogo'
 
 type Source = 'live' | 'demo' | 'pilot-fallback'
 
-const HEIGHT_LABEL: Record<string, string> = {
-  mapped: 'mapped height (OSM, not surveyed)',
-  levels: 'levels-derived height (approx.)',
-  estimated: 'estimated height (not surveyed)',
-}
-
-function BuildingShape({ footprint }: { footprint: OsmBuildingFootprint }) {
-  const ring = footprint.ring
-  if (!ring || ring.length < 4) return <div className="h-24 rounded-md bg-slate-100" />
+function FootprintThumb({ footprint }: { footprint: OsmBuildingFootprint }) {
+  const ring = buildingRing(footprint)
+  const visual = buildingVisual(footprint)
+  if (!ring || ring.length < 4) {
+    return (
+      <svg viewBox="0 0 100 90" aria-hidden="true">
+        <rect x="10" y="10" width="80" height="70" rx="6" fill="var(--border)" />
+      </svg>
+    )
+  }
   const xs = ring.map((p) => p[0])
   const ys = ring.map((p) => p[1])
   const minX = Math.min(...xs)
@@ -32,210 +43,276 @@ function BuildingShape({ footprint }: { footprint: OsmBuildingFootprint }) {
   const w = maxX - minX || 1
   const h = maxY - minY || 1
   const points = ring
-    .map(([lon, lat]) => `${((lon - minX) / w) * 92 + 4},${((maxY - lat) / h) * 82 + 4}`)
+    .map(([lon, lat]) => `${((lon - minX) / w) * 88 + 6},${((maxY - lat) / h) * 78 + 6}`)
     .join(' ')
-  const roof = footprint.roofShape !== 'flat'
+  const roof = visual.roofShape !== 'flat'
   return (
-    <svg
-      viewBox="0 0 100 90"
-      className="h-24 w-full rounded-md bg-slate-50"
-      role="img"
-      aria-label="Building footprint preview"
-    >
-      <polygon
-        points={points}
-        fill={footprint.wallColour}
-        stroke="#3f4a5a"
-        strokeWidth={1}
-        opacity="0.95"
-      />
+    <svg viewBox="0 0 100 90" aria-hidden="true">
+      <polygon points={points} fill={visual.wallColour} stroke="#3f4a5a" strokeWidth="2" opacity="0.95" />
       {roof && (
-        <polygon
-          points={points}
-          fill={footprint.roofColour}
-          stroke="#2f3a48"
-          strokeWidth={0.8}
-          opacity="0.55"
-        />
+        <polygon points={points} fill={visual.roofColour} stroke="#2f3a48" strokeWidth="1.5" opacity="0.55" />
       )}
     </svg>
   )
 }
 
-function BuildingDetails({
-  footprint,
-  source,
-}: { footprint: OsmBuildingFootprint; source: Source }) {
-  const ring = footprint.ring
-  const area = ring ? polygonAreaM2(ring) : 0
-  const centroid = ring ? polygonCentroid(ring) : null
-  const name = footprint.name || `Building #${footprint.osm_id}`
-  const visual = footprint.roofShape !== 'flat' ? footprint : null
-  return (
-    <div className="grid gap-6 md:grid-cols-[minmax(0,1fr)_320px]">
-      <div className="rounded-lg border border-slate-200 bg-white p-4 shadow-sm">
-        <div className="flex items-center gap-2">
-          <Building2 size={18} className="text-emerald-700" />
-          <h2 className="text-lg font-semibold text-slate-900">{name}</h2>
-        </div>
-        <p className="mt-1 text-xs text-slate-500">
-          Land → structure → history · OpenStreetMap footprint — approximate, not survey-grade
-          {source === 'pilot-fallback' ? ' (bundled pilot fallback)' : source === 'demo' ? ' (demo data)' : ''}
-        </p>
-        <div className="mt-3">
-          <BuildingShape footprint={footprint} />
-        </div>
-        <dl className="mt-4 grid grid-cols-2 gap-x-5 gap-y-2 text-sm">
-          <div className="flex justify-between gap-2">
-            <dt className="text-slate-500">Footprint area</dt>
-            <dd className="font-medium text-slate-900">{area.toFixed(1)} m²</dd>
-          </div>
-          <div className="flex justify-between gap-2">
-            <dt className="text-slate-500">Height</dt>
-            <dd className="font-medium text-slate-900">
-              {footprint.heightM.toFixed(1)} m
-            </dd>
-          </div>
-          <div className="flex justify-between gap-2">
-            <dt className="text-slate-500">Roof shape</dt>
-            <dd className="font-medium text-slate-900">
-              {footprint.roofShape ?? 'flat'}
-            </dd>
-          </div>
-          <div className="flex justify-between gap-2">
-            <dt className="text-slate-500">OSM ID</dt>
-            <dd className="font-medium text-slate-900">
-              {footprint.osm_id}
-            </dd>
-          </div>
-        </dl>
-      </div>
-      <div className="space-y-4">
-        <div>
-          <h3 className="text-sm font-medium text-slate-600">Privacy &amp; access</h3>
-          <p className="mt-1 text-xs text-slate-500">
-            Building footprints are derived from open OSM data and are approximate.
-            They do not replace survey‑grade measurements. Footprints are public‑domain
-            and stored with encrypted ciphertext only; the original OSM data is not
-            retained beyond the initial import.
-          </p>
-        </div>
-        <div>
-          <h3 className="text-sm font-medium text-slate-600">Actions</h3>
-          <ul className="mt-1 text-sm text-slate-500">
-            <li>View ownership history</li>
-            <li>Request re‑measurement</li>
-            <li>Report discrepancy</li>
-          </ul>
-        </div>
-      </div>
-    </div>
-  )
+function sourceLabel(source: Source): string {
+  if (source === 'live') return 'LIVE OSM BUILDING INDEX'
+  if (source === 'demo') return 'DEMO BUNDLE · YAOUNDÉ / SOA'
+  return 'PILOT FALLBACK · BUNDLED FOOTPRINTS'
+}
+
+function heightLabel(heightSource: string): string {
+  if (heightSource === 'mapped') return 'mapped height'
+  if (heightSource === 'levels') return 'levels-derived'
+  return 'estimated height'
 }
 
 export default function BuildingsPage() {
-  const [buildings, setBuildings] = useState<OsmBuildingFootprint[] | null>(null)
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
+  const dataMode = useAppStore((s) => s.dataMode)
+  const [liveRows, setLiveRows] = useState<OsmBuildingFootprint[] | null>(null)
+  const [liveFailed, setLiveFailed] = useState(false)
+  const [query, setQuery] = useState('')
 
   useEffect(() => {
+    if (dataMode !== 'live') return
+    let cancelled = false
     api
-      .listBuildingFootprints()
-      .then((b) => {
-        setBuildings(b)
-        setLoading(false)
+      .osmBuildingFootprints(200, 0)
+      .then((list) => {
+        if (cancelled) return
+        setLiveFailed(false)
+        setLiveRows(list)
       })
-      .catch((e) => {
-        setError((e as Error).message)
-        setLoading(false)
+      .catch(() => {
+        if (cancelled) return
+        setLiveFailed(true)
+        setLiveRows([])
       })
-  }, [])
+    return () => {
+      cancelled = true
+    }
+  }, [dataMode])
 
-  if (loading) return <div className="min-h-screen flex items-center justify-center p-6">Loading…</div>
-  if (error) return <div className="min-h-screen p-6">Error loading buildings: {error}</div>
-  if (!buildings) return <div className="min-h-screen p-6">No buildings found</div>
+  const liveReady = liveRows !== null || liveFailed
+  const rows: OsmBuildingFootprint[] = useMemo(
+    () =>
+      dataMode === 'demo'
+        ? YAOUNDE_BUILDINGS
+        : liveRows && liveRows.length > 0
+          ? liveRows
+          : liveReady
+            ? YAOUNDE_BUILDINGS
+            : [],
+    [dataMode, liveRows, liveReady],
+  )
+  const source: Source =
+    dataMode === 'demo'
+      ? 'demo'
+      : liveRows && liveRows.length > 0
+        ? 'live'
+        : liveReady
+          ? 'pilot-fallback'
+          : 'live'
+  const loading = dataMode === 'live' && !liveReady
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase()
+    if (!q) return rows
+    return rows.filter((r) =>
+      `${r.name ?? ''} ${r.osm_id} ${r.building ?? ''} ${r.material ?? ''} ${r.roof_shape ?? ''}`
+        .toLowerCase()
+        .includes(q),
+    )
+  }, [rows, query])
+
+  const totals = useMemo(() => {
+    let area = 0
+    let withRoof = 0
+    let tallest = 0
+    for (const r of rows) {
+      const ring = buildingRing(r)
+      if (ring) area += polygonAreaM2(ring)
+      const v = buildingVisual(r)
+      if (v.roofShape !== 'flat') withRoof += 1
+      if (v.heightM > tallest) tallest = v.heightM
+    }
+    const avg = rows.length > 0 ? area / rows.length : 0
+    return { area, avg, withRoof, tallest }
+  }, [rows])
+
+  if (loading) {
+    return (
+      <div className="ex-shell exb">
+        <div className="ex-state">
+          <strong>Loading building footprints…</strong>
+        </div>
+      </div>
+    )
+  }
 
   return (
-    <div className="min-h-screen bg-slate-50">
-      {/* Header */}
-      <header className="border-b border-slate-200 bg-slate-800">
-        <div className="max-w-7xl mx-auto px-6 py-4 flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <MapPin className="text-2xl text-emerald-400" />
-            <div>
-              <h1 className="text-2xl font-bold text-white">Buildings</h1>
-              <p className="text-slate-300 text-sm">3D building footprints on Terra</p>
-            </div>
-          </div>
-          <Link
-            to="/"
-            className="text-sm text-slate-300 hover:text-emerald-300 transition-colors"
-          >
-            ← Home
-          </Link>
-        </div>
+    <div className="ex-shell exb">
+      {/* Header (mirrors Blockstream brand + hamburger) */}
+      <header className="exb-head">
+        <Link to="/welcome" className="exb-brand" aria-label="Terra home">
+          <TerraLogo size={30} />
+          <span className="exb-brand-name">
+            terra<span>.</span>
+          </span>
+        </Link>
+        <Link to="/welcome" className="exb-menu" aria-label="Home">
+          <Menu size={17} />
+        </Link>
       </header>
 
-      {/* Main content */}
-      <main className="max-w-7xl mx-auto px-6 py-6">
-        {/* Filter controls */}
-        <div className="mb-6 rounded-lg border border-slate-300 bg-white p-4">
-          <div className="flex flex-col sm:flex-row gap-2">
-            <select
-              onChange={(e) => {
-                // filter logic could go here
-              }}
-              className="rounded-lg border border-slate-300 p-2 flex-1 focus:outline-none focus:ring-2 focus:ring-emerald-400"
-            >
-              <option value="all">All buildings</option>
-              <option value="mapped">Mapped height</option>
-              <option value="levels">Levels-derived</option>
-              <option value="estimated">Estimated height</option>
-            </select>
-            <Link
-              to="/"
-              className="text-sm font-medium text-emerald-600 hover:text-emerald-400 transition-colors ml-4"
-            >
-              ← Home
-            </Link>
+      {/* Nav tabs (mirrors Dashboard / Blocks / Transactions / API tabs) */}
+      <nav className="exb-tabs" aria-label="Buildings explorer sections">
+        <Link to="/buildings" className="exb-tab is-active">
+          Dashboard
+        </Link>
+        <Link to="/assets" className="exb-tab">
+          Assets
+        </Link>
+        <Link to="/atlas" className="exb-tab">
+          Atlas
+        </Link>
+        <Link to="/transactions" className="exb-tab">
+          Transactions
+        </Link>
+        <Link to="/claims" className="exb-tab">
+          Claims
+        </Link>
+      </nav>
+
+      {/* Search (mirrors blockstream search) */}
+      <label className="exb-search">
+        <Search size={16} />
+        <input
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="Search for building name, OSM id, type, roof or material…"
+          aria-label="Search buildings"
+        />
+        <span className="exb-search-keys">
+          <kbd>/</kbd>
+          <kbd>K</kbd>
+        </span>
+      </label>
+
+      {/* Selector pill (mirrors Bitcoin dropdown) */}
+      <div className="exb-selector" role="status" aria-label="Active dataset">
+        <span className="exb-selector-tile">
+          <Building2 size={13} />
+        </span>
+        Terra · Buildings
+        <ChevronDown size={14} />
+      </div>
+
+      {/* Overview cards (mirrors Time Since Last Block / Recommended Fee) */}
+      <h2 className="exb-h2">Overview</h2>
+      <div className="exb-overview">
+        <div className="exb-card">
+          <div className="exb-card-label">
+            Buildings indexed
+            <Info size={12} />
+          </div>
+          <div className="exb-card-big">{rows.length}</div>
+          <div className="exb-card-sub">{sourceLabel(source)}</div>
+        </div>
+        <div className="exb-card">
+          <div className="exb-card-label">
+            Total footprint area
+            <Info size={12} />
+          </div>
+          <div className="exb-card-big">{totals.area.toLocaleString('en-US', { maximumFractionDigits: 0 })} m²</div>
+          <div className="exb-card-sub">
+            AVG {totals.avg.toFixed(0)} m² · TALLEST {totals.tallest.toFixed(1)} m
           </div>
         </div>
+      </div>
 
-        {/* Buildings grid */}
-        <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-          {buildings!.map((b) => (
-            <div key={b.osm_id} className="group rounded-lg border border-slate-200 bg-white p-4 shadow-sm hover:border-emerald-400 transition-colors">
-              <BuildingShape footprint={b} />
-              <div className="mt-3">
-                <h3 className="text-sm font-medium text-slate-800 group-hover:text-emerald-600 transition-colors">
-                  {b.name || `Building #${b.osm_id}`}
-                </h3>
-                <p className="mt-1 text-xs text-slate-500">
-                  {HEIGHT_LABEL[footprint.heightSource ?? 'estimated'] ?? 'height unknown'}
-                </p>
-                <p className="mt-1 text-xs text-slate-500">
-                  Area: {polygonAreaM2(b.ring).toFixed(1)} m² · OSM ID: {b.osm_id}
-                </p>
-                <Link
-                  to={`/building/${b.osm_id}`}
-                  className="mt-2 inline-flex items-center gap-1 text-sm font-medium text-emerald-600 hover:underline">
-                    View details
-                  </Link>
-                <p className="mt-2 text-xs text-slate-400">
-                  {footprint.roofShape !== 'flat'
-                    ? 'Roof shape: ' + footprint.roofShape
-                    : 'Roof: flat'}
-                </p>
-              </div>
-            </div>
-          ))}
-          {buildings!.length === 0 && (
-            <div className="col-span-full text-center py-12 text-slate-400">
-              No buildings found. <Link to="/building/create" className="text-emerald-600 hover:text-emerald-400">Create a building</Link>
-            </div>
-          )}
-        </div>
-      </main>
+      {/* Latest Buildings (mirrors Latest Blocks) */}
+      <div className="exb-section-head">
+        <span className="exb-section-tile">
+          <Building2 size={16} />
+        </span>
+        <h2>Latest Buildings</h2>
+        <span className="exb-section-count">
+          {filtered.length} of {rows.length} structures
+        </span>
+      </div>
+
+      <div className="exb-list">
+        {filtered.length === 0 && (
+          <div className="ex-state">
+            <strong>No buildings match “{query}”.</strong>
+            <button className="ex-link-btn" onClick={() => setQuery('')}>
+              Clear search
+            </button>
+          </div>
+        )}
+        {filtered.map((footprint) => {
+          const ring = buildingRing(footprint)
+          const visual = buildingVisual(footprint)
+          const area = ring ? polygonAreaM2(ring) : 0
+          const name = footprint.name || `Building #${footprint.osm_id}`
+          return (
+            <Link key={footprint.osm_id} to={`/building/${footprint.osm_id}`} className="exb-row">
+              <span className="exb-thumb">
+                <FootprintThumb footprint={footprint} />
+              </span>
+              <span>
+                <span className="exb-row-name">{name}</span>
+                <span className="exb-row-sub">
+                  OSM {footprint.osm_id} · {footprint.building || 'building'}
+                  {footprint.material ? ` · ${footprint.material}` : ''}
+                </span>
+              </span>
+              <span className="exb-row-meta">
+                <span className="exb-row-pill">
+                  <Ruler size={11} />
+                  {visual.heightSource === 'mapped' ? '' : '~'}
+                  {visual.heightM.toFixed(1)} m
+                </span>
+                <span className="exb-row-pill">
+                  {visual.roofShape}
+                  {visual.roofShapeMapped ? '' : ' (approx.)'}
+                </span>
+                <span className="exb-row-pill">
+                  <MapPin size={11} />
+                  {heightLabel(visual.heightSource)}
+                </span>
+              </span>
+              <span className="exb-row-nums">
+                <strong>{area.toFixed(0)} m²</strong>
+                <span>open →</span>
+              </span>
+            </Link>
+          )
+        })}
+      </div>
+
+      <div style={{ display: 'flex', gap: 8, marginTop: 18, flexWrap: 'wrap' }}>
+        <Link to="/building/create" className="ex-link-btn">
+          <Plus size={13} /> Create building
+        </Link>
+        <Link to="/atlas" className="ex-link-btn">
+          <MapPin size={13} /> Atlas
+        </Link>
+        <Link to="/assets" className="ex-link-btn">
+          <ExternalLink size={13} /> All assets
+        </Link>
+      </div>
+
+      <p className="exb-note">
+        {source === 'pilot-fallback'
+          ? `Bundled pilot footprints — live /geo/buildings is not available yet (${YAOUNDE_BUILDINGS_ATTRIBUTION}). `
+          : source === 'demo'
+            ? 'Demo buildings in the Yaoundé/Soa pilot area. '
+            : ''}
+        Footprints are approximate OpenStreetMap geometry, not survey-grade; ownership is tracked separately.
+      </p>
     </div>
   )
 }
