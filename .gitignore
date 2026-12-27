@@ -39,6 +39,7 @@ tmp/screenshots/
 
 # --- OSM dataset downloads ---
 **/*.osm.pbf
+!terra-core/data/liechtenstein-latest.osm.pbf
 **/*.osm
 
 # --- Editor / OS ---
