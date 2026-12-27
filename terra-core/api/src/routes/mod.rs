@@ -27,6 +27,7 @@ pub mod pq_custody;
 pub mod privacy;
 pub mod providers;
 pub mod reconstruction;
+pub mod reconstruction_amendment;
 pub mod recovery;
 pub mod rights;
 pub mod runtime;
@@ -82,7 +83,10 @@ pub fn router() -> Router<AppState> {
         .nest("/credentials", threshold_credentials::router())
         .nest("/evidence", evidence::router())
         .nest("/documents", documents::router())
-        .nest("/reconstruction", reconstruction::router())
+        .nest(
+            "/reconstruction",
+            reconstruction::router().merge(reconstruction_amendment::router()),
+        )
         .merge(workers::router())
         .nest("/derived", derived::router())
         .nest("/demo", demo_scenarios::router())

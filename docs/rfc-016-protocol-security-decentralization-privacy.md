@@ -704,3 +704,28 @@ A written RFC is not implementation. A passing unit test is not production deplo
 16. No irreversible economic or governance commitment without the required authorization.
 17. No unnecessary duplication of existing protocol mechanisms.
 18. No central service may become the only way to discover, verify, retrieve or challenge a protocol record.
+
+---
+
+## 13. Reconstruction amendment cross-reference (2026-12-26, recorded 2026-12-27)
+
+This RFC remains the owner of privacy/security/access policy; the reconstruction
+amendment introduces **no second privacy system** (RFC-015 §3.4/§4.1,
+RFC-014 §16, Chapter 11 §11.9–§11.11):
+
+- Component packages retain `privacy_classification` and `access_policy`; the
+  API redacts/hides protected components as already enforced in
+  `routes/components.rs` and the privacy route-family checks (RFC-016 Phase 3).
+- Compute-provider privacy eligibility is **fail-closed**: an offer declaring no
+  privacy classes may process only `public` work; private/restricted tasks need
+  an explicit matching declaration and `privacy_ok`. A cheaper offer cannot buy
+  eligibility by ignoring privacy.
+- Evidence support maps reference source evidence/uncertainty; they do not
+  grant unrestricted access to original uploads. Access remains consent-,
+  sensitivity- and purpose-bound.
+- Capture tasking, offers, receipts and conflicts are not privacy decisions;
+  privacy controls/tombstones continue to govern what may be stored, shown or
+  processed. Adversarial validation does not replace privacy review.
+- Off-chain privacy enforcement remains route-specific per
+  `docs/rfc-016-phase3-offchain-enforcement.md`; no universal middleware is
+  claimed.

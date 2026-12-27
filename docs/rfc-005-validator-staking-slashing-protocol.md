@@ -769,3 +769,24 @@ If the admin detects a genuine attack:
 2. Replace residual `NotDesignatedBuyer` misuse on the appeal path with a dedicated variant (SECURITY.md L-3) if touching `staking.rs`.
 3. Implement or document real-time unbonding against wall-clock on a live validator (root README Devnet checklist).
 4. After program edits: `make idl`.
+
+---
+
+## Reconstruction amendment cross-reference (2026-12-26, recorded 2026-12-27)
+
+RFC-005 owns validator staking, slashing and trust weight and is **unchanged** by
+the reconstruction amendment (RFC-015 §3–§4/§10, RFC-014 §16, Book of Intents
+Chapter 11 §11.9–§11.11). In particular:
+
+- Compute-provider capability/hardware class, price, risk and sponsorship are
+  resource-market eligibility/cost inputs only. They never imply validator
+  status, trust, reputation or voting weight and do not replace validator
+  registration + stake.
+- Reconstruction compute quotes/receipts and capture tasks are not validator
+  rewards or slashing events; reconstruction-task economics/settlement remain
+  RFC-014 spec work under the Q-005 securities gate, with Q-006 mainnet gates
+  unchanged.
+- Q-006 dry-run status remains honest: the real-clock RFC-005 dry-run window
+  `2026-12-22 → 2026-12-30` (7-day unbond withdraw `2026-12-29`) is
+  scheduled/operator-executed, not established by code tests; pinned soak
+  binaries remain unchanged. No claim of a live-cluster run is made here.

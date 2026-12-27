@@ -43,6 +43,7 @@ const TDUNVerificationPage = lazy(() => import('./pages/TDUNVerificationPage'))
 const DocumentVerificationPage = lazy(() => import('./pages/DocumentVerificationPage'))
 const ValidatorDashboardPage = lazy(() => import('./pages/ValidatorDashboardPage'))
 const PrivateAgreementsPage = lazy(() => import('./pages/PrivateAgreementsPage'))
+const ReconstructionAmendmentPage = lazy(() => import('./pages/ReconstructionAmendmentPage'))
 
 const TITLES: Record<string, TranslationKey> = {
   '/': 'titleHome',
@@ -62,6 +63,7 @@ const TITLES: Record<string, TranslationKey> = {
   '/offline': 'titleOffline',
   '/passkey': 'titlePasskey',
   '/private-agreements': 'titlePrivateAgreements',
+  '/reconstruction': 'titleReconstruction',
 }
 
 function DocumentTitle() {
@@ -193,6 +195,7 @@ function App() {
               <Route path="/identity/verify" element={<DocumentVerificationPage />} />
               <Route path="/identity/validators" element={<ValidatorDashboardPage />} />
               <Route path="/private-agreements" element={<PrivateAgreementsPage />} />
+              <Route path="/reconstruction" element={<ReconstructionAmendmentPage />} />
               <Route path="*" element={<Navigate to="/welcome" replace />} />
             </Routes>
           </Suspense>

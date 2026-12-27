@@ -45,16 +45,47 @@ pub struct SignedRequest {
     pub body_hash_hex: String,
 }
 
+fn wallet_verifying_key(wallet_b58: &str) -> Result<VerifyingKey, AppError> {
+    let pubkey_bytes = bs58::decode(wallet_b58)
+        .into_vec()
+        .map_err(|_| AppError::bad_request("invalid base58 wallet address"))?;
+    if pubkey_bytes.len() != 32 {
+        return Err(AppError::bad_request(
+            "wallet address must decode to 32 bytes",
+        ));
+    }
+    let mut arr = [0u8; 32];
+    arr.copy_from_slice(&pubkey_bytes);
+    VerifyingKey::from_bytes(&arr).map_err(|_| AppError::bad_request("invalid Ed25519 public key"))
+}
+
 impl SignedRequest {
-    /// Verify the signature against the given authority key.
-    /// On success, registers the signature in the replay cache so it cannot be reused.
-    pub fn verify(&self, key: &VerifyingKey, method: &str, path: &str) -> Result<(), AppError> {
+    /// Cryptographically verify the signature without consuming a replay slot.
+    ///
+    /// Middleware (e.g. privacy authorization) may need to inspect a signed
+    /// request before the route handler performs the authoritative auth gate.
+    /// If middleware registered the signature in the replay cache, the
+    /// handler's own `verify`/`verify_wallet` call would reject a legitimate
+    /// request as a replay. Middleware therefore uses the stateless checks;
+    /// the route handler remains responsible for replay consumption.
+    pub fn verify_stateless(
+        &self,
+        key: &VerifyingKey,
+        method: &str,
+        path: &str,
+    ) -> Result<(), AppError> {
         let payload = format!(
             "{method}\n{path}\n{}\n{}",
             self.body_hash_hex, self.timestamp
         );
         key.verify(payload.as_bytes(), &self.signature)
-            .map_err(|_| AppError::unauthorized("invalid signature"))?;
+            .map_err(|_| AppError::unauthorized("invalid signature"))
+    }
+
+    /// Verify the signature against the given authority key.
+    /// On success, registers the signature in the replay cache so it cannot be reused.
+    pub fn verify(&self, key: &VerifyingKey, method: &str, path: &str) -> Result<(), AppError> {
+        self.verify_stateless(key, method, path)?;
         let now = chrono::Utc::now().timestamp();
         self.register_replay(now, self.timestamp)
     }
@@ -90,19 +121,20 @@ impl SignedRequest {
         method: &str,
         path: &str,
     ) -> Result<(), AppError> {
-        let pubkey_bytes = bs58::decode(wallet_b58)
-            .into_vec()
-            .map_err(|_| AppError::bad_request("invalid base58 wallet address"))?;
-        if pubkey_bytes.len() != 32 {
-            return Err(AppError::bad_request(
-                "wallet address must decode to 32 bytes",
-            ));
-        }
-        let mut arr = [0u8; 32];
-        arr.copy_from_slice(&pubkey_bytes);
-        let key = VerifyingKey::from_bytes(&arr)
-            .map_err(|_| AppError::bad_request("invalid Ed25519 public key"))?;
+        let key = wallet_verifying_key(wallet_b58)?;
         self.verify(&key, method, path)
+    }
+
+    /// Cryptographic wallet check that does not consume a replay slot.
+    /// See [`SignedRequest::verify_stateless`].
+    pub fn verify_wallet_stateless(
+        &self,
+        wallet_b58: &str,
+        method: &str,
+        path: &str,
+    ) -> Result<(), AppError> {
+        let key = wallet_verifying_key(wallet_b58)?;
+        self.verify_stateless(&key, method, path)
     }
 
     /// Accept a signature produced by either the configured API authority key
@@ -181,15 +213,28 @@ impl PqSignedRequest {
         method: &str,
         path: &str,
     ) -> Result<(), AppError> {
+        self.verify_stateless(verifier, expected_pubkey, method, path)?;
+        let now = chrono::Utc::now().timestamp();
+        self.register_replay(now)
+    }
+
+    /// Cryptographic PQ verification without consuming a replay slot.
+    /// Used by privacy middleware so the route handler's own auth gate can
+    /// still consume the replay entry once.
+    pub fn verify_stateless<V: SignatureScheme>(
+        &self,
+        verifier: &V,
+        expected_pubkey: &[u8],
+        method: &str,
+        path: &str,
+    ) -> Result<(), AppError> {
         let payload = format!(
             "{method}\n{path}\n{}\n{}",
             self.body_hash_hex, self.timestamp
         );
         verifier
             .verify(expected_pubkey, payload.as_bytes(), &self.signature)
-            .map_err(|_| AppError::unauthorized("invalid PQ signature"))?;
-        let now = chrono::Utc::now().timestamp();
-        self.register_replay(now)
+            .map_err(|_| AppError::unauthorized("invalid PQ signature"))
     }
 
     fn register_replay(&self, now: i64) -> Result<(), AppError> {
@@ -223,6 +268,40 @@ pub fn verify_pq_authority(
     req.verify(&verifier, pubkey, method, path)
 }
 
+/// Stateless variant of [`verify_pq_authority`] (no replay registration).
+pub fn verify_pq_authority_stateless(
+    req: &PqSignedRequest,
+    pq_authority: Option<&Vec<u8>>,
+    method: &str,
+    path: &str,
+) -> Result<(), AppError> {
+    let Some(pubkey) = pq_authority else {
+        return Err(AppError::unauthorized("PQ authority not configured"));
+    };
+    let verifier = MlDsa65Verifier;
+    req.verify_stateless(&verifier, pubkey, method, path)
+}
+
+fn parse_pq_headers(headers: &HeaderMap) -> Option<PqSignedRequest> {
+    let sig_b64 = headers
+        .get("authorization")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.strip_prefix("PqSignature "))?;
+    let sig_bytes = base64::engine::general_purpose::STANDARD
+        .decode(sig_b64)
+        .ok()?;
+    let timestamp = headers
+        .get("x-timestamp")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.parse::<i64>().ok())?;
+    let body_hash_hex = headers.get("x-body-hash").and_then(|v| v.to_str().ok())?;
+    Some(PqSignedRequest {
+        signature: sig_bytes,
+        timestamp,
+        body_hash_hex: body_hash_hex.to_string(),
+    })
+}
+
 /// Parse PQ-signed headers (`Authorization: PqSignature <b64>`, `x-timestamp`,
 /// `x-body-hash`) and verify against the ML-DSA-65 authority public key.
 /// Returns `true` when the signature is valid and registered in the replay
@@ -234,35 +313,29 @@ pub fn verify_pq_from_headers(
     method: &str,
     path: &str,
 ) -> bool {
-    let Some(sig_b64) = headers
-        .get("authorization")
-        .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.strip_prefix("PqSignature "))
-    else {
+    let Some(req) = parse_pq_headers(headers) else {
         return false;
-    };
-    let Ok(sig_bytes) = base64::engine::general_purpose::STANDARD.decode(sig_b64) else {
-        return false;
-    };
-    let Some(timestamp) = headers
-        .get("x-timestamp")
-        .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.parse::<i64>().ok())
-    else {
-        return false;
-    };
-    let Some(body_hash_hex) = headers.get("x-body-hash").and_then(|v| v.to_str().ok()) else {
-        return false;
-    };
-    let req = PqSignedRequest {
-        signature: sig_bytes,
-        timestamp,
-        body_hash_hex: body_hash_hex.to_string(),
     };
     // Try ML-DSA-65 first (cheaper, day-to-day PQ), then SLH-DSA as the
     // irreversible root-of-trust anchor for epoch checkpoints / keyset commits.
     verify_pq_authority(&req, pq_authority, method, path).is_ok()
         || verify_slh_dsa_authority(&req, slh_dsa_authority, method, path).is_ok()
+}
+
+/// Stateless PQ header verification (no replay registration), for middleware
+/// that must inspect the caller before the route's authoritative auth gate.
+pub fn verify_pq_from_headers_stateless(
+    headers: &HeaderMap,
+    pq_authority: Option<&Vec<u8>>,
+    slh_dsa_authority: Option<&Vec<u8>>,
+    method: &str,
+    path: &str,
+) -> bool {
+    let Some(req) = parse_pq_headers(headers) else {
+        return false;
+    };
+    verify_pq_authority_stateless(&req, pq_authority, method, path).is_ok()
+        || verify_slh_dsa_authority_stateless(&req, slh_dsa_authority, method, path).is_ok()
 }
 
 /// Accept an Ed25519 authority/wallet signature **or** a post-quantum
@@ -334,6 +407,20 @@ pub fn verify_slh_dsa_authority(
     };
     let verifier = SlhDsaSha2_256sVerifier;
     req.verify(&verifier, pubkey, method, path)
+}
+
+/// Stateless variant of [`verify_slh_dsa_authority`] (no replay registration).
+pub fn verify_slh_dsa_authority_stateless(
+    req: &PqSignedRequest,
+    slh_dsa_authority: Option<&Vec<u8>>,
+    method: &str,
+    path: &str,
+) -> Result<(), AppError> {
+    let Some(pubkey) = slh_dsa_authority else {
+        return Err(AppError::unauthorized("SLH-DSA authority not configured"));
+    };
+    let verifier = SlhDsaSha2_256sVerifier;
+    req.verify_stateless(&verifier, pubkey, method, path)
 }
 
 impl<S> FromRequestParts<S> for PqSignedRequest
@@ -673,6 +760,48 @@ mod tests {
         assert!(
             signed
                 .verify(&verifying_key, "POST", "/api/v1/test")
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn stateless_verification_preserves_replay_slot_for_handler() {
+        let _guard = lock_cache_tests();
+        clear_cache();
+        let key = SigningKey::from_bytes(&[47u8; 32]);
+        let verifying_key = key.verifying_key();
+        let wallet = bs58::encode(verifying_key.as_bytes()).into_string();
+        let body_hash = hex::encode([6u8; 32]);
+        let signed = make_signed_request(
+            &key,
+            "GET",
+            "/api/v1/documents/queue",
+            &body_hash,
+            1_800_000_005,
+        );
+
+        // Middleware-style checks must not consume the replay entry.
+        assert!(
+            signed
+                .verify_stateless(&verifying_key, "GET", "/api/v1/documents/queue")
+                .is_ok()
+        );
+        assert!(
+            signed
+                .verify_wallet_stateless(&wallet, "GET", "/api/v1/documents/queue")
+                .is_ok()
+        );
+
+        // The route handler's authoritative check succeeds once; a repeat is
+        // still rejected as a replay.
+        assert!(
+            signed
+                .verify_wallet(&wallet, "GET", "/api/v1/documents/queue")
+                .is_ok()
+        );
+        assert!(
+            signed
+                .verify_wallet(&wallet, "GET", "/api/v1/documents/queue")
                 .is_err()
         );
     }

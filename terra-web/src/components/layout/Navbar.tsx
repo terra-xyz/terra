@@ -20,6 +20,7 @@ Terminal,
    FileCheck2,
    WifiOff,
    Layers,
+   Wrench,
 } from 'lucide-react'
 import TerraLogo from '../brand/TerraLogo'
 import { useWallet } from '../../lib/wallet'
@@ -86,6 +87,7 @@ const navigation: Array<{
   { to: '/portfolio', label: 'portfolio' as TranslationKey, icon: BriefcaseBusiness },
   { to: '/lab', label: 'studio' as TranslationKey, icon: FlaskConical },
   { to: '/console', label: 'console' as TranslationKey, icon: Terminal },
+  { to: '/reconstruction', label: 'reconstructionNav' as TranslationKey, icon: Wrench },
   { to: '/offline', label: 'offlineNav' as TranslationKey, icon: WifiOff },
 ]
 

@@ -232,6 +232,24 @@ checkpoints because that is an operator/ceremony action, not a public write.
   within 7 days and never override a stricter protocol state.
 - Live devnet verification of the full checkpoint flow is still pending.
 
+## 5.1 Reconstruction amendment cross-reference (2026-12-26, recorded 2026-12-27)
+
+The reconstruction amendment (RFC-015 §3–§4/§10, RFC-014 §16, Chapter 11
+§11.9–§11.11) adds component/package fields and compute/CAD routes but does not
+create a separate privacy mechanism:
+
+- New component-package fields (`evidence_support_map`, source/manifest digests,
+  `asset_kind`, tolerance profile, accuracy input) remain governed by the same
+  subject resolution/redaction path in `routes/components.rs`; protected
+  components stay hidden/redacted and tombstones still return not-found.
+- Compute offers must declare privacy classes explicitly for non-public work
+  (empty list ⇒ public only); privacy eligibility is fail-closed and cannot be
+  bypassed by cost or sponsorship.
+- New amendment routes (`/api/v1/reconstruction/*`) use existing signed-request
+  verification and do not weaken route-family privacy enforcement.
+- Hosted Supabase remains at **0082**; migration `0083_reconstruction_amendment.sql`
+  is local/test-only and must not be described as hosted-applied.
+
 ## 6. Verification
 
 Executed 2026-12-18 (local):

@@ -11,7 +11,7 @@ export function isLocale(value: string): value is Locale {
 const messages = {
   en: {
     home: 'Home', explore: 'Explore', activity: 'Activity', demo: 'Demo', network: 'Network',
-    hubExplore: 'Explore', hubVerify: 'Verify', hubBuildings: 'Buildings', hubAssets: 'Assets', hubLearn: 'Learn', hubMore: 'More',
+    hubExplore: 'Explore', hubVerify: 'Verify', hubBuildings: 'Buildings', hubAssets: 'Assets', hubLearn: 'Learn', hubMore: 'More', reconstructionNav: 'Reconstruction',
     portfolio: 'Portfolio', studio: 'Studio', status: 'Status', console: 'Console', stories: 'Stories', claimsNav: 'Claims', menu: 'Menu', language: 'Language',
     connectWallet: 'Connect wallet', walletConnected: 'Wallet connected', themeLight: 'Switch to light theme',
     themeDark: 'Switch to dark theme', navHudShow: 'Show 3D navigation', navHudHide: 'Hide 3D navigation', enterFullscreen: 'Enter fullscreen', exitFullscreen: 'Exit fullscreen',
@@ -326,6 +326,7 @@ const messages = {
     pqDays: '{days} days',
     titleNetwork: 'Validator network — Terra', titleDemo: 'Demo scenarios — Terra',
     titleConsole: 'Protocol console — Terra', titleLand: 'Land — Terra',
+    titleReconstruction: 'Reconstruction amendment — Terra',
     noParcelsYet: 'No parcels registered yet.', refresh: 'Refresh',
     searchParcels: 'Search parcels or owners', clearSearch: 'Clear parcel search',
     onChainParcels: 'On-chain parcels', mapParcels: 'Map parcels',
@@ -1105,7 +1106,7 @@ const messages = {
   },
   fr: {
     home: 'Accueil', explore: 'Explorer', activity: 'Activité', demo: 'Démo', network: 'Réseau',
-    hubExplore: 'Explorer', hubVerify: 'Vérifier', hubBuildings: 'Bâtiments', hubAssets: 'Assets', hubLearn: 'Apprendre', hubMore: 'Plus',
+    hubExplore: 'Explorer', hubVerify: 'Vérifier', hubBuildings: 'Bâtiments', hubAssets: 'Assets', hubLearn: 'Apprendre', hubMore: 'Plus', reconstructionNav: 'Reconstruction',
     portfolio: 'Portefeuille', studio: 'Studio', status: 'État', console: 'Console', stories: 'Histoires', claimsNav: 'Réclamations', menu: 'Menu', language: 'Langue',
     connectWallet: 'Connecter le portefeuille', walletConnected: 'Portefeuille connecté',
     themeLight: 'Passer au thème clair', themeDark: 'Passer au thème sombre', navHudShow: 'Afficher la navigation 3D', navHudHide: 'Masquer la navigation 3D', enterFullscreen: 'Passer en plein écran', exitFullscreen: 'Quitter le plein écran',
@@ -1399,6 +1400,7 @@ const messages = {
     titlePortfolio: 'Identité & portefeuille — Terra', titleStatus: 'État du protocole — Terra',
     titleNetwork: 'Réseau de validateurs — Terra', titleDemo: 'Scénarios de démo — Terra',
     titleConsole: 'Console du protocole — Terra', titleLand: 'Terrain — Terra',
+    titleReconstruction: 'Amendement reconstruction — Terra',
     noParcelsYet: 'Aucune parcelle enregistrée pour le moment.', refresh: 'Actualiser',
     searchParcels: 'Rechercher des parcelles ou des propriétaires', clearSearch: 'Effacer la recherche de parcelles',
     onChainParcels: 'Parcelles sur chaîne', mapParcels: 'Parcelles de la carte',
@@ -1953,7 +1955,7 @@ const messages = {
   },
   ru: {
     home: 'Главная', explore: 'Обзор', activity: 'Активность', demo: 'Демо', network: 'Сеть',
-    hubExplore: 'Обзор', hubVerify: 'Проверка', hubBuildings: 'Здания', hubAssets: 'Assets', hubLearn: 'Обучение', hubMore: 'Ещё',
+    hubExplore: 'Обзор', hubVerify: 'Проверка', hubBuildings: 'Здания', hubAssets: 'Assets', hubLearn: 'Обучение', hubMore: 'Ещё', reconstructionNav: 'Реконструкция',
     portfolio: 'Портфель', studio: 'Студия', status: 'Статус', console: 'Консоль', stories: 'Истории', claimsNav: 'Заявки', menu: 'Меню', language: 'Язык',
     connectWallet: 'Подключить кошелёк', walletConnected: 'Кошелёк подключён',
     themeLight: 'Светлая тема', themeDark: 'Тёмная тема', navHudShow: 'Показать 3D-навигацию', navHudHide: 'Скрыть 3D-навигацию', enterFullscreen: 'Во весь экран', exitFullscreen: 'Выйти из полноэкранного режима',
@@ -2246,6 +2248,7 @@ const messages = {
     titlePortfolio: 'Идентичность и портфель — Terra', titleStatus: 'Статус протокола — Terra',
     titleNetwork: 'Сеть валидаторов — Terra', titleDemo: 'Демо-сценарии — Terra',
     titleConsole: 'Консоль протокола — Terra', titleLand: 'Земля — Terra',
+    titleReconstruction: 'Поправка о реконструкции — Terra',
     noParcelsYet: 'Участки ещё не зарегистрированы.', refresh: 'Обновить',
     searchParcels: 'Поиск участков или владельцев', clearSearch: 'Очистить поиск участков',
     onChainParcels: 'Участки в цепочке', mapParcels: 'Участки на карте',
@@ -2800,7 +2803,7 @@ const messages = {
   },
   zh: {
     home: '首页', explore: '探索', activity: '活动', demo: '演示', network: '网络',
-    hubExplore: '探索', hubVerify: '验证', hubBuildings: '建筑', hubAssets: 'Assets', hubLearn: '学习', hubMore: '更多',
+    hubExplore: '探索', hubVerify: '验证', hubBuildings: '建筑', hubAssets: 'Assets', hubLearn: '学习', hubMore: '更多', reconstructionNav: '三维重建',
     portfolio: '资产', studio: '工作室', status: '状态', console: '控制台', stories: '故事', claimsNav: '声明', menu: '菜单', language: '语言',
     connectWallet: '连接钱包', walletConnected: '钱包已连接', themeLight: '切换浅色主题',
     themeDark: '切换深色主题', navHudShow: '显示 3D 导航', navHudHide: '隐藏 3D 导航', enterFullscreen: '进入全屏', exitFullscreen: '退出全屏',
@@ -3088,6 +3091,7 @@ const messages = {
     titlePortfolio: '身份与资产 — Terra', titleStatus: '协议状态 — Terra',
     titleNetwork: '验证者网络 — Terra', titleDemo: '演示场景 — Terra',
     titleConsole: '协议控制台 — Terra', titleLand: '土地 — Terra',
+    titleReconstruction: '重建修正案 — Terra',
     noParcelsYet: '尚未登记任何地块。', refresh: '刷新',
     searchParcels: '搜索地块或所有者', clearSearch: '清除地块搜索',
     onChainParcels: '链上地块', mapParcels: '地图地块',

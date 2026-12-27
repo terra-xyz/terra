@@ -4,7 +4,7 @@
 - **Depends on:** [RFC-012](rfc-012-global-physical-digital-trust-architecture.md) (architecture contract: §5 entity catalog, Design Rules 9 & 10, core invariant §0)
 - **Implements:** `SpatialAsset`, `GeometryVersion` (Phase A) · evidence-anchored append, elevation provenance, validator-quorum verification (Phase B) · `ThreeDModel`, `SpatialSnapshot` on-chain accounts + API mirror + globe history UI (Phases C–E core, 2026-10-13)
 - **Related:** [`docs/VISION.md`](VISION.md) Domain 5 (2D → 3D → 4D) and the stage map §13
-- **Amended:** 2026-12-25 — accuracy discipline & evidence-to-asset pipeline (reference policy module `terra-web/src/lib/reconstructionAccuracy.ts` + tests; verifier-side defaults, not protocol guarantees, not yet wired into workers/API)
+- **Amended:** 2026-12-25 — accuracy discipline & evidence-to-asset pipeline (reference policy module `terra-web/src/lib/reconstructionAccuracy.ts` + tests; verifier-side defaults, not protocol guarantees; since 2026-12-26 wired into the Rust RFC-015 validator via `accuracy_input`); **2026-12-26** — consolidated reconstruction amendment ownership split (§11; pipeline tests stay here, reconstruction workflow/support map/CAD/compute market owned by Book of Intents Chapter 11 and RFC-014 §16)
 
 ---
 
@@ -329,3 +329,27 @@ This section records the pipeline amendments that stay with RFC-013:
 - **Three digest identities** (source artifact, canonical geometry, processing
   manifest) reconcile with existing field names without a second digest system
   (RFC-015 §4.2).
+- **Canonical measurement vs presentation-only:** splats, NeRF/LOD visuals and
+  textures are presentation assets and never inherit measurement/validation
+  status without conversion and validation (RFC-015 §3.2). The first
+  conventional engine is COLMAP; **no COLMAP adapter is built yet** — the
+  implemented deterministic engine remains `terra-geo-reconstruct`
+  (`geo-engine/src/reconstruct.rs`).
+- **CAD/BIM** ingestion, scoped change sets, stale-base conflicts and the
+  cost-aware compute market are owned by Chapter 11 §11.9/§11.10 and RFC-014
+  §16; RFC-013 does not duplicate those systems.
+
+### Implementation status of this amendment (2026-12-27)
+
+| Piece | Status | Where |
+|---|---|---|
+| Evidence support map, `unknown`/`unavailable`, provenance vocabulary | Implemented locally | `geo-engine/src/component_package.rs`; migration 0083; API `/components` |
+| Three distinct digests, processing manifest, content-addressed package digest with UUID alias | Implemented locally | `component_package.rs`; `routes/components.rs`; migration 0083 |
+| Accuracy policy (`resolution` ≠ accuracy; uncontrolled phone never cm-grade; independent checkpoints) | Implemented locally | `geo-engine/src/reconstruction_accuracy.rs` + `assess_package_accuracy`; API/frontend tests |
+| Tolerance profiles + validation-state predicates | Implemented as verifier-side local policy | `geo-engine/src/tolerance.rs`; API validation-state route; not protocol consensus constants |
+| Capture tasking from support-map gaps | Implemented locally (records/tasks only) | `geo-engine/src/capture_tasking.rs`; API `/reconstruction/capture-tasks/*`; no auto-dispatch/payout |
+| Adversarial validation | Implemented as local module/tests | `geo-engine/src/adversarial.rs`; not wired as live middleware |
+| First conventional engine (COLMAP) | **Specified-only / not built** | No adapter code; existing engine is deterministic footprint/hull |
+| Presentation-asset conversion pipeline (splats/NeRF/LOD) | **Not built** | Guard only; presentation assets blocked from measurement states |
+| Live cluster / hosted deployment of amendment | **Not verified / not deployed** | Hosted Supabase at 0082; 0083 local/test only; no live-cluster run |
+| Downstream pipeline ownership | Chapter 11 / RFC-014 §16 | No duplicate privacy/economics/dispute system created |

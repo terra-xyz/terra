@@ -434,6 +434,7 @@ pub fn reconstruct(request: &ReconstructionRequest) -> Result<ReconstructionOutp
                 "region_id": "extrusion-body",
                 "component_type": "footprint",
                 "provenance_class": "reconstructed",
+                "source_evidence_ids": request.source_evidence_refs.clone(),
                 "uncertainty": { "value": 1.0, "units": request.vertical_units, "method": "capture-hull", "status": "estimated" },
             }]
         })),

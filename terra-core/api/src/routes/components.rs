@@ -25,8 +25,11 @@ use crate::state::AppState;
 
 use terra_geo::ContentAddress;
 use terra_geo::component_package::{
-    ComponentPackage, assess_package_accuracy, validate_with_geometry,
+    BoundingVolume, ComponentPackage, ProcessingManifest, assess_package_accuracy,
+    package_content_digest, processing_manifest_digest, validate, validate_processing_manifest,
+    validate_with_geometry,
 };
+use terra_geo::tolerance::predicate_allows_transition;
 
 pub fn router() -> Router<AppState> {
     Router::new()
@@ -35,6 +38,7 @@ pub fn router() -> Router<AppState> {
             "/{id}/artifact",
             put(upload_component_artifact).get(get_component_artifact),
         )
+        .route("/{id}/validation-state", post(update_validation_state))
         .route("/{id}", get(get_component))
 }
 
@@ -49,11 +53,19 @@ pub fn router() -> Router<AppState> {
 pub struct ComponentRow {
     pub id: Uuid,
     pub component_id: String,
+    pub component_version: String,
     pub physical_entity_id: String,
     pub component_type: String,
     pub validation_state: String,
     pub geometry_digest: String,
     pub digest_algorithm_version: String,
+    pub source_artifact_digest: Option<String>,
+    pub processing_manifest_digest: Option<String>,
+    pub package_digest: Option<String>,
+    pub processing_manifest: Option<serde_json::Value>,
+    pub evidence_support_map: Option<serde_json::Value>,
+    pub asset_kind: Option<String>,
+    pub tolerance_profile_ref: Option<String>,
     pub crs: String,
     pub elevation_ref: String,
     pub vertical_units: String,
@@ -84,6 +96,11 @@ pub struct SubmitComponent {
     /// When omitted, only structural rules 2–8 are checked (previous behavior).
     #[serde(default)]
     pub geometry: Option<String>,
+    /// Optional processing manifest (RFC-015 §4.2). When supplied it is
+    /// validated against the package and its canonical digest must match
+    /// `processing_manifest_digest` (or is filled in when absent).
+    #[serde(default)]
+    pub processing_manifest: Option<ProcessingManifest>,
 }
 
 pub async fn submit_component(
@@ -132,19 +149,83 @@ pub async fn submit_component(
         ));
     }
 
+    let prepared = prepare_component_package(
+        input.package.clone(),
+        input.processing_manifest.clone(),
+        input.geometry.as_deref(),
+    )?;
+    let row = insert_prepared_component(&state, &prepared).await?;
+
+    Ok((axum::http::StatusCode::CREATED, Json(row)))
+}
+
+/// Validated + normalized package ready for persistence. Manifest digest and
+/// accuracy assessment are derived server-side; the caller cannot supply an
+/// arbitrary package digest.
+pub struct PreparedComponent {
+    pub package: ComponentPackage,
+    pub manifest_json: Option<serde_json::Value>,
+    pub accuracy_assessment_json: Option<serde_json::Value>,
+}
+
+pub fn prepare_component_package(
+    mut pkg: ComponentPackage,
+    processing_manifest: Option<ProcessingManifest>,
+    geometry: Option<&str>,
+) -> Result<PreparedComponent, AppError> {
+    let manifest_json = if let Some(manifest) = processing_manifest {
+        validate_processing_manifest(&manifest, &pkg)
+            .map_err(|e| AppError::bad_request(e.to_string()))?;
+        let computed = processing_manifest_digest(&manifest);
+        if let Some(declared) = pkg.processing_manifest_digest.as_deref()
+            && declared != computed
+        {
+            return Err(AppError::bad_request(
+                "processing_manifest_digest does not match the canonical digest of processing_manifest",
+            ));
+        }
+        pkg.processing_manifest_digest = Some(computed);
+        Some(
+            serde_json::to_value(&manifest)
+                .map_err(|e| AppError::internal(format!("serialize processing manifest: {e}")))?,
+        )
+    } else {
+        None
+    };
+
     // RFC-015 §4 conformance. Rule 1 (digest integrity) is checked when the
     // caller submits the geometry document inline; otherwise only structural
     // rules 2–8 are validated (the digest can be verified later once the
     // geometry document is available).
-    validate_with_geometry(pkg, input.geometry.as_deref())
-        .map_err(|e| AppError::bad_request(e.to_string()))?;
+    validate_with_geometry(&pkg, geometry).map_err(|e| AppError::bad_request(e.to_string()))?;
+    validate(&pkg).map_err(|e| AppError::bad_request(e.to_string()))?;
     let accuracy_assessment =
-        assess_package_accuracy(pkg).map_err(|e| AppError::bad_request(e.to_string()))?;
+        assess_package_accuracy(&pkg).map_err(|e| AppError::bad_request(e.to_string()))?;
     let accuracy_assessment_json = accuracy_assessment
         .as_ref()
         .map(serde_json::to_value)
         .transpose()
         .map_err(|e| AppError::internal(format!("serialize accuracy assessment: {e}")))?;
+
+    Ok(PreparedComponent {
+        package: pkg,
+        manifest_json,
+        accuracy_assessment_json,
+    })
+}
+
+pub async fn insert_prepared_component(
+    state: &AppState,
+    prepared: &PreparedComponent,
+) -> Result<ComponentRow, AppError> {
+    let pkg = &prepared.package;
+    let package_digest = package_content_digest(pkg);
+    let accuracy_input_json = pkg
+        .accuracy_input
+        .as_ref()
+        .map(serde_json::to_value)
+        .transpose()
+        .map_err(|e| AppError::internal(format!("serialize accuracy input: {e}")))?;
 
     let row = sqlx::query_as::<_, ComponentRow>(
         r#"
@@ -159,15 +240,21 @@ pub async fn submit_component(
             resource_usage_receipt, accuracy, uncertainty, coverage,
             confidence, provenance_classification, dependencies, overlap_ids,
             privacy_classification, access_policy, validation_state,
-            version_lineage, accuracy_assessment
+            version_lineage, accuracy_assessment,
+            evidence_support_map, source_artifact_digest,
+            processing_manifest_digest, processing_manifest, package_digest,
+            asset_kind, tolerance_profile_ref, accuracy_input
         )
         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,
                 $18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,
-                $33,$34,$35,$36)
-        RETURNING id, component_id, physical_entity_id, component_type,
-                  validation_state, geometry_digest, digest_algorithm_version,
-                  crs, elevation_ref, vertical_units, bounding_volume,
-                  spatial_extent, resolution, lod,
+                $33,$34,$35,$36,$37,$38,$39,$40,$41,$42,$43,$44)
+        RETURNING id, component_id, component_version, physical_entity_id,
+                  component_type, validation_state, geometry_digest,
+                  digest_algorithm_version, source_artifact_digest,
+                  processing_manifest_digest, package_digest,
+                  processing_manifest, evidence_support_map, asset_kind,
+                  tolerance_profile_ref, crs, elevation_ref, vertical_units,
+                  bounding_volume, spatial_extent, resolution, lod,
                   reconstruction_engine_id, reconstruction_engine_version,
                   creation_timestamp, provenance_classification,
                   privacy_classification, access_policy, version_lineage,
@@ -213,21 +300,31 @@ pub async fn submit_component(
     .bind(serde_json::to_value(&pkg.access_policy).unwrap_or(Value::Null))
     .bind("pending") // validation_state forced server-side; submitters cannot self-declare trust
     .bind(serde_json::to_value(&pkg.version_lineage).unwrap_or(Value::Null))
-    .bind(&accuracy_assessment_json)
+    .bind(&prepared.accuracy_assessment_json)
+    .bind(&pkg.evidence_support_map)
+    .bind(&pkg.source_artifact_digest)
+    .bind(&pkg.processing_manifest_digest)
+    .bind(&prepared.manifest_json)
+    .bind(&package_digest)
+    .bind(&pkg.asset_kind)
+    .bind(&pkg.tolerance_profile_ref)
+    .bind(&accuracy_input_json)
     .fetch_one(&state.pool)
     .await
     .map_err(|e| AppError::internal(format!("insert failed: {e}")))?;
 
-    Ok((axum::http::StatusCode::CREATED, Json(row)))
+    Ok(row)
 }
 
 // ---------------------------------------------------------------------------
 // GET /api/v1/components/{id}
 // ---------------------------------------------------------------------------
 
-const SELECT_COMPONENT: &str = "SELECT id, component_id, physical_entity_id, \
-    component_type, validation_state, geometry_digest, \
-    digest_algorithm_version, crs, elevation_ref, vertical_units, \
+const SELECT_COMPONENT: &str = "SELECT id, component_id, component_version, \
+    physical_entity_id, component_type, validation_state, geometry_digest, \
+    digest_algorithm_version, source_artifact_digest, processing_manifest_digest, \
+    package_digest, processing_manifest, evidence_support_map, asset_kind, \
+    tolerance_profile_ref, crs, elevation_ref, vertical_units, \
     bounding_volume, spatial_extent, resolution, lod, \
     reconstruction_engine_id, reconstruction_engine_version, \
     creation_timestamp, provenance_classification, privacy_classification, \
@@ -236,17 +333,22 @@ const SELECT_COMPONENT: &str = "SELECT id, component_id, physical_entity_id, \
 
 pub async fn get_component(
     State(state): State<AppState>,
-    Path(id): Path<Uuid>,
+    Path(id): Path<String>,
     auth: OptionalSignedRequest,
     headers: axum::http::HeaderMap,
 ) -> Result<Json<ComponentRow>, AppError> {
-    let row = fetch_component(&state, id).await?;
+    let package_id = resolve_package_id(&state, &id).await?;
+    let row = fetch_component(&state, package_id).await?;
     let path = format!("/api/v1/components/{id}");
 
     // RFC-016 Phase 3: a finalized protocol privacy state always applies.
     let verdict = privacy::verdict_for(
         &state.pool,
-        &[&id.to_string(), &row.component_id, &row.physical_entity_id],
+        &[
+            &package_id.to_string(),
+            &row.component_id,
+            &row.physical_entity_id,
+        ],
     )
     .await?;
     match verdict.state {
@@ -297,6 +399,13 @@ pub async fn get_component(
 /// protected geometry or access policy.
 fn redact_component(mut row: ComponentRow) -> ComponentRow {
     row.geometry_digest = "redacted".into();
+    row.source_artifact_digest = None;
+    row.processing_manifest_digest = None;
+    row.package_digest = None;
+    row.processing_manifest = None;
+    row.evidence_support_map = None;
+    row.asset_kind = None;
+    row.tolerance_profile_ref = None;
     row.bounding_volume = serde_json::Value::Null;
     row.spatial_extent = serde_json::Value::Null;
     row.access_policy = serde_json::json!({ "redacted": true });
@@ -314,6 +423,196 @@ async fn fetch_component(state: &AppState, id: Uuid) -> Result<ComponentRow, App
         .await
         .map_err(|e| AppError::internal(format!("query failed: {e}")))?
         .ok_or_else(|| AppError::not_found(format!("component {id} not found")))
+}
+
+// ---------------------------------------------------------------------------
+// POST /api/v1/components/{id}/validation-state
+//
+// Explicit, predicate-checked validation-state transition (RFC-015 amendment
+// §10.3/§10.4). Illegal transitions, design-only claims, presentation-only
+// assets, and unsupported independent-validation claims are rejected.
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Deserialize)]
+pub struct ValidationStateChange {
+    pub to_state: String,
+    #[serde(default)]
+    pub reason: Option<String>,
+}
+
+#[derive(Debug, sqlx::FromRow)]
+struct StoredPackageContext {
+    component_id: String,
+    physical_entity_id: String,
+    component_type: String,
+    validation_state: String,
+    geometry_digest: String,
+    digest_algorithm_version: String,
+    source_artifact_digest: Option<String>,
+    processing_manifest_digest: Option<String>,
+    evidence_support_map: Option<Value>,
+    asset_kind: Option<String>,
+    tolerance_profile_ref: Option<String>,
+    accuracy_input: Option<Value>,
+    processing_configuration: Option<Value>,
+    crs: String,
+    elevation_ref: String,
+    vertical_units: String,
+    bounding_volume: Value,
+    spatial_extent: Value,
+    resolution: f64,
+    lod: i32,
+    creation_timestamp: chrono::DateTime<chrono::Utc>,
+    accuracy: Option<f64>,
+    uncertainty: Option<f64>,
+    coverage: Option<Value>,
+    confidence: Option<f64>,
+    provenance_classification: String,
+    privacy_classification: String,
+    access_policy: Value,
+    version_lineage: Value,
+}
+
+impl StoredPackageContext {
+    fn into_package(self) -> Result<ComponentPackage, AppError> {
+        let bounding_volume: BoundingVolume = serde_json::from_value(self.bounding_volume)
+            .map_err(|e| AppError::internal(format!("stored bounding_volume invalid: {e}")))?;
+        let accuracy_input = self
+            .accuracy_input
+            .map(
+                serde_json::from_value::<
+                    terra_geo::reconstruction_accuracy::ReconstructionAccuracyInput,
+                >,
+            )
+            .transpose()
+            .map_err(|e| AppError::internal(format!("stored accuracy_input invalid: {e}")))?;
+        Ok(ComponentPackage {
+            component_id: self.component_id,
+            physical_entity_id: self.physical_entity_id,
+            parent_id: None,
+            related_ids: None,
+            component_type: self.component_type,
+            geometry_artifact: String::new(),
+            format: "application/geo+json".into(),
+            format_version: "1.0".into(),
+            geometry_digest: self.geometry_digest,
+            digest_algorithm_version: self.digest_algorithm_version,
+            crs: self.crs,
+            elevation_ref: self.elevation_ref,
+            vertical_units: self.vertical_units,
+            local_frame: None,
+            global_transform: None,
+            bounding_volume,
+            spatial_extent: self.spatial_extent,
+            resolution: self.resolution,
+            lod: self.lod,
+            source_evidence_refs: vec![],
+            reconstruction_engine_id: "stored".into(),
+            reconstruction_engine_version: "stored".into(),
+            processing_configuration: self.processing_configuration,
+            creation_timestamp: self.creation_timestamp.to_rfc3339(),
+            resource_usage_receipt: None,
+            accuracy: self.accuracy,
+            uncertainty: self.uncertainty,
+            coverage: self.coverage,
+            confidence: self.confidence,
+            provenance_classification: self.provenance_classification,
+            dependencies: None,
+            overlap_ids: None,
+            privacy_classification: self.privacy_classification,
+            access_policy: self.access_policy,
+            validation_state: self.validation_state,
+            version_lineage: self.version_lineage,
+            evidence_support_map: self.evidence_support_map,
+            source_artifact_digest: self.source_artifact_digest,
+            processing_manifest_digest: self.processing_manifest_digest,
+            asset_kind: self.asset_kind,
+            tolerance_profile_ref: self.tolerance_profile_ref,
+            accuracy_input,
+        })
+    }
+}
+
+pub async fn update_validation_state(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    auth: SignedRequest,
+    headers: HeaderMap,
+    Json(input): Json<ValidationStateChange>,
+) -> Result<Json<ComponentRow>, AppError> {
+    let path = format!("/api/v1/components/{id}/validation-state");
+    crate::auth::verify_authority_or_wallet_or_pq(
+        &auth,
+        &headers,
+        state.api_authority.0.as_ref(),
+        None,
+        state.api_pq_authority.as_ref(),
+        state.api_slh_dsa_authority.as_ref(),
+        "POST",
+        &path,
+    )?;
+
+    let package_id = resolve_package_id(&state, &id).await?;
+    let ctx = sqlx::query_as::<_, StoredPackageContext>(
+        "SELECT component_id, physical_entity_id, component_type, validation_state, \
+         geometry_digest, digest_algorithm_version, source_artifact_digest, \
+         processing_manifest_digest, evidence_support_map, asset_kind, \
+         tolerance_profile_ref, accuracy_input, processing_configuration, crs, \
+         elevation_ref, vertical_units, bounding_volume, spatial_extent, \
+         resolution, lod, creation_timestamp, accuracy, uncertainty, coverage, \
+         confidence, provenance_classification, privacy_classification, \
+         access_policy, version_lineage \
+         FROM component_packages WHERE id = $1",
+    )
+    .bind(package_id)
+    .fetch_optional(&state.pool)
+    .await
+    .map_err(|e| AppError::internal(format!("query failed: {e}")))?
+    .ok_or_else(|| AppError::not_found(format!("component {id} not found")))?;
+    let from_state = ctx.validation_state.clone();
+    let pkg = ctx.into_package()?;
+    let new_state = predicate_allows_transition(&pkg, &input.to_state)
+        .map_err(|e| AppError::bad_request(e.to_string()))?;
+    let new_state_str = new_state.as_str();
+
+    let actor = headers
+        .get("x-wallet")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("authority")
+        .to_string();
+    let transition = serde_json::json!({
+        "from": from_state,
+        "to": new_state_str,
+        "actor": actor,
+        "reason": input.reason,
+        "at": chrono::Utc::now().to_rfc3339(),
+    });
+    sqlx::query(
+        "UPDATE component_packages SET validation_state = $1, \
+         validation_state_history = validation_state_history || $2::jsonb WHERE id = $3",
+    )
+    .bind(new_state_str)
+    .bind(serde_json::Value::Array(vec![transition]))
+    .bind(package_id)
+    .execute(&state.pool)
+    .await
+    .map_err(|e| AppError::internal(format!("update validation state failed: {e}")))?;
+    sqlx::query(
+        "INSERT INTO component_validation_transitions \
+         (component_package_id, from_state, to_state, actor, reason) \
+         VALUES ($1, $2, $3, $4, $5)",
+    )
+    .bind(package_id)
+    .bind(&from_state)
+    .bind(new_state_str)
+    .bind(&actor)
+    .bind(&input.reason)
+    .execute(&state.pool)
+    .await
+    .map_err(|e| AppError::internal(format!("insert validation transition failed: {e}")))?;
+
+    let row = fetch_component(&state, package_id).await?;
+    Ok(Json(row))
 }
 
 // ---------------------------------------------------------------------------
@@ -373,7 +672,7 @@ async fn fetch_artifact(
 /// (TRI v1 data-plane addressing). UUID-shaped identifiers always resolve as
 /// UUIDs, so a component_id that looks like a UUID cannot shadow another
 /// package.
-async fn resolve_package_id(state: &AppState, id: &str) -> Result<Uuid, AppError> {
+pub(crate) async fn resolve_package_id(state: &AppState, id: &str) -> Result<Uuid, AppError> {
     if let Ok(uuid) = id.parse::<Uuid>() {
         return Ok(uuid);
     }
@@ -384,9 +683,25 @@ async fn resolve_package_id(state: &AppState, id: &str) -> Result<Uuid, AppError
             .fetch_optional(&state.pool)
             .await
             .map_err(|e| AppError::internal(format!("query failed: {e}")))?;
+    if let Some((uuid,)) = row {
+        return Ok(uuid);
+    }
 
-    row.map(|(uuid,)| uuid)
-        .ok_or_else(|| AppError::not_found(format!("component {id} not found")))
+    // Content-addressed package digest alias (64-hex). The UUID remains a
+    // human/application alias; package_digest is the stable content identity.
+    if id.len() == 64 && id.bytes().all(|b| b.is_ascii_hexdigit()) {
+        let row: Option<(Uuid,)> =
+            sqlx::query_as("SELECT id FROM component_packages WHERE package_digest = $1")
+                .bind(id)
+                .fetch_optional(&state.pool)
+                .await
+                .map_err(|e| AppError::internal(format!("query failed: {e}")))?;
+        if let Some((uuid,)) = row {
+            return Ok(uuid);
+        }
+    }
+
+    Err(AppError::not_found(format!("component {id} not found")))
 }
 
 /// `PUT /api/v1/components/{id}/artifact` — raw body upload. The optional
@@ -721,9 +1036,11 @@ fn default_limit() -> usize {
     50
 }
 
-const LIST_COMPONENTS: &str = "SELECT id, component_id, physical_entity_id, \
-    component_type, validation_state, geometry_digest, \
-    digest_algorithm_version, crs, elevation_ref, vertical_units, \
+const LIST_COMPONENTS: &str = "SELECT id, component_id, component_version, \
+    physical_entity_id, component_type, validation_state, geometry_digest, \
+    digest_algorithm_version, source_artifact_digest, processing_manifest_digest, \
+    package_digest, processing_manifest, evidence_support_map, asset_kind, \
+    tolerance_profile_ref, crs, elevation_ref, vertical_units, \
     bounding_volume, spatial_extent, resolution, lod, \
     reconstruction_engine_id, reconstruction_engine_version, \
     creation_timestamp, provenance_classification, privacy_classification, \
@@ -978,6 +1295,7 @@ mod tests {
             Json(SubmitComponent {
                 package: pkg,
                 geometry: None,
+                processing_manifest: None,
             }),
         )
         .await
@@ -1092,6 +1410,7 @@ mod tests {
             Json(SubmitComponent {
                 package: pkg,
                 geometry: None,
+                processing_manifest: None,
             }),
         )
         .await
@@ -1161,6 +1480,7 @@ mod tests {
             Json(SubmitComponent {
                 package: pkg,
                 geometry: None,
+                processing_manifest: None,
             }),
         )
         .await
@@ -1244,6 +1564,7 @@ mod tests {
             Json(SubmitComponent {
                 package: pkg,
                 geometry: None,
+                processing_manifest: None,
             }),
         )
         .await;
@@ -1310,6 +1631,7 @@ mod tests {
             Json(SubmitComponent {
                 package: pkg,
                 geometry: Some(geometry.to_string()),
+                processing_manifest: None,
             }),
         )
         .await;
@@ -1377,6 +1699,7 @@ mod tests {
             Json(SubmitComponent {
                 package: pkg,
                 geometry: Some(geometry.to_string()),
+                processing_manifest: None,
             }),
         )
         .await;
@@ -1481,6 +1804,7 @@ mod tests {
             Json(SubmitComponent {
                 package: pkg.clone(),
                 geometry: None,
+                processing_manifest: None,
             }),
         )
         .await
@@ -1505,11 +1829,256 @@ mod tests {
             Json(SubmitComponent {
                 package: unsupported,
                 geometry: None,
+                processing_manifest: None,
             }),
         )
         .await
         .unwrap_err();
         assert!(matches!(err, AppError::BadRequest(_)));
+
+        sqlx::query("DELETE FROM component_packages WHERE id = $1")
+            .bind(row.id)
+            .execute(&pool)
+            .await
+            .expect("clean up test component");
+    }
+
+    fn signed_post_path(path: &str) -> SignedRequest {
+        static OFFSET: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
+        let key = SigningKey::from_bytes(&[13u8; 32]);
+        let digest = hex::encode([0x5au8; 32]);
+        let timestamp = chrono::Utc::now().timestamp()
+            + OFFSET.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let payload = format!("POST\n{path}\n{digest}\n{timestamp}");
+        SignedRequest {
+            signature: key.sign(payload.as_bytes()),
+            timestamp,
+            body_hash_hex: digest,
+        }
+    }
+
+    #[tokio::test]
+    async fn amendment_fields_digest_alias_and_validation_transitions() {
+        let Ok(database_url) = std::env::var("DATABASE_URL") else {
+            eprintln!("skipping DB-backed component amendment test: DATABASE_URL is not set");
+            return;
+        };
+        let pool = sqlx::PgPool::connect(&database_url)
+            .await
+            .expect("connect test database");
+        let dir = tempfile::tempdir().expect("temp storage dir");
+        let state = AppState {
+            pool: pool.clone(),
+            geo: None,
+            api_authority: ApiAuthority(Some(VerifyingKey::from(&SigningKey::from_bytes(
+                &[13u8; 32],
+            )))),
+            api_pq_authority: None,
+            api_slh_dsa_authority: None,
+            api_root_ml_dsa_authority: None,
+            vrf_oracle_pubkey: None,
+            storage: Arc::new(StorageBackend::Local {
+                root: dir.path().to_path_buf(),
+            }),
+            zk: None,
+        };
+
+        let mut pkg = base_package();
+        let component_id = format!("comp-amendment-{}", Uuid::new_v4());
+        pkg.component_id = component_id.clone();
+        pkg.provenance_classification = "surveyed".into();
+        pkg.asset_kind = Some("canonical_measurement".into());
+        pkg.tolerance_profile_ref = Some("measurement/standard-v1".into());
+        pkg.source_artifact_digest = Some("c".repeat(64));
+        pkg.evidence_support_map = Some(serde_json::json!({
+            "regions": [{
+                "region_id": "roof-plane-1",
+                "component_type": "roof",
+                "provenance_class": "surveyed",
+                "source_evidence_ids": ["capture-001"],
+                "uncertainty": {
+                    "method": "gnss-rtk-checkpoints",
+                    "status": "measured",
+                    "value": 0.05,
+                    "units": "m"
+                }
+            }]
+        }));
+        let manifest = terra_geo::component_package::ProcessingManifest {
+            input_evidence_ids: vec!["capture-001".into()],
+            input_digests: vec!["a".repeat(64)],
+            engine_id: "photogrammetry-engine".into(),
+            software_version: "1.2.0".into(),
+            processing_mode: "deterministic".into(),
+            output_artifact_digest: "b".repeat(64),
+            canonical_geometry_digest: pkg.geometry_digest.clone(),
+            quality_uncertainty_report: serde_json::json!({
+                "status": "estimated",
+                "method": "control-point-rms",
+                "value": 0.05,
+                "units": "m"
+            }),
+            ..Default::default()
+        };
+        let expected_manifest_digest =
+            terra_geo::component_package::processing_manifest_digest(&manifest);
+
+        let (status, Json(row)) = submit_component(
+            State(state.clone()),
+            signed_submit_request(&pkg),
+            HeaderMap::new(),
+            Json(SubmitComponent {
+                package: pkg.clone(),
+                geometry: None,
+                processing_manifest: Some(manifest.clone()),
+            }),
+        )
+        .await
+        .expect("submit amended package");
+        assert_eq!(status, StatusCode::CREATED);
+        assert_eq!(row.component_version, "v1");
+        assert_eq!(
+            row.processing_manifest_digest.as_deref(),
+            Some(expected_manifest_digest.as_str())
+        );
+        assert!(row.processing_manifest.is_some());
+        assert_eq!(
+            row.source_artifact_digest.as_deref(),
+            Some("c".repeat(64).as_str())
+        );
+        assert_eq!(row.asset_kind.as_deref(), Some("canonical_measurement"));
+        assert_eq!(
+            row.tolerance_profile_ref.as_deref(),
+            Some("measurement/standard-v1")
+        );
+        assert!(row.evidence_support_map.is_some());
+        let package_digest = row
+            .package_digest
+            .clone()
+            .expect("server-computed package digest");
+        assert_eq!(package_digest.len(), 64);
+        let mut prepared_pkg = pkg.clone();
+        prepared_pkg.processing_manifest_digest = Some(expected_manifest_digest.clone());
+        assert_eq!(
+            package_digest,
+            terra_geo::component_package::package_content_digest(&prepared_pkg)
+        );
+
+        // Alias resolution: UUID alias, component_id and package digest all
+        // resolve to the same stored package.
+        assert_eq!(
+            resolve_package_id(&state, &component_id).await.unwrap(),
+            row.id
+        );
+        assert_eq!(
+            resolve_package_id(&state, &row.id.to_string())
+                .await
+                .unwrap(),
+            row.id
+        );
+        assert_eq!(
+            resolve_package_id(&state, &package_digest).await.unwrap(),
+            row.id
+        );
+        assert!(matches!(
+            resolve_package_id(&state, &"f".repeat(64)).await,
+            Err(AppError::NotFound(_))
+        ));
+
+        // Manifest digest mismatch is rejected.
+        let mut mismatch = pkg.clone();
+        mismatch.component_id = format!("comp-amendment-mismatch-{}", Uuid::new_v4());
+        mismatch.processing_manifest_digest = Some("d".repeat(64));
+        let err = submit_component(
+            State(state.clone()),
+            signed_submit_request(&mismatch),
+            HeaderMap::new(),
+            Json(SubmitComponent {
+                package: mismatch,
+                geometry: None,
+                processing_manifest: Some(manifest.clone()),
+            }),
+        )
+        .await
+        .expect_err("mismatched manifest digest must be rejected");
+        assert!(matches!(err, AppError::BadRequest(_)));
+
+        // Transition pending -> technically_valid is predicate-checked.
+        let path = format!("/api/v1/components/{component_id}/validation-state");
+        let Json(technically_valid) = update_validation_state(
+            State(state.clone()),
+            Path(component_id.clone()),
+            signed_post_path(&path),
+            HeaderMap::new(),
+            Json(ValidationStateChange {
+                to_state: "technically_valid".into(),
+                reason: Some("conformance + support map checked".into()),
+            }),
+        )
+        .await
+        .expect("valid transition");
+        assert_eq!(technically_valid.validation_state, "technically_valid");
+
+        // Independent validity requires accuracy_input with independently
+        // validated checkpoints; no silent promotion.
+        let err = update_validation_state(
+            State(state.clone()),
+            Path(component_id.clone()),
+            signed_post_path(&path),
+            HeaderMap::new(),
+            Json(ValidationStateChange {
+                to_state: "independently_valid".into(),
+                reason: None,
+            }),
+        )
+        .await
+        .expect_err("unvalidated independent transition must fail");
+        assert!(matches!(err, AppError::BadRequest(_)));
+
+        let Json(rejected) = update_validation_state(
+            State(state.clone()),
+            Path(component_id.clone()),
+            signed_post_path(&path),
+            HeaderMap::new(),
+            Json(ValidationStateChange {
+                to_state: "rejected".into(),
+                reason: Some("evidence withdrawn".into()),
+            }),
+        )
+        .await
+        .expect("reject transition");
+        assert_eq!(rejected.validation_state, "rejected");
+
+        // Rejected is terminal.
+        let err = update_validation_state(
+            State(state.clone()),
+            Path(component_id.clone()),
+            signed_post_path(&path),
+            HeaderMap::new(),
+            Json(ValidationStateChange {
+                to_state: "technically_valid".into(),
+                reason: None,
+            }),
+        )
+        .await
+        .expect_err("rejected is terminal");
+        assert!(matches!(err, AppError::BadRequest(_)));
+
+        let transitions: Vec<(String, String)> = sqlx::query_as(
+            "SELECT from_state, to_state FROM component_validation_transitions \
+             WHERE component_package_id = $1 ORDER BY created_at ASC",
+        )
+        .bind(row.id)
+        .fetch_all(&pool)
+        .await
+        .expect("query transitions");
+        assert_eq!(
+            transitions,
+            vec![
+                ("pending".to_string(), "technically_valid".to_string()),
+                ("technically_valid".to_string(), "rejected".to_string()),
+            ]
+        );
 
         sqlx::query("DELETE FROM component_packages WHERE id = $1")
             .bind(row.id)

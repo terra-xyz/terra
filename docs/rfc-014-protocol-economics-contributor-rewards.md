@@ -1,9 +1,10 @@
 # RFC-014 — Protocol Economics & Contributor Rewards
 
-- Status: PROPOSED (spec only; no implementation claimed)
+- Status: PROPOSED (spec only for the economy/token/reward system; **2026-12-26 amendment §16** has local policy/record code in `geo-engine/src/compute_market.rs` + API routes + migration 0083 — no token, reward payout, or production marketplace is implemented)
 - Depends on: RFC-005 (staking/slashing), RFC-007 (dispute), RFC-011 (nullifier first-use), RFC-012 Phase 8 (task_economics), RFC-016 (governance/privacy), RFC-017 (secure evidence intake)
 - Hard gate: Q-005 (securities). No token and no passive yield until the Q-005 memo + counsel sign-off land in RESEARCH_REFERENCES.
 - Module: optional `terra-economy` (directive §3). Chain-agnostic spec; Solana is one adapter (directive §10).
+- Amended: 2026-12-26 — reconstruction compute-provider market policy/records (§16; owned in policy by `geo-engine/src/compute_market.rs`, economics/settlement remains RFC-014).
 
 ## 0. Core invariants (non-negotiable)
 1. Free core, paid edges. Reading specs, running the SDK, verifying proofs,
@@ -197,7 +198,98 @@ Q-005 securities hard gate; Q-019 reward-governance council (links Q-003);
 Q-022 bond sizing and reputation curve (must not exclude low-resource
 contributors); bootstrap-admin -> council migration is founder-authorized.
 
+## 16. Reconstruction compute-provider market (2026-12-26 amendment)
+
+RFC-014 remains the economics/settlement owner for reconstruction work; this
+section adds the cost-aware, optional compute-provider market rules without
+duplicating RFC-005 staking or RFC-007 disputes. Compute is a competitive
+optional resource market (Chapter 11 §11.10): providers compete on eligible
+capability, cost, delivery and validated results. **Hardware class affects task
+eligibility only, never trust or voting weight; sponsorship never buys trust.**
+
+Canonical policy/record implementation: `terra-core/geo-engine/src/compute_market.rs`
+(SDK capability `compute-market`), API routes under `/api/v1/reconstruction/compute/*`
+(`api/src/routes/reconstruction_amendment.rs`), storage in
+`api/migrations/0083_reconstruction_amendment.sql`, and presentation/helpers in
+`terra-web/src/pages/ReconstructionAmendmentPage.tsx` + `src/lib/reconstructionAmendment.ts`.
+
+### 16.1 Rules implemented in the policy module
+
+- **Provider offers by capability class:** `ProviderOffer` declares capability
+  class(es) (`phone`, `cpu`, `gpu`, `npu`, `specialized`), accepted task
+  profile, privacy eligibility, acceptance terms, price, expected hours,
+  delivery risk, optional output profiles, privacy classes, data residency and
+  a sponsorship flag (informational only).
+- **Eligibility filters:** a task is matched only when the offer accepts the
+  task profile, privacy and acceptance terms, supports a required capability
+  class, supports the required output profile **and** the budget's
+  `min_quality`. Privacy is fail-closed: an offer that declares an empty
+  `privacy_classes` list may handle only `public` work; private/restricted
+  tasks need an explicit matching declaration. `any` only matches as declared.
+- **Budget ceiling, no silent quality lowering:** the authorized
+  `TaskBudget { max_cost, deadline_hours, min_quality }` is a ceiling. If no
+  eligible offer fits, selection returns `OverBudget`; if none is eligible it
+  returns `NoEligibleOffer`. A cheaper method cannot silently lower
+  `output_profile` or `min_quality`. `authorize_budget_update` requires an
+  explicit requester authorization reference, and cannot lower the authorized
+  cost ceiling or shorten the deadline. An actual cost above the authorized
+  budget is rejected by `finalize_receipt`.
+- **Minimum expected cost × risk:** among eligible offers fitting budget and
+  deadline, selection minimizes `price × (1 + risk)` with deterministic
+  tie-breaks by expected hours then provider id. The selection emits a
+  `ResourceQuote` bound to task id, provider, capability, price, budget,
+  expected hours, risk, output profile, processing manifest digest, input
+  digests, dependencies and sponsorship flag.
+- **Quotes and resource receipts linked to identity:** `finalize_receipt`
+  produces a `ResourceReceipt` linked to the task, provider, quote, processing
+  manifest digest, input digests, output digests, validation status, usage
+  (CPU/GPU/NPU/memory/storage/network) and completed stages. A receipt requires
+  at least one non-empty output digest and a non-empty validation status. A
+  receipt records metering; it does not by itself pay or award trust.
+- **Processing-key dedup:** `dedup_key(inputs, manifest_digest, dependencies)`
+  canonicalizes sorted input and dependency lists with the manifest digest; a
+  `DedupCache` reuses an existing output digest instead of recomputing. API
+  `/compute/dedup` records/looks up the key. A cache hit is not evidence or
+  validation (Chapter 10 §45).
+- **Dependency-aware incremental recompute:** `incremental_scope` /
+  `recompute_affected` compute the affected downstream subset from changed
+  components and dependency edges; unrelated components remain valid. API
+  `/compute/incremental` returns the affected scope.
+- **Benchmark cost per accepted result:** `finalize_benchmark` totals provider
+  price + storage + transfer cost, forces `accepted=false` for
+  rejected/failed/invalid/not-accepted validation statuses, and records
+  `cost_per_accepted` only for accepted results. A cheaper rejected result is
+  not a cheaper accepted result. Reports also carry engine/version, hardware
+  class, model-checkpoint identity, evidence conditions, output profile,
+  acceptance criteria, quality metrics, uncertainty, validation status, retry
+  count and reproducibility limitations.
+- **Signed persistence/API:** offer creation, task creation, authoritative
+  offer selection, receipt creation, dedup, incremental scope, benchmark
+  creation and capture tasking are API routes with existing signed-request /
+  authority-or-wallet/PQ verification; public list endpoints expose recorded
+  offers/tasks/benchmarks. The UI previews eligibility and expected cost×risk
+  but the server selection is authoritative.
+
+### 16.2 Implementation status (recorded 2026-12-27)
+
+| Piece | Status | Evidence | Limit |
+|---|---|---|---|
+| Offer eligibility, privacy fail-closed, budget ceiling, cost×risk selection, quote | Implemented locally | `compute_market.rs` tests; API DB test `compute_market_offers_selection_receipts_dedup_benchmarks`; frontend tests | Verifier/planner policy, not a live marketplace |
+| Receipts linked to task/quote/output/manifest digests | Implemented locally | `finalize_receipt`; API `/compute/quotes/{id}/receipts`; migration 0083 | No automatic payment/settlement |
+| Processing-key dedup + dependency-aware incremental scope | Implemented locally | `dedup_key`, `DedupCache`, `incremental_scope`; API `/compute/dedup` + `/compute/incremental` | No cluster-wide distributed cache |
+| Benchmark cost per accepted result | Implemented locally | `finalize_benchmark`; API `/compute/benchmarks`; UI list | No public benchmark dataset or independent reproduction service yet |
+| API + DB records | Implemented locally | `routes/reconstruction_amendment.rs`; migration 0083 verified on throwaway Postgres | Migration 0083 **not applied** to hosted Supabase (at 0082) |
+| Provider onboarding, discovery beyond DB, on-chain escrow/payout/rewards for reconstruction tasks | **Not built / specified-only** | — | RFC-014 Phases 1–4 remain spec-only; Q-005 securities gate open |
+| Live-cluster verification / production marketplace | **Not verified** | — | No claim of production use or live-cluster run |
+
+---
+
 ## Handoff — status & next steps
-Spec only. Next: Phase 1 in terra-core/programs/terra_registry (new economy.rs),
-append-only IDL, tests above. Confirm treasury PDA seeds and current source
-counts from code. Do not assert counts; regenerate.
+Spec only for the economy/reward system. The reconstruction compute-market
+policy/records landed locally (§16; 2026-12-27) and are not a production
+marketplace or settlement system. Next: Phase 1 in
+terra-core/programs/terra_registry (new economy.rs), append-only IDL, tests
+above. Confirm treasury PDA seeds and current source counts from code. Do not
+assert counts; regenerate. Cross-references: RFC-005 staking/slashing unchanged;
+RFC-007 dispute unchanged; RFC-016 privacy governs processing eligibility;
+RFC-017 evidence intake supplies original source artifacts.

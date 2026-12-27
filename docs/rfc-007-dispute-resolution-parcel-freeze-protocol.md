@@ -663,3 +663,21 @@ If post-quantum signature schemes become necessary:
 1. No open Critical/High — regression lives in long-form `integration.rs` (run when possible).
 2. If changing state machine, update `rfc012_structure` only if RFC-012 text references this flow; else unit + BPF tests suffice.
 3. After program edits: `make idl`.
+
+---
+
+## Reconstruction amendment cross-reference (2026-12-26, recorded 2026-12-27)
+
+RFC-007 remains the single dispute/freeze/adjudication path for contested
+records; the reconstruction amendment does **not** add a parallel dispute
+system (RFC-015 §3.5/§10.2, Chapter 11 §11.9–§11.11):
+
+- Stale-base CAD/BIM change-set conflicts and conflicting geometry are preserved
+  as versioned conflict records and resolved explicitly by the owning
+  package/authoring workflow. They are never silently averaged, overwritten or
+  erased; contested validation outcomes can still use RFC-007.
+- Rejected validation states remain retained in version lineage rather than
+  deleted, consistent with RFC-005/007 history-preservation rules.
+- Adversarial validation reports (digest conflation, spoofed provenance,
+  presentation-as-measurement, hidden support gaps) are package/evidence checks,
+  not legal findings and not a substitute for dispute adjudication.

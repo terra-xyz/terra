@@ -310,3 +310,26 @@ verification when funding is available.
 - RFC-017: Secure evidence intake (quarantine, sandbox, rendition)
 - RFC-013: Spatial intelligence pipeline (3D models, H3 indexing)
 - INT-004: GIS bridge (server-side routing, mirror hash anchoring)
+
+---
+
+## 10. Reconstruction amendment cross-reference (2026-12-26, recorded 2026-12-27)
+
+Offline verification remains deterministic and devnet-free (RFC-018). The
+reconstruction amendment adds no network requirement and no second digest
+system:
+
+- Content-addressed verification uses the same package identity rules: a
+  server-computed `package_digest` (content address) with the UUID alias, plus
+  three distinct digest identities — source artifact, canonical geometry and
+  processing manifest (RFC-015 §4.2/§4.6). Offline clients must not conflate
+  them.
+- Presentation assets (splats/NeRF/LOD/textures) remain presentation-only in
+  offline state and never inherit measurement/validation status without
+  conversion and validation (RFC-015 §3.2).
+- Offline tolerance/validation preflight mirrors verifier-side reference policy,
+  not protocol consensus constants; the API/geo-engine remain authoritative
+  when online. No claim of COLMAP execution, live cluster, production
+  marketplace or CAD format parser support is made by this offline protocol.
+- This RFC's mock/local flow does not turn mock verification into protocol
+  consensus or legal recognition; no wallet/API key is needed offline.

@@ -26,7 +26,7 @@ const BUDGET = {
   entryGzipKb: 350, // index-*.js            ~342 kB (dependency updates: React 19.3, zod, etc.)
   initialGzipKb: 375, // entry + preloads      ~363 kB
   cesiumGzipKb: 1200, // Cesium chunk         ~1024 kB
-  totalGzipKb: 2090, // every emitted JS     ~2079.5 kB (R-012: 2026-12-26 TDUN identity labs/verification + signed document intake/validator queue UI)
+  totalGzipKb: 2120, // every emitted JS     ~2100.1 kB (R-012: 2026-12-27 reconstruction amendment workspace — lazy /reconstruction route for RFC-013/014/015 support map, digests, validation, capture tasking, compute market and CAD conflicts)
 }
 
 const CESIUM_MARKERS = ['CesiumJS', 'CesiumWidget']

@@ -530,4 +530,75 @@ mod tests {
             .unwrap();
         assert_eq!(response.status(), StatusCode::REQUEST_TIMEOUT);
     }
+
+    async fn signed_probe(
+        auth: crate::auth::SignedRequest,
+        headers: axum::http::HeaderMap,
+    ) -> Result<&'static str, crate::error::AppError> {
+        let wallet = headers
+            .get("x-wallet")
+            .and_then(|v| v.to_str().ok())
+            .ok_or_else(|| crate::error::AppError::unauthorized("missing x-wallet"))?;
+        auth.verify_wallet(wallet, "GET", "/api/v1/__signed_probe")?;
+        Ok("ok")
+    }
+
+    #[tokio::test]
+    async fn privacy_middleware_does_not_consume_signed_request_replay_slot() {
+        use base64::Engine as _;
+        use ed25519_dalek::{Signer, SigningKey};
+        use sha2::Digest as _;
+
+        let pool = sqlx::PgPool::connect_lazy("postgres://x:x@localhost/x").unwrap();
+        let state = AppState {
+            pool,
+            geo: None,
+            api_authority: ApiAuthority(None),
+            api_pq_authority: None,
+            api_slh_dsa_authority: None,
+            api_root_ml_dsa_authority: None,
+            vrf_oracle_pubkey: None,
+            storage: Arc::new(StorageBackend::Local {
+                root: std::path::PathBuf::from("/tmp/terra-test"),
+            }),
+            zk: None,
+        };
+        let app: Router = Router::new()
+            .route("/api/v1/__signed_probe", get(signed_probe))
+            .layer(middleware::from_fn_with_state(
+                state.clone(),
+                privacy_middleware::enforce_privacy,
+            ))
+            .with_state(state);
+
+        let key = SigningKey::from_bytes(&[0x77u8; 32]);
+        let wallet = bs58::encode(key.verifying_key().as_bytes()).into_string();
+        let timestamp = chrono::Utc::now().timestamp();
+        let body_hash = hex::encode(sha2::Sha256::digest(b""));
+        let payload = format!("GET\n/api/v1/__signed_probe\n{body_hash}\n{timestamp}");
+        let signature = key.sign(payload.as_bytes());
+        let build_request = || {
+            axum::http::Request::builder()
+                .uri("/api/v1/__signed_probe")
+                .header(
+                    "authorization",
+                    format!(
+                        "Signature {}",
+                        base64::engine::general_purpose::STANDARD.encode(signature.to_bytes())
+                    ),
+                )
+                .header("x-timestamp", timestamp.to_string())
+                .header("x-body-hash", &body_hash)
+                .header("x-wallet", &wallet)
+                .body(Body::empty())
+                .unwrap()
+        };
+
+        let response = app.clone().oneshot(build_request()).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+
+        // The handler's replay gate still rejects a repeated request.
+        let replay = app.oneshot(build_request()).await.unwrap();
+        assert_eq!(replay.status(), StatusCode::UNAUTHORIZED);
+    }
 }

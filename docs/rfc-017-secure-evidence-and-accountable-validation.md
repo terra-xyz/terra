@@ -125,5 +125,30 @@ P2 rendition + marking + viewer. P3 sealed attribution + threshold opening.
 P4 Assurance Profiles + task-class policy. P5 leak-tracing drill + audit.
 
 ## Handoff
-Spec only. Confirm existing body-limit/timeout values and whether any
-retention/purge path exists before implementing. Do not invent counts.
+Spec only (existing document intake follows this RFC and remains fail-closed;
+no claim that this full RFC is implemented). Confirm existing body-limit/timeout
+values and whether any retention/purge path exists before implementing. Do not
+invent counts.
+
+---
+
+## 14. Reconstruction amendment cross-reference (2026-12-26, recorded 2026-12-27)
+
+RFC-017 remains the owner of secure evidence intake, renditions, forensic
+marking and accountable validation; the reconstruction amendment does not
+define a second evidence-intake protocol (RFC-015 §3.4/§4.2, RFC-014 §16,
+Chapter 11 §11.9–§11.11):
+
+- `source_artifact_digest` is an integrity identity for original source
+  artifacts (images/video/LiDAR/CAD), preserved separately from canonical
+  geometry and processing-manifest digests. It is not evidence of truth,
+  lawful acquisition or validation.
+- `evidence_support_map` regions reference source evidence IDs/digests and
+  uncertainty; an explicit `unknown`/`unavailable` region is valid and must
+  not be filled with a fabricated default or averaged away.
+- Original documents/bytes stay off-chain and outside the relational database
+  per RFC-017 §0; the existing document processor remains fail-closed (`503`)
+  until a real isolated NFC/CDR/malware/OCR sandbox exists.
+- Adversarial validation checks package/evidence consistency, not document
+  authenticity; evidence acceptance and contested records remain RFC-017/
+  RFC-007 territory. No new evidence protocol or entitlement is implied.

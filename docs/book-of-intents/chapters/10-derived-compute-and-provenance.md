@@ -1,7 +1,9 @@
 # Chapter 10 — Derived Compute, Request Authenticity, AI Provenance
 
-**Status:** `IMPLEMENTED AND VERIFIED` — RFC-014 Phase 04, R-016/R-017,
-REQ-024.
+**Status:** `IMPLEMENTED AND VERIFIED` for the generic derived-compute/request-
+authenticity/AI-provenance mechanics below — RFC-014 Phase 04, R-016/R-017,
+REQ-024. The 2026-12-26 reconstruction cross-reference (§45) is a policy/record
+extension; see its status table for what is local-only vs not built.
 **See:** [ROADMAP](../ROADMAP.md) Stage 1,
 [REQUIREMENTS_TRACEABILITY.md](../REQUIREMENTS_TRACEABILITY.md) REQ-019/024,
 [IMPLEMENTATION_STATUS.md](../IMPLEMENTATION_STATUS.md) B8–B10,
@@ -188,3 +190,23 @@ only guarantees the generic implementation contracts remain compatible:
 - existing `deterministic` / `ai-assisted` / `ai-inference` provenance handling
   and required model metadata for `ai-inference` drafts;
 - model-reported confidence stays descriptive, not a protocol trust score.
+
+**Status of reconstruction cross-reference (recorded 2026-12-27):**
+
+| Piece | Status | Where | Limit |
+|---|---|---|---|
+| Processing-key dedup (`dedup_key`, `DedupCache`, API `/reconstruction/compute/dedup`) | Implemented locally | `geo-engine/src/compute_market.rs`, `api/src/routes/reconstruction_amendment.rs`, migration 0083 | Cache hit is not fact/evidence; no cluster-wide cache |
+| Dependency-aware incremental recompute (`incremental_scope` / `recompute_affected`) | Implemented locally | `compute_market.rs`; API `/reconstruction/compute/incremental` | Scoped response only; no automatic job dispatch |
+| Signed request authenticity for reconstruction mutations | Implemented (existing shared auth + new signed routes) | `auth.rs` signed verification on `/reconstruction/*`; API DB tests | Authority/wallet/PQ checks do not prove human identity or licensure |
+| Three digest identities + processing manifest | Implemented locally | `component_package.rs`, `routes/components.rs`, migration 0083 | Hosted DB at 0082; no on-chain anchoring |
+| AI semantics (`ai_assisted` vs `ai_inference`, checkpoint identity, confidence descriptive) | Processing manifest fields + model metadata validation implemented; full AI pipeline policy owned by Chapter 11 | `ProcessingManifest`, `validate_processing_manifest`, RFC-015 §4.2 | No AI training/inference pipeline built |
+| Capture tasking + adversarial validation | Implemented locally as records/module tests | `capture_tasking.rs`, `adversarial.rs`; API `/capture-tasks/*` | Not live middleware; no capture dispatch/payout |
+
+**Ownership boundary:** this chapter keeps generic derived-compute/provenance
+mechanics and does not create a second AI protocol. Reconstruction-specific
+workflow, support map, tolerance profiles, CAD/BIM and compute-market records
+are owned by Chapter 11 §11.9–§11.11, RFC-015 (package schema), RFC-014 §16
+(economics/settlement), RFC-005 (staking/slashing unchanged), RFC-007 (dispute
+path unchanged), RFC-016 (privacy/access), RFC-017 (evidence intake) and
+RFC-018 (offline verification). No duplicated privacy/economics/dispute system
+is introduced.

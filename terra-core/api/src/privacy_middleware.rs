@@ -22,7 +22,7 @@ use base64::Engine as _;
 use serde_json::json;
 use sha2::{Digest, Sha256};
 
-use crate::auth::{SignedRequest, verify_pq_from_headers};
+use crate::auth::{SignedRequest, verify_pq_from_headers_stateless};
 use crate::privacy::{self, CallerAuth};
 use crate::state::AppState;
 
@@ -144,8 +144,12 @@ fn build_caller_auth(
     path: &str,
     body_bytes: &[u8],
 ) -> CallerAuth {
+    // Verify cryptographically WITHOUT consuming replay slots: the route
+    // handler performs the authoritative `verify`/`verify_wallet` gate and
+    // must still see the signature as fresh. Registering replay here caused
+    // every signed Ed25519/PQ request to be rejected as a replay downstream.
     // Try PQ headers first (authority)
-    if verify_pq_from_headers(
+    if verify_pq_from_headers_stateless(
         headers,
         state.api_pq_authority.as_ref(),
         state.api_slh_dsa_authority.as_ref(),
@@ -161,7 +165,7 @@ fn build_caller_auth(
     // Try signed request (authority or wallet)
     if let Some(signed) = parse_signed_request(headers, method, path, body_bytes) {
         if let Some(authority_key) = state.api_authority.0.as_ref() {
-            if signed.verify(authority_key, method, path).is_ok() {
+            if signed.verify_stateless(authority_key, method, path).is_ok() {
                 return CallerAuth {
                     authority: true,
                     wallet: None,
@@ -175,7 +179,7 @@ fn build_caller_auth(
             .map(str::trim)
             .filter(|w| !w.is_empty())
         {
-            if signed.verify_wallet(wallet, method, path).is_ok() {
+            if signed.verify_wallet_stateless(wallet, method, path).is_ok() {
                 return CallerAuth {
                     authority: false,
                     wallet: Some(wallet.to_string()),

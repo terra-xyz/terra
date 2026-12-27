@@ -11,6 +11,7 @@
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 
 use crate::canonical3d::{canonicalize, geometry_digest_hex};
 use crate::reconstruction_accuracy::{
@@ -127,9 +128,476 @@ pub enum ConformanceError {
     #[error("invalid provenance_classification '{0}'")]
     InvalidProvenance(String),
     #[error(
-        "presentation-only asset cannot claim independently_valid without conversion+validation"
+        "presentation-only asset cannot claim measurement validation state without conversion+validation"
     )]
     PresentationAsMeasurement,
+    #[error("validation_state invalid: '{0}'")]
+    ValidationStateInvalid(String),
+    #[error("processing manifest invalid: {0}")]
+    ProcessingManifestInvalid(String),
+    #[error("evidence support map invalid: {0}")]
+    SupportMapInvalid(String),
+}
+
+/// Validation lifecycle states (RFC-015 §4 / Chapter 11 §11.6).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ValidationState {
+    Pending,
+    TechnicallyValid,
+    IndependentlyValid,
+    Rejected,
+}
+
+impl ValidationState {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Pending => "pending",
+            Self::TechnicallyValid => "technically_valid",
+            Self::IndependentlyValid => "independently_valid",
+            Self::Rejected => "rejected",
+        }
+    }
+
+    pub fn parse(value: &str) -> Result<Self, String> {
+        match value {
+            "pending" => Ok(Self::Pending),
+            "technically_valid" => Ok(Self::TechnicallyValid),
+            "independently_valid" => Ok(Self::IndependentlyValid),
+            "rejected" => Ok(Self::Rejected),
+            other => Err(format!("invalid validation_state '{other}'")),
+        }
+    }
+
+    /// Explicit transition predicates (RFC-015 §10.3). Rejected is terminal;
+    /// independently_valid may still be rejected by a later dispute but cannot
+    /// move backwards to pending/technically_valid.
+    pub fn can_transition_to(self, next: Self) -> bool {
+        matches!(
+            (self, next),
+            (Self::Pending, Self::TechnicallyValid)
+                | (Self::Pending, Self::Rejected)
+                | (Self::TechnicallyValid, Self::IndependentlyValid)
+                | (Self::TechnicallyValid, Self::Rejected)
+                | (Self::IndependentlyValid, Self::Rejected)
+        )
+    }
+}
+
+/// Validate a requested validation-state transition using RFC-015 §10.3.
+pub fn validate_state_transition(
+    from: &str,
+    to: &str,
+) -> Result<ValidationState, ConformanceError> {
+    let from_state =
+        ValidationState::parse(from).map_err(ConformanceError::ValidationStateInvalid)?;
+    let to_state = ValidationState::parse(to).map_err(ConformanceError::ValidationStateInvalid)?;
+    if !from_state.can_transition_to(to_state) {
+        return Err(ConformanceError::ValidationStateInvalid(format!(
+            "illegal transition '{}' -> '{}'",
+            from_state.as_str(),
+            to_state.as_str()
+        )));
+    }
+    Ok(to_state)
+}
+
+/// Declared processing recipe + execution identity (RFC-015 §4.2 / Chapter 11).
+/// The digest of this manifest proves integrity of the declared recipe; it
+/// never proves physical truth of the output.
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct ProcessingManifest {
+    #[serde(default)]
+    pub input_evidence_ids: Vec<String>,
+    #[serde(default)]
+    pub input_digests: Vec<String>,
+    pub engine_id: String,
+    pub software_version: String,
+    /// `deterministic` | `ai_assisted` | `ai_inference`.
+    pub processing_mode: String,
+    #[serde(default)]
+    pub model_id: Option<String>,
+    #[serde(default)]
+    pub model_version: Option<String>,
+    #[serde(default)]
+    pub model_checkpoint_digest: Option<String>,
+    #[serde(default)]
+    pub runtime_identity: Option<String>,
+    #[serde(default)]
+    pub container_digest: Option<String>,
+    #[serde(default)]
+    pub configuration_digest: Option<String>,
+    #[serde(default)]
+    pub random_seed: Option<String>,
+    #[serde(default)]
+    pub hardware: Option<Value>,
+    #[serde(default)]
+    pub coordinate_transforms: Vec<Value>,
+    pub output_artifact_digest: String,
+    pub canonical_geometry_digest: String,
+    pub quality_uncertainty_report: Value,
+    #[serde(default)]
+    pub dependencies: Vec<String>,
+    /// Original source artifact digest (e.g. imported CAD/BIM source file).
+    #[serde(default)]
+    pub source_artifact_digest: Option<String>,
+    /// Authoring-tool / conversion metadata for human-authored submissions.
+    #[serde(default)]
+    pub authoring_tool: Option<Value>,
+    #[serde(default)]
+    pub conversion: Option<Value>,
+}
+
+/// Canonical JSON serialization (recursively sorted object keys) used for
+/// content-addressed package and processing-manifest identities.
+pub fn canonical_json_string(value: &Value) -> String {
+    match value {
+        Value::Object(map) => {
+            let mut keys: Vec<&String> = map.keys().collect();
+            keys.sort();
+            let mut out = String::from("{");
+            for (index, key) in keys.into_iter().enumerate() {
+                if index > 0 {
+                    out.push(',');
+                }
+                out.push_str(&serde_json::to_string(key).unwrap_or_default());
+                out.push(':');
+                out.push_str(&canonical_json_string(&map[key]));
+            }
+            out.push('}');
+            out
+        }
+        Value::Array(arr) => {
+            let mut out = String::from("[");
+            for (index, item) in arr.iter().enumerate() {
+                if index > 0 {
+                    out.push(',');
+                }
+                out.push_str(&canonical_json_string(item));
+            }
+            out.push(']');
+            out
+        }
+        other => serde_json::to_string(other).unwrap_or_default(),
+    }
+}
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    let mut hash = Sha256::new();
+    hash.update(bytes);
+    let digest = hash.finalize();
+    let mut out = String::with_capacity(64);
+    for byte in digest {
+        out.push_str(&format!("{byte:02x}"));
+    }
+    out
+}
+
+/// Content-addressed package identity (RFC-015 §4.6). The package's stable
+/// content (excluding verifier-side `accuracy_input` and mutable
+/// `validation_state`) is canonically serialized and hashed. The database UUID
+/// remains a human/application alias; it never competes with this identity.
+pub fn package_content_digest(pkg: &ComponentPackage) -> String {
+    let mut value = serde_json::to_value(pkg).unwrap_or(Value::Null);
+    if let Value::Object(map) = &mut value {
+        map.remove("accuracy_input");
+        map.remove("validation_state");
+    }
+    sha256_hex(canonical_json_string(&value).as_bytes())
+}
+
+/// Content digest of a processing manifest (same canonicalization as package
+/// identity). This is the value stored in `processing_manifest_digest`.
+pub fn processing_manifest_digest(manifest: &ProcessingManifest) -> String {
+    let value = serde_json::to_value(manifest).unwrap_or(Value::Null);
+    sha256_hex(canonical_json_string(&value).as_bytes())
+}
+
+fn validate_hex64(value: &str, label: &str) -> Result<(), ConformanceError> {
+    if value.len() != 64 || !value.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(ConformanceError::SupportMapInvalid(format!(
+            "{label} must be a 64-character hex digest"
+        )));
+    }
+    Ok(())
+}
+
+/// Validate an RFC-015 §4.1 region-level evidence support map.
+pub fn validate_support_map(map: &Value) -> Result<(), ConformanceError> {
+    let entries: &[Value] = match map {
+        Value::Array(arr) => arr.as_slice(),
+        Value::Object(obj) => obj
+            .get("regions")
+            .and_then(|r| r.as_array())
+            .map(|a| a.as_slice())
+            .ok_or_else(|| {
+                ConformanceError::SupportMapInvalid("object must contain a `regions` array".into())
+            })?,
+        _ => {
+            return Err(ConformanceError::SupportMapInvalid(
+                "support map must be an array or {regions:[...]}".into(),
+            ));
+        }
+    };
+    if entries.is_empty() {
+        return Err(ConformanceError::EvidenceSupportMapEmpty);
+    }
+    for (index, entry) in entries.iter().enumerate() {
+        let Some(obj) = entry.as_object() else {
+            return Err(ConformanceError::SupportMapInvalid(format!(
+                "region[{index}] must be an object"
+            )));
+        };
+        let region_id = obj
+            .get("region_id")
+            .and_then(Value::as_str)
+            .filter(|s| !s.trim().is_empty())
+            .ok_or_else(|| {
+                ConformanceError::SupportMapInvalid(format!(
+                    "region[{index}] missing non-empty region_id"
+                ))
+            })?;
+        let provenance = obj
+            .get("provenance_class")
+            .and_then(Value::as_str)
+            .ok_or_else(|| {
+                ConformanceError::SupportMapInvalid(format!(
+                    "region '{region_id}' missing provenance_class"
+                ))
+            })?;
+        validate_provenance_class(provenance).map_err(ConformanceError::SupportMapInvalid)?;
+
+        // Every region MUST carry an uncertainty descriptor; a single
+        // package-level number is insufficient (RFC-015 §5.1).
+        let uncertainty = obj
+            .get("uncertainty")
+            .and_then(Value::as_object)
+            .ok_or_else(|| {
+                ConformanceError::SupportMapInvalid(format!(
+                    "region '{region_id}' missing uncertainty object"
+                ))
+            })?;
+        let method = uncertainty
+            .get("method")
+            .and_then(Value::as_str)
+            .filter(|s| !s.trim().is_empty())
+            .ok_or_else(|| {
+                ConformanceError::SupportMapInvalid(format!(
+                    "region '{region_id}' uncertainty missing method"
+                ))
+            })?;
+        let status = uncertainty
+            .get("status")
+            .and_then(Value::as_str)
+            .filter(|s| !s.trim().is_empty())
+            .ok_or_else(|| {
+                ConformanceError::SupportMapInvalid(format!(
+                    "region '{region_id}' uncertainty missing status"
+                ))
+            })?;
+        if !matches!(
+            status,
+            "measured" | "estimated" | "model_reported" | "unavailable" | "not_estimated"
+        ) {
+            return Err(ConformanceError::SupportMapInvalid(format!(
+                "region '{region_id}' uncertainty status '{status}' is not allowed"
+            )));
+        }
+        if matches!(status, "measured" | "estimated") {
+            let has_value = uncertainty
+                .get("value")
+                .and_then(Value::as_f64)
+                .is_some_and(|v| v.is_finite() && v >= 0.0);
+            let has_interval = uncertainty
+                .get("interval")
+                .and_then(Value::as_array)
+                .is_some_and(|a| {
+                    a.len() == 2 && a.iter().all(|v| v.as_f64().is_some_and(f64::is_finite))
+                });
+            if !has_value && !has_interval {
+                return Err(ConformanceError::SupportMapInvalid(format!(
+                    "region '{region_id}' status '{status}' requires numeric value or [low, high] interval"
+                )));
+            }
+            if uncertainty
+                .get("units")
+                .and_then(Value::as_str)
+                .is_none_or(|u| u.trim().is_empty())
+            {
+                return Err(ConformanceError::SupportMapInvalid(format!(
+                    "region '{region_id}' status '{status}' requires units"
+                )));
+            }
+        }
+        if status == "model_reported" && model_reported_note(uncertainty).is_none() {
+            // Model confidence must be explicitly identified as model-reported.
+            if uncertainty.get("source").and_then(Value::as_str) != Some("model") {
+                return Err(ConformanceError::SupportMapInvalid(format!(
+                    "region '{region_id}' model_reported uncertainty must declare source='model' or limitation"
+                )));
+            }
+        }
+        if provenance == "unknown" && !matches!(status, "unavailable" | "not_estimated") {
+            return Err(ConformanceError::SupportMapInvalid(format!(
+                "region '{region_id}' provenance unknown must report uncertainty unavailable/not_estimated"
+            )));
+        }
+        if matches!(provenance, "observed" | "surveyed" | "reconstructed") {
+            let has_sources = obj
+                .get("source_evidence_ids")
+                .and_then(Value::as_array)
+                .is_some_and(|a| !a.is_empty())
+                || obj
+                    .get("source_digests")
+                    .and_then(Value::as_array)
+                    .is_some_and(|a| !a.is_empty());
+            if !has_sources {
+                return Err(ConformanceError::SupportMapInvalid(format!(
+                    "region '{region_id}' provenance '{provenance}' requires source evidence identifiers or digests"
+                )));
+            }
+        }
+        if let Some(digests) = obj.get("source_digests") {
+            let arr = digests.as_array().ok_or_else(|| {
+                ConformanceError::SupportMapInvalid(format!(
+                    "region '{region_id}' source_digests must be an array"
+                ))
+            })?;
+            for digest in arr {
+                let digest = digest.as_str().ok_or_else(|| {
+                    ConformanceError::SupportMapInvalid(format!(
+                        "region '{region_id}' source_digests entries must be strings"
+                    ))
+                })?;
+                validate_hex64(
+                    digest,
+                    &format!("region '{region_id}' source_digests entry"),
+                )?;
+            }
+        }
+        let _ = method;
+    }
+    Ok(())
+}
+
+fn model_reported_note(uncertainty: &serde_json::Map<String, Value>) -> Option<&str> {
+    uncertainty
+        .get("limitations")
+        .and_then(Value::as_str)
+        .or_else(|| uncertainty.get("source").and_then(Value::as_str))
+}
+
+/// Validate a processing manifest against RFC-015 §4.2 and the package it
+/// describes. Deterministic manifests must not carry model metadata; AI modes
+/// must identify the model and checkpoint/runtime where available.
+pub fn validate_processing_manifest(
+    manifest: &ProcessingManifest,
+    pkg: &ComponentPackage,
+) -> Result<(), ConformanceError> {
+    if manifest.engine_id.trim().is_empty() || manifest.software_version.trim().is_empty() {
+        return Err(ConformanceError::ProcessingManifestInvalid(
+            "engine_id and software_version are required".into(),
+        ));
+    }
+    if !matches!(
+        manifest.processing_mode.as_str(),
+        "deterministic" | "ai_assisted" | "ai_inference"
+    ) {
+        return Err(ConformanceError::ProcessingManifestInvalid(format!(
+            "processing_mode '{}' must be deterministic|ai_assisted|ai_inference",
+            manifest.processing_mode
+        )));
+    }
+    let has_model_metadata = manifest
+        .model_id
+        .as_deref()
+        .is_some_and(|s| !s.trim().is_empty())
+        || manifest
+            .model_version
+            .as_deref()
+            .is_some_and(|s| !s.trim().is_empty())
+        || manifest
+            .model_checkpoint_digest
+            .as_deref()
+            .is_some_and(|s| !s.trim().is_empty());
+    if manifest.processing_mode == "deterministic" && has_model_metadata {
+        return Err(ConformanceError::ProcessingManifestInvalid(
+            "deterministic manifest must not carry AI model metadata".into(),
+        ));
+    }
+    if matches!(
+        manifest.processing_mode.as_str(),
+        "ai_assisted" | "ai_inference"
+    ) {
+        if manifest
+            .model_id
+            .as_deref()
+            .is_none_or(|s| s.trim().is_empty())
+            || manifest
+                .model_version
+                .as_deref()
+                .is_none_or(|s| s.trim().is_empty())
+        {
+            return Err(ConformanceError::ProcessingManifestInvalid(
+                "AI processing modes require model_id and model_version".into(),
+            ));
+        }
+        if let Some(checkpoint) = manifest.model_checkpoint_digest.as_deref() {
+            validate_hex64(checkpoint, "model_checkpoint_digest")
+                .map_err(|e| ConformanceError::ProcessingManifestInvalid(e.to_string()))?;
+        }
+    }
+    let has_inputs = !manifest.input_evidence_ids.is_empty()
+        || !manifest.input_digests.is_empty()
+        || manifest
+            .source_artifact_digest
+            .as_deref()
+            .is_some_and(|s| !s.trim().is_empty());
+    if !has_inputs {
+        return Err(ConformanceError::ProcessingManifestInvalid(
+            "manifest must identify at least one input evidence id/digest or source artifact digest"
+                .into(),
+        ));
+    }
+    if let Some(source) = manifest.source_artifact_digest.as_deref() {
+        validate_hex64(source, "source_artifact_digest")
+            .map_err(|e| ConformanceError::ProcessingManifestInvalid(e.to_string()))?;
+        if let Some(pkg_source) = pkg.source_artifact_digest.as_deref()
+            && pkg_source != source
+        {
+            return Err(ConformanceError::ProcessingManifestInvalid(
+                "manifest source_artifact_digest does not match package".into(),
+            ));
+        }
+    }
+    if manifest.output_artifact_digest.trim().is_empty() {
+        return Err(ConformanceError::ProcessingManifestInvalid(
+            "output_artifact_digest is required".into(),
+        ));
+    }
+    if manifest.canonical_geometry_digest != pkg.geometry_digest {
+        return Err(ConformanceError::ProcessingManifestInvalid(
+            "manifest canonical_geometry_digest does not match package geometry_digest".into(),
+        ));
+    }
+    if manifest.quality_uncertainty_report.is_null() {
+        return Err(ConformanceError::ProcessingManifestInvalid(
+            "quality_uncertainty_report is required (use an explicit not_estimated/unavailable report)"
+                .into(),
+        ));
+    }
+    if manifest.processing_mode == "ai_inference"
+        && manifest
+            .quality_uncertainty_report
+            .get("status")
+            .and_then(Value::as_str)
+            .is_none()
+    {
+        return Err(ConformanceError::ProcessingManifestInvalid(
+            "ai_inference quality report must declare a status".into(),
+        ));
+    }
+    Ok(())
 }
 
 /// Validated provenance vocabulary (RFC-015 §3.3, §3.4, §3.5.3).
@@ -204,49 +672,39 @@ pub fn validate(pkg: &ComponentPackage) -> Result<()> {
 
     // RFC-015 amendment §4.1/§4.2 — evidence support map. If present it must
     // be a non-empty array (or object with a `regions` array) of region
-    // objects each carrying a provenance_class and an uncertainty descriptor.
+    // objects each carrying a provenance_class and an uncertainty descriptor
+    // with method/status; entries may explicitly state no adequate evidence.
     if let Some(map) = &pkg.evidence_support_map {
-        let entries: &[Value] = match map {
-            Value::Array(arr) => arr.as_slice(),
-            Value::Object(obj) => obj
-                .get("regions")
-                .and_then(|r| r.as_array())
-                .map(|a| a.as_slice())
-                .unwrap_or(&[]),
-            _ => &[],
-        };
-        if entries.is_empty() {
-            bail!(ConformanceError::EvidenceSupportMapEmpty);
-        }
-        for entry in entries {
-            let has_prov = entry
-                .get("provenance_class")
-                .map(|v| !v.is_null())
-                .unwrap_or(false);
-            let has_uncertainty = entry
-                .get("uncertainty")
-                .map(|v| !v.is_null())
-                .unwrap_or(false);
-            if !has_prov && !has_uncertainty {
-                bail!(ConformanceError::EvidenceSupportMapEntryInvalid);
-            }
-        }
+        validate_support_map(map)?;
     }
 
     // Three distinct digest identities (§4.2): when the package declares a
-    // source artifact or processing manifest, their digests must be present
-    // and distinct from the canonical geometry digest.
-    if let Some(src) = &pkg.source_artifact_digest
-        && !src.is_empty()
-        && src == &pkg.geometry_digest
-    {
-        bail!(ConformanceError::DigestConflation);
+    // source artifact or processing manifest, their digests must be valid
+    // 64-hex values and distinct from the canonical geometry digest.
+    if let Some(src) = &pkg.source_artifact_digest {
+        if src == &pkg.geometry_digest {
+            bail!(ConformanceError::DigestConflation);
+        }
+        if !src.is_empty() {
+            validate_hex64(src, "source_artifact_digest")?;
+        }
+        if src == &pkg.geometry_digest {
+            bail!(ConformanceError::DigestConflation);
+        }
     }
-    if let Some(pm) = &pkg.processing_manifest_digest
-        && !pm.is_empty()
-        && pm == &pkg.geometry_digest
-    {
-        bail!(ConformanceError::DigestConflation);
+    if let Some(pm) = &pkg.processing_manifest_digest {
+        if pm == &pkg.geometry_digest {
+            bail!(ConformanceError::DigestConflation);
+        }
+        if !pm.is_empty() {
+            validate_hex64(pm, "processing_manifest_digest")?;
+            if let Some(src) = &pkg.source_artifact_digest
+                && !src.is_empty()
+                && src == pm
+            {
+                bail!(ConformanceError::DigestConflation);
+            }
+        }
     }
 
     // Provenance vocabulary (§3.3/§3.5.3): reject non-vocabulary classes
@@ -255,15 +713,37 @@ pub fn validate(pkg: &ComponentPackage) -> Result<()> {
         bail!(v);
     }
 
+    // Validation-state lifecycle vocabulary (§10.3).
+    let validation_state = ValidationState::parse(&pkg.validation_state)
+        .map_err(ConformanceError::ValidationStateInvalid)?;
+
     // Presentation-only vs canonical measurement (§3.2): if the asset is
-    // presentation-only (splat/neural/LOD/visual) it MUST NOT claim an
-    // independently_valid validation state without being converted+validated.
+    // presentation-only (splat/neural/LOD/visual) it MUST NOT claim a
+    // measurement validation state without conversion+validation.
     if let Some(kind) = &pkg.asset_kind {
         let presentation_only = matches!(
             kind.as_str(),
             "presentation_only" | "splat" | "neural_field" | "lod_visual" | "textures"
         );
-        if presentation_only && pkg.validation_state == "independently_valid" {
+        let known = presentation_only
+            || matches!(
+                kind.as_str(),
+                "canonical_measurement"
+                    | "measurement"
+                    | "measurement_mesh"
+                    | "measurement_point_cloud"
+            );
+        if !known {
+            bail!(ConformanceError::SupportMapInvalid(format!(
+                "unknown asset_kind '{kind}'"
+            )));
+        }
+        if presentation_only
+            && matches!(
+                validation_state,
+                ValidationState::TechnicallyValid | ValidationState::IndependentlyValid
+            )
+        {
             bail!(ConformanceError::PresentationAsMeasurement);
         }
     }
@@ -551,7 +1031,13 @@ mod tests {
             version_lineage: serde_json::json!({ "previous_version_id": null }),
             asset_kind: Some("canonical_measurement".into()),
             evidence_support_map: Some(serde_json::json!({
-                "regions": [{"region_id": "roof", "provenance_class": "reconstructed", "uncertainty": {"value": 0.1, "units": "m", "method": "photogrammetry", "status": "estimated"}}]
+                "regions": [{
+                    "region_id": "roof",
+                    "component_type": "roof",
+                    "provenance_class": "reconstructed",
+                    "source_evidence_ids": ["capture-001"],
+                    "uncertainty": {"value": 0.1, "units": "m", "method": "photogrammetry", "status": "estimated"}
+                }]
             })),
             source_artifact_digest: None,
             processing_manifest_digest: None,
@@ -821,6 +1307,111 @@ mod tests {
             err.to_string()
                 .contains("not supported by independently validated")
         );
+    }
+
+    #[test]
+    fn support_map_requires_both_provenance_and_uncertainty_with_method_status() {
+        for bad_entry in [
+            serde_json::json!({"region_id": "x", "provenance_class": "reconstructed"}),
+            serde_json::json!({"region_id": "x", "uncertainty": {"value": 0.1, "units": "m", "method": "m", "status": "estimated"}}),
+            serde_json::json!({"region_id": "x", "provenance_class": "reconstructed", "source_evidence_ids": ["e"], "uncertainty": {"value": 0.1, "units": "m", "status": "estimated"}}),
+            serde_json::json!({"region_id": "x", "provenance_class": "reconstructed", "source_evidence_ids": ["e"], "uncertainty": {"value": 0.1, "units": "m", "method": "m", "status": "bogus"}}),
+            serde_json::json!({"region_id": "x", "provenance_class": "reconstructed", "uncertainty": {"value": 0.1, "units": "m", "method": "m", "status": "estimated"}}),
+            serde_json::json!({"region_id": "x", "provenance_class": "observed", "uncertainty": {"value": 0.1, "units": "m", "method": "m", "status": "measured"}}),
+            serde_json::json!({"region_id": "x", "provenance_class": "unknown", "uncertainty": {"value": 0.1, "units": "m", "method": "m", "status": "estimated"}}),
+            serde_json::json!({"provenance_class": "unknown", "uncertainty": {"method": "none", "status": "unavailable"}}),
+        ] {
+            let mut pkg = base_pkg();
+            pkg.evidence_support_map = Some(serde_json::json!({"regions": [bad_entry]}));
+            assert!(
+                validate(&pkg).is_err(),
+                "entry should be rejected: {bad_entry}"
+            );
+        }
+        // Honest unknown region with unavailable/not_estimated uncertainty is valid.
+        let mut pkg = base_pkg();
+        pkg.evidence_support_map = Some(serde_json::json!({
+            "regions": [
+                {"region_id": "rear", "provenance_class": "unknown", "uncertainty": {"method": "none", "status": "unavailable"}},
+                {"region_id": "roof", "provenance_class": "reconstructed", "source_evidence_ids": ["e1"], "uncertainty": {"value": 0.1, "units": "m", "method": "photogrammetry", "status": "estimated"}}
+            ]
+        }));
+        assert!(validate(&pkg).is_ok());
+    }
+
+    #[test]
+    fn validation_state_transitions_are_explicit() {
+        assert!(validate_state_transition("pending", "technically_valid").is_ok());
+        assert!(validate_state_transition("technically_valid", "independently_valid").is_ok());
+        assert!(validate_state_transition("independently_valid", "rejected").is_ok());
+        assert!(validate_state_transition("pending", "rejected").is_ok());
+        assert!(validate_state_transition("pending", "independently_valid").is_err());
+        assert!(validate_state_transition("technically_valid", "pending").is_err());
+        assert!(validate_state_transition("rejected", "pending").is_err());
+        let mut pkg = base_pkg();
+        pkg.validation_state = "verified".into();
+        assert!(validate(&pkg).is_err());
+        pkg.validation_state = "pending".into();
+        pkg.asset_kind = Some("splat".into());
+        pkg.validation_state = "technically_valid".into();
+        assert!(
+            validate(&pkg).is_err(),
+            "presentation asset cannot inherit measurement validation"
+        );
+    }
+
+    #[test]
+    fn processing_manifest_requires_mode_model_and_matching_digests() {
+        let pkg = base_pkg();
+        let mut manifest = ProcessingManifest {
+            input_evidence_ids: vec!["capture-001".into()],
+            input_digests: vec!["11".repeat(32)],
+            engine_id: "colmap".into(),
+            software_version: "3.9".into(),
+            processing_mode: "deterministic".into(),
+            output_artifact_digest: "22".repeat(32),
+            canonical_geometry_digest: pkg.geometry_digest.clone(),
+            quality_uncertainty_report: serde_json::json!({"status": "estimated"}),
+            ..Default::default()
+        };
+        assert!(validate_processing_manifest(&manifest, &pkg).is_ok());
+        let digest = processing_manifest_digest(&manifest);
+        assert_eq!(digest.len(), 64);
+
+        // deterministic must not attach model metadata
+        manifest.model_id = Some("model-x".into());
+        assert!(validate_processing_manifest(&manifest, &pkg).is_err());
+        manifest.model_id = None;
+
+        // AI modes require model id + version
+        manifest.processing_mode = "ai_inference".into();
+        assert!(validate_processing_manifest(&manifest, &pkg).is_err());
+        manifest.model_id = Some("model-x".into());
+        manifest.model_version = Some("1.0".into());
+        assert!(validate_processing_manifest(&manifest, &pkg).is_ok());
+        // ai_inference requires explicit status in quality report
+        manifest.quality_uncertainty_report = serde_json::json!({});
+        assert!(validate_processing_manifest(&manifest, &pkg).is_err());
+        manifest.quality_uncertainty_report = serde_json::json!({"status": "model_reported"});
+        assert!(validate_processing_manifest(&manifest, &pkg).is_ok());
+
+        // canonical geometry digest must match package
+        manifest.canonical_geometry_digest = "33".repeat(32);
+        assert!(validate_processing_manifest(&manifest, &pkg).is_err());
+    }
+
+    #[test]
+    fn package_content_digest_is_canonical_and_ignores_alias_state() {
+        let pkg = base_pkg();
+        let digest = package_content_digest(&pkg);
+        assert_eq!(digest.len(), 64);
+        let mut same = base_pkg();
+        same.validation_state = "technically_valid".into();
+        same.accuracy_input = Some(accuracy_input(0.1));
+        assert_eq!(package_content_digest(&same), digest);
+        let mut changed = base_pkg();
+        changed.provenance_classification = "human_authored".into();
+        assert_ne!(package_content_digest(&changed), digest);
     }
 
     #[test]

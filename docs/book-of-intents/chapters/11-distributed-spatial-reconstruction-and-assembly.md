@@ -8,7 +8,20 @@ a live cluster** — B6 devnet funding blocks that (see `IMPLEMENTATION_STATUS.m
 **2026-12-25 amendment (§11.8):** adds the evidence-to-asset pipeline, accuracy
 discipline, five essential protections and evidence-access principle; the
 accuracy policy module (`terra-web/src/lib/reconstructionAccuracy.ts`) is a
-reference with tests, not yet wired into live validation/API.
+reference with tests and is now wired into the Rust RFC-015 validator via
+`accuracy_input`, not a protocol guarantee.
+**2026-12-26 amendment (§11.9–§11.11):** adds human-authored CAD/BIM ingestion
+with conversion loss and scoped change sets, stale-base conflict preservation,
+a cost-aware compute-provider market, uncertainty-to-capture tasking,
+tolerance profiles/validation-state predicates and adversarial validation. The
+geo-engine modules, API routes (`api/src/routes/reconstruction_amendment.rs`),
+migration `0083_reconstruction_amendment.sql`, and `/reconstruction` frontend
+workspace are implemented locally and tested; **the hosted database remains at
+0082**, there is no live-cluster verification, no production marketplace or
+CAD/BIM parser integration, and **the first conventional reconstruction engine
+(COLMAP) is specified-only** (the existing deterministic engine is
+`terra-geo-reconstruct`). Presentation assets (splats/NeRF/LOD/textures) never
+inherit measurement/validation status without conversion and validation.
 
 **See:** RFC-013, RFC-014, RFC-015, `docs/canonical-geometry-digest.md`,
 Chapter 3, Chapter 12, Chapter 13.
@@ -54,7 +67,9 @@ physical-world infrastructure rather than one monolithic 3D viewer.
 
 Every independently produced component must be delivered through a versioned
 **Spatial Component Package**. The package schema is defined in RFC-015
-(not yet written). At minimum a package carries:
+(implemented in `geo-engine/src/component_package.rs`, amended 2026-12-26 with
+support maps, three digest identities, presentation-only guards and tolerance
+profiles). At minimum a package carries:
 
 | Field | Purpose |
 |---|---|
@@ -128,6 +143,25 @@ A reconstruction job follows these stages:
 
 A new component version **must not** automatically become the accepted current
 version. It must pass technical and validation conditions first.
+
+### 11.4.1 Processing-key deduplication
+
+Repeated reconstruction work is deduplicated by a processing identity:
+`compute_market::dedup_key(inputs, manifest_digest, dependencies)` hashes sorted
+input digests, the processing manifest digest and sorted dependencies. A cache
+hit reuses the existing output digest; it does **not** prove correctness,
+freshness or validation (Chapter 10 §10.2/§45). The API records/looks up keys at
+`POST /api/v1/reconstruction/compute/dedup`. A processing key is never a
+consensus input.
+
+### 11.4.2 Dependency-aware incremental recompute
+
+When one component changes, only affected downstream components are recomputed
+(`compute_market::incremental_scope` / `recompute_affected`), using dependency
+edges and transitive closure. Unrelated components remain valid. The API
+exposes this at `POST /api/v1/reconstruction/compute/incremental`. Partial
+incremental updates are scoped; they never silently rebuild or overwrite
+unrelated components.
 
 ---
 
@@ -225,8 +259,12 @@ flowchart TD
 | `api/src/routes/components.rs` (`POST /components`, `GET /components/{id}`, `GET /components`) | **New (2026-11-02)** — component submission + conformance-validation middleware | — |
 | `api/src/routes/assemblies.rs` (`POST /assemblies`, `GET /assemblies/{id}`, conflict detection) | **New (2026-11-02)** — assembly registration + alignment | — |
 
-The specification is implemented. Remaining work is live-cluster verification
-(B6 devnet funding) and the reconstruction-task economic model (founder decision).
+**Truthful status:** the specification and the listed local modules/API routes
+are implemented and tested (see §11.11). This is **not** live-cluster verified:
+hosted Supabase is at migration 0082 (0083 is local/test-only), there is no
+production marketplace or CAD/BIM format-parser integration, the first
+conventional engine (COLMAP) is not built, and reconstruction-task settlement
+economics remain RFC-014 spec/owner work (Q-005 gate).
 
 ---
 
@@ -355,3 +393,38 @@ economics/settlement owner. The canonical implementation is
 - **`ResourceReceipt`** (§11.2) and **`BenchmarkReport`/`finalize_benchmark`**
   (§11.5): cost per *accepted* result under a declared quality profile; a
   cheaper-but-rejected result is not a lower-cost accepted result.
+
+**Implementation status (2026-12-27):** policy and persistence are implemented
+locally — `compute_market.rs` (verified by geo tests), API routes
+`/api/v1/reconstruction/compute/{offers,tasks,tasks/{id}/select,quotes/{id}/receipts,dedup,incremental,benchmarks}`,
+migration 0083 and a DB-backed API test; `/reconstruction` shows offers/tasks
+with authoritative server selection and benchmark list. **Not built:** provider
+onboarding/discovery beyond records, on-chain reconstruction-task escrow/payout,
+live provider execution, production marketplace. Migration 0083 is not applied
+to hosted Supabase (0082). Hardware class and sponsorship never affect trust or
+voting weight.
+
+---
+
+## 11.11 Verification status and cross-references (2026-12-26 amendment)
+
+| Capability | Status | Evidence | Not claimed |
+|---|---|---|---|
+| Evidence support map, region provenance/uncertainty, explicit `unknown`/`unavailable` | Implemented locally | `component_package.rs` (`validate_support_map`), migration 0083, API `/components`, frontend summary | No live-cluster verification |
+| Canonical measurement vs presentation-only; splat/NeRF/LOD guard | Implemented guard in validator/tolerance/adversarial modules | `asset_kind` checks; tests | No presentation-asset ingestion/conversion pipeline; first conventional engine COLMAP is **specified-only** |
+| Three distinct digests (source artifact, canonical geometry, processing manifest) + content-addressed `package_digest` with UUID alias | Implemented locally | `component_package.rs`, `routes/components.rs`, migration 0083, API DB test | Not anchored on-chain; hosted DB 0082 |
+| CAD/BIM human-authored ingestion, conversion loss, semantic hierarchy, units/CRS/transforms | Implemented locally for canonical-GeoJSON + declared metadata | `cad_bim.rs`, API `/reconstruction/cad/submissions` + `/sources`, UI form | No production IFC/Revit/DWG parser; design-only never verified |
+| Scoped component change sets, stale-base detection, preserved conflicts | Implemented locally | `cad_bim.rs`, API `/cad/change-sets`, `/cad/conflicts*`, DB test | Conflicts not auto-resolved; disputes remain RFC-007 |
+| Uncertainty-to-capture tasking | Implemented locally | `capture_tasking.rs`, API `/capture-tasks/plan` + list, DB test, UI | Task records only; no automatic capture dispatch/payout |
+| Tolerance profiles + validation-state predicates | Implemented as verifier-side reference policy | `tolerance.rs`, `validate_state_transition`, `predicate_allows_transition`, API validation-state route; UI preflight | Not consensus constants or protocol guarantees |
+| Adversarial validation (spoofing, digest conflation, presentation-as-measurement, hidden support gaps, duplicates) | Implemented as local module/tests | `adversarial.rs` | Not wired as live API middleware; not a live adversarial test campaign |
+| Cost-aware compute market | Implemented local policy/records | `compute_market.rs`, API `/compute/*`, migration 0083, DB test, UI previews | Not a production marketplace; no on-chain settlement/rewards |
+| Hosted/live deployment of amendment | **Not deployed / not verified** | Local throwaway Postgres migration 0001–0083 test; hosted Supabase at 0082 | No live-cluster claim |
+
+Cross-reference discipline: RFC-013 keeps pipeline ownership; RFC-014 §16 owns
+compute-market economics/settlement; RFC-005 staking/slashing and trust weights
+are unchanged; RFC-007 remains the dispute path for contested records;
+RFC-016 owns privacy/access enforcement (processing eligibility remains
+fail-closed); RFC-017 owns evidence intake and original-artifact handling;
+RFC-018 offline verification is content-addressed and devnet-free. No second
+privacy, economics or dispute system is introduced.
