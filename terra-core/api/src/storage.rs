@@ -914,16 +914,22 @@ fn aws_signature_v4(
     let date_str = &amz_date[..8];
 
     // Canonical request — headers must already carry x-amz-date = amz_date.
-    let mut canonical_headers: Vec<String> = headers
+    // SignedHeaders and the canonical header block must use the same sorted
+    // lowercase header order per SigV4.
+    let mut sorted_headers: Vec<(String, String)> = headers
         .iter()
-        .map(|(k, v)| format!("{}:{}", k.to_lowercase(), v))
+        .map(|(k, v)| (k.to_lowercase(), v.clone()))
         .collect();
-    canonical_headers.sort();
-    let canonical_headers = canonical_headers.join("\n") + "\n";
-
-    let signed_headers: String = headers
+    sorted_headers.sort_by(|a, b| a.0.cmp(&b.0));
+    let canonical_headers = sorted_headers
         .iter()
-        .map(|(k, _)| k.to_lowercase())
+        .map(|(k, v)| format!("{k}:{v}"))
+        .collect::<Vec<_>>()
+        .join("\n")
+        + "\n";
+    let signed_headers: String = sorted_headers
+        .iter()
+        .map(|(k, _)| k.clone())
         .collect::<Vec<_>>()
         .join(";");
 
@@ -1079,9 +1085,11 @@ async fn load_s3(
         date.second(),
     );
 
+    let empty_hash = sha256_hex(&[]);
     let headers = vec![
         ("host".to_string(), endpoint_host.to_string()),
         ("x-amz-date".to_string(), amz_date.clone()),
+        ("x-amz-content-sha256".to_string(), empty_hash.clone()),
     ];
 
     let authorization = aws_signature_v4(
@@ -1101,6 +1109,7 @@ async fn load_s3(
         .get(&url)
         .header("host", endpoint_host)
         .header("x-amz-date", &amz_date)
+        .header("x-amz-content-sha256", &empty_hash)
         .header("authorization", &authorization)
         .send()
         .await
@@ -1176,9 +1185,11 @@ async fn delete_s3(
         date.second(),
     );
 
+    let empty_hash = sha256_hex(&[]);
     let headers = vec![
         ("host".to_string(), endpoint_host.to_string()),
         ("x-amz-date".to_string(), amz_date.clone()),
+        ("x-amz-content-sha256".to_string(), empty_hash.clone()),
     ];
 
     let authorization = aws_signature_v4(
@@ -1198,6 +1209,7 @@ async fn delete_s3(
         .delete(&url)
         .header("host", endpoint_host)
         .header("x-amz-date", &amz_date)
+        .header("x-amz-content-sha256", &empty_hash)
         .header("authorization", &authorization)
         .send()
         .await
@@ -1637,6 +1649,28 @@ mod tests {
         .expect("local dev config allowed");
         assert_eq!(local.backend_name(), "local");
         assert_eq!(local.replicas(), 0);
+    }
+
+    #[test]
+    fn s3_signature_sorts_signed_headers() {
+        let headers = vec![
+            ("host".to_string(), "s3.filebase.com".to_string()),
+            ("x-amz-date".to_string(), "20261227T200742Z".to_string()),
+            ("x-amz-content-sha256".to_string(), "e3b0c442".to_string()),
+        ];
+        let auth = aws_signature_v4(
+            "AKIDEXAMPLE",
+            "secret",
+            "us-east-1",
+            "s3",
+            "PUT",
+            "/bucket/key",
+            "",
+            &headers,
+            b"body",
+            "20261227T200742Z",
+        );
+        assert!(auth.contains("SignedHeaders=host;x-amz-content-sha256;x-amz-date,"));
     }
 
     #[test]
