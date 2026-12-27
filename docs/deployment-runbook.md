@@ -13,13 +13,12 @@ founder can complete them in order.
 > (`.so` sha `c67c0cca…`), identity slot `534097876` (`.so` sha `9bea08f0…`);
 > Q-006 soak open `2026-12-21 → 2027-01-20` with scheduled real-clock RFC-005
 > dry-run `2026-12-22 → 2026-12-30` (`docs/book-of-intents/MAINNET_SOAK_LOG.md`).
-> Hosted Supabase verified at **0082** on 2026-12-26 (82/82 successful; repo now has `0001`–`0082`; `0081_asset_ownership` and `0082_document_intake_and_accuracy` hosted-applied). Render API is live at `https://terra-gscx.onrender.com` — `/health` returns 200, `GET /api/v1/documents/queue` and `POST /api/v1/documents/upload` return 401 for unsigned requests (routes registered, auth required). Fix: set `TERRA_ZK_MODE=disabled`. Vercel production live with new TDUN/document/validator UI. CI run `51982558667` for `70301f0` green across all seven jobs.
-> Remaining: Q-032 provisioning (OSM graph, VRF key, durable S3 store,
-> always-on maintenance + monitor, authority funding split), browser-wallet
-> E2E, R-034 key rotation, Render redeploy/token, applying migrations
-> `0081`–`0082` and deploying current
-> code through Squads after re-pinning the soak clock. Document-intake
-> processing stays fail-closed (`503`) until a real isolated sandbox exists.
+> **Hosted state 2026-12-27 (`803cf48`):** Render auto-deploys `main`; service `terra` is live at `https://terra-gscx.onrender.com` with `/health` 200 (`database=up`, `osm_loaded=true`, `storage=s3-ipfs` durable 2 replicas, `vrf_oracle_configured=true`, `zk_mode=disabled`). Hosted Supabase `qgtstweelyankeqftepx` applied through **0083** (Render startup migrations; 119 public tables). Signed `GET /api/v1/documents/queue` 200, signed `POST /api/v1/evidence/storage/probe` 200 after S3 fixes, `/api/v1/reconstruction/*` live, `/geo/buildings`/`/geo/route` 200; `scripts/verify-production-provisioning.sh` 3/3 pass; Vercel production live with `/reconstruction` browser-verified (0 console errors). `TERRA_ZK_MODE=disabled` until Q-009 ceremony provides `TERRA_ZK_VERIFYING_KEY_PATH` (production mode fails boot without it).
+> Remaining: Q-032 always-on maintenance/worker + uptime monitor (Render plan is
+> free), authority funding split, browser-wallet E2E, R-034 key rotation,
+> passkey pilot, and Q-009 production ceremony; deploy newer on-chain code via
+> Squads only after re-pinning the Q-006 soak clock. Document-intake processing
+> stays fail-closed (`503`) until a real isolated sandbox exists.
 
 The code side is done: `deploy.sh` verifies deploy keypairs against
 `declare_id!`, and `preflight-devnet.sh` reports the rent estimate, balance and
