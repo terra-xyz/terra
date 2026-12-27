@@ -8,15 +8,43 @@
 //
 // Verification-state styling is applied to parcels by TerraGlobe/LeafletMap,
 // keyed by geometry version hash (not parcel id). The legend below documents
-// the colour coding and is rendered on every map surface.
+// the colour coding and is rendered on every map surface (and can be hidden).
+import { useRef, useState } from 'react'
+import { Eye, X } from 'lucide-react'
 import TerraGlobe, { type TerraGlobeProps } from './TerraGlobe'
+import MapFullscreenButton from './MapFullscreenButton'
 import { VERIFICATION_STATE_ORDER, VERIFICATION_STATE_COLORS } from '../../lib/api'
 
 export type AtlasMapProps = TerraGlobeProps
 
 export function VerificationStateLegend() {
+  const [visible, setVisible] = useState(true)
+
+  if (!visible) {
+    return (
+      <button
+        type="button"
+        className="dm-verif-legend-toggle"
+        onClick={() => setVisible(true)}
+        aria-label="Show verification state legend"
+        title="Show verification state legend"
+      >
+        <Eye size={12} /> Legend
+      </button>
+    )
+  }
+
   return (
     <div className="dm-verif-legend" aria-label="Verification state legend">
+      <button
+        type="button"
+        className="dm-verif-legend-hide"
+        onClick={() => setVisible(false)}
+        aria-label="Hide verification state legend"
+        title="Hide legend"
+      >
+        <X size={12} />
+      </button>
       <div className="dm-verif-legend-title">Verification state</div>
       <ul className="dm-verif-legend-list">
         {VERIFICATION_STATE_ORDER.map((state) => {
@@ -41,12 +69,15 @@ export function VerificationStateLegend() {
 }
 
 export default function AtlasMap(props: AtlasMapProps) {
+  const wrapRef = useRef<HTMLDivElement | null>(null)
   return (
     <div
+      ref={wrapRef}
       className="atlas-map-wrapper"
       style={{ position: 'relative', width: '100%', height: '100%' }}
     >
       <TerraGlobe {...props} />
+      <MapFullscreenButton targetRef={wrapRef} label="Fullscreen map" />
       <VerificationStateLegend />
     </div>
   )

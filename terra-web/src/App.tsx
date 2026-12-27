@@ -117,6 +117,28 @@ function App() {
     localStorage.setItem('terra-theme', theme)
   }, [theme])
 
+  // Close any open <details> dropdown/menu when clicking outside it or pressing Escape.
+  useEffect(() => {
+    const closeOutside = (event: PointerEvent) => {
+      const target = event.target as Node | null
+      if (!target) return
+      document.querySelectorAll('details[open]').forEach((details) => {
+        if (!details.contains(target)) details.removeAttribute('open')
+      })
+    }
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        document.querySelectorAll('details[open]').forEach((details) => details.removeAttribute('open'))
+      }
+    }
+    document.addEventListener('pointerdown', closeOutside)
+    document.addEventListener('keydown', closeOnEscape)
+    return () => {
+      document.removeEventListener('pointerdown', closeOutside)
+      document.removeEventListener('keydown', closeOnEscape)
+    }
+  }, [])
+
   return (
     <LocaleProvider>
       <BrowserRouter basename={import.meta.env.BASE_URL.replace(/\/$/, '')}>

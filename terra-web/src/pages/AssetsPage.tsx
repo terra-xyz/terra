@@ -11,14 +11,12 @@ import {
   Home,
   Layers,
   MapPin,
-  Menu,
   Search,
   Server,
   Settings,
 } from 'lucide-react'
 import { api, type AssetRecord } from '../lib/api'
 import { DEMO_BUILDINGS, DEMO_PARCELS } from '../lib/demoData'
-import TerraLogo from '../components/brand/TerraLogo'
 
 type Kind = 'building' | 'house' | 'structure' | 'infrastructure' | 'other' | 'land'
 
@@ -186,8 +184,10 @@ export default function AssetsPage() {
   if (loading) {
     return (
       <div className="ex-shell exa">
-        <div className="ex-state">
-          <strong>Loading assets…</strong>
+        <div className="ex-inner">
+          <div className="ex-state">
+            <strong>Loading assets…</strong>
+          </div>
         </div>
       </div>
     )
@@ -195,198 +195,213 @@ export default function AssetsPage() {
 
   return (
     <div className="ex-shell exa">
-      {/* Top bar (mirrors Solana Explorer header) */}
-      <header className="exa-top">
-        <Link to="/welcome" className="exa-brand" aria-label="Terra home">
-          <TerraLogo size={28} />
-          <span className="exa-brand-name">
-            terra<span>.</span>
-          </span>
-        </Link>
-        <label className="exa-search">
-          <Search size={15} />
-          <input
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search for assets, buildings, parcels, owners…"
-            aria-label="Search assets"
-          />
-          <kbd>/</kbd>
-        </label>
-        <div className="exa-top-actions">
-          <div className="exa-net">
-            <span className="exa-net-label">Terra Registry</span>
-            <span className="exa-net-state">
-              <i /> CONNECTED
-            </span>
+      <div className="ex-inner">
+        {/* Search + sideways filters only */}
+        <header className="exa-top">
+          <label className="exa-search">
+            <Search size={15} />
+            <input
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search for assets, buildings, parcels, owners…"
+              aria-label="Search assets"
+            />
+            <kbd>/</kbd>
+          </label>
+          <div className="exa-filters" role="group" aria-label="Asset filters">
+            <label className="exa-filter">
+              <span>Kind</span>
+              <select
+                aria-label="Filter by asset kind"
+                value={tab}
+                onChange={(e) => setTab(e.target.value as 'all' | Kind)}
+              >
+                {TABS.map((t) => (
+                  <option key={t} value={t}>
+                    {t === 'all' ? 'All kinds' : KIND_LABEL[t]} ({counts[t] ?? 0})
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="exa-filter">
+              <span>Status</span>
+              <select
+                aria-label="Filter by asset status"
+                value={status}
+                onChange={(e) => setStatus(e.target.value)}
+              >
+                {STATUSES.map((s) => (
+                  <option key={s} value={s}>
+                    {s === 'all' ? 'All statuses' : s}
+                    {s !== 'all' ? ` (${statusCounts[s] ?? 0})` : ''}
+                  </option>
+                ))}
+              </select>
+            </label>
           </div>
-          <Link to="/welcome" className="exa-menu" aria-label="Home">
-            <Menu size={17} />
-          </Link>
-        </div>
-      </header>
+        </header>
 
-      {/* Overview stat cards */}
-      <section className="exa-stats-row">
-        <div className="exa-stat">
-          <div className="exa-stat-label">Total Assets</div>
-          <div className="exa-stat-box">
-            <span className="exa-stat-big">{fmt(items.length)}</span>
-            <span className="exa-stat-max">/ {fmt(items.length)}</span>
+        {/* Overview stat cards */}
+        <section className="exa-stats-row">
+          <div className="exa-stat">
+            <div className="exa-stat-label">Total Assets</div>
+            <div className="exa-stat-box">
+              <span className="exa-stat-big">{fmt(items.length)}</span>
+              <span className="exa-stat-max">/ {fmt(items.length)}</span>
+            </div>
+            <div className="exa-stat-sub">
+              <b>{filtered.length}</b> shown · {isLiveIndex ? 'live API index' : 'demo bundle'}
+            </div>
           </div>
-          <div className="exa-stat-sub">
-            <b>{filtered.length}</b> shown · {isLiveIndex ? 'live API index' : 'demo bundle'}
+          <div className="exa-stat">
+            <div className="exa-stat-label">Verified &amp; Active</div>
+            <div className="exa-stat-box">
+              <span className="exa-stat-big">{fmt(verifiedActive)}</span>
+              <span className="exa-stat-max">/ {fmt(items.length)}</span>
+            </div>
+            <div className="exa-stat-sub">
+              <b>{verifiedPct}%</b> classified &amp; tracked
+            </div>
           </div>
-        </div>
-        <div className="exa-stat">
-          <div className="exa-stat-label">Verified &amp; Active</div>
-          <div className="exa-stat-box">
-            <span className="exa-stat-big">{fmt(verifiedActive)}</span>
-            <span className="exa-stat-max">/ {fmt(items.length)}</span>
-          </div>
-          <div className="exa-stat-sub">
-            <b>{verifiedPct}%</b> classified &amp; tracked
-          </div>
-        </div>
-      </section>
+        </section>
 
-      {/* Live stats (mirrors "Live Cluster Stats") */}
-      <h2 className="exa-h2">Live Asset Stats</h2>
-      <div className="exa-panel">
-        <div className="exa-panel-row">
-          <span>Source</span>
-          <strong>{isLiveIndex ? 'live index (API)' : liveFailed ? 'demo bundle (API unavailable)' : 'demo bundle'}</strong>
+        {/* Live stats (mirrors "Live Cluster Stats") */}
+        <h2 className="exa-h2">Live Asset Stats</h2>
+        <div className="exa-panel">
+          <div className="exa-panel-row">
+            <span>Source</span>
+            <strong>{isLiveIndex ? 'live index (API)' : liveFailed ? 'demo bundle (API unavailable)' : 'demo bundle'}</strong>
+          </div>
+          <div className="exa-panel-row">
+            <span>Total assets</span>
+            <strong>{fmt(items.length)}</strong>
+          </div>
+          <div className="exa-panel-row">
+            <span>Buildings</span>
+            <strong>{fmt(counts.building ?? 0)}</strong>
+          </div>
+          <div className="exa-panel-row">
+            <span>Houses</span>
+            <strong>{fmt(counts.house ?? 0)}</strong>
+          </div>
+          <div className="exa-panel-row">
+            <span>Structures</span>
+            <strong>{fmt(counts.structure ?? 0)}</strong>
+          </div>
+          <div className="exa-panel-row">
+            <span>Infrastructure</span>
+            <strong>{fmt(counts.infrastructure ?? 0)}</strong>
+          </div>
+          <div className="exa-panel-row">
+            <span>Other</span>
+            <strong>{fmt(counts.other ?? 0)}</strong>
+          </div>
+          <div className="exa-panel-row">
+            <span>Land / parcels</span>
+            <strong>{fmt(counts.land ?? 0)}</strong>
+          </div>
+          <div className="exa-panel-row">
+            <span>Active / verified</span>
+            <strong>{fmt(verifiedActive)}</strong>
+          </div>
         </div>
-        <div className="exa-panel-row">
-          <span>Total assets</span>
-          <strong>{fmt(items.length)}</strong>
-        </div>
-        <div className="exa-panel-row">
-          <span>Buildings</span>
-          <strong>{fmt(counts.building ?? 0)}</strong>
-        </div>
-        <div className="exa-panel-row">
-          <span>Houses</span>
-          <strong>{fmt(counts.house ?? 0)}</strong>
-        </div>
-        <div className="exa-panel-row">
-          <span>Structures</span>
-          <strong>{fmt(counts.structure ?? 0)}</strong>
-        </div>
-        <div className="exa-panel-row">
-          <span>Infrastructure</span>
-          <strong>{fmt(counts.infrastructure ?? 0)}</strong>
-        </div>
-        <div className="exa-panel-row">
-          <span>Other</span>
-          <strong>{fmt(counts.other ?? 0)}</strong>
-        </div>
-        <div className="exa-panel-row">
-          <span>Land / parcels</span>
-          <strong>{fmt(counts.land ?? 0)}</strong>
-        </div>
-        <div className="exa-panel-row">
-          <span>Active / verified</span>
-          <strong>{fmt(verifiedActive)}</strong>
-        </div>
-      </div>
 
-      {/* Cloud-frontend classification system */}
-      <h2 className="exa-h2">Classification</h2>
-      <div className="exa-tabs" role="tablist" aria-label="Asset kind">
-        {TABS.map((t) => (
-          <button
-            key={t}
-            role="tab"
-            aria-selected={tab === t}
-            className={`exa-tab${tab === t ? ' is-active' : ''}`}
-            onClick={() => setTab(t)}
-          >
-            {t === 'all' ? 'All' : KIND_LABEL[t]}
-            <i>{counts[t] ?? 0}</i>
-          </button>
-        ))}
-      </div>
-      <div className="exa-chips">
-        <span className="exa-chips-label">Status</span>
-        {STATUSES.map((s) => (
-          <button
-            key={s}
-            className={`exa-chip${status === s ? ' is-active' : ''}`}
-            onClick={() => setStatus(s)}
-          >
-            {s}
-            {s !== 'all' && <span> {statusCounts[s] ?? 0}</span>}
-          </button>
-        ))}
-      </div>
-
-      {/* Live assets list (mirrors live transactions) */}
-      <h2 className="exa-h2">Live Assets</h2>
-      <div className="exa-list">
-        {filtered.length === 0 && (
-          <div className="ex-state">
-            <strong>No assets match the current filters.</strong>
+        {/* Cloud-frontend classification system */}
+        <h2 className="exa-h2">Classification</h2>
+        <div className="exa-tabs" role="tablist" aria-label="Asset kind">
+          {TABS.map((t) => (
             <button
-              className="ex-link-btn"
-              onClick={() => {
-                setTab('all')
-                setStatus('all')
-                setQuery('')
-              }}
+              key={t}
+              role="tab"
+              aria-selected={tab === t}
+              className={`exa-tab${tab === t ? ' is-active' : ''}`}
+              onClick={() => setTab(t)}
             >
-              Clear filters
+              {t === 'all' ? 'All' : KIND_LABEL[t]}
+              <i>{counts[t] ?? 0}</i>
             </button>
-          </div>
-        )}
-        {filtered.map((it) => (
-          <Link key={it.key} to={it.to} className="exa-row">
-            <span className="exa-row-icon">
-              <KindGlyph kind={it.kind} />
-            </span>
-            <span className="exa-row-name">{it.name}</span>
-            <span className="exa-row-tags">
-              <span className={`exa-kind exa-kind-${it.kind}`}>
-                <i />
-                {KIND_LABEL[it.kind]}
-                {it.height_m != null && <span> · {it.height_m.toFixed(1)} m</span>}
+          ))}
+        </div>
+        <div className="exa-chips">
+          <span className="exa-chips-label">Status</span>
+          {STATUSES.map((s) => (
+            <button
+              key={s}
+              className={`exa-chip${status === s ? ' is-active' : ''}`}
+              onClick={() => setStatus(s)}
+            >
+              {s}
+              {s !== 'all' && <span> {statusCounts[s] ?? 0}</span>}
+            </button>
+          ))}
+        </div>
+
+        {/* Live assets list (mirrors live transactions) */}
+        <h2 className="exa-h2">Live Assets</h2>
+        <div className="exa-list">
+          {filtered.length === 0 && (
+            <div className="ex-state">
+              <strong>No assets match the current filters.</strong>
+              <button
+                className="ex-link-btn"
+                onClick={() => {
+                  setTab('all')
+                  setStatus('all')
+                  setQuery('')
+                }}
+              >
+                Clear filters
+              </button>
+            </div>
+          )}
+          {filtered.map((it) => (
+            <Link key={it.key} to={it.to} className="exa-row">
+              <span className="exa-row-icon">
+                <KindGlyph kind={it.kind} />
               </span>
-              <span className={`exa-status exa-status-${it.status}`}>{it.status}</span>
-            </span>
-            <span className="exa-row-owner">
-              {shortOwner(it.owner)}
-              {it.parcel_id && <span> · parcel {it.parcel_id.slice(0, 6)}…</span>}
-            </span>
-            <ChevronRight size={15} className="exa-row-chev" />
+              <span className="exa-row-name">{it.name}</span>
+              <span className="exa-row-tags">
+                <span className={`exa-kind exa-kind-${it.kind}`}>
+                  <i />
+                  {KIND_LABEL[it.kind]}
+                  {it.height_m != null && <span> · {it.height_m.toFixed(1)} m</span>}
+                </span>
+                <span className={`exa-status exa-status-${it.status}`}>{it.status}</span>
+              </span>
+              <span className="exa-row-owner">
+                {shortOwner(it.owner)}
+                {it.parcel_id && <span> · parcel {it.parcel_id.slice(0, 6)}…</span>}
+              </span>
+              <ChevronRight size={15} className="exa-row-chev" />
+            </Link>
+          ))}
+        </div>
+
+        <p className="exa-note">
+          {!isLiveIndex && liveFailed
+            ? 'Live asset index unavailable — showing bundled demo buildings and parcels. '
+            : ''}
+          Classification is a cloud-frontend presentation layer over Terra asset records; it does not
+          change ownership or on-chain state.
+        </p>
+
+        <div className="exa-footer-links">
+          <Link to="/atlas" className="ex-link-btn">
+            <MapPin size={13} /> Atlas
           </Link>
-        ))}
-      </div>
-
-      <p className="exa-note">
-        {!isLiveIndex && liveFailed
-          ? 'Live asset index unavailable — showing bundled demo buildings and parcels. '
-          : ''}
-        Classification is a cloud-frontend presentation layer over Terra asset records; it does not
-        change ownership or on-chain state.
-      </p>
-
-      {/* small footer shortcuts */}
-      <div style={{ display: 'flex', gap: 8, marginTop: 18, flexWrap: 'wrap' }}>
-        <Link to="/atlas" className="ex-link-btn">
-          <MapPin size={13} /> Atlas
-        </Link>
-        <Link to="/buildings" className="ex-link-btn">
-          <Building2 size={13} /> Buildings
-        </Link>
-        <Link to="/transactions" className="ex-link-btn">
-          <Activity size={13} /> Transactions
-        </Link>
-        <Link to="/claims" className="ex-link-btn">
-          <Gauge size={13} /> Claims
-        </Link>
-        <Link to="/console" className="ex-link-btn">
-          <Server size={13} /> Console
-        </Link>
+          <Link to="/buildings" className="ex-link-btn">
+            <Building2 size={13} /> Buildings
+          </Link>
+          <Link to="/transactions" className="ex-link-btn">
+            <Activity size={13} /> Transactions
+          </Link>
+          <Link to="/claims" className="ex-link-btn">
+            <Gauge size={13} /> Claims
+          </Link>
+          <Link to="/console" className="ex-link-btn">
+            <Server size={13} /> Console
+          </Link>
+        </div>
       </div>
     </div>
   )

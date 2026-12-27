@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
   Activity,
@@ -69,6 +69,7 @@ import NetworkLeafletMap, {
   type NetworkMapFocus,
   type NetworkMapLayers,
 } from '../components/network/NetworkLeafletMap'
+import MapFullscreenButton from '../components/map/MapFullscreenButton'
 
 type ProfileResults = [
   PromiseSettledResult<Jurisdiction[]>,
@@ -266,6 +267,7 @@ export default function NetworkPage() {
   const dataMode = useAppStore((s) => s.dataMode)
   const setDataMode = useAppStore((s) => s.setDataMode)
   const demoMode = dataMode === 'demo'
+  const networkMapShellRef = useRef<HTMLDivElement | null>(null)
 
   const [countries, setCountries] = useState<CountriesCollection | null>(null)
   const [subJurisdictions, setSubJurisdictions] = useState<SubJurisdictionsCollection | null>(null)
@@ -995,7 +997,7 @@ export default function NetworkPage() {
             ))}
           </div>
 
-          <div className="netx-leaflet-shell">
+          <div className="netx-leaflet-shell" ref={networkMapShellRef}>
             <NetworkLeafletMap
               countries={countries}
               countryOutline={highResCountry}
@@ -1016,6 +1018,7 @@ export default function NetworkPage() {
               onSelectValidator={selectValidator}
               onSelectCity={selectCity}
             />
+            <MapFullscreenButton targetRef={networkMapShellRef} label="Fullscreen map" />
             {!countries && !loadError && (
               <div className="netx-map-loading">
                 <Loader2 size={18} className="spin" /> Loading country boundaries…

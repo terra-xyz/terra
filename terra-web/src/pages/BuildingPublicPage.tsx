@@ -1,156 +1,320 @@
-import { useEffect, useMemo, useState } from 'react'
+// /building/:id — building detail view with rotatable 3D footprint preview,
+// fullscreen 3D mode, styled public facts (icons + public OSM tags) and
+// jurisdiction label. Scrolls inside its own scope; the page shell stays fixed.
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { ArrowLeft, Building2, MapPin, Plus, Ruler } from 'lucide-react'
+import {
+  ArrowLeft,
+  Box,
+  Building2,
+  Compass,
+  Globe2,
+  Hash,
+  Home,
+  Layers,
+  MapPin,
+  Mountain,
+  Palette,
+  Plus,
+  Ruler,
+  Shapes,
+  ShieldCheck,
+} from 'lucide-react'
 import { api, type OsmBuildingFootprint } from '../lib/api'
 import { useAppStore } from '../store/appStore'
 import { YAOUNDE_BUILDINGS, YAOUNDE_BUILDINGS_ATTRIBUTION } from '../lib/yaoundeBuildings'
 import { buildingRing, buildingVisual } from '../lib/atlasLayers'
-import { polygonAreaM2, polygonCentroid } from '../lib/geo'
+import {
+  polygonAreaM2,
+  polygonBbox,
+  polygonCentroid,
+  polygonPerimeterM,
+} from '../lib/geo'
+import {
+  getJurisdictionResolver,
+  type ResolvedJurisdiction,
+} from '../lib/jurisdiction'
 import AssetOwnership from '../components/AssetOwnership'
+import Building3DViewer from '../components/buildings/Building3DViewer'
 
 type Source = 'live' | 'demo' | 'pilot-fallback'
 
-const HEIGHT_LABEL: Record<string, string> = {
-  mapped: 'mapped height (OSM, not surveyed)',
-  levels: 'levels-derived height (approx.)',
-  estimated: 'estimated height (not surveyed)',
+function heightSourceLabel(heightSource: string): string {
+  if (heightSource === 'mapped') return 'mapped OSM height tag'
+  if (heightSource === 'levels') return 'levels-derived (approx.)'
+  return 'estimated fallback (not surveyed)'
 }
 
-function BuildingShape({ footprint }: { footprint: OsmBuildingFootprint }) {
-  const ring = useMemo(() => buildingRing(footprint), [footprint])
-  const visual = useMemo(() => buildingVisual(footprint), [footprint])
-  if (!ring || ring.length < 4) return <div className="h-28 rounded-md bg-slate-100" />
-  const xs = ring.map((p) => p[0])
-  const ys = ring.map((p) => p[1])
-  const minX = Math.min(...xs)
-  const maxX = Math.max(...xs)
-  const minY = Math.min(...ys)
-  const maxY = Math.max(...ys)
-  const w = maxX - minX || 1
-  const h = maxY - minY || 1
-  const points = ring
-    .map(([lon, lat]) => `${((lon - minX) / w) * 92 + 4},${((maxY - lat) / h) * 82 + 4}`)
-    .join(' ')
-  const roof = visual.roofShape !== 'flat'
+function Fact({
+  icon,
+  label,
+  value,
+  hint,
+}: {
+  icon: ReactNode
+  label: string
+  value: ReactNode
+  hint?: ReactNode
+}) {
   return (
-    <svg viewBox="0 0 100 90" className="h-28 w-full rounded-md bg-slate-50" role="img" aria-label="Building footprint preview">
-      <polygon points={points} fill={visual.wallColour} stroke="#3f4a5a" strokeWidth="1" opacity="0.95" />
-      {roof && (
-        <polygon
-          points={points}
-          fill={visual.roofColour}
-          stroke="#2f3a48"
-          strokeWidth="0.8"
-          opacity="0.55"
-        />
-      )}
-    </svg>
+    <div className="bld-fact">
+      <span className="bld-fact-icon" aria-hidden="true">
+        {icon}
+      </span>
+      <div className="bld-fact-copy">
+        <span className="bld-fact-label">{label}</span>
+        <strong className="bld-fact-value">{value}</strong>
+        {hint && <span className="bld-fact-hint">{hint}</span>}
+      </div>
+    </div>
   )
 }
 
-function BuildingDetails({ footprint, source }: { footprint: OsmBuildingFootprint; source: Source }) {
+function BuildingDetails({
+  footprint,
+  source,
+  jurisdiction,
+}: {
+  footprint: OsmBuildingFootprint
+  source: Source
+  jurisdiction: ResolvedJurisdiction | null
+}) {
   const ring = useMemo(() => buildingRing(footprint), [footprint])
   const visual = useMemo(() => buildingVisual(footprint), [footprint])
   const area = useMemo(() => (ring ? polygonAreaM2(ring) : 0), [ring])
+  const perimeter = useMemo(() => (ring ? polygonPerimeterM(ring) : 0), [ring])
   const centroid = useMemo(() => (ring ? polygonCentroid(ring) : null), [ring])
+  const bbox = useMemo(() => (ring ? polygonBbox(ring) : null), [ring])
+  const widthM = bbox
+    ? (bbox.maxLon - bbox.minLon) *
+      111_320 *
+      Math.cos((((bbox.minLat + bbox.maxLat) / 2) * Math.PI) / 180)
+    : 0
+  const depthM = bbox ? (bbox.maxLat - bbox.minLat) * 110_540 : 0
+  const levels = footprint.levels ?? null
+  const floorArea = area * (levels ?? 1)
   const name = footprint.name || `Building #${footprint.osm_id}`
+
+  const publicTags: Array<{ label: string; value: string }> = []
+  if (footprint.building) publicTags.push({ label: 'building', value: footprint.building })
+  if (footprint.building_part) publicTags.push({ label: 'building:part', value: footprint.building_part })
+  if (footprint.height_m != null) publicTags.push({ label: 'height', value: `${footprint.height_m} m` })
+  if (footprint.levels != null) publicTags.push({ label: 'levels', value: String(footprint.levels) })
+  if (footprint.roof_shape) publicTags.push({ label: 'roof:shape', value: footprint.roof_shape })
+  if (footprint.roof_height_m != null)
+    publicTags.push({ label: 'roof:height', value: `${footprint.roof_height_m} m` })
+  if (footprint.material) publicTags.push({ label: 'material', value: footprint.material })
+  if (footprint.colour) publicTags.push({ label: 'colour', value: footprint.colour })
+  if (footprint.roof_material) publicTags.push({ label: 'roof:material', value: footprint.roof_material })
+  if (footprint.roof_colour) publicTags.push({ label: 'roof:colour', value: footprint.roof_colour })
+
+  const sourceNote =
+    source === 'live'
+      ? 'live OSM building index'
+      : source === 'demo'
+        ? 'demo data · Yaoundé / Soa pilot area'
+        : `bundled pilot fallback (${YAOUNDE_BUILDINGS_ATTRIBUTION})`
+
   return (
-    <div className="grid gap-6 md:grid-cols-[minmax(0,1fr)_320px]">
-      <div className="rounded-lg border border-slate-200 bg-white p-4 shadow-sm">
-        <div className="flex items-center gap-2">
-          <Building2 size={18} className="text-emerald-700" />
-          <h2 className="text-lg font-semibold text-slate-900">{name}</h2>
-        </div>
-        <p className="mt-1 text-xs text-slate-500">
-          Land → structure → history · OpenStreetMap footprint — approximate, not survey-grade
-          {source === 'pilot-fallback' ? ' (bundled pilot fallback)' : source === 'demo' ? ' (demo data)' : ''}
-        </p>
-        <div className="mt-3">
-          <BuildingShape footprint={footprint} />
-        </div>
-        <dl className="mt-4 grid grid-cols-2 gap-x-5 gap-y-2 text-sm">
-          <div className="flex justify-between gap-2">
-            <dt className="text-slate-500">Footprint area</dt>
-            <dd className="font-medium text-slate-900">{area.toFixed(1)} m²</dd>
+    <div className="bld-inner">
+      <div className="bld-top">
+        <Link to="/buildings" className="bld-back">
+          <ArrowLeft size={15} /> All buildings
+        </Link>
+        <div className="bld-title-row">
+          <div className="bld-title-copy">
+            <h1 className="bld-title">{name}</h1>
+            <p className="bld-sub">
+              Land → structure → history · OpenStreetMap footprint — approximate, not survey-grade
+              · {sourceNote}
+            </p>
           </div>
-          <div className="flex justify-between gap-2">
-            <dt className="text-slate-500">Height</dt>
-            <dd className="font-medium text-slate-900">
-              {visual.heightSource === 'mapped' ? '' : '~'}
-              {visual.heightM.toFixed(1)} m
-            </dd>
+          <div className="bld-pills">
+            {jurisdiction && (
+              <span className="bld-pill">
+                <MapPin size={12} /> {jurisdiction.scopeId}
+              </span>
+            )}
+            <span className="bld-pill">
+              <Hash size={12} /> OSM {footprint.osm_id}
+            </span>
           </div>
-          <div className="flex justify-between gap-2">
-            <dt className="text-slate-500">Roof</dt>
-            <dd className="font-medium text-slate-900">
-              {visual.roofShape}
-              {!visual.roofShapeMapped ? ' (approx.)' : ''}
-            </dd>
-          </div>
-          <div className="flex justify-between gap-2">
-            <dt className="text-slate-500">Material</dt>
-            <dd className="font-medium text-slate-900">{visual.material || 'unknown'}</dd>
-          </div>
-          <div className="flex justify-between gap-2">
-            <dt className="text-slate-500">Type</dt>
-            <dd className="font-medium capitalize text-slate-900">
-              {footprint.building_part || footprint.building || 'yes'}
-            </dd>
-          </div>
-          <div className="flex justify-between gap-2">
-            <dt className="text-slate-500">Centroid</dt>
-            <dd className="font-mono text-xs text-slate-900">
-              {centroid ? `${centroid[1].toFixed(5)}, ${centroid[0].toFixed(5)}` : '—'}
-            </dd>
-          </div>
-        </dl>
-        <p className="mt-3 text-xs text-slate-500">
-          Occupies the parcel footprint. Asset ownership is independent of land/parcel
-          ownership — an asset may belong to someone else or to several people. Height source:{' '}
-          {HEIGHT_LABEL[visual.heightSource]}. {YAOUNDE_BUILDINGS_ATTRIBUTION}.
-        </p>
-        <div className="mt-4 flex flex-wrap gap-2">
-          <Link
-            to={`/atlas?select_building=${footprint.osm_id}`}
-            className="rounded-md bg-emerald-700 px-3 py-1.5 text-sm font-medium text-white hover:bg-emerald-800"
-          >
-            View on atlas
-          </Link>
-          <Link
-            to="/buildings"
-            className="inline-flex items-center gap-1 rounded-md border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50"
-          >
-            <ArrowLeft size={14} /> All buildings
-          </Link>
         </div>
       </div>
-      <aside className="space-y-3">
-        <div className="rounded-lg border border-slate-200 bg-white p-4 text-sm shadow-sm">
-          <AssetOwnership osmId={footprint.osm_id} />
-          <Link
-            to={`/building/create?osm_id=${footprint.osm_id}`}
-            className="mt-3 inline-block text-xs font-medium text-emerald-700 hover:underline"
-          >
-            Register or update asset ownership →
-          </Link>
+
+      <div className="bld-grid">
+        <div className="bld-main">
+          <section className="bld-card">
+            <div className="bld-card-head">
+              <span className="bld-card-icon">
+                <Building2 size={16} />
+              </span>
+              <div>
+                <h2 className="bld-card-title">3D structure</h2>
+                <p className="bld-card-sub">
+                  Extruded from the public footprint polygon · drag to orbit, fullscreen to inspect
+                </p>
+              </div>
+            </div>
+            <Building3DViewer footprint={footprint} />
+            <p className="bld-card-note">
+              Height source: {heightSourceLabel(visual.heightSource)}. Roof form:
+              {visual.roofShape}
+              {visual.roofShapeMapped ? '' : ' (approx.)'}. {YAOUNDE_BUILDINGS_ATTRIBUTION}.
+            </p>
+          </section>
+
+          <section className="bld-card">
+            <div className="bld-card-head">
+              <span className="bld-card-icon">
+                <Ruler size={16} />
+              </span>
+              <div>
+                <h2 className="bld-card-title">Public building facts</h2>
+                <p className="bld-card-sub">
+                  Derived from public OSM geometry and tags — approximate, not survey-grade
+                </p>
+              </div>
+            </div>
+            <div className="bld-facts">
+              <Fact
+                icon={<Ruler size={15} />}
+                label="Footprint area"
+                value={`${area.toFixed(1)} m²`}
+                hint="spherical shoelace on the footprint ring"
+              />
+              <Fact
+                icon={<Shapes size={15} />}
+                label="Perimeter"
+                value={`${perimeter.toFixed(1)} m`}
+                hint={`${ring?.length ?? 0} polygon vertices`}
+              />
+              <Fact
+                icon={<Box size={15} />}
+                label="Bounding extent"
+                value={`${widthM.toFixed(1)} × ${depthM.toFixed(1)} m`}
+                hint="east-west × north-south"
+              />
+              <Fact
+                icon={<Mountain size={15} />}
+                label="Height"
+                value={`${visual.heightSource === 'mapped' ? '' : '~'}${visual.heightM.toFixed(1)} m`}
+                hint={heightSourceLabel(visual.heightSource)}
+              />
+              <Fact
+                icon={<Layers size={15} />}
+                label="Levels"
+                value={levels != null ? `${levels}` : '—'}
+                hint={
+                  levels != null
+                    ? `est. floor area ${floorArea.toFixed(0)} m² (footprint × levels)`
+                    : 'levels tag not present'
+                }
+              />
+              <Fact
+                icon={<Home size={15} />}
+                label="Roof"
+                value={
+                  <>
+                    {visual.roofShape}
+                    {!visual.roofShapeMapped ? ' (approx.)' : ''}
+                  </>
+                }
+                hint={`roof height ${visual.roofHeightM.toFixed(1)} m${
+                  footprint.roof_material ? ` · ${footprint.roof_material}` : ''
+                }`}
+              />
+              <Fact
+                icon={<Palette size={15} />}
+                label="Wall material"
+                value={visual.material || footprint.material || 'unknown'}
+                hint={
+                  <span className="bld-swatch-line">
+                    <span
+                      className="bld-swatch"
+                      style={{ background: visual.wallColour }}
+                      aria-hidden="true"
+                    />
+                    wall colour {visual.wallColour}
+                  </span>
+                }
+              />
+              <Fact
+                icon={<Building2 size={15} />}
+                label="Building type"
+                value={footprint.building_part || footprint.building || 'building'}
+                hint="public building tag"
+              />
+              <Fact
+                icon={<Globe2 size={15} />}
+                label="Jurisdiction"
+                value={jurisdiction ? jurisdiction.scopeId : '—'}
+                hint={
+                  jurisdiction
+                    ? `${jurisdiction.countryName}${jurisdiction.admin1Name ? ` · ${jurisdiction.admin1Name}` : ''}${
+                        jurisdiction.locality ? ` · ${jurisdiction.locality}` : ''
+                      }`
+                    : 'resolving jurisdiction…'
+                }
+              />
+              <Fact
+                icon={<Compass size={15} />}
+                label="Centroid"
+                value={centroid ? `${centroid[1].toFixed(5)}, ${centroid[0].toFixed(5)}` : '—'}
+                hint="WGS84 lat, lon"
+              />
+              <Fact
+                icon={<Hash size={15} />}
+                label="OSM element"
+                value={String(footprint.osm_id)}
+                hint="OpenStreetMap building footprint"
+              />
+              <Fact
+                icon={<ShieldCheck size={15} />}
+                label="Provenance"
+                value="OpenStreetMap (ODbL)"
+                hint="public community-mapped, not survey control"
+              />
+            </div>
+
+            {publicTags.length > 0 && (
+              <>
+                <h3 className="bld-tags-head">Public OSM tags</h3>
+                <div className="bld-tags">
+                  {publicTags.map((t) => (
+                    <span key={t.label} className="bld-tag">
+                      <code>{t.label}</code>=<strong>{t.value}</strong>
+                    </span>
+                  ))}
+                </div>
+              </>
+            )}
+          </section>
         </div>
-        <div className="rounded-lg border border-slate-200 bg-white p-4 text-sm shadow-sm">
-          <h3 className="font-semibold text-slate-900">Rights & history</h3>
-          <p className="mt-2 text-xs text-slate-500">
-            Structures and assets carry their own ownership records independent of the parcel.
-            Parcel-linked rights (USAGE / EASEMENT) and asset ownership are separate ledgers;
-            evidence and version history are anchored per component.
-          </p>
-          <Link to="/building/create" className="mt-3 inline-block text-xs font-medium text-emerald-700 hover:underline">
-            Create a building asset →
-          </Link>
-        </div>
-        <div className="rounded-lg border border-slate-200 bg-white p-4 text-xs text-slate-500 shadow-sm">
-          OSM id <code className="font-mono">{footprint.osm_id}</code>
-          {footprint.levels != null && <> · {footprint.levels} level(s)</>}
-          {footprint.height_m != null && <> · mapped {footprint.height_m} m</>}
-        </div>
-      </aside>
+
+        <aside className="bld-aside">
+          <div className="bld-card">
+            <AssetOwnership osmId={footprint.osm_id} />
+            <Link
+              to={`/building/create?osm_id=${footprint.osm_id}`}
+              className="bld-link"
+            >
+              <Plus size={13} /> Register or update asset ownership
+            </Link>
+          </div>
+          <div className="bld-card">
+            <h3 className="bld-card-title">Rights &amp; history</h3>
+            <p className="bld-card-note">
+              Structures and assets carry their own ownership records independent of the parcel.
+              Parcel-linked rights (USAGE / EASEMENT) and asset ownership are separate ledgers;
+              evidence and version history are anchored per component.
+            </p>
+            <Link to="/building/create" className="bld-link">
+              <Plus size={13} /> Create a building asset
+            </Link>
+          </div>
+        </aside>
+      </div>
     </div>
   )
 }
@@ -160,7 +324,7 @@ export default function BuildingPublicPage() {
   const dataMode = useAppStore((s) => s.dataMode)
   const [liveRows, setLiveRows] = useState<OsmBuildingFootprint[] | null>(null)
   const [liveFailed, setLiveFailed] = useState(false)
-  const [query, setQuery] = useState('')
+  const [jurisdiction, setJurisdiction] = useState<ResolvedJurisdiction | null>(null)
 
   useEffect(() => {
     if (dataMode !== 'live') return
@@ -202,7 +366,6 @@ export default function BuildingPublicPage() {
         : liveReady
           ? 'pilot-fallback'
           : 'live'
-  const loading = dataMode === 'live' && !liveReady
 
   const selected = useMemo(() => {
     if (!id) return null
@@ -214,115 +377,56 @@ export default function BuildingPublicPage() {
     )
   }, [id, rows])
 
-  const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase()
-    if (!q) return rows
-    return rows.filter((r) =>
-      `${r.name ?? ''} ${r.osm_id} ${r.building ?? ''} ${r.material ?? ''}`.toLowerCase().includes(q),
-    )
-  }, [rows, query])
+  useEffect(() => {
+    if (!selected) return
+    const ring = buildingRing(selected)
+    if (!ring) return
+    const centroid = polygonCentroid(ring)
+    let cancelled = false
+    getJurisdictionResolver()
+      .then((resolver) => {
+        if (!cancelled) setJurisdiction(resolver.resolve(centroid[0], centroid[1]))
+      })
+      .catch(() => {
+        /* jurisdiction is optional presentation metadata */
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [selected])
 
-  if (id) {
+  if (!id) {
     return (
-      <div className="mx-auto max-w-5xl p-4 md:p-6">
-        {selected ? (
-          <BuildingDetails footprint={selected} source={source} />
-        ) : (
-          <div className="rounded-lg border border-slate-200 bg-white p-6">
-            <h1 className="text-xl font-semibold text-slate-900">Building {id} not found</h1>
-            <p className="mt-2 text-sm text-slate-500">
-              This building is not present in the current building index. Try the buildings list or
-              the atlas.
-            </p>
-            <Link to="/buildings" className="mt-4 inline-block text-sm font-medium text-emerald-700 hover:underline">
-              ← All buildings
+      <div className="bld-scroll">
+        <div className="bld-inner">
+          <div className="ex-state">
+            <strong>No building selected</strong>
+            <Link to="/buildings" className="ex-link-btn">
+              <ArrowLeft size={14} /> Browse buildings
             </Link>
           </div>
-        )}
+        </div>
       </div>
     )
   }
 
   return (
-    <div className="mx-auto max-w-6xl p-4 md:p-6">
-      <header className="mb-5 flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-900">Buildings & structures</h1>
-          <p className="mt-1 text-sm text-slate-600">
-            Land → structure → history. House and building assets built on parcel geometry,
-            provenance and evidence.
-          </p>
-          <p className="mt-1 text-xs text-slate-500">
-            {loading
-              ? 'Loading building footprints…'
-              : source === 'live'
-                ? `${rows.length} building footprint${rows.length === 1 ? '' : 's'} from the live OSM building index.`
-                : source === 'demo'
-                  ? `${rows.length} demo buildings in the Yaoundé/Soa pilot area.`
-                  : `${rows.length} bundled pilot footprints — live /geo/buildings is not available yet (${YAOUNDE_BUILDINGS_ATTRIBUTION}).`}
-          </p>
+    <div className="bld-scroll">
+      {selected ? (
+        <BuildingDetails footprint={selected} source={source} jurisdiction={jurisdiction} />
+      ) : (
+        <div className="bld-inner">
+          <div className="bld-card bld-missing">
+            <h1 className="bld-title">Building {id} not found</h1>
+            <p className="bld-sub">
+              This building is not present in the current building index. Try the buildings list or
+              the atlas.
+            </p>
+            <Link to="/buildings" className="ex-link-btn">
+              <ArrowLeft size={14} /> All buildings
+            </Link>
+          </div>
         </div>
-        <div className="flex gap-2">
-          <Link
-            to="/building/create"
-            className="inline-flex items-center gap-1 rounded-md bg-emerald-700 px-3 py-2 text-sm font-medium text-white hover:bg-emerald-800"
-          >
-            <Plus size={15} /> Create building
-          </Link>
-          <Link
-            to="/atlas"
-            className="inline-flex items-center gap-1 rounded-md border border-slate-300 px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
-          >
-            <MapPin size={15} /> Atlas
-          </Link>
-        </div>
-      </header>
-
-      <div className="mb-4">
-        <input
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search by name, OSM id, type or material…"
-          className="w-full max-w-md rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-emerald-600"
-        />
-      </div>
-
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        {filtered.map((footprint) => {
-          const ring = buildingRing(footprint)
-          const visual = buildingVisual(footprint)
-          const area = ring ? polygonAreaM2(ring) : 0
-          const name = footprint.name || `Building #${footprint.osm_id}`
-          return (
-            <article key={footprint.osm_id} className="rounded-lg border border-slate-200 bg-white p-3 shadow-sm">
-              <BuildingShape footprint={footprint} />
-              <h2 className="mt-3 truncate text-sm font-semibold text-slate-900">{name}</h2>
-              <div className="mt-1 flex items-center gap-1 text-xs text-slate-500">
-                <Ruler size={12} /> {area.toFixed(0)} m² · {visual.heightSource === 'mapped' ? '' : '~'}
-                {visual.heightM.toFixed(1)} m · {visual.roofShape}
-              </div>
-              <div className="mt-2 flex items-center gap-1.5 text-xs text-slate-500">
-                <span
-                  className="inline-block h-3 w-3 rounded-sm border border-slate-300"
-                  style={{ backgroundColor: visual.wallColour }}
-                  title="wall colour"
-                />
-                <span>{visual.material || footprint.building || 'building'}</span>
-              </div>
-              <Link
-                to={`/building/${footprint.osm_id}`}
-                className="mt-3 inline-block text-xs font-medium text-emerald-700 hover:underline"
-              >
-                Open structure →
-              </Link>
-            </article>
-          )
-        })}
-      </div>
-      {!loading && filtered.length === 0 && (
-        <p className="rounded-md border border-slate-200 bg-white p-4 text-sm text-slate-500">
-          No buildings match “{query}”.
-        </p>
       )}
     </div>
   )
