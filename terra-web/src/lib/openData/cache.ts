@@ -190,7 +190,13 @@ async function fetchOnce<T>(url: string, opts: FetchOptions): Promise<{ data: T;
   }
   try {
     if (external?.aborted) throw abortError()
-    const res = await fetch(url, { ...opts.init, signal: controller.signal })
+    // Do not send a cross-origin Referer to public open-data providers:
+    // Overpass rejects browser requests carrying a cross-site Referer (406).
+    const res = await fetch(url, {
+      referrerPolicy: 'no-referrer',
+      ...opts.init,
+      signal: controller.signal,
+    })
     const text = await res.text()
     if (timedOut) {
       throw new TimeoutError(`Request timed out after ${opts.timeoutMs} ms`)

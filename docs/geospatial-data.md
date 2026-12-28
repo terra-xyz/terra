@@ -288,8 +288,10 @@ adapter/schema version, cache status and payload/feature SHA-256 digests
   `https://overpass-api.de/api/interpreter`, community mirror
   `https://overpass.private.coffee/api/interpreter`, mirror
   `https://maps.mail.ru/osm/tools/overpass/api/interpreter`; bounded viewport
-  QL for `way["building"]` / `way["building:part"]`; custom
-  `User-Agent: TerraOpenDataDemo/1.0`.
+  QL for `way["building"]` / `way["building:part"]`; requests use
+  `referrerPolicy: 'no-referrer'` (Overpass returns HTTP 406 when a browser
+  sends a cross-site `Referer`) and a `User-Agent: TerraOpenDataDemo/1.0`
+  header where the runtime allows it (browsers use their own UA).
 - **Adapter version:** `overpass-buildings-v3`.
 - **Licence / attribution:** OpenStreetMap (ODbL) — **© OpenStreetMap
   contributors**.

@@ -133,6 +133,8 @@ describe('open data sources', () => {
     const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit]
     expect(url).toBe('https://overpass-api.de/api/interpreter')
     expect(init.method).toBe('POST')
+    // Overpass rejects cross-site browser Referer headers with HTTP 406.
+    expect(init.referrerPolicy).toBe('no-referrer')
     expect(init.headers).toMatchObject({ 'content-type': 'application/x-www-form-urlencoded' })
     const body = new URLSearchParams(String(init.body))
     const query = body.get('data') ?? ''
