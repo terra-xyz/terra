@@ -147,6 +147,11 @@ No new reconstruction RFC, protocol number or tenth protocol stage was added.
   Browser-verified large Paris parcel/building view after data load.
 - Gates after follow-up: tsc/eslint clean, vitest **493/493**, build:check PASS
   (entry 349.1 / initial **372.3** / Cesium 1019.1 / total **2114.2** KB gz).
+- Deployed (`9d51de7` + `971240a`) as Vercel production
+  `dpl_FjzEgT7b3g6t8WH7FBXw7nPjtMCn`; production `/parcels-map?mode=demo-open`
+  verified: canvas **668 px** high, Paris parcels/buildings framed, IGN 200,
+  canonical Overpass 200, zero Terra API calls, zero console errors, and
+  `/open-data/index.json` 200. Render `/health` remained 200.
 
 ## Related docs
 
