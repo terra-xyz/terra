@@ -2440,44 +2440,60 @@ export default function TerraGlobe({
 
   // ---- focus camera ---------------------------------------------------------
   useEffect(() => {
-    const viewer = viewerRef.current
-    if (!viewer || !focus) return
-    stopOrbitAnimation()
-    navMoveDirsRef.current.clear()
-    navOrbitHoldRef.current.clear()
-    orbitTargetRef.current = Cartesian3.fromDegrees(focus.longitude, focus.latitude, 0)
-    // Scale flight time with distance so planet→country→city descents stay
-    // smooth without long cinematic delays; explicit durations still win.
-    const current = viewer.camera.positionCartographic
-    const currentHeight = Math.max(1, current?.height ?? DEFAULT_FOCUS.height)
-    const heightRatio = Math.max(
-      currentHeight / Math.max(1, focus.height),
-      focus.height / currentHeight,
-    )
-    const distanceDeg = Math.hypot(
-      CesiumMath.toDegrees(current?.longitude ?? 0) - focus.longitude,
-      CesiumMath.toDegrees(current?.latitude ?? 0) - focus.latitude,
-    )
-    const duration =
-      focus.duration ??
-      Math.min(2.4, Math.max(0.75, 0.55 + Math.log10(heightRatio) * 0.5 + Math.min(0.4, distanceDeg / 180)))
-    const focusGround = viewer.scene.globe.depthTestAgainstTerrain
-      ? viewer.scene.globe.getHeight(
-          Cartographic.fromDegrees(focus.longitude, focus.latitude),
-        )
-      : undefined
-    const destinationHeight =
-      focusGround !== undefined && Number.isFinite(focusGround)
-        ? Math.max(focus.height, focusGround + 15)
-        : focus.height
-    viewer.camera.flyTo({
-      destination: Cartesian3.fromDegrees(
-        focus.longitude,
-        focus.latitude,
-        destinationHeight,
-      ),
-      duration,
-    })
+    if (!focus) return
+    let cancelled = false
+    let timer: number | null = null
+    const run = () => {
+      if (cancelled) return
+      const viewer = viewerRef.current
+      if (!viewer) {
+        // Cesium is lazy-loaded; a deep link or fetched viewport can arrive
+        // before the viewer exists. Retry briefly until it is ready.
+        timer = window.setTimeout(run, 60)
+        return
+      }
+      stopOrbitAnimation()
+      navMoveDirsRef.current.clear()
+      navOrbitHoldRef.current.clear()
+      orbitTargetRef.current = Cartesian3.fromDegrees(focus.longitude, focus.latitude, 0)
+      // Scale flight time with distance so planet→country→city descents stay
+      // smooth without long cinematic delays; explicit durations still win.
+      const current = viewer.camera.positionCartographic
+      const currentHeight = Math.max(1, current?.height ?? DEFAULT_FOCUS.height)
+      const heightRatio = Math.max(
+        currentHeight / Math.max(1, focus.height),
+        focus.height / currentHeight,
+      )
+      const distanceDeg = Math.hypot(
+        CesiumMath.toDegrees(current?.longitude ?? 0) - focus.longitude,
+        CesiumMath.toDegrees(current?.latitude ?? 0) - focus.latitude,
+      )
+      const duration =
+        focus.duration ??
+        Math.min(2.4, Math.max(0.75, 0.55 + Math.log10(heightRatio) * 0.5 + Math.min(0.4, distanceDeg / 180)))
+      const focusGround = viewer.scene.globe.depthTestAgainstTerrain
+        ? viewer.scene.globe.getHeight(
+            Cartographic.fromDegrees(focus.longitude, focus.latitude),
+          )
+        : undefined
+      const destinationHeight =
+        focusGround !== undefined && Number.isFinite(focusGround)
+          ? Math.max(focus.height, focusGround + 15)
+          : focus.height
+      viewer.camera.flyTo({
+        destination: Cartesian3.fromDegrees(
+          focus.longitude,
+          focus.latitude,
+          destinationHeight,
+        ),
+        duration,
+      })
+    }
+    run()
+    return () => {
+      cancelled = true
+      if (timer !== null) window.clearTimeout(timer)
+    }
   }, [focus, stopOrbitAnimation])
 
   useEffect(() => {

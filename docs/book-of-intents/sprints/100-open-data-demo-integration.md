@@ -141,8 +141,12 @@ No new reconstruction RFC, protocol number or tenth protocol stage was added.
   `clamp(520px, 68vh, 760px)` (measured canvas **668 px** high vs ~380 px
   previously at 1129×986), mobile `clamp(380px, 58vh, 560px)`, with
   `flex: 0 0 auto` so flex layout cannot shrink it.
+- Focus-timing fix: `TerraGlobe` now retries a requested focus briefly while
+  the lazy Cesium viewer is still initializing, so direct `/parcels-map` links
+  frame the loaded parcels/buildings instead of remaining on the overview.
+  Browser-verified large Paris parcel/building view after data load.
 - Gates after follow-up: tsc/eslint clean, vitest **493/493**, build:check PASS
-  (entry 349.1 / initial **372.2** / Cesium 1019.1 / total **2114.1** KB gz).
+  (entry 349.1 / initial **372.3** / Cesium 1019.1 / total **2114.2** KB gz).
 
 ## Related docs
 

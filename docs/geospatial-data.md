@@ -385,6 +385,9 @@ provider, kind, adapter/schema version and 6-decimal-rounded bbox:
 - `/parcels-map` exposes a large map canvas: desktop container
   `clamp(520px, 68vh, 760px)` (about 668 px at a 986 px-high viewport) and
   mobile `clamp(380px, 58vh, 560px)` so parcel/building selection is usable.
+  Because Cesium is lazy-loaded, the focus camera effect retries briefly if a
+  viewport focus arrives before the viewer exists, so direct links still frame
+  the loaded parcels instead of staying on the whole-globe overview.
 - Parcel panel tabs: **Zone / Assets / Rights / Parties / Evidence / History**.
   Rights and parties are explicitly simulation/illustrative, not real
   ownership or legal rights. Building panel shows OSM tags, height provenance
