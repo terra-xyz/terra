@@ -91,6 +91,33 @@ No new reconstruction RFC, protocol number or tenth protocol stage was added.
   Yaoundé no-parcel-source path, local illustrative drawing, `/parcels-map`
   demo-open, and source activity/history were exercised with screenshots.
 
+## Production deployment (2026-12-28)
+
+- Committed `9a1a514` (open-data integration) + `a8bb956` (no-referrer
+  fix for Overpass browser requests); `main` and `dev` synced.
+- Vercel production deployment `dpl_J9Enfr6PB3SzipHN9CyzacpGC2Zr` aliased to
+  `https://terra-nu-five.vercel.app`.
+- Live browser verification:
+  - `?mode=demo-open` opened from persisted `live` state made **zero Terra
+    API/manifest/claim calls**; only IGN/Overpass provider requests fired.
+  - IGN returned 59 parcels; OSM buildings returned 81 features after canonical
+    Overpass and a mirror flaked/failed in the harness network and fallback
+    succeeded (`overpass.private.coffee` / `maps.mail.ru`). Failed-attempt
+    network entries appeared in the harness console; the app recovered and
+    displayed both layers + source activity/spatial join.
+  - Parcel detail showed all six tabs (Zone/Assets/Rights/Parties/Evidence/
+    History) with external-observation state and evidence hashes.
+  - Production `/open-data/index.json` returned 200 with both artifact IDs,
+    paths, counts and SHA-256 prefixes; the bundled fallback also engaged for a
+    Paris sub-bbox whose live IGN response was empty (200 features labelled
+    bundled-fallback).
+  - 3DBAG Amsterdam showcase loaded the pinned `v20261215` tileset and showed
+    single CC BY 4.0 attribution; outside-NL coverage gating was visible when
+    back in Paris.
+- Render `/health` returned 200 (`database=up`, `osm_loaded=true`,
+  `storage={backend:s3-ipfs,durable:true,replicas:2}`,
+  `vrf_oracle_configured=true`, `zk_mode=disabled`).
+
 ## Related docs
 
 - `docs/geospatial-data.md` — source/licence/attribution/accuracy record
