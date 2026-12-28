@@ -21,10 +21,13 @@ import {
 
 // Public Overpass instances. Try the canonical endpoint first, then
 // community mirrors so a single instance outage does not blank the layer.
+// OSM France's endpoint serves fast for many regions (and fails fast outside
+// its coverage); VK Maps is a global fallback with no published request limit.
 export const OVERPASS_ENDPOINTS = [
   'https://overpass-api.de/api/interpreter',
   'https://overpass.private.coffee/api/interpreter',
-  'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
+  'https://overpass.openstreetmap.fr/api/interpreter',
+  'https://maps.vk.com/osm/tools/overpass/api/interpreter',
 ]
 export const OVERPASS_ADAPTER_VERSION = 'overpass-buildings-v3'
 

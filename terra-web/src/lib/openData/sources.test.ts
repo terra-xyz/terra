@@ -190,27 +190,31 @@ describe('open data sources', () => {
     expect(result.sourceUrl).toBe('https://overpass.private.coffee/api/interpreter')
   })
 
-  it('Overpass falls through all three endpoints in order and surfaces the last error', async () => {
+  it('Overpass falls through all four endpoints in order and surfaces the last error', async () => {
     const fetchMock = vi
       .fn<(url: string, init?: RequestInit) => Promise<Response>>()
       .mockRejectedValueOnce(new Error('canonical down 1'))
       .mockRejectedValueOnce(new Error('canonical down 2'))
       .mockRejectedValueOnce(new Error('community down 1'))
       .mockRejectedValueOnce(new Error('community down 2'))
-      .mockRejectedValueOnce(new Error('mirror down 1'))
-      .mockRejectedValueOnce(new Error('mirror down 2'))
+      .mockRejectedValueOnce(new Error('osm-fr down 1'))
+      .mockRejectedValueOnce(new Error('osm-fr down 2'))
+      .mockRejectedValueOnce(new Error('vk-maps down 1'))
+      .mockRejectedValueOnce(new Error('vk-maps down 2'))
     vi.stubGlobal('fetch', fetchMock)
     await expect(
       overpassBuildings.fetchBuildings!(cameroonBbox, new AbortController().signal),
-    ).rejects.toThrow(/mirror down 2/)
-    expect(fetchMock).toHaveBeenCalledTimes(6)
+    ).rejects.toThrow(/vk-maps down 2/)
+    expect(fetchMock).toHaveBeenCalledTimes(8)
     expect(fetchMock.mock.calls.map((c) => c[0])).toEqual([
       'https://overpass-api.de/api/interpreter',
       'https://overpass-api.de/api/interpreter',
       'https://overpass.private.coffee/api/interpreter',
       'https://overpass.private.coffee/api/interpreter',
-      'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
-      'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
+      'https://overpass.openstreetmap.fr/api/interpreter',
+      'https://overpass.openstreetmap.fr/api/interpreter',
+      'https://maps.vk.com/osm/tools/overpass/api/interpreter',
+      'https://maps.vk.com/osm/tools/overpass/api/interpreter',
     ])
   })
 
@@ -221,6 +225,8 @@ describe('open data sources', () => {
       .mockRejectedValueOnce(new Error('canonical down 2'))
       .mockRejectedValueOnce(new Error('community down 1'))
       .mockRejectedValueOnce(new Error('community down 2'))
+      .mockRejectedValueOnce(new Error('osm-fr down 1'))
+      .mockRejectedValueOnce(new Error('osm-fr down 2'))
       .mockResolvedValueOnce(
         new Response(JSON.stringify({ elements: [] }), {
           status: 200,
@@ -232,9 +238,9 @@ describe('open data sources', () => {
       cameroonBbox,
       new AbortController().signal,
     )
-    expect(fetchMock).toHaveBeenCalledTimes(5)
+    expect(fetchMock).toHaveBeenCalledTimes(7)
     expect(result.sourceUrl).toBe(
-      'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
+      'https://maps.vk.com/osm/tools/overpass/api/interpreter',
     )
   })
 

@@ -7330,7 +7330,9 @@ body.atlas-immersive .compact-nav > summary span { display: none; }
 }
 
 .parcels-map__map-container {
-  height: 420px;
+  height: clamp(520px, 68vh, 760px);
+  min-height: 520px;
+  flex: 0 0 auto;
   width: 100%;
   border: 1px solid var(--border);
   border-radius: 8px;
@@ -7567,7 +7569,10 @@ body.atlas-immersive .compact-nav > summary span { display: none; }
 @media (max-width: 980px) {
   .parcels-map__sidebar { width: 100%; border-left: none; border-top: 1px solid var(--border); }
   .parcels-map { flex-direction: column; }
-  .parcels-map__map-container { height: 300px; }
+  .parcels-map__map-container {
+    height: clamp(380px, 58vh, 560px);
+    min-height: 380px;
+  }
 }
 
 /* ============================================================================

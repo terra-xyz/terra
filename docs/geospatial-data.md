@@ -286,12 +286,16 @@ adapter/schema version, cache status and payload/feature SHA-256 digests
 
 - **Endpoints (in order):** canonical
   `https://overpass-api.de/api/interpreter`, community mirror
-  `https://overpass.private.coffee/api/interpreter`, mirror
-  `https://maps.mail.ru/osm/tools/overpass/api/interpreter`; bounded viewport
+  `https://overpass.private.coffee/api/interpreter`, OSM France
+  `https://overpass.openstreetmap.fr/api/interpreter`, and VK Maps
+  `https://maps.vk.com/osm/tools/overpass/api/interpreter`; bounded viewport
   QL for `way["building"]` / `way["building:part"]`; requests use
   `referrerPolicy: 'no-referrer'` (Overpass returns HTTP 406 when a browser
   sends a cross-site `Referer`) and a `User-Agent: TerraOpenDataDemo/1.0`
-  header where the runtime allows it (browsers use their own UA).
+  header where the runtime allows it (browsers use their own UA). Public
+  Overpass instances can be overloaded or temporarily unreachable; the adapter
+  falls through the ordered mirrors and the bundled snapshot / static Yaoundé
+  fallbacks remain the offline safety net.
 - **Adapter version:** `overpass-buildings-v3`.
 - **Licence / attribution:** OpenStreetMap (ODbL) — **© OpenStreetMap
   contributors**.
@@ -378,6 +382,9 @@ provider, kind, adapter/schema version and 6-decimal-rounded bbox:
   `source: 'open-data' | 'simulated'` and optional `duration_ms`, `count`,
   `stage`, `runId`. `protocolStages.ts` maps `OPEN_DATA_*` kinds onto the
   existing **nine** stages; no tenth stage or new RFC/protocol number exists.
+- `/parcels-map` exposes a large map canvas: desktop container
+  `clamp(520px, 68vh, 760px)` (about 668 px at a 986 px-high viewport) and
+  mobile `clamp(380px, 58vh, 560px)` so parcel/building selection is usable.
 - Parcel panel tabs: **Zone / Assets / Rights / Parties / Evidence / History**.
   Rights and parties are explicitly simulation/illustrative, not real
   ownership or legal rights. Building panel shows OSM tags, height provenance
