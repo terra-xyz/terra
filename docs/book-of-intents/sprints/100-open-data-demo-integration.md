@@ -114,12 +114,16 @@ No new reconstruction RFC, protocol number or tenth protocol stage was added.
   - 3DBAG Amsterdam showcase loaded the pinned `v20261215` tileset and showed
     single CC BY 4.0 attribution; outside-NL coverage gating was visible when
     back in Paris.
-  - Follow-up isolation fix: direct `/parcels-map?mode=demo-open` from a
-    persisted live session now applies URL mode before data effects and issues
-    only IGN/Overpass requests (verified browser network). Restored the tracked
-    `terra-web/.npmrc` and `terra-web/pnpm-lock.yaml` needed by CI/Pages/Vercel
-    installs and removed the stray untracked `terra-web/vercel.json`; final
-    build gate 372.3 initial / 2114.1 total KB gz (still within 375 / 2120).
+  - Follow-up isolation fix (`50fd054`, deployed as
+    `dpl_DvYRXKcQBoxuTYLcFEQMGkXh1was`): direct `/parcels-map?mode=demo-open`
+    from a persisted live session now applies URL mode before data effects and
+    issues only IGN/Overpass requests (verified browser network locally and in
+    production: zero Terra API/manifest/claim calls, 200 IGN parcels + OSM
+    buildings via mirror fallback, external-observation attribution shown).
+    Restored the tracked `terra-web/.npmrc` and `terra-web/pnpm-lock.yaml`
+    needed by CI/Pages/Vercel installs and removed the stray untracked
+    `terra-web/vercel.json`; final build gate 372.3 initial / 2114.1 total KB
+    gz (still within 375 / 2120).
 - Render `/health` returned 200 (`database=up`, `osm_loaded=true`,
   `storage={backend:s3-ipfs,durable:true,replicas:2}`,
   `vrf_oracle_configured=true`, `zk_mode=disabled`).
