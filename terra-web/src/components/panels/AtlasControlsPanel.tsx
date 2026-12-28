@@ -48,6 +48,12 @@ interface Props {
   viewMode?: '2d' | '3d'
   terrainMode?: TerrainMode
   onTerrainMode?: (mode: TerrainMode) => void
+  /** 3DBAG 3D Tiles showcase (demo-open read-only external layer). */
+  tiles3dStatus?: 'idle' | 'loading' | 'loaded' | 'error'
+  tiles3dCovered?: boolean
+  tiles3dDetail?: string | null
+  onShowcase3dTiles?: () => void
+  tiles3dAttribution?: string
   /** Rendered beneath the controls (shared with the map stage). */
   children?: React.ReactNode
 }
@@ -58,6 +64,7 @@ const LAYER_ROWS: { key: AtlasLayerKey; icon: typeof Square; labelKey: Translati
   { key: 'buildings', icon: Building2, labelKey: 'layerBuildings' },
   { key: 'pois', icon: MapPin, labelKey: 'layerPlaces' },
   { key: 'labels', icon: Tag, labelKey: 'layerLabels' },
+  { key: 'tiles3d', icon: Box, labelKey: 'layerTiles3d' },
 ]
 
 const BASEMAPS: { style: 'imagery' | 'terrain' | 'osm'; labelKey: TranslationKey }[] = [
@@ -105,6 +112,11 @@ export default function AtlasControlsPanel({
   viewMode = '3d',
   terrainMode = 'auto',
   onTerrainMode,
+  tiles3dStatus = 'idle',
+  tiles3dCovered = true,
+  tiles3dDetail = null,
+  onShowcase3dTiles,
+  tiles3dAttribution,
   children,
 }: Props) {
   const { t } = useLocale()
@@ -301,9 +313,37 @@ export default function AtlasControlsPanel({
                   </span>
                   <Icon size={13} />
                   <span>{t(labelKey)}</span>
+                  {key === 'tiles3d' && layers.tiles3d && !tiles3dCovered ? (
+                    <span className="ml-auto text-[9px] text-amber-700">{t('openDataTiles3dOutsideNl')}</span>
+                  ) : key === 'tiles3d' && layers.tiles3d ? (
+                    <span className="ml-auto text-[9px] text-muted">
+                      {tiles3dStatus === 'loading'
+                        ? t('openDataTiles3dLoading')
+                        : tiles3dStatus === 'loaded'
+                          ? t('openDataTiles3dLoaded')
+                          : tiles3dStatus === 'error'
+                            ? t('openDataTiles3dError')
+                            : t('openDataTiles3dIdle')}
+                    </span>
+                  ) : null}
                 </button>
               ))}
             </div>
+            {onShowcase3dTiles && (
+              <button
+                type="button"
+                className="btn btn-secondary w-full justify-center mt-1 text-[11px]"
+                onClick={onShowcase3dTiles}
+              >
+                <Box size={12} /> {t('openDataShowcase3dTiles')}
+              </button>
+            )}
+            {layers.tiles3d && tiles3dDetail && (
+              <p className="text-[10px] text-muted mt-1 break-words">{tiles3dDetail}</p>
+            )}
+            {layers.tiles3d && tiles3dAttribution && (
+              <p className="text-[10px] text-muted mt-1 break-words">{tiles3dAttribution}</p>
+            )}
           </section>
 
           <section className="atlas-controls-section">

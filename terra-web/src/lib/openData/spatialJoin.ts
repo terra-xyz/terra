@@ -2,6 +2,12 @@
 // Computed association is NOT proof of legal attachment or ownership.
 
 import type { LonLat } from '../geo'
+import {
+  areaPartsFromGeometry,
+  areaPartsCentroid,
+  parseAreaParts,
+  type AreaPart,
+} from '../geo'
 import type { BuildingParcelLink, ObservedBuilding, ObservedParcel } from './types'
 
 function pointInRing(p: LonLat, ring: LonLat[]): boolean {
@@ -17,6 +23,13 @@ function pointInRing(p: LonLat, ring: LonLat[]): boolean {
     if (intersect) inside = !inside
   }
   return inside
+}
+
+function pointInAreaParts(p: LonLat, parts: AreaPart[]): boolean {
+  return parts.some(
+    (part) =>
+      pointInRing(p, part.outer) && !part.holes.some((hole) => pointInRing(p, hole)),
+  )
 }
 
 function ringCentroid(ring: LonLat[]): LonLat {
@@ -36,21 +49,13 @@ function ringCentroid(ring: LonLat[]): LonLat {
 }
 
 function buildingPoint(b: ObservedBuilding): LonLat | null {
-  const ring = b.geometry?.coordinates?.[0]
-  if (!ring || ring.length < 4) return null
-  return ringCentroid(ring as LonLat[])
+  const parts = areaPartsFromGeometry(b.geometry)
+  if (parts.length === 0) return null
+  return areaPartsCentroid(parts) ?? ringCentroid(parts[0].outer)
 }
 
-function parcelRing(p: ObservedParcel): LonLat[] | null {
-  try {
-    const gj = JSON.parse(p.geometry ?? 'null') as { coordinates?: unknown } | null
-    const raw = gj?.coordinates
-    const coords = (Array.isArray(raw) ? (raw[0] as unknown) : undefined) as LonLat[] | undefined
-    if (!coords || coords.length < 4) return null
-    return coords as LonLat[]
-  } catch {
-    return null
-  }
+function parcelParts(p: ObservedParcel): AreaPart[] {
+  return parseAreaParts(p.geometry)
 }
 
 /**
@@ -64,6 +69,9 @@ export function linkBuildingsToParcels(
   buildings: ObservedBuilding[],
   parcels: ObservedParcel[],
 ): BuildingParcelLink[] {
+  const parcelsWithParts = parcels
+    .map((parcel) => ({ parcel, parts: parcelParts(parcel) }))
+    .filter((entry) => entry.parts.length > 0)
   const links: BuildingParcelLink[] = []
   for (const b of buildings) {
     const pt = buildingPoint(b)
@@ -71,10 +79,9 @@ export function linkBuildingsToParcels(
       links.push({ buildingId: b.osm_id, parcelId: '', method: 'centroid-containment', confidence: 'unassigned' })
       continue
     }
-    const matches = parcels.filter((p) => {
-      const ring = parcelRing(p)
-      return ring ? pointInRing(pt, ring) : false
-    })
+    const matches = parcelsWithParts
+      .filter(({ parts }) => pointInAreaParts(pt, parts))
+      .map(({ parcel }) => parcel)
     if (matches.length === 0) {
       links.push({ buildingId: b.osm_id, parcelId: '', method: 'centroid-containment', confidence: 'unassigned' })
     } else if (matches.length === 1) {
@@ -109,4 +116,4 @@ export function buildingsForParcel(
   return buildings.filter((b) => linked.has(String(b.osm_id)))
 }
 
-export { pointInRing, ringCentroid }
+export { pointInRing, pointInAreaParts, ringCentroid }

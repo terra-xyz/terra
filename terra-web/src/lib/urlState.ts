@@ -1,7 +1,7 @@
 // Shareable URL state for the atlas and demo routes.
 //
 // /atlas accepts camera (?c=lon,lat,height), parcel (?parcel=), LOD (?lod=0..8),
-// data mode (?mode=live|demo) and lite flag (?lite=1). /demo accepts
+// data mode (?mode=live|demo|demo-open) and lite flag (?lite=1). /demo accepts
 // ?scenario=&seed=&stage=N. Parsing is pure and defensive so malformed or
 // legacy links never throw; unknown params are preserved on writes.
 
@@ -44,7 +44,7 @@ export function parseAtlasUrl(search: string): AtlasUrlState {
     if (Number.isInteger(lod) && lod >= 0 && lod <= 8) out.lod = lod
   }
   const mode = params.get('mode') ?? params.get('dataMode')
-  if (mode === 'live' || mode === 'demo') out.mode = mode
+  if (mode === 'live' || mode === 'demo' || mode === 'demo-open') out.mode = mode
   if (params.get('lite') === '1' || params.get('lite') === 'true') out.lite = true
   return out
 }

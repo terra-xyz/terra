@@ -6,6 +6,7 @@ import { buildingVisual } from '../../lib/atlasLayers'
 import { PARCEL_STATUS } from '../../lib/constants'
 import { Loader2, RefreshCw, Search, X } from 'lucide-react'
 import { useLocale } from '../../lib/locale'
+import { isIllustrativeParcel, ILLUSTRATIVE_PARCEL_LABEL } from '../../lib/openData/localIllustrative'
 
 interface Props {
   onSelect: (p: OnChainParcelItem) => void
@@ -13,6 +14,7 @@ interface Props {
   buildings?: OsmBuildingFootprint[]
   onSelectBuilding?: (building: OsmBuildingFootprint) => void
   selectedBuildingId?: number | null
+  onRefreshOpenData?: () => void
 }
 
 export default function ParcelListPanel({
@@ -21,6 +23,7 @@ export default function ParcelListPanel({
   buildings = [],
   onSelectBuilding,
   selectedBuildingId,
+  onRefreshOpenData,
 }: Props) {
   const { t } = useLocale()
   const [query, setQuery] = useState('')
@@ -34,9 +37,15 @@ export default function ParcelListPanel({
   const offChainParcels = useAppStore((s) => s.offChainParcels)
   const loadingOffChain = useAppStore((s) => s.loadingOffChain)
   const offChainError = useAppStore((s) => s.offChainError)
+  const openDataParcels = useAppStore((s) => s.openDataParcels)
+  const openDataLoading = useAppStore((s) => s.openDataLoading)
+  const openDataError = useAppStore((s) => s.openDataError)
+  const openDataParcelSourceCovered = useAppStore((s) => s.openDataParcelSourceCovered)
   const dataMode = useAppStore((s) => s.dataMode)
   const setDataMode = useAppStore((s) => s.setDataMode)
   const demoMode = dataMode === 'demo'
+  const demoOpenMode = dataMode === 'demo-open'
+  const mapParcels = demoOpenMode ? openDataParcels : offChainParcels
   const selectedOff = useAppStore((s) => s.selectedOffChain)
   const normalizedQuery = query.trim().toLocaleLowerCase()
   const filteredParcels = useMemo(
@@ -48,10 +57,10 @@ export default function ParcelListPanel({
   )
   const filteredOffChainParcels = useMemo(
     () =>
-      offChainParcels.filter((p) =>
+      mapParcels.filter((p) =>
         `${p.name} ${p.holder} ${p.status}`.toLocaleLowerCase().includes(normalizedQuery),
       ),
-    [offChainParcels, normalizedQuery],
+    [mapParcels, normalizedQuery],
   )
   const filteredBuildings = useMemo(
     () =>
@@ -61,7 +70,12 @@ export default function ParcelListPanel({
     [buildings, normalizedQuery],
   )
 
-  if (loading || (dataMode === 'live' && loadingOffChain && offChainParcels.length === 0)) {
+  if (
+    loading ||
+    (dataMode === 'live' && loadingOffChain && mapParcels.length === 0) ||
+    (demoOpenMode && openDataLoading && mapParcels.length === 0 && buildings.length === 0)
+  ) {
+    // Show a spinner while the open-data query is in flight.
     return (
       <div className="p-3 flex justify-center py-6">
         <Loader2 size={18} className="animate-spin text-muted" />
@@ -69,18 +83,26 @@ export default function ParcelListPanel({
     )
   }
 
-  if (parcels.length === 0 && offChainParcels.length === 0 && buildings.length === 0) {
-    const emptyError = error ?? (dataMode === 'live' ? offChainError : null)
+  if (parcels.length === 0 && mapParcels.length === 0 && buildings.length === 0) {
+    const emptyError =
+      error ?? (dataMode === 'live' ? offChainError : demoOpenMode ? openDataError : null)
     return (
       <div className="p-3 text-center">
         <p className="text-muted text-[12px] mb-2">
-          {emptyError ? emptyError : t('noParcelsYet')}
+          {emptyError
+            ? emptyError
+            : demoOpenMode && !openDataParcelSourceCovered
+              ? t('openDataNoParcelSourceHint')
+              : t('noParcelsYet')}
         </p>
         {dataMode === 'live' && (
           <p className="text-muted text-[11px] mb-2">{t('liveDataEmptyHint')}</p>
         )}
         <div className="flex gap-2">
-          <button className="btn btn-secondary flex-1 justify-center" onClick={refresh}>
+          <button
+            className="btn btn-secondary flex-1 justify-center"
+            onClick={demoOpenMode && onRefreshOpenData ? onRefreshOpenData : refresh}
+          >
             <RefreshCw size={14} /> {t('refresh')}
           </button>
           {dataMode === 'live' && (
@@ -175,6 +197,22 @@ export default function ParcelListPanel({
                 {t('demoDataBadge')}
               </span>
             )}
+            {demoOpenMode && (
+              <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800">
+                {t('atlasModeOpenDataDemo')}
+              </span>
+            )}
+            {demoOpenMode && onRefreshOpenData && (
+              <button
+                type="button"
+                className="btn btn-ghost p-1"
+                onClick={onRefreshOpenData}
+                title={t('refresh')}
+                aria-label={t('refresh')}
+              >
+                <RefreshCw size={13} />
+              </button>
+            )}
           </div>
           <ul className="max-h-[300px] overflow-y-auto">
             {filteredOffChainParcels.slice(0, visibleCount).map((p) => {
@@ -193,10 +231,24 @@ export default function ParcelListPanel({
                         {p.area_m2 != null ? `${p.area_m2.toFixed(0)} m²` : t('noArea')} ·{' '}
                         {p.holder.slice(0, 12)}…
                       </div>
+                      {isIllustrativeParcel(p) && (
+                        <div
+                          className="text-[9px] text-amber-800 truncate"
+                          title={ILLUSTRATIVE_PARCEL_LABEL}
+                        >
+                          {ILLUSTRATIVE_PARCEL_LABEL}
+                        </div>
+                      )}
                     </div>
-                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-800 shrink-0 capitalize">
-                      {p.status}
-                    </span>
+                    {isIllustrativeParcel(p) ? (
+                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-200 text-amber-950 shrink-0 font-semibold">
+                        {t('openDataIllustrativeShort')}
+                      </span>
+                    ) : (
+                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-800 shrink-0 capitalize">
+                        {p.status}
+                      </span>
+                    )}
                   </button>
                 </li>
               )
@@ -226,7 +278,12 @@ export default function ParcelListPanel({
                       <strong>{building.name ?? `Building ${building.osm_id}`}</strong>
                       <small>
                         {building.building ?? 'building'} · {visual.heightSource === 'mapped' ? '' : '~'}
-                        {visual.heightM.toFixed(0)} m
+                        {visual.heightM.toFixed(0)} m ·{' '}
+                        {visual.heightSource === 'mapped'
+                          ? t('bldHeightBadgeMapped')
+                          : visual.heightSource === 'levels'
+                            ? t('bldHeightBadgeLevels')
+                            : t('bldHeightBadgeEstimated')}
                       </small>
                     </span>
                   </button>

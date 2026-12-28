@@ -19,6 +19,7 @@ import {
   demoVerificationSummary,
   deriveFromClaimBundle,
   deriveVerificationState,
+  externalObservationSummary,
   makeSummary,
   parcelGeometryKey,
   requiredApprovalQuorum,
@@ -450,6 +451,42 @@ describe('geometry-version keyed styling (never parcel id)', () => {
     const key = parcelGeometryKey(pilot)
     expect(key).toMatch(/^[0-9a-f]{8}$/)
     expect(parcelGeometryKey(parcelWithGeometry('other-id', JSON.parse(pilot.geometry!).coordinates[0]))).toBe(key)
+  })
+
+  it('keys MultiPolygon parcels across every part', () => {
+    const multi = (second: LonLat[][]): OffChainParcel => ({
+      ...parcelWithGeometry('multi', ringA),
+      geometry: JSON.stringify({ type: 'MultiPolygon', coordinates: [[ringA], second] }),
+    })
+    const first = multi([ringB])
+    const shifted = multi([
+      [
+        [12.0, 3.8],
+        [12.1, 3.8],
+        [12.1, 3.9],
+        [12.0, 3.8],
+      ],
+    ])
+    expect(parcelGeometryKey(first)).not.toBeNull()
+    expect(parcelGeometryKey(first)).not.toBe(parcelGeometryKey(shifted))
+    expect(parcelGeometryKey(first)).not.toBe(ringVerificationKey(ringA))
+  })
+
+  it('labels external open-data observations as not Terra-verified', () => {
+    const parcel = parcelWithGeometry('ign:123', ringA)
+    const summary = externalObservationSummary(parcel, {
+      sourceId: 'ign-cadastre',
+      retrievedAt: '2026-01-02T03:04:05Z',
+    })
+    expect(summary.state).toBe('observed')
+    expect(summary.claimAddress).toBeNull()
+    expect(summary.evidenceCount).toBe(0)
+    expect(summary.manifestCount).toBe(0)
+    expect(summary.artifactCount).toBe(0)
+    expect(summary.accuracyLabel).toMatch(/not Terra-verified/)
+    expect(summary.reasons.join(' ')).toMatch(/ign-cadastre/)
+    expect(summary.reasons.join(' ')).toMatch(/not a Terra claim or verification/)
+    expect(summary.reasons.join(' ')).toMatch(/read-only demo data/)
   })
 })
 

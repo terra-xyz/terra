@@ -23,7 +23,12 @@ import {
   type VerificationState,
 } from '../../lib/api'
 import { buildingVisual, roadStyle, type PlannedRoad } from '../../lib/atlasLayers'
-import { geometryVersionHash, sanitizeRing, type LonLat } from '../../lib/geo'
+import {
+  geometryPartsHash,
+  parseAreaParts,
+  sanitizeRing,
+  type AreaPart,
+} from '../../lib/geo'
 import { heightFromLeafletZoom, leafletZoomFromHeight } from '../../lib/lod'
 import { useLocale } from '../../lib/locale'
 import type { DrawVertex, TimeGeometryOverlay } from './TerraGlobe'
@@ -249,11 +254,16 @@ function CameraReporter({
 
 type Ring = [number, number][]
 
-function parcelRing(parcel: OffChainParcel): Ring | null {
-  const poly = parseGeoJSON<{ type: string; coordinates: number[][][] }>(parcel.geometry)
-  if (!poly || poly.type !== 'Polygon') return null
-  const ring = sanitizeRing(poly.coordinates[0])
-  return ring.length >= 3 ? ring.map(([lon, lat]) => [lat, lon] as [number, number]) : null
+function partsToLeafletPositions(parts: AreaPart[]): Ring[][] {
+  return parts.map((part) =>
+    [part.outer, ...part.holes].map((ring) =>
+      ring.map(([lon, lat]) => [lat, lon] as Ring[number]),
+    ),
+  )
+}
+
+function parcelParts(parcel: OffChainParcel): AreaPart[] {
+  return parseAreaParts(parcel.geometry)
 }
 
 export default function LeafletMap({
@@ -294,8 +304,8 @@ export default function LeafletMap({
   const parcels = useMemo(
     () =>
       offChainParcels
-        .map((p) => ({ parcel: p, ring: parcelRing(p) }))
-        .filter((x): x is { parcel: OffChainParcel; ring: Ring } => x.ring !== null),
+        .map((p) => ({ parcel: p, parts: parcelParts(p) }))
+        .filter((x) => x.parts.length > 0),
     [offChainParcels],
   )
 
@@ -453,16 +463,15 @@ export default function LeafletMap({
         />
       ))}
 
-      {mapZoom >= 15 && parcels.map(({ parcel, ring }) => {
-        const ringLonLat: LonLat[] = ring.map(([lat, lon]) => [lon, lat] as LonLat)
-        const gvHash = geometryVersionHash(sanitizeRing(ringLonLat))
-        const state = verificationStates[gvHash]
+      {mapZoom >= 15 && parcels.map(({ parcel, parts }) => {
+        const gvHash = geometryPartsHash(parts)
+        const state = gvHash ? verificationStates[gvHash] : undefined
         const style = state ? VERIFICATION_STATE_COLORS[state] : VERIFICATION_STATE_COLORS.estimated
         const superseded = state === 'superseded'
         return (
         <Polygon
           key={parcel.id}
-          positions={ring}
+          positions={partsToLeafletPositions(parts)}
           pathOptions={{
             color: style.outline,
             fillColor: style.fill,

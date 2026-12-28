@@ -59,6 +59,10 @@ describe('atlas URL state', () => {
       lite: true,
     })
     expect(parseAtlasUrl('?dataMode=demo&lod=0')).toEqual({ mode: 'demo', lod: 0 })
+    expect(parseAtlasUrl('?mode=demo-open&c=2.3522,48.8566,600')).toEqual({
+      mode: 'demo-open',
+      camera: [2.3522, 48.8566, 600],
+    })
     expect(parseAtlasUrl('?c=bad&parcel=')).toEqual({})
     expect(parseAtlasUrl('')).toEqual({})
   })

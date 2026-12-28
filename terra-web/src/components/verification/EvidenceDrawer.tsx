@@ -19,6 +19,7 @@ export interface EvidenceDrawerProps {
   onClose: () => void
   claimAddress: string | null
   demoMode?: boolean
+  openDataMode?: boolean
   title?: string
 }
 
@@ -27,6 +28,7 @@ export default function EvidenceDrawer({
   onClose,
   claimAddress,
   demoMode = false,
+  openDataMode = false,
   title,
 }: EvidenceDrawerProps) {
   const [evidence, setEvidence] = useState<EvidenceRecord[]>([])
@@ -37,7 +39,7 @@ export default function EvidenceDrawer({
     if (!open) return
     let cancelled = false
     const timer = window.setTimeout(() => {
-      if (demoMode || !claimAddress) {
+      if (demoMode || openDataMode || !claimAddress) {
         setEvidence([])
         setError(null)
         setLoading(false)
@@ -62,7 +64,7 @@ export default function EvidenceDrawer({
       cancelled = true
       window.clearTimeout(timer)
     }
-  }, [open, claimAddress, demoMode])
+  }, [open, claimAddress, demoMode, openDataMode])
 
   useEffect(() => {
     if (!open) return
@@ -86,14 +88,17 @@ export default function EvidenceDrawer({
       >
         <header className="evidence-drawer-head">
           <div>
-            <span className="evidence-drawer-kicker">Anchored evidence</span>
+            <span className="evidence-drawer-kicker">
+              {openDataMode ? 'External observation' : demoMode ? 'Demo fixture' : 'Anchored evidence'}
+            </span>
             <h2>
-              <FileSearch size={16} /> {title ?? 'Parcel evidence'}
+              <FileSearch size={16} />{' '}
+              {title ?? (openDataMode ? 'Open-data record' : demoMode ? 'Demo parcel' : 'Parcel evidence')}
             </h2>
             {claimAddress && (
               <p className="evidence-drawer-addr">
                 <code>{shortAddress(claimAddress, 10, 6)}</code>
-                {!demoMode && (
+                {!demoMode && !openDataMode && (
                   <a
                     className="claim-link"
                     href={explorerAddressUrl(claimAddress)}
@@ -127,6 +132,18 @@ export default function EvidenceDrawer({
                   Open public record
                 </Link>
               ) : null}
+            </div>
+          ) : openDataMode ? (
+            <div className="evidence-drawer-demo">
+              <p>
+                Open-data mode shows read-only external observations (source geometry and
+                provenance are listed in the parcel panel). No Terra claim, evidence manifest,
+                or on-chain record is created for these parcels.
+              </p>
+              <p className="text-xs text-muted">
+                Payload digests prove response integrity only — never ownership, legal
+                attachment, or physical accuracy.
+              </p>
             </div>
           ) : !claimAddress ? (
             <p className="claims-empty">Select a parcel linked to an on-chain claim to inspect its evidence.</p>

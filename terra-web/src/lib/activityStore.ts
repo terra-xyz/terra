@@ -6,14 +6,22 @@
 // duplicate a run's entries, while every new run shows up as fresh activity.
 import { create } from 'zustand'
 
+export type ActivitySource = 'demo' | 'api' | 'open-data' | 'open-data-sim'
+
 export interface ActivityItem {
   id: string
   /** epoch ms */
   at: number
   kind: string
   summary: string
-  source: 'demo' | 'api'
+  source: ActivitySource
   link?: string
+}
+
+/** Live API activity polling is enabled only in live mode. Demo and open-data
+ *  modes must never poll the backend. */
+export function activityPollingEnabled(dataMode: string): boolean {
+  return dataMode === 'live'
 }
 
 const MAX_ITEMS = 200

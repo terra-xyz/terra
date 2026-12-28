@@ -13,8 +13,7 @@
 //   estimated          nothing else on-chain
 import type { OffChainParcel, VerificationState } from './api'
 import { VERIFICATION_STATE_COLORS } from './api'
-import { geometryVersionHash, sanitizeRing, type LonLat } from './geo'
-import { parseGeoJSON } from './api'
+import { geometryPartsHash, geometryVersionHash, parseAreaParts, sanitizeRing, type LonLat } from './geo'
 
 /** On-chain `parcel_status` values (lib.rs `parcel_status` module). */
 export const ONCHAIN_PARCEL_STATUS = {
@@ -168,11 +167,8 @@ export function verificationStyle(state: VerificationState | undefined) {
 
 /** Styling lookup key for a parcel: geometry version hash, never parcel id. */
 export function parcelGeometryKey(parcel: OffChainParcel): string | null {
-  const poly = parseGeoJSON<{ type: string; coordinates: number[][][] }>(parcel.geometry)
-  if (!poly || poly.type !== 'Polygon' || !poly.coordinates?.[0]) return null
-  const ring = sanitizeRing(poly.coordinates[0])
-  if (ring.length < 3) return null
-  return geometryVersionHash(ring)
+  const parts = parseAreaParts(parcel.geometry)
+  return geometryPartsHash(parts)
 }
 
 /** Structural shape of a ClaimBundle for chain-truth derivation. */
@@ -269,6 +265,38 @@ export function demoVerificationSummary(
     accuracyLabel: accuracy.label,
     reasons: ['demo fixture — not chain state'],
     ...extra,
+  }
+}
+
+/**
+ * Summary for an external open-data observation (demo-open). It is shown with
+ * the same amber `observed` styling as a recorded observation, but the reasons
+ * and accuracy label state clearly that no Terra claim or chain record exists.
+ */
+export function externalObservationSummary(
+  parcel: OffChainParcel,
+  opts: { sourceId?: string; retrievedAt?: string } = {},
+): ParcelVerificationSummary {
+  const accuracy = accuracyClassForState('observed')
+  const source = opts.sourceId || 'external open-data source'
+  const retrieved = opts.retrievedAt ? ` (retrieved ${opts.retrievedAt.slice(0, 16)})` : ''
+  return {
+    state: 'observed',
+    claimAddress: null,
+    parcelStatus: 'EXTERNAL OBSERVATION',
+    evidenceCount: 0,
+    manifestCount: 0,
+    artifactCount: 0,
+    attestationCount: 0,
+    requiredApprovals: MIN_QUORUM_APPROVALS,
+    lastAttestationAt: null,
+    geometryVersion: null,
+    accuracyClass: accuracy.code,
+    accuracyLabel: `${accuracy.code} · external open-data observation — not Terra-verified`,
+    reasons: [
+      `External open-data observation from ${source}${retrieved} — not a Terra claim or verification.`,
+      `Parcel ${parcel.id} is read-only demo data and has no on-chain record in this mode.`,
+    ],
   }
 }
 

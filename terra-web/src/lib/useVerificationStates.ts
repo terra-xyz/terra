@@ -18,6 +18,7 @@ import {
   demoStateForIndex,
   demoVerificationSummary,
   deriveFromClaimBundle,
+  externalObservationSummary,
   parcelGeometryKey,
   type ParcelVerificationSummary,
 } from './verificationState'
@@ -35,6 +36,7 @@ export interface VerificationStateData {
 export function useVerificationStates(
   parcels: OffChainParcel[],
   demoMode: boolean,
+  openDataMode = false,
 ): VerificationStateData {
   const [verificationStates, setVerificationStates] = useState<Record<string, VerificationState>>({})
   const [summaries, setSummaries] = useState<Record<string, ParcelVerificationSummary>>({})
@@ -45,6 +47,25 @@ export function useVerificationStates(
     queueMicrotask(() => {
       if (cancelled) return
       const currentParcels = parcels
+      if (openDataMode) {
+        const states = buildVerificationStatesMap(currentParcels, () => 'observed')
+        const nextSummaries: Record<string, ParcelVerificationSummary> = {}
+        for (const parcel of currentParcels) {
+          const meta = parcel as OffChainParcel & {
+            __source?: string
+            __evidence?: { sourceId?: string; retrievedAt?: string }
+          }
+          nextSummaries[parcel.id] = externalObservationSummary(parcel, {
+            sourceId: meta.__evidence?.sourceId ?? meta.__source,
+            retrievedAt: meta.__evidence?.retrievedAt,
+          })
+        }
+        setVerificationStates(states)
+        setSummaries(nextSummaries)
+        setClaimSummaries({})
+        setLoading(false)
+        return
+      }
       if (demoMode) {
         const states = buildVerificationStatesMap(currentParcels, (_parcel, index) =>
           demoStateForIndex(index),
@@ -119,7 +140,7 @@ export function useVerificationStates(
     return () => {
       cancelled = true
     }
-  }, [parcels, demoMode])
+  }, [parcels, demoMode, openDataMode])
 
   return { verificationStates, summaries, claimSummaries, loading }
 }

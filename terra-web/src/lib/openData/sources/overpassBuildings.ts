@@ -3,21 +3,62 @@
 // degrades gracefully when the shared community service is unreachable.
 
 import type { BboxQuery, OsmBuildingFootprint } from '../../api'
-import type { OpenDataSource, OpenDataSourceResult } from '../types'
-import { digestPayload } from '../provenance'
-import { cacheKey, getCached, setCached } from '../cache'
+import type {
+  HeightProvenance,
+  OpenDataSource,
+  OpenDataSourceResult,
+} from '../types'
+import {
+  buildFeatureMeta,
+  digestPayload,
+} from '../provenance'
+import {
+  cacheKey,
+  cachedSourceFetch,
+  fetchJson,
+  withProviderLimit,
+} from '../cache'
 
-const BASE = 'https://overpass-api.de/api/interpreter'
-const ADAPTER_VERSION = 'overpass-buildings-v1'
+// Public Overpass instances. Try the canonical endpoint first, then
+// community mirrors so a single instance outage does not blank the layer.
+export const OVERPASS_ENDPOINTS = [
+  'https://overpass-api.de/api/interpreter',
+  'https://overpass.private.coffee/api/interpreter',
+  'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
+]
+export const OVERPASS_ADAPTER_VERSION = 'overpass-buildings-v3'
 
 function ql(bbox: BboxQuery): string {
   const { miny, minx, maxy, maxx } = bbox
-  return `[out:json][timeout:25];way["building"](${miny},${minx},${maxy},${maxx});out geom;`
+  return (
+    `[out:json][timeout:25];` +
+    `(way["building"](${miny},${minx},${maxy},${maxx});` +
+    `way["building:part"](${miny},${minx},${maxy},${maxx});` +
+    `);out geom;`
+  )
+}
+
+function parseNumeric(value: unknown): number | null {
+  if (typeof value === 'number') return Number.isFinite(value) ? value : null
+  if (typeof value !== 'string') return null
+  const m = value.replace(',', '.').match(/[-+]?\d*\.?\d+/)
+  if (!m) return null
+  const n = Number(m[0])
+  return Number.isFinite(n) ? n : null
+}
+
+function heightProvenance(
+  height: number | null,
+  levels: number | null,
+): HeightProvenance {
+  if (height != null && height > 0) return 'mapped'
+  if (levels != null && levels > 0) return 'levels'
+  return 'estimated'
 }
 
 function toFootprint(
   el: Record<string, unknown>,
-): OsmBuildingFootprint | null {
+): { footprint: OsmBuildingFootprint; attributes: Record<string, string>; heightProvenance: HeightProvenance; recordId: string; payload: unknown } | null {
   const osm_id = Number(el.id)
   if (!osm_id) return null
   const tags = (el.tags ?? {}) as Record<string, string>
@@ -30,76 +71,144 @@ function toFootprint(
   if (ring[0][0] !== ring[ring.length - 1][0] || ring[0][1] !== ring[ring.length - 1][1]) {
     ring.push([ring[0][0], ring[0][1]])
   }
-  const height_m =
-    tags.height != null ? Number(tags.height) : null
-  const levels = tags['building:levels'] != null ? Number(tags['building:levels']) : null
-  return {
+  const height_m = parseNumeric(tags.height)
+  const levels = parseNumeric(tags['building:levels'])
+  const roof_height_m = parseNumeric(tags['roof:height'])
+  const provenance = heightProvenance(height_m, levels)
+  const attributes: Record<string, string> = {}
+  for (const [key, value] of Object.entries(tags)) {
+    if (value !== null && value !== undefined) attributes[key] = String(value)
+  }
+  // Preserve OSM element identity alongside raw provider tags.
+  attributes.osm_id = String(osm_id)
+  attributes.osm_type = typeof el.type === 'string' ? el.type : 'way'
+  if (typeof el.timestamp === 'string') attributes.timestamp = el.timestamp
+  const footprint: OsmBuildingFootprint = {
     osm_id,
     name: tags.name ?? null,
     building: tags.building ?? 'yes',
     building_part: tags['building:part'] ?? null,
-    height_m: Number.isFinite(height_m!) ? height_m : null,
-    levels: Number.isFinite(levels!) ? levels : null,
+    height_m,
+    levels,
     roof_shape: tags['roof:shape'] ?? null,
-    roof_height_m: tags['roof:height'] != null ? Number(tags['roof:height']) : null,
+    roof_height_m,
     material: tags.material ?? null,
     colour: tags.colour ?? null,
     roof_material: tags['roof:material'] ?? null,
     roof_colour: tags['roof:colour'] ?? null,
     geometry: { type: 'Polygon', coordinates: [ring] },
   }
+  return {
+    footprint,
+    attributes,
+    heightProvenance: provenance,
+    recordId: `osm:${String(el.type ?? 'way')}/${osm_id}`,
+    payload: el,
+  }
+}
+
+async function loadOverpassBuildings(
+  bbox: BboxQuery,
+  signal: AbortSignal,
+): Promise<OpenDataSourceResult<OsmBuildingFootprint>> {
+  const body = `data=${encodeURIComponent(ql(bbox))}`
+  let data: { elements?: unknown[] } | null = null
+  let text = ''
+  let sourceUrl = OVERPASS_ENDPOINTS[0]
+  let lastError: unknown = null
+  for (const endpoint of OVERPASS_ENDPOINTS) {
+    if (signal.aborted) throw new Error('Open-data request was cancelled')
+    try {
+      const res = await withProviderLimit(
+        'overpass',
+        () =>
+          fetchJson<{ elements?: unknown[] }>(endpoint, {
+            signal,
+            timeoutMs: 25000,
+            retries: 1,
+            retryBaseMs: 300,
+            init: {
+              method: 'POST',
+              headers: {
+                'content-type': 'application/x-www-form-urlencoded',
+                Accept: 'application/json',
+                'User-Agent': 'TerraOpenDataDemo/1.0',
+              },
+              body,
+            },
+          }),
+        signal,
+      )
+      data = res.data
+      text = res.text
+      sourceUrl = endpoint
+      break
+    } catch (err) {
+      lastError = err
+    }
+  }
+  if (!data) {
+    throw lastError instanceof Error ? lastError : new Error('Overpass request failed')
+  }
+
+  const sha = await digestPayload(text)
+  const features: OsmBuildingFootprint[] = []
+  const metaEntries: {
+    key: string
+    recordId: string
+    payload: unknown
+    attributes?: Record<string, string>
+    heightProvenance?: HeightProvenance
+  }[] = []
+  const seen = new Set<number>()
+  for (const el of data.elements ?? []) {
+    const parsed = toFootprint(el as Record<string, unknown>)
+    if (!parsed || seen.has(parsed.footprint.osm_id)) continue
+    seen.add(parsed.footprint.osm_id)
+    features.push(parsed.footprint)
+    metaEntries.push({
+      key: String(parsed.footprint.osm_id),
+      recordId: parsed.recordId,
+      payload: parsed.payload,
+      attributes: parsed.attributes,
+      heightProvenance: parsed.heightProvenance,
+    })
+  }
+  const now = new Date().toISOString()
+  const result: OpenDataSourceResult<OsmBuildingFootprint> = {
+    features,
+    retrievedAt: now,
+    sourceId: 'overpass',
+    sourceUrl,
+    license: 'OpenStreetMap (ODbL) © OpenStreetMap contributors',
+    attribution: '© OpenStreetMap contributors',
+    rawPayloadSha256: sha,
+    adapterVersion: OVERPASS_ADAPTER_VERSION,
+    cacheStatus: 'live',
+    featureMeta: await buildFeatureMeta(metaEntries),
+  }
+  return result
 }
 
 async function fetchOverpassBuildings(
   bbox: BboxQuery,
   signal: AbortSignal,
 ): Promise<OpenDataSourceResult<OsmBuildingFootprint>> {
-  const key = cacheKey('overpass', 'buildings', bbox, ADAPTER_VERSION)
-  const cached = getCached<OpenDataSourceResult<OsmBuildingFootprint>>(key)
-  if (cached) return cached
-
-  const controller = new AbortController()
-  const sig = signal ?? controller.signal
-  setTimeout(() => controller.abort(), 25000)
-  try {
-    const res = await fetch(BASE, {
-      method: 'POST',
-      headers: { 'content-type': 'application/x-www-form-urlencoded' },
-      body: `data=${encodeURIComponent(ql(bbox))}`,
-      signal: sig,
-    })
-    const text = await res.text()
-    if (!res.ok) throw new Error(`HTTP ${res.status}`)
-    const data = JSON.parse(text) as { elements: unknown[] }
-    const sha = await digestPayload(text)
-    const features: OsmBuildingFootprint[] = []
-    for (const el of data.elements ?? []) {
-      const f = toFootprint(el as Record<string, unknown>)
-      if (f) features.push(f)
-    }
-    const result: OpenDataSourceResult<OsmBuildingFootprint> = {
-      features,
-      retrievedAt: new Date().toISOString(),
-      sourceId: 'overpass',
-      license: 'OpenStreetMap (ODbL)',
-      attribution: '© OpenStreetMap contributors',
-      rawPayloadSha256: sha,
-      cacheStatus: 'live',
-    }
-    setCached(key, result, 'live')
-    return result
-  } finally {
-    // timeout fires on its own; no explicit clear needed for a one-shot fetch
-  }
+  const key = cacheKey('overpass', 'buildings', bbox, OVERPASS_ADAPTER_VERSION)
+  const { result } = await cachedSourceFetch(key, signal, (loadSignal) =>
+    loadOverpassBuildings(bbox, loadSignal),
+  )
+  return result
 }
 
 export const overpassBuildings: OpenDataSource = {
   id: 'overpass',
   displayName: 'OpenStreetMap — Building footprints',
-  license: 'OpenStreetMap (ODbL)',
+  license: 'OpenStreetMap (ODbL) © OpenStreetMap contributors',
   attribution: '© OpenStreetMap contributors',
   covers() {
     return true // worldwide
   },
   fetchBuildings: fetchOverpassBuildings,
+  ...({ adapterVersion: OVERPASS_ADAPTER_VERSION } as object),
 }

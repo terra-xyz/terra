@@ -20,22 +20,20 @@ import { useAppStore } from '../store/appStore'
 import { loadAtlasLayers, saveAtlasLayers, type AtlasLayers } from './atlasLayers'
 import { loadPlannedRoads, savePlannedRoads, type PlannedRoad } from './atlasLayers'
 import { lodFromHeight, lodFromLeafletZoom } from './lod'
-import { parseGeoJSON, type OffChainParcel, type OsmBuildingFootprint, type RoadRow, type PoiRow } from './api'
+import type { OffChainParcel, OsmBuildingFootprint, RoadRow, PoiRow } from './api'
 import { selectBuildingsForTier } from './atlasLayers'
 import { type FocusTarget } from '../components/map/TerraGlobe'
 import { DEMO_BUILDINGS } from './demoData'
 import { type QuadCoverRow, type FetchedAsset } from './runtime'
 import { type SceneNodeRow } from './runtime'
-import { polygonCentroid, type LonLat } from './geo'
+import { areaPartsCentroid, parseAreaParts } from './geo'
 
 /** Initial camera focus for an off-chain parcel's footprint centroid. */
 function parcelFocus(parcel: OffChainParcel | null): FocusTarget | null {
   if (!parcel) return null
-  const polygon = parseGeoJSON<{ type: string; coordinates: number[][][] }>(parcel.geometry)
-  if (!polygon || polygon.type !== 'Polygon' || polygon.coordinates[0].length < 3) return null
-  const [longitude, latitude] = polygonCentroid(
-    polygon.coordinates[0].map(([lon, lat]) => [lon, lat] as LonLat),
-  )
+  const centroid = areaPartsCentroid(parseAreaParts(parcel.geometry))
+  if (!centroid) return null
+  const [longitude, latitude] = centroid
   return { longitude, latitude, height: 1800 }
 }
 

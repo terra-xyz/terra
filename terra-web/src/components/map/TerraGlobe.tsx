@@ -47,7 +47,8 @@ import {
   roadStyle,
   type PlannedRoad,
 } from '../../lib/atlasLayers'
-import { sanitizeRing, geometryVersionHash, type LonLat } from '../../lib/geo'
+import { geometryPartsHash, parseAreaParts, sanitizeRing, type LonLat } from '../../lib/geo'
+import { extractTilesetMetadata } from '../../lib/openData/bagTiles'
 import {
   clampPitch,
   frameForMode,
@@ -208,8 +209,13 @@ export interface TerraGlobeProps {
   /** The watchdog sustained <30 fps in auto mode — the page should step the tier down. */
   onTierCapped?: () => void
   onTerrainStatus?: (status: TerrainStatus) => void
-  /** Optional 3D Tiles tileset (photogrammetry model, RFC-013 Ph.C). */
+  /** Optional 3D Tiles tileset (photogrammetry model, RFC-013 Ph.C, or the
+   *  read-only 3DBAG showcase in open-data demo). */
   tilesetUrl?: string | null
+  /** Reports 3D Tiles loading state for the layer status UI. */
+  onTilesetStatus?: (status: 'idle' | 'loading' | 'loaded' | 'error', detail?: string) => void
+  /** Reports provider metadata for a picked 3D Tile feature (never invented). */
+  onTilesetPick?: (pick: import('../../lib/openData/bagTiles').TilesetPickResult | null) => void
   /** Quadtree cover cells for the current camera frustum, used to coarsely
    *  cull runtime nodes before rendering (Chapter 13 §13.3). */
   coverCells?: QuadCoverRow | null
@@ -279,6 +285,8 @@ export default function TerraGlobe({
   onTierCapped,
   onTerrainStatus,
   tilesetUrl = null,
+  onTilesetStatus,
+  onTilesetPick,
   coverCells = null,
   runtimeNodes = [],
   fetchedNodeIds = [],
@@ -428,6 +436,14 @@ export default function TerraGlobe({
   const onTerrainStatusRef = useRef(onTerrainStatus)
   useEffect(() => {
     onTerrainStatusRef.current = onTerrainStatus
+  })
+  const onTilesetStatusRef = useRef(onTilesetStatus)
+  useEffect(() => {
+    onTilesetStatusRef.current = onTilesetStatus
+  })
+  const onTilesetPickRef = useRef(onTilesetPick)
+  useEffect(() => {
+    onTilesetPickRef.current = onTilesetPick
   })
   const lastClickRef = useRef<{ t: number; x: number; y: number } | null>(null)
   const suppressPickRef = useRef(0)
@@ -954,6 +970,17 @@ export default function TerraGlobe({
           if (node) onFetchComponent?.(node)
           return
         }
+        // 3D Tile feature pick: pass through provider metadata only. Cesium
+        // tile features expose getPropertyIds/getProperty and have no entity
+        // id (`pickedIdOf` is empty), so they never masquerade as parcels.
+        if (picked && typeof picked === 'object' && pickedId === '') {
+          const meta = extractTilesetMetadata(picked)
+          if (meta) {
+            onTilesetPickRef.current?.(meta)
+            return
+          }
+        }
+        onTilesetPickRef.current?.(null)
       }
     }
 
@@ -1081,70 +1108,80 @@ export default function TerraGlobe({
     // any parcel shares one state. Green only on 2 distinct ClaimReview
     // approvals (enforced by whoever builds verificationStates).
     for (const parcel of offChainParcels) {
-      const poly = parseGeoJSON<{ type: string; coordinates: number[][][] }>(parcel.geometry)
-      if (!poly || poly.type !== 'Polygon') continue
-      const ring = sanitizeRing(poly.coordinates[0])
-      if (ring.length < 3) continue
-      const hierarchy = ring.map(([lon, lat]) => Cartesian3.fromDegrees(lon, lat))
+      const parts = parseAreaParts(parcel.geometry)
+      if (parts.length === 0) continue
       const selected = parcel.id === highlightParcelId
-      const gvHash = geometryVersionHash(ring)
-      const state = verificationStates[gvHash]
+      const gvHash = geometryPartsHash(parts)
+      const state = gvHash ? verificationStates[gvHash] : undefined
       const style = state ? VERIFICATION_STATE_COLORS[state] : VERIFICATION_STATE_COLORS.estimated
       const superseded = state === 'superseded'
       const fillAlpha = superseded ? (selected ? 0.12 : 0.025) : selected ? 0.22 : 0.06
       const outlineAlpha = selected ? 0.98 : superseded ? 0.72 : 0.62
-      const parcelEntity = viewer.entities.add({
-        id: `ter-${parcel.id}`,
-        name: parcel.name,
-        polygon: {
-          hierarchy: new PolygonHierarchy(hierarchy),
-          heightReference: HeightReference.CLAMP_TO_GROUND,
-          material: Color.fromCssColorString(style.fill).withAlpha(fillAlpha),
-          outline: true,
-          outlineColor: Color.fromCssColorString(style.outline).withAlpha(outlineAlpha),
-          classificationType: ClassificationType.TERRAIN,
-        },
-        properties: {
-          terId: parcel.id,
-          terName: parcel.name,
-          terStatus: parcel.status,
-          terHolder: parcel.holder,
-          terVerification: state ?? 'estimated',
-        },
-        label: {
-          show: showLabels,
-          text: parcel.name,
-          font: '12px sans-serif',
-          fillColor: Color.WHITE,
-          pixelOffset: new Cartesian2(0, -18),
-          disableDepthTestDistance: Number.POSITIVE_INFINITY,
-          eyeOffset: new Cartesian3(0, 0, -50),
-          distanceDisplayCondition: new DistanceDisplayCondition(0, 4000),
-        },
-      })
-      if (parcelEntity.polygon) {
-        parcelEntity.polygon.distanceDisplayCondition = new ConstantProperty(
-          new DistanceDisplayCondition(0, 9000),
+      parts.forEach((part, partIndex) => {
+        const hierarchy = part.outer.map(([lon, lat]) => Cartesian3.fromDegrees(lon, lat))
+        const holes = part.holes.map(
+          (hole) =>
+            new PolygonHierarchy(
+              hole.map(([lon, lat]) => Cartesian3.fromDegrees(lon, lat)),
+            ),
         )
-      }
-      if (superseded) {
-        // Dashed outline marks historical/superseded anchored geometry.
-        const closed = [...hierarchy, hierarchy[0]]
-        viewer.entities.add({
-          id: `ter-sup-${parcel.id}`,
-          polyline: {
-            positions: closed,
-            width: selected ? 4 : 2.5,
-            material: new PolylineDashMaterialProperty({
-              color: Color.fromCssColorString(style.outline).withAlpha(0.9),
-              dashLength: 14,
-            }),
-            clampToGround: true,
-            distanceDisplayCondition: new DistanceDisplayCondition(0, 9000),
+        const entityId = partIndex === 0 ? `ter-${parcel.id}` : `ter-${parcel.id}-${partIndex}`
+        const parcelEntity = viewer.entities.add({
+          id: entityId,
+          name: parcel.name,
+          polygon: {
+            hierarchy: new PolygonHierarchy(hierarchy, holes),
+            heightReference: HeightReference.CLAMP_TO_GROUND,
+            material: Color.fromCssColorString(style.fill).withAlpha(fillAlpha),
+            outline: true,
+            outlineColor: Color.fromCssColorString(style.outline).withAlpha(outlineAlpha),
+            classificationType: ClassificationType.TERRAIN,
           },
-          properties: { terId: parcel.id, terVerification: 'superseded' },
+          properties: {
+            terId: parcel.id,
+            terName: parcel.name,
+            terStatus: parcel.status,
+            terHolder: parcel.holder,
+            terVerification: state ?? 'estimated',
+          },
+          label:
+            partIndex === 0
+              ? {
+                  show: showLabels,
+                  text: parcel.name,
+                  font: '12px sans-serif',
+                  fillColor: Color.WHITE,
+                  pixelOffset: new Cartesian2(0, -18),
+                  disableDepthTestDistance: Number.POSITIVE_INFINITY,
+                  eyeOffset: new Cartesian3(0, 0, -50),
+                  distanceDisplayCondition: new DistanceDisplayCondition(0, 4000),
+                }
+              : undefined,
         })
-      }
+        if (parcelEntity.polygon) {
+          parcelEntity.polygon.distanceDisplayCondition = new ConstantProperty(
+            new DistanceDisplayCondition(0, 9000),
+          )
+        }
+        if (superseded) {
+          // Dashed outline marks historical/superseded anchored geometry.
+          const closed = [...hierarchy, hierarchy[0]]
+          viewer.entities.add({
+            id: `ter-sup-${parcel.id}-${partIndex}`,
+            polyline: {
+              positions: closed,
+              width: selected ? 4 : 2.5,
+              material: new PolylineDashMaterialProperty({
+                color: Color.fromCssColorString(style.outline).withAlpha(0.9),
+                dashLength: 14,
+              }),
+              clampToGround: true,
+              distanceDisplayCondition: new DistanceDisplayCondition(0, 9000),
+            },
+            properties: { terId: parcel.id, terVerification: 'superseded' },
+          })
+        }
+      })
     }
 
     // building footprints are extruded in their own effect (terrain-aware)
@@ -1476,9 +1513,13 @@ export default function TerraGlobe({
   // breaks the globe, and the primitive is destroyed on unmount/replace.
   useEffect(() => {
     const viewer = viewerRef.current
-    if (!viewer || !tilesetUrl) return
+    if (!viewer || !tilesetUrl) {
+      onTilesetStatusRef.current?.('idle')
+      return
+    }
     let tileset: Cesium3DTileset | null = null
     let cancelled = false
+    onTilesetStatusRef.current?.('loading')
     Cesium3DTileset.fromUrl(tilesetUrl)
       .then((loaded) => {
         if (cancelled) {
@@ -1488,8 +1529,13 @@ export default function TerraGlobe({
         tileset = loaded
         viewer.scene.primitives.add(loaded)
         viewer.scene.requestRender()
+        onTilesetStatusRef.current?.('loaded')
       })
       .catch((err) => {
+        if (!cancelled) {
+          const detail = err instanceof Error ? err.message : String(err)
+          onTilesetStatusRef.current?.('error', detail)
+        }
         console.warn('3D tileset load failed:', tilesetUrl, err)
       })
     return () => {

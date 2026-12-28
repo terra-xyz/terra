@@ -108,7 +108,7 @@ export default function Navbar({ theme, onToggleTheme }: Props) {
     if (publicKey) refreshParcels()
   }, [publicKey, refreshParcels])
 
-  const switchDataMode = (mode: 'live' | 'demo') => {
+  const switchDataMode = (mode: 'live' | 'demo' | 'demo-open') => {
     const onDemoRoute =
       location.pathname === '/demo' || location.pathname.startsWith('/story/demo-')
     if (mode === 'live' && onDemoRoute) navigate('/atlas')
@@ -210,6 +210,16 @@ export default function Navbar({ theme, onToggleTheme }: Props) {
           >
             <span className="data-mode-dot demo" aria-hidden="true" />
             <span className="data-mode-label">{t('dataModeDemo')}</span>
+          </button>
+          <button
+            type="button"
+            className={dataMode === 'demo-open' ? 'active demo-open' : ''}
+            aria-pressed={dataMode === 'demo-open'}
+            title={t('dataModeOpenDataTitle')}
+            onClick={() => switchDataMode('demo-open')}
+          >
+            <span className="data-mode-dot demo-open" aria-hidden="true" />
+            <span className="data-mode-label">{t('dataModeOpenData')}</span>
           </button>
         </div>
         <span className="network-indicator"><span /> Solana devnet</span>

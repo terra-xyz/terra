@@ -144,19 +144,201 @@ export function ringDigest(ring: LonLat[]): Promise<string> {
   return sha256Hex(JSON.stringify(ring))
 }
 
+function fnv1aHex(text: string): string {
+  let h = 0x811c9dc5 >>> 0
+  for (let i = 0; i < text.length; i += 1) {
+    h ^= text.charCodeAt(i)
+    h = Math.imul(h, 0x01000193) >>> 0
+  }
+  return h.toString(16).padStart(8, '0')
+}
+
 /**
  * Synchronous geometry version hash: FNV-1a over the geometry ring JSON.
  * Used as the lookup key for verification-state styling so parcels are
  * keyed by geometry content (GeometryVersion hash) rather than parcel id.
  */
 export function geometryVersionHash(ring: LonLat[]): string {
-  let h = 0x811c9dc5 >>> 0
-  const text = JSON.stringify(ring)
-  for (let i = 0; i < text.length; i += 1) {
-    h ^= text.charCodeAt(i)
-    h = Math.imul(h, 0x01000193) >>> 0
+  return fnv1aHex(JSON.stringify(ring))
+}
+
+/** One Polygon part of a GeoJSON Polygon/MultiPolygon area geometry. */
+export interface AreaPart {
+  outer: LonLat[]
+  holes: LonLat[][]
+}
+
+/** Parse a GeoJSON Polygon or MultiPolygon value into sanitized parts.
+ *  Every polygon part and interior ring is preserved (never silently dropped). */
+export function areaPartsFromGeometry(geometry: unknown): AreaPart[] {
+  if (!geometry || typeof geometry !== 'object') return []
+  const g = geometry as { type?: unknown; coordinates?: unknown }
+  const buildPart = (rings: unknown): AreaPart | null => {
+    if (!Array.isArray(rings) || rings.length === 0) return null
+    const outer = sanitizeRing(rings[0])
+    if (outer.length < 3) return null
+    const holes: LonLat[][] = []
+    for (const rawHole of rings.slice(1)) {
+      const hole = sanitizeRing(rawHole)
+      if (hole.length >= 3) holes.push(hole)
+    }
+    return { outer, holes }
   }
-  return h.toString(16).padStart(8, '0')
+  if (g.type === 'Polygon') {
+    const part = buildPart(g.coordinates)
+    return part ? [part] : []
+  }
+  if (g.type === 'MultiPolygon') {
+    if (!Array.isArray(g.coordinates)) return []
+    const parts: AreaPart[] = []
+    for (const polygon of g.coordinates) {
+      const part = buildPart(polygon)
+      if (part) parts.push(part)
+    }
+    return parts
+  }
+  return []
+}
+
+/** Parse a GeoJSON geometry JSON string into Polygon/MultiPolygon parts. */
+export function parseAreaParts(geometryJson: string | null | undefined): AreaPart[] {
+  if (!geometryJson) return []
+  try {
+    return areaPartsFromGeometry(JSON.parse(geometryJson))
+  } catch {
+    return []
+  }
+}
+
+/** Combined bounding box of all outer rings. */
+export function areaPartsBbox(parts: AreaPart[]): {
+  minLon: number
+  minLat: number
+  maxLon: number
+  maxLat: number
+} | null {
+  if (parts.length === 0) return null
+  let minLon = Infinity
+  let minLat = Infinity
+  let maxLon = -Infinity
+  let maxLat = -Infinity
+  for (const part of parts) {
+    const box = polygonBbox(part.outer)
+    minLon = Math.min(minLon, box.minLon)
+    minLat = Math.min(minLat, box.minLat)
+    maxLon = Math.max(maxLon, box.maxLon)
+    maxLat = Math.max(maxLat, box.maxLat)
+  }
+  return { minLon, minLat, maxLon, maxLat }
+}
+
+/** Total area of all parts in m² (interior rings subtracted). */
+export function areaPartsAreaM2(parts: AreaPart[]): number {
+  let total = 0
+  for (const part of parts) {
+    let area = polygonAreaM2(part.outer)
+    for (const hole of part.holes) area -= polygonAreaM2(hole)
+    total += Math.max(0, area)
+  }
+  return total
+}
+
+/** Total perimeter of all outer and interior rings in m. */
+export function areaPartsPerimeterM(parts: AreaPart[]): number {
+  let total = 0
+  for (const part of parts) {
+    total += polygonPerimeterM(part.outer)
+    for (const hole of part.holes) total += polygonPerimeterM(hole)
+  }
+  return total
+}
+
+function ringCentroidWeighted(ring: LonLat[]): { centroid: LonLat; area: number } {
+  return { centroid: polygonCentroid(ring), area: polygonAreaM2(ring) }
+}
+
+/** Net area-weighted centroid of one part (interior rings subtracted). */
+function partCentroid(part: AreaPart): { centroid: LonLat; area: number } {
+  const outer = ringCentroidWeighted(part.outer)
+  if (part.holes.length === 0) return outer
+  let area = outer.area
+  let lon = outer.centroid[0] * outer.area
+  let lat = outer.centroid[1] * outer.area
+  for (const hole of part.holes) {
+    const h = ringCentroidWeighted(hole)
+    area -= h.area
+    lon -= h.centroid[0] * h.area
+    lat -= h.centroid[1] * h.area
+  }
+  if (area > 0) return { centroid: [lon / area, lat / area], area }
+  return outer
+}
+
+/** Area-weighted centroid across all parts, or null for empty geometry. */
+export function areaPartsCentroid(parts: AreaPart[]): LonLat | null {
+  if (parts.length === 0) return null
+  if (parts.length === 1) return partCentroid(parts[0]).centroid
+  let totalWeight = 0
+  let lon = 0
+  let lat = 0
+  for (const part of parts) {
+    const { centroid, area } = partCentroid(part)
+    const weight = Math.max(0, area)
+    if (weight <= 0) continue
+    lon += centroid[0] * weight
+    lat += centroid[1] * weight
+    totalWeight += weight
+  }
+  if (totalWeight > 0) return [lon / totalWeight, lat / totalWeight]
+  return polygonCentroid(parts[0].outer)
+}
+
+/** Largest part by outer-ring area (for single-ring views like 3D previews). */
+export function largestAreaPart(parts: AreaPart[]): AreaPart | null {
+  let best: AreaPart | null = null
+  let bestArea = -1
+  for (const part of parts) {
+    const area = polygonAreaM2(part.outer)
+    if (area > bestArea) {
+      best = part
+      bestArea = area
+    }
+  }
+  return best
+}
+
+/**
+ * Geometry-version hash for Polygon/MultiPolygon parts. Single-part Polygons
+ * keep the exact historical ring hash; MultiPolygons hash all parts so no part
+ * is ignored.
+ */
+export function geometryPartsHash(parts: AreaPart[]): string | null {
+  if (parts.length === 0) return null
+  if (parts.length === 1 && parts[0].holes.length === 0) {
+    return geometryVersionHash(parts[0].outer)
+  }
+  return fnv1aHex(JSON.stringify(parts))
+}
+
+/** Count vertices across all outer and interior rings (closed rings count once). */
+export function areaPartsVertexCount(parts: AreaPart[]): number {
+  let count = 0
+  for (const part of parts) {
+    for (const ring of [part.outer, ...part.holes]) {
+      const closed =
+        ring.length > 1 &&
+        ring[0][0] === ring[ring.length - 1][0] &&
+        ring[0][1] === ring[ring.length - 1][1]
+      count += closed ? ring.length - 1 : ring.length
+    }
+  }
+  return count
+}
+
+/** Deterministic SHA-256 digest over all geometry parts. */
+export function areaPartsDigest(parts: AreaPart[]): Promise<string> {
+  if (parts.length === 1 && parts[0].holes.length === 0) return ringDigest(parts[0].outer)
+  return sha256Hex(JSON.stringify(parts))
 }
 
 // ---- parcel drawing: precision, snapping, validation ----------------------

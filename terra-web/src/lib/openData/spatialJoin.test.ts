@@ -95,4 +95,51 @@ describe('spatialJoin', () => {
     expect(pointInRing([5, 5] as [number, number], ring)).toBe(true)
     expect(pointInRing([15, 5] as [number, number], ring)).toBe(false)
   })
+
+  it('associates buildings inside any MultiPolygon part', () => {
+    const multi = parcelWithGeometry('multi', {
+      type: 'MultiPolygon',
+      coordinates: [
+        [[[0, 0], [0, 10], [10, 10], [10, 0], [0, 0]]],
+        [[[20, 0], [20, 10], [30, 10], [30, 0], [20, 0]]],
+      ],
+    })
+    const inFirst = building(1, [[2, 2], [2, 4], [4, 4], [4, 2], [2, 2]])
+    const inSecond = building(2, [[22, 2], [22, 4], [24, 4], [24, 2], [22, 2]])
+    const links = linkBuildingsToParcels([inFirst, inSecond], [multi])
+    expect(links.every((l) => l.parcelId === 'multi' && l.confidence === 'high')).toBe(true)
+  })
+
+  it('treats a building centroid inside a parcel hole as unassigned', () => {
+    const donut = parcelWithGeometry('donut', {
+      type: 'Polygon',
+      coordinates: [
+        [[0, 0], [0, 10], [10, 10], [10, 0], [0, 0]],
+        [[3, 3], [7, 3], [7, 7], [3, 7], [3, 3]],
+      ],
+    })
+    const inHole = building(1, [[4, 4], [4, 6], [6, 6], [6, 4], [4, 4]])
+    const inRing = building(2, [[1, 1], [1, 2], [2, 2], [2, 1], [1, 1]])
+    const links = linkBuildingsToParcels([inHole, inRing], [donut])
+    expect(links[0].confidence).toBe('unassigned')
+    expect(links[1].confidence).toBe('high')
+  })
+
+  it('marks overlapping parcels as ambiguous rather than picking one silently', () => {
+    const p1 = parcel('p1', [[0, 0], [0, 10], [10, 10], [10, 0], [0, 0]])
+    const p2 = parcel('p2', [[5, 0], [5, 10], [15, 10], [15, 0], [5, 0]])
+    const b = building(1, [[6, 4], [6, 6], [8, 6], [8, 4], [6, 4]])
+    const links = linkBuildingsToParcels([b], [p1, p2])
+    expect(links[0].confidence).toBe('ambiguous')
+  })
 })
+
+function parcelWithGeometry(
+  id: string,
+  geometry: { type: string; coordinates: unknown },
+): ObservedParcel {
+  return {
+    ...parcel(id, [[0, 0], [0, 1], [1, 1], [0, 0]]),
+    geometry: JSON.stringify(geometry),
+  }
+}

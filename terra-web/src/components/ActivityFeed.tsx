@@ -1,8 +1,8 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Radio } from 'lucide-react'
 import { api, type ActivityResponse } from '../lib/api'
-import { useActivityStore, type ActivityItem } from '../lib/activityStore'
+import { activityPollingEnabled, useActivityStore, type ActivityItem } from '../lib/activityStore'
 import { useLocale, type TranslationKey } from '../lib/locale'
 import { useAppStore } from '../store/appStore'
 
@@ -28,12 +28,14 @@ export default function ActivityFeed({ pollMs = 5000 }: { pollMs?: number }) {
   const { t } = useLocale()
   const dataMode = useAppStore((s) => s.dataMode)
   const demoMode = dataMode === 'demo'
-  const demoItems = useActivityStore((s) => s.items)
+  const demoOpenMode = dataMode === 'demo-open'
+  const localMode = demoMode || demoOpenMode
+  const localItems = useActivityStore((s) => s.items)
   const [apiItems, setApiItems] = useState<ActivityItem[]>([])
   const [apiOffline, setApiOffline] = useState(false)
 
   useEffect(() => {
-    if (demoMode) return
+    if (!activityPollingEnabled(dataMode)) return
     let live = true
     const tick = async () => {
       if (document.hidden) return
@@ -60,9 +62,20 @@ export default function ActivityFeed({ pollMs = 5000 }: { pollMs?: number }) {
       live = false
       clearInterval(timer)
     }
-  }, [pollMs, demoMode])
+  }, [pollMs, dataMode])
 
-  const merged = (demoMode ? demoItems : apiItems)
+  const localizedItems = useMemo(
+    () =>
+      localMode
+        ? localItems.filter((it) =>
+            demoMode
+              ? it.source === 'demo'
+              : it.source === 'open-data' || it.source === 'open-data-sim',
+          )
+        : [],
+    [demoMode, localItems, localMode],
+  )
+  const merged = (localMode ? localizedItems : apiItems)
     .slice()
     .sort((a, b) => b.at - a.at)
     .slice(0, 60)
@@ -74,7 +87,9 @@ export default function ActivityFeed({ pollMs = 5000 }: { pollMs?: number }) {
           <Radio size={13} /> {t('liveActivity')}
         </span>
         <span className="af-src">
-          {demoMode ? (
+          {demoOpenMode ? (
+            t('openDataActivityOpenData')
+          ) : demoMode ? (
             t('dataModeDemo')
           ) : apiOffline ? (
             <span className="af-offline">{t('apiOffline')}</span>
@@ -87,29 +102,45 @@ export default function ActivityFeed({ pollMs = 5000 }: { pollMs?: number }) {
         {merged.length === 0 && (
           <div className="af-empty">
             {t('activityEmptyA')}
-            {!demoMode && <Link to="/demo">{t('activityEmptyB')}</Link>}
+            {!localMode && <Link to="/demo">{t('activityEmptyB')}</Link>}
             {t('activityEmptyC')}
           </div>
         )}
-        {merged.map((it) => (
-          <div key={it.id} className="af-item">
-            <span
-              className={`af-dot af-${it.source}`}
-              title={it.source === 'demo' ? t('demoEngineSimulated') : t('offchainApiRealRow')}
-            />
-            <div className="af-body">
-              <div className="af-kind">
-                {it.kind}
-                <span className="af-sum">{it.summary}</span>
-              </div>
-              <div className="af-meta">
-                <span>{ago(it.at, t)}</span>
-                {it.source === 'demo' ? <span>demo</span> : <span>api</span>}
-                {it.link && <Link to={it.link}>{t('openExternal')}</Link>}
+        {merged.map((it) => {
+          const sourceLabel =
+            it.source === 'demo'
+              ? 'demo'
+              : it.source === 'api'
+                ? 'api'
+                : it.source === 'open-data-sim'
+                  ? t('openDataActivitySimulated')
+                  : t('openDataActivityOpenData')
+          return (
+            <div key={it.id} className="af-item">
+              <span
+                className={`af-dot af-${it.source}`}
+                title={
+                  it.source === 'demo'
+                    ? t('demoEngineSimulated')
+                    : it.source === 'api'
+                      ? t('offchainApiRealRow')
+                      : t('openDataReadOnlyNotice')
+                }
+              />
+              <div className="af-body">
+                <div className="af-kind">
+                  {it.kind}
+                  <span className="af-sum">{it.summary}</span>
+                </div>
+                <div className="af-meta">
+                  <span>{ago(it.at, t)}</span>
+                  <span>{sourceLabel}</span>
+                  {it.link && <Link to={it.link}>{t('openExternal')}</Link>}
+                </div>
               </div>
             </div>
-          </div>
-        ))}
+          )
+        })}
       </div>
     </section>
   )

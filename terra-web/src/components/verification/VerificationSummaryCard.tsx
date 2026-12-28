@@ -17,6 +17,7 @@ export interface VerificationSummaryCardProps {
   summary: ParcelVerificationSummary
   parcelName?: string
   demoMode?: boolean
+  openDataMode?: boolean
   onOpenEvidence?: () => void
   onShare?: () => void
   onSnapshot?: () => void
@@ -29,6 +30,7 @@ export default function VerificationSummaryCard({
   summary,
   parcelName,
   demoMode = false,
+  openDataMode = false,
   onOpenEvidence,
   onShare,
   onSnapshot,
@@ -67,6 +69,9 @@ export default function VerificationSummaryCard({
           </div>
         </div>
         {demoMode && <span className="verif-summary-demo">demo fixture — not chain state</span>}
+        {openDataMode && (
+          <span className="verif-summary-demo">open-data observation — not Terra-verified</span>
+        )}
       </header>
 
       {parcelName && <p className="verif-summary-parcel">{parcelName}</p>}

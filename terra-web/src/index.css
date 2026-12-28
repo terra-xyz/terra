@@ -2481,6 +2481,8 @@ body.atlas-immersive .dm-mode-badge {
 .af-dot { width: 8px; height: 8px; border-radius: 50%; margin-top: 5px; }
 .af-dot.af-demo { background: #f59e0b; }
 .af-dot.af-api { background: #10b981; }
+.af-dot.af-open-data { background: #0ea5e9; }
+.af-dot.af-open-data-sim { background: #d97706; }
 .af-body { min-width: 0; }
 .af-kind {
   font-size: 11px;
@@ -9490,4 +9492,23 @@ body.atlas-immersive .compact-nav > summary span { display: none; }
   .parcel-public .claims-address-line code, .parcel-public .claims-facts code,
   .parcel-public .claim-hash, .parcel-public .claim-url { word-break: break-all; }
   .parcel-public .claims-footnote { border-top: 1px solid #999; padding-top: 8px; }
+}
+
+/* Open-data 3D Tiles showcase status / metadata overlay */
+.open-data-3dtiles-overlay {
+  position: absolute;
+  top: 64px;
+  right: 12px;
+  z-index: 60;
+  max-width: 320px;
+  background: rgba(255, 255, 255, 0.94);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 8px 10px;
+  font-size: 11px;
+  color: var(--foreground);
+  backdrop-filter: blur(4px);
+}
+:root[data-theme='dark'] .open-data-3dtiles-overlay {
+  background: rgba(20, 26, 24, 0.94);
 }

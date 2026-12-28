@@ -19,6 +19,7 @@ import { reportTx } from '../../lib/txStore'
 import type { DrawVertex } from '../map/TerraGlobe'
 import { PencilRuler, Square, Loader2, Undo2, Check, Magnet, Grid3x3 } from 'lucide-react'
 import { useLocale } from '../../lib/locale'
+import { buildIllustrativeParcel, ILLUSTRATIVE_PARCEL_LABEL } from '../../lib/openData/localIllustrative'
 
 interface Props {
   drawing: boolean
@@ -66,6 +67,9 @@ export default function RegisterParcelPanel({
   const setLastSignature = useAppStore((s) => s.setLastSignature)
   const dataMode = useAppStore((s) => s.dataMode)
   const demoMode = dataMode === 'demo'
+  const demoOpenMode = dataMode === 'demo-open'
+  const localOnlyMode = demoMode || demoOpenMode
+  const selectOffChain = useAppStore((s) => s.selectOffChain)
 
   const [name, setName] = useState('')
   const [busy, setBusy] = useState(false)
@@ -129,35 +133,48 @@ export default function RegisterParcelPanel({
     setErr(null)
     setReport(null)
     try {
-      const ring = buildRing()
-      const geometry = { type: 'Polygon', coordinates: [ring] }
-
-      // Same derivation as the on-chain flow: id over the geometry, hash over
-      // the ring — both real SHA-256, computed locally.
-      const idHex = await sha256Hex(JSON.stringify(geometry))
-      const geometryHash = await sha256Hex(JSON.stringify(ring))
-      const area = polygonAreaM2(ring)
-      const centroid = polygonCentroid(ring)
-      const now = new Date().toISOString()
-
-      const local: OffChainParcel = {
-        id: idHex,
-        name: name.trim(),
-        holder: 'demo:local',
-        status: 'registered',
-        geometry: JSON.stringify(geometry),
-        area_m2: area,
-        created_at: now,
-        updated_at: now,
+      let local: OffChainParcel
+      let area = 0
+      let centroid: [number, number] = [0, 0]
+      let geometryHash = ''
+      if (demoOpenMode) {
+        // Open-data demo: local-only illustrative parcel. Never sent to the
+        // API, mirror, database or chain. Clearly labelled as not cadastral.
+        local = await buildIllustrativeParcel(drawVertices, name)
+        const ring = buildRing()
+        area = local.area_m2 ?? polygonAreaM2(ring)
+        centroid = polygonCentroid(ring)
+        geometryHash = await sha256Hex(JSON.stringify(ring))
+      } else {
+        const ring = buildRing()
+        const geometry = { type: 'Polygon', coordinates: [ring] }
+        const idHex = await sha256Hex(JSON.stringify(geometry))
+        geometryHash = await sha256Hex(JSON.stringify(ring))
+        area = polygonAreaM2(ring)
+        centroid = polygonCentroid(ring)
+        const now = new Date().toISOString()
+        local = {
+          id: idHex,
+          name: name.trim(),
+          holder: 'demo:local',
+          status: 'registered',
+          geometry: JSON.stringify(geometry),
+          area_m2: area,
+          created_at: now,
+          updated_at: now,
+        }
       }
       addLocalParcel(local)
+      if (demoOpenMode) selectOffChain(local)
 
       const details =
         `${area.toFixed(0)} m² · centroid ${centroid[1].toFixed(6)}, ${centroid[0].toFixed(6)} · ` +
         `sha256 ${geometryHash.slice(0, 16)}…`
-      const demoMsg = t('demoStoredLocal', { details })
-      setMsg(demoMsg)
-      reportTx('register_parcel', true, demoMsg)
+      const localMsg = demoOpenMode
+        ? `${ILLUSTRATIVE_PARCEL_LABEL} — ${t('illustrativeParcelStoredLocal', { details })}`
+        : t('demoStoredLocal', { details })
+      setMsg(localMsg)
+      reportTx('register_parcel', true, localMsg)
       onClearDrawing()
       setName('')
     } catch (e) {
@@ -258,7 +275,12 @@ export default function RegisterParcelPanel({
         <span className="text-[11px] text-muted">{t('verticesCount', { n: drawVertices.length })}</span>
       </div>
 
-      {demoMode ? (
+      {demoOpenMode ? (
+        <div className="rounded border border-amber-300 bg-amber-50 p-2 text-[12px] text-amber-900">
+          <div className="font-semibold">{ILLUSTRATIVE_PARCEL_LABEL}</div>
+          <p className="text-[11px] mt-1">{t('demoOpenRegisterHint')}</p>
+        </div>
+      ) : demoMode ? (
         <p className="text-[12px] text-indigo-700">{t('demoModeRegisterHint')}</p>
       ) : !publicKey ? (
         <p className="text-[12px] text-amber-700">{t('liveModeNoWallet')}</p>
@@ -394,15 +416,17 @@ export default function RegisterParcelPanel({
 
       <button
         className="btn btn-primary w-full justify-center"
-        disabled={!canSubmit || busy || (!demoMode && !publicKey)}
-        onClick={demoMode ? onDemoRegister : onRegister}
+        disabled={!canSubmit || busy || (!localOnlyMode && !publicKey)}
+        onClick={localOnlyMode ? onDemoRegister : onRegister}
       >
         {busy ? <Loader2 size={14} className="animate-spin" /> : null}
         {busy
           ? t('registering')
-          : demoMode
-            ? t('demoRegisterLocal')
-            : t('registerOnchain')}
+          : demoOpenMode
+            ? t('illustrativeParcelButton')
+            : demoMode
+              ? t('demoRegisterLocal')
+              : t('registerOnchain')}
       </button>
 
       {report && (

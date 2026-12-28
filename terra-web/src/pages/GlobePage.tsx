@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { NavLink, useSearchParams } from 'react-router-dom'
 import type { DrawVertex, FocusTarget, ViewCommand } from '../components/map/TerraGlobe'
 import AtlasControlsPanel from '../components/panels/AtlasControlsPanel'
@@ -10,15 +10,24 @@ import ParcelListPanel from '../components/panels/ParcelListPanel'
 import MediaPanel from '../components/panels/MediaPanel'
 import ParcelPanel from '../components/panels/ParcelPanel'
 import OffChainParcelPanel from '../components/panels/OffChainParcelPanel'
+import OpenDataParcelPanel from '../components/panels/OpenDataParcelPanel'
 import BuildingPanel from '../components/panels/BuildingPanel'
 import RepresentationPanel from '../components/panels/RepresentationPanel'
 import PlanRoadPanel from '../components/panels/PlanRoadPanel'
 import { useAppStore, type OnChainParcelItem } from '../store/appStore'
 import type { OpenDataFetcher } from '../lib/openData/engine'
+import { useActivityStore } from '../lib/activityStore'
+import { mergeParcels } from '../lib/dataMode'
+import {
+  BAG_TILESET_URL,
+  BAG_SHOWCASE_FOCUS,
+  bagAttributionLine,
+  bagTilesCoverage,
+  type TilesetPickResult,
+} from '../lib/openData/bagTiles'
 import { DEMO_BUILDINGS } from '../lib/demoData'
 import {
   api,
-  parseGeoJSON,
   type OffChainParcel,
   type OsmBuildingFootprint,
   type RoadRow,
@@ -61,7 +70,17 @@ import {
   type AtlasLayers,
   type PlannedRoad,
 } from '../lib/atlasLayers'
-import { lineLengthM, polygonAreaM2, polygonCentroid, snapPoint, validateRing, type LonLat } from '../lib/geo'
+import {
+  areaPartsCentroid,
+  largestAreaPart,
+  lineLengthM,
+  parseAreaParts,
+  polygonAreaM2,
+  polygonCentroid,
+  snapPoint,
+  validateRing,
+  type LonLat,
+} from '../lib/geo'
 import { useVerificationStates } from '../lib/useVerificationStates'
 import {
   deriveVerificationState,
@@ -113,6 +132,7 @@ import {
   Pentagon,
   PictureInPicture2,
   Plus,
+  RefreshCw,
   Ruler,
   Satellite,
   Share2,
@@ -138,11 +158,9 @@ import {
 
 function parcelFocus(parcel: OffChainParcel | null): FocusTarget | null {
   if (!parcel) return null
-  const polygon = parseGeoJSON<{ type: string; coordinates: number[][][] }>(parcel.geometry)
-  if (!polygon || polygon.type !== 'Polygon' || polygon.coordinates[0].length < 3) return null
-  const [longitude, latitude] = polygonCentroid(
-    polygon.coordinates[0].map(([lon, lat]) => [lon, lat] as LonLat),
-  )
+  const centroid = areaPartsCentroid(parseAreaParts(parcel.geometry))
+  if (!centroid) return null
+  const [longitude, latitude] = centroid
   return { longitude, latitude, height: 1800 }
 }
 
@@ -188,6 +206,29 @@ function formatCameraParam(cam: { longitude: number; latitude: number; height: n
   return `${cam.longitude.toFixed(digits)},${cam.latitude.toFixed(digits)},${height}`
 }
 
+/**
+ * Viewport-bounded open-data bbox from the camera. Keeps Overpass/IGN queries
+ * small enough for client rendering (a fixed 0.04° box over central Paris
+ * returns tens of thousands of buildings).
+ */
+function openDataBboxForCamera(cam: {
+  longitude: number
+  latitude: number
+  height: number
+  groundHeight?: number
+}) {
+  const aglHeight = Math.max(1, cam.height - (cam.groundHeight ?? 0))
+  const halfLat = Math.min(0.006, Math.max(0.0015, (aglHeight * 0.3) / 111320))
+  const cosLat = Math.max(0.15, Math.cos((cam.latitude * Math.PI) / 180))
+  const halfLon = Math.min(0.009, Math.max(0.0015, halfLat / cosLat))
+  return {
+    minx: cam.longitude - halfLon,
+    miny: cam.latitude - halfLat,
+    maxx: cam.longitude + halfLon,
+    maxy: cam.latitude + halfLat,
+  }
+}
+
 function initialFocus(): FocusTarget {
   const fromUrl = parseCameraParam(new URLSearchParams(window.location.search).get('c'))
   if (fromUrl) return fromUrl
@@ -213,9 +254,20 @@ export default function GlobePage() {
   const openDataRights = useAppStore((s) => s.openDataRights)
   const openDataParties = useAppStore((s) => s.openDataParties)
   const openDataLoading = useAppStore((s) => s.openDataLoading)
+  const openDataError = useAppStore((s) => s.openDataError)
+  const openDataAttribution = useAppStore((s) => s.openDataAttribution)
   const openDataEvents = useAppStore((s) => s.openDataEvents)
+  const openDataLinks = useAppStore((s) => s.openDataLinks)
+  const openDataParcelSourceCovered = useAppStore((s) => s.openDataParcelSourceCovered)
+  const addOpenDataEvent = useAppStore((s) => s.addOpenDataEvent)
   const setOpenData = useAppStore((s) => s.setOpenData)
+  const modeParcels = demoOpenMode ? openDataParcels : offChainParcels
   const initialUrlState = useMemo(() => parseAtlasUrl(window.location.search), [])
+  // URL ?mode= is applied synchronously before paint; effects that touch the
+  // live API stay gated until the store mode matches the requested URL mode.
+  const [modeReady, setModeReady] = useState(
+    () => !initialUrlState.mode || initialUrlState.mode === useAppStore.getState().dataMode,
+  )
   const [lite, setLite] = useState(() => initialUrlState.lite === true)
   const [reducedMotion, setReducedMotion] = useState(
     () =>
@@ -239,14 +291,15 @@ export default function GlobePage() {
     return () => mq.removeEventListener?.('change', onChange)
   }, [])
 
-  // Apply ?mode=live|demo once on arrival (shareable state URL).
+  // Apply ?mode=live|demo|demo-open once on arrival (shareable state URL).
   const urlModeAppliedRef = useRef(false)
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (urlModeAppliedRef.current) return
     urlModeAppliedRef.current = true
     if (initialUrlState.mode && initialUrlState.mode !== useAppStore.getState().dataMode) {
       setDataMode(initialUrlState.mode)
     }
+    setModeReady(true)
   }, [initialUrlState.mode, setDataMode])
 
   // Immersive atlas chrome: the global header floats over the globe and the
@@ -305,6 +358,9 @@ export default function GlobePage() {
   const [buildings, setBuildings] = useState<OsmBuildingFootprint[] | null>(null)
   const [buildingsFallback, setBuildingsFallback] = useState(false)
   const [selectedBuilding, setSelectedBuilding] = useState<OsmBuildingFootprint | null>(null)
+  const [tiles3dStatus, setTiles3dStatus] = useState<'idle' | 'loading' | 'loaded' | 'error'>('idle')
+  const [tiles3dDetail, setTiles3dDetail] = useState<string | null>(null)
+  const [tilesetPick, setTilesetPick] = useState<TilesetPickResult | null>(null)
   const [repr, setRepr] = useState<{
     title: string
     ring: LonLat[]
@@ -339,6 +395,15 @@ export default function GlobePage() {
     groundHeight?: number
   }>({ ...focus })
   const openDataFetcherRef = useRef<OpenDataFetcher | null>(null)
+  const requestOpenDataForCamera = useCallback(
+    (cam: { longitude: number; latitude: number; height: number; groundHeight?: number } = lastCamRef.current) => {
+      const fetcher = openDataFetcherRef.current
+      if (!fetcher) return
+      setOpenData({ openDataLoading: true, openDataError: null })
+      fetcher.request(openDataBboxForCamera(cam))
+    },
+    [setOpenData],
+  )
   // Mirror of the camera for render output: refs must not be read during
   // render (React compiler rule), so the status bar reads this state instead.
   const [cameraReadout, setCameraReadout] = useState({ ...focus })
@@ -487,41 +552,54 @@ export default function GlobePage() {
       const { OpenDataFetcher } = await import('../lib/openData/engine')
       if (!mounted) return
       if (openDataFetcherRef.current === null) {
-        openDataFetcherRef.current = new OpenDataFetcher((state) => {
-          setOpenData({
-            openDataParcels: state.parcels,
-            openDataBuildings: state.buildings,
-            openDataLinks: state.links,
-            openDataRights: state.rights,
-            openDataParties: state.parties,
-            openDataEvidence: state.evidence,
-            openDataAttribution: state.attributionLines,
-            openDataLoading: state.loading,
-            openDataError: state.error,
-          })
-        })
+        openDataFetcherRef.current = new OpenDataFetcher(
+          (state) => {
+            const locals = useAppStore.getState().localParcels
+            setOpenData({
+              openDataParcels: mergeParcels(locals, state.parcels),
+              openDataBuildings: state.buildings,
+              openDataLinks: state.links,
+              openDataRights: state.rights,
+              openDataParties: state.parties,
+              openDataEvidence: state.evidence,
+              openDataAttribution: state.attributionLines,
+              openDataLoading: state.loading,
+              openDataError: state.error,
+              openDataParcelSourceCovered: state.parcelSourceCovered ?? false,
+            })
+          },
+          (ev) => {
+            addOpenDataEvent(ev)
+            useActivityStore.getState().push({
+              id: `${ev.runId ?? 'od'}:${ev.seq}`,
+              at: Date.now(),
+              kind: ev.kind,
+              summary: ev.detail,
+              source: ev.source === 'simulated' ? 'open-data-sim' : 'open-data',
+            })
+          },
+        )
+      }
+      // If the page loaded directly in demo-open mode, the request effect runs
+      // before this lazy import resolves; kick off the first viewport request
+      // once the fetcher exists.
+      if (mounted && openDataFetcherRef.current && useAppStore.getState().dataMode === 'demo-open') {
+        requestOpenDataForCamera()
       }
     })()
     return () => {
       mounted = false
     }
-  }, [])
+  }, [addOpenDataEvent, setOpenData, requestOpenDataForCamera])
 
   useEffect(() => {
     if (!demoOpenMode) {
       openDataFetcherRef.current?.cancel()
+      if (useAppStore.getState().openDataLoading) setOpenData({ openDataLoading: false })
       return
     }
-    const cam = lastCamRef.current
-    const span = Math.min(0.04, Math.max(0.015, Math.max(1, cam.height - (cam.groundHeight ?? 0)) / 9000))
-    const bbox = {
-      minx: cam.longitude - span,
-      miny: cam.latitude - span * 0.7,
-      maxx: cam.longitude + span,
-      maxy: cam.latitude + span * 0.7,
-    }
-    openDataFetcherRef.current?.request(bbox)
-  }, [demoOpenMode, camMoveTick, setOpenData])
+    requestOpenDataForCamera()
+  }, [demoOpenMode, camMoveTick, requestOpenDataForCamera, setOpenData])
 
   const onCameraMoved = useCallback((cam: {
     longitude: number
@@ -611,40 +689,58 @@ export default function GlobePage() {
     return () => window.removeEventListener('keydown', onKey)
   }, [])
 
-  // Initial load of off-chain data + stats.
+  // Initial load of off-chain data + stats (after the URL mode is resolved).
   useEffect(() => {
+    if (!modeReady) return
     refreshOffChain()
     loadStats()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  }, [modeReady])
 
   // Progressive disclosure: each dataset only joins the scene once the camera
   // reaches its level (parcels at neighborhood, buildings at parcel level),
   // so a zoomed-out globe never renders a whole collection at once.
   const shownParcels = useMemo(
     () =>
-      layers.parcels && lod >= 4
-        ? demoOpenMode
-          ? openDataParcels
-          : offChainParcels
-        : [],
-    [layers.parcels, lod, offChainParcels, demoOpenMode, openDataParcels],
+      !modeReady
+        ? []
+        : layers.parcels && lod >= 4
+          ? demoOpenMode
+            ? openDataParcels
+            : offChainParcels
+          : [],
+    [modeReady, layers.parcels, lod, offChainParcels, demoOpenMode, openDataParcels],
   )
   // Chain-truth verification states (live: ClaimBundle + ClaimReview derived;
-  // demo: deterministic 7-state fixture cycle). Styling is keyed by geometry
+  // demo: deterministic 7-state fixture cycle; demo-open: external observation
+  // labelled as such — no live claim calls). Styling is keyed by geometry
   // version hash, never parcel id.
   const {
     verificationStates,
     summaries,
     claimSummaries,
-  } = useVerificationStates(shownParcels, demoMode)
+  } = useVerificationStates(shownParcels, demoMode, demoOpenMode)
   const visibleRoads = useMemo(
-    () => (layers.roads && lod >= 3 ? (demoMode ? DEMO_ROADS : roads ?? []) : []),
-    [layers.roads, lod, roads, demoMode],
+    () =>
+      layers.roads && lod >= 3
+        ? demoOpenMode
+          ? []
+          : demoMode
+            ? DEMO_ROADS
+            : roads ?? []
+        : [],
+    [layers.roads, lod, roads, demoMode, demoOpenMode],
   )
   const visiblePois = useMemo(
-    () => (layers.pois && lod >= 4 ? (demoMode ? DEMO_POIS : pois ?? []) : []),
-    [layers.pois, lod, pois, demoMode],
+    () =>
+      layers.pois && lod >= 4
+        ? demoOpenMode
+          ? []
+          : demoMode
+            ? DEMO_POIS
+            : pois ?? []
+        : [],
+    [layers.pois, lod, pois, demoMode, demoOpenMode],
   )
   const modeBuildings = useMemo(
     () =>
@@ -719,7 +815,12 @@ export default function GlobePage() {
   const modelTokenRef = useRef(0)
   const selectedParcelId = selectedParcel?.address ?? selectedOffChain?.id ?? null
   useEffect(() => {
-    if (!selectedParcelId) return
+    if (!modeReady || !selectedParcelId || demoOpenMode) {
+      // Invalidate any in-flight lookup; derivation below also ignores stale
+      // rows in open-data mode, so no synchronous state reset is needed.
+      modelTokenRef.current += 1
+      return
+    }
     const token = ++modelTokenRef.current
     // Pipeline models (0029) + on-chain model claims mirrored for the parcel
     // PDA (RFC-013 Phases C–E); tileset-shaped rows feed the auto loader.
@@ -754,8 +855,9 @@ export default function GlobePage() {
       .catch(() => {
         if (token === modelTokenRef.current) setParcelModels({ parcelId: selectedParcelId, rows: [] })
       })
-  }, [selectedParcelId, selectedParcel])
+  }, [modeReady, demoOpenMode, selectedParcelId, selectedParcel])
   const tilesetUrl = useMemo(() => {
+    if (demoOpenMode) return null
     if (tilesetOverride && tilesetOverride.parcelId === selectedParcelId) {
       return tilesetOverride.uri
     }
@@ -765,12 +867,29 @@ export default function GlobePage() {
       parcelModels.rows.find((m) => m.uri.includes('tileset.json') || m.format === '3dtiles') ??
       parcelModels.rows[0]
     return model?.uri ?? null
-  }, [parcelModels, selectedParcelId, resolvedTier, tilesetOverride])
+  }, [demoOpenMode, parcelModels, selectedParcelId, resolvedTier, tilesetOverride])
+
+  // Independent 3DBAG 3D Tiles showcase (demo-open only, pinned release,
+  // Netherlands coverage gate). Never mixed with Terra parcel models.
+  const bagCoverage = useMemo(
+    () => bagTilesCoverage(openDataBboxForCamera(cameraReadout)),
+    [cameraReadout],
+  )
+  const effectiveTilesetUrl = demoOpenMode
+    ? layers.tiles3d && bagCoverage.covered
+      ? BAG_TILESET_URL
+      : null
+    : tilesetUrl
+  const attributionText = useMemo(() => {
+    const lines = [...openDataAttribution]
+    if (demoOpenMode && layers.tiles3d) lines.push(bagAttributionLine())
+    return lines.join(' · ')
+  }, [demoOpenMode, layers.tiles3d, openDataAttribution])
 
   // Lazily fetch each dataset the first time its layer is switched on
   // (live mode only; demo mode derives its rows from the bundled dataset).
   useEffect(() => {
-    if (demoMode) return
+    if (!modeReady || demoMode || demoOpenMode) return
     let cancelled = false
     if (layers.roads && roads === null) {
       api
@@ -795,7 +914,7 @@ export default function GlobePage() {
     return () => {
       cancelled = true
     }
-  }, [demoMode, layers.roads, layers.pois, roads, pois])
+  }, [modeReady, demoMode, demoOpenMode, layers.roads, layers.pois, roads, pois])
 
   // ---- buildings: viewport-bounded, tier-capped (never fetched on Low) -----
   const buildingQueryRef = useRef({ lon: Number.NaN, lat: Number.NaN, tier: '', token: 0 })
@@ -859,8 +978,9 @@ export default function GlobePage() {
     [demoMode, demoOpenMode],
   )
   useEffect(() => {
+    if (!modeReady || demoMode || demoOpenMode) return
     refreshBuildings(lastCamRef.current, resolvedTier, layers.buildings)
-  }, [refreshBuildings, resolvedTier, layers.buildings])
+  }, [modeReady, refreshBuildings, resolvedTier, layers.buildings, demoMode, demoOpenMode])
 
   const viewportRef = useRef<Viewport>({
     widthPx: window.innerWidth,
@@ -890,7 +1010,7 @@ export default function GlobePage() {
   /** Derive quadtree cover cells from the camera frustum (Chapter 13 §13.3). */
   const refreshCoverCellsForCam = useCallback(
     async (cam: { longitude: number; latitude: number; height: number }) => {
-      if (demoMode) return
+      if (demoMode || demoOpenMode) return
       const camBounds = cameraViewBounds(
         {
           lon: cam.longitude,
@@ -909,15 +1029,15 @@ export default function GlobePage() {
         max_lat: camBounds.maxLat,
       }).then((cells: QuadCoverRow) => setCoverCells(cells))
     },
-    [demoMode],
+    [demoMode, demoOpenMode],
   )
 
   // Auto-create/resolve manifest when camera enters a new region (grid cell).
   // Resolves scene graph at current LOD whenever manifest or LOD changes.
   useEffect(() => {
-    // Demo mode is fully local/illustrative: never query or auto-create
-    // runtime manifests in the live API.
-    if (demoMode) return
+    // Demo and open-data modes are read-only/illustrative: never query or
+    // auto-create runtime manifests in the live API.
+    if (!modeReady || demoMode || demoOpenMode) return
     const cam = lastCamRef.current
     const regionId = `region-${Math.round(cam.longitude)}-${Math.round(cam.latitude)}`
     // Already resolved this region: just ensure the scene graph matches LOD.
@@ -971,11 +1091,11 @@ export default function GlobePage() {
     return () => {
       cancelled = true
     }
-  }, [camMoveTick, currentRegion, currentManifest, sceneGraph, demoMode, refreshCoverCellsForCam])
+  }, [modeReady, camMoveTick, currentRegion, currentManifest, sceneGraph, demoMode, demoOpenMode, refreshCoverCellsForCam])
 
   // Manual trigger: create/resolve manifest for current camera region
   const createManifestForRegion = useCallback(async () => {
-    if (demoMode) return
+    if (demoMode || demoOpenMode) return
     const cam = lastCamRef.current
     const regionId = `region-${Math.round(cam.longitude)}-${Math.round(cam.latitude)}`
     const regionName = `${cam.latitude.toFixed(2)}°N, ${cam.longitude.toFixed(2)}°E`
@@ -999,7 +1119,7 @@ export default function GlobePage() {
     } catch (err) {
       setSceneError(err instanceof Error ? err.message : String(err))
     }
-  }, [demoMode])
+  }, [demoMode, demoOpenMode])
 
   // ---- Distributed runtime scene graph (REQ-027 / REQ-028) ----
   const fetchComponent = useCallback(
@@ -1096,13 +1216,14 @@ export default function GlobePage() {
     }
   }, [sceneGraph, fetchedNodeIds])
   useEffect(() => {
+    if (!modeReady || demoMode || demoOpenMode) return
     // Short debounce: buildings appear promptly after settling while stale
     // viewport requests are ignored by the token + grid-cell dedupe.
     const timer = window.setTimeout(() => {
       refreshBuildings(lastCamRef.current, resolvedTier, layers.buildings)
     }, 550)
     return () => window.clearTimeout(timer)
-  }, [camMoveTick, refreshBuildings, resolvedTier, layers.buildings])
+  }, [modeReady, demoMode, demoOpenMode, camMoveTick, refreshBuildings, resolvedTier, layers.buildings])
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -1133,9 +1254,10 @@ export default function GlobePage() {
     const rings: LonLat[][] = []
     if (!drawing) return rings
     for (const p of shownParcels) {
-      const poly = parseGeoJSON<{ type: string; coordinates: number[][][] }>(p.geometry)
-      if (!poly || poly.type !== 'Polygon') continue
-      rings.push(poly.coordinates[0].map(([lon, lat]) => [lon, lat] as LonLat))
+      for (const part of parseAreaParts(p.geometry)) {
+        rings.push(part.outer)
+        for (const hole of part.holes) rings.push(hole)
+      }
     }
     return rings
   }, [drawing, shownParcels])
@@ -1258,6 +1380,15 @@ export default function GlobePage() {
 
   const toggleLayer = useCallback((key: AtlasLayerKey) => {
     setLayers((l) => ({ ...l, [key]: !l[key] }))
+    if (key === 'tiles3d') setTilesetPick(null)
+  }, [])
+  const showAmsterdam3d = useCallback(() => {
+    hasUserCameraInteractedRef.current = true
+    setLite(false)
+    setViewMode('3d')
+    setLayers((l) => ({ ...l, tiles3d: true }))
+    setTilesetPick(null)
+    setFocus({ ...BAG_SHOWCASE_FOCUS })
   }, [])
   const toggleMeasure = useCallback(() => {
     if (drawKind === 'measure') {
@@ -1277,20 +1408,20 @@ export default function GlobePage() {
   const selectedSummary = useMemo(() => {
     if (!selectedParcel) return null
     const off =
-      offChainParcels.find(
+      modeParcels.find(
         (p) =>
           (p.onchain_id && p.onchain_id === selectedParcel.address) ||
           (p.holder === selectedParcel.holder && p.name === selectedParcel.account.name),
       ) ?? null
     return { onchain: selectedParcel, off }
-  }, [selectedParcel, offChainParcels])
+  }, [selectedParcel, modeParcels])
 
   const selectedOffRecord = selectedOffChain ?? selectedSummary?.off ?? null
   // Off-chain geometry linked to the selected on-chain parcel (detail actions).
   const linkedOffParcel = selectedSummary?.off ?? null
   // On-chain record linked to the selected off-chain map parcel, if any.
   const selectedOffChainOnchain = useMemo(() => {
-    if (!selectedOffChain) return null
+    if (!selectedOffChain || demoOpenMode) return null
     return (
       onChainParcels.find(
         (p) =>
@@ -1298,14 +1429,12 @@ export default function GlobePage() {
           (p.holder === selectedOffChain.holder && p.account.name === selectedOffChain.name),
       ) ?? null
     )
-  }, [selectedOffChain, onChainParcels])
+  }, [demoOpenMode, selectedOffChain, onChainParcels])
+  // Single-ring previews/timelines use the largest polygon part; multi-part
+  // geometry still renders every part on the maps and metrics use all parts.
   const selectedOffRing = useMemo(() => {
     if (!selectedOffRecord) return null
-    const poly = parseGeoJSON<{ type: string; coordinates: number[][][] }>(
-      selectedOffRecord.geometry,
-    )
-    if (!poly || poly.type !== 'Polygon' || poly.coordinates[0].length < 3) return null
-    return poly.coordinates[0].map(([lon, lat]) => [lon, lat] as LonLat)
+    return largestAreaPart(parseAreaParts(selectedOffRecord.geometry))?.outer ?? null
   }, [selectedOffRecord])
 
   const selectedOffRecordId = selectedOffRecord?.id ?? null
@@ -1315,7 +1444,7 @@ export default function GlobePage() {
   useEffect(() => {
     let cancelled = false
     const timer = window.setTimeout(() => {
-      if (demoMode || !selectedParcel) {
+      if (demoMode || demoOpenMode || !selectedParcel) {
         setLiveAnchoredVersions([])
         return
       }
@@ -1337,7 +1466,7 @@ export default function GlobePage() {
       cancelled = true
       window.clearTimeout(timer)
     }
-  }, [demoMode, selectedParcel])
+  }, [demoMode, demoOpenMode, selectedParcel])
 
   const selectedVerificationSummary = useMemo<ParcelVerificationSummary | null>(() => {
     if (selectedOffRecord && summaries[selectedOffRecord.id]) {
@@ -1361,6 +1490,7 @@ export default function GlobePage() {
   // fixture anchors; live mode uses anchored GeometryVersion mirror rows only.
   const selectedRingForTimeline = selectedOffRing
   const timelineVersions = useMemo<AnchoredVersion[]>(() => {
+    if (demoOpenMode) return []
     if (demoMode) {
       const first = DEMO_ANCHORED_VERSIONS[0]
       const second = DEMO_ANCHORED_VERSIONS[1]
@@ -1376,7 +1506,7 @@ export default function GlobePage() {
       return base
     }
     return liveAnchoredVersions
-  }, [demoMode, liveAnchoredVersions, selectedOffRecordId, selectedRingForTimeline])
+  }, [demoMode, demoOpenMode, liveAnchoredVersions, selectedOffRecordId, selectedRingForTimeline])
 
   const timelineStopsList = useMemo<TimelineStop[]>(
     () =>
@@ -1430,7 +1560,11 @@ export default function GlobePage() {
         evidenceCount: selectedVerificationSummary?.evidenceCount ?? 0,
         geometryVersion: selectedVerificationSummary?.geometryVersion,
         accuracyClass: selectedVerificationSummary?.accuracyClass,
-        network: demoMode ? 'Demo mode · local fixture' : 'Solana devnet',
+        network: demoMode
+          ? 'Demo mode · local fixture'
+          : demoOpenMode
+            ? 'Open-data observation · not Terra-verified'
+            : 'Solana devnet',
         capturedAt,
         link: proofLink,
       })
@@ -1466,6 +1600,7 @@ export default function GlobePage() {
     }
   }, [
     demoMode,
+    demoOpenMode,
     proofLink,
     selectedOffRecord,
     selectedOffRing,
@@ -1474,6 +1609,10 @@ export default function GlobePage() {
   ])
 
   const navigationTarget = useMemo(() => {
+    if (selectedOffRecord) {
+      const centroid = areaPartsCentroid(parseAreaParts(selectedOffRecord.geometry))
+      if (centroid) return { longitude: centroid[0], latitude: centroid[1] }
+    }
     if (selectedOffRing && selectedOffRing.length >= 3) {
       const [longitude, latitude] = polygonCentroid(selectedOffRing)
       return { longitude, latitude }
@@ -1486,7 +1625,7 @@ export default function GlobePage() {
       }
     }
     return null
-  }, [selectedOffRing, selectedBuilding])
+  }, [selectedOffRecord, selectedOffRing, selectedBuilding])
 
   const focusParcel = useCallback((parcel: OffChainParcel) => {
     const nextFocus = parcelFocus(parcel)
@@ -1499,12 +1638,12 @@ export default function GlobePage() {
       setSelectedBuilding(null)
       setRepr(null)
       changeSidenavOpen(true)
-      const offChain = offChainParcels.find(
+      const offChain = modeParcels.find(
         (parcel) => parcel.holder === p.holder && parcel.name === p.account.name,
       )
       if (offChain) focusParcel(offChain)
     },
-    [changeSidenavOpen, focusParcel, offChainParcels, selectParcel],
+    [changeSidenavOpen, focusParcel, modeParcels, selectParcel],
   )
 
   const onSelectOffChain = useCallback(
@@ -1521,21 +1660,24 @@ export default function GlobePage() {
 
   const onParcelClick = useCallback(
     (id: string) => {
-      const off = offChainParcels.find((p) => p.id === id)
+      const off = modeParcels.find((p) => p.id === id)
       if (!off) return
       // Link the off-chain geometry record to its on-chain ownership by
       // matching on holder + name (both are written at registration time).
-      const onchain = useAppStore
-        .getState()
-        .parcels.find((p) => p.holder === off.holder && p.account.name === off.name)
+      const onchain = demoOpenMode
+        ? undefined
+        : useAppStore
+            .getState()
+            .parcels.find((p) => p.holder === off.holder && p.account.name === off.name)
       if (onchain) selectParcel(onchain)
       else selectOffChain(off)
       setSelectedBuilding(null)
       setRepr(null)
       setTab('browse')
       changeSidenavOpen(true)
+      if (!onchain) focusParcel(off)
     },
-    [changeSidenavOpen, offChainParcels, selectParcel, selectOffChain],
+    [changeSidenavOpen, demoOpenMode, focusParcel, modeParcels, selectParcel, selectOffChain],
   )
 
   const onBuildingClick = useCallback(
@@ -1558,6 +1700,24 @@ export default function GlobePage() {
       }
     },
     [changeSidenavOpen, modeBuildings, selectOffChain, selectParcel],
+  )
+
+  const onOpenAssociatedParcel = useCallback(
+    (buildingId: number | string) => {
+      const link = useAppStore
+        .getState()
+        .openDataLinks.find(
+          (l) => String(l.buildingId) === String(buildingId) && l.confidence !== 'unassigned',
+        )
+      const parcel = modeParcels.find((p) => p.id === link?.parcelId)
+      if (!parcel) return
+      selectOffChain(parcel)
+      setSelectedBuilding(null)
+      setTab('browse')
+      changeSidenavOpen(true)
+      focusParcel(parcel)
+    },
+    [changeSidenavOpen, focusParcel, modeParcels, selectOffChain],
   )
 
   const openRepresentation = useCallback(
@@ -1657,10 +1817,10 @@ export default function GlobePage() {
   const deepLinkDone = useRef(false)
   /* eslint-disable react-hooks/set-state-in-effect -- URL query is an external system; syncing it into view state */
   useEffect(() => {
-    if (deepLinkDone.current || !deepLinkParcel || offChainParcels.length === 0) return
+    if (deepLinkDone.current || !deepLinkParcel || modeParcels.length === 0) return
     deepLinkDone.current = true
     const query = deepLinkParcel.toLowerCase()
-    const off = offChainParcels.find(
+    const off = modeParcels.find(
       (p) =>
         p.id === deepLinkParcel ||
         p.name.toLowerCase() === query ||
@@ -1690,13 +1850,13 @@ export default function GlobePage() {
       selectParcel(onchain)
       setTab('browse')
       changeSidenavOpen(true)
-      const linked = offChainParcels.find(
+      const linked = modeParcels.find(
         (p) => p.holder === onchain.holder && p.name === onchain.account.name,
       )
       const nextFocus = linked ? parcelFocus(linked) : null
       if (nextFocus) setFocus(nextFocus)
     }
-  }, [changeSidenavOpen, deepLinkParcel, offChainParcels, selectOffChain, selectParcel])
+  }, [changeSidenavOpen, deepLinkParcel, modeParcels, selectOffChain, selectParcel])
   /* eslint-enable react-hooks/set-state-in-effect */
 
   const shareTarget = useMemo(() => {
@@ -1887,7 +2047,12 @@ export default function GlobePage() {
             onTierCapped={onTierCapped}
             onTerrainStatus={setTerrainStatus}
             terrainMode={terrainMode}
-            tilesetUrl={tilesetUrl}
+            tilesetUrl={effectiveTilesetUrl}
+            onTilesetStatus={(status, detail) => {
+              setTiles3dStatus(status)
+              setTiles3dDetail(detail ?? null)
+            }}
+            onTilesetPick={setTilesetPick}
             runtimeNodes={culledNodes}
             coverCells={coverCells}
             fetchedNodeIds={fetchedNodeIds}
@@ -1904,6 +2069,58 @@ export default function GlobePage() {
         {buildingsFallback && visibleBuildings.length > 0 && (
           <div className="atlas-attribution" role="note">
             {YAOUNDE_BUILDINGS_ATTRIBUTION}
+          </div>
+        )}
+        {demoOpenMode && attributionText && (
+          <div className="atlas-attribution" role="note" title={t('openDataEvidenceFootnote')}>
+            {attributionText}
+          </div>
+        )}
+        {demoOpenMode && layers.tiles3d && (
+          <div className="open-data-3dtiles-overlay" role="status">
+            <div className="font-semibold text-[11px] flex items-center gap-1">
+              <Box size={12} /> {t('layerTiles3d')}
+            </div>
+            <div className="text-[10px] mt-0.5">
+              {!bagCoverage.covered
+                ? t('openDataTiles3dOutsideNl')
+                : tiles3dStatus === 'loading'
+                  ? t('openDataTiles3dLoading')
+                  : tiles3dStatus === 'loaded'
+                    ? t('openDataTiles3dLoaded')
+                    : tiles3dStatus === 'error'
+                      ? `${t('openDataTiles3dError')}${tiles3dDetail ? `: ${tiles3dDetail}` : ''}`
+                      : t('openDataTiles3dIdle')}
+            </div>
+            {tilesetPick && (
+              <div className="mt-1 border-t border-slate-200 pt-1">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[10px] font-semibold">{t('openDataTiles3dPickTitle')}</span>
+                  <button
+                    type="button"
+                    className="btn btn-ghost px-1 py-0 text-[10px]"
+                    onClick={() => setTilesetPick(null)}
+                    aria-label={t('openDataTiles3dClose')}
+                  >
+                    ✕
+                  </button>
+                </div>
+                <p className="text-[9px] text-amber-800 mt-0.5">{t('openDataTiles3dNoFabrication')}</p>
+                {Object.keys(tilesetPick.properties).length === 0 ? (
+                  <p className="text-[9px] text-muted">{t('openDataTiles3dPickEmpty')}</p>
+                ) : (
+                  <dl className="mt-1 max-h-36 overflow-y-auto text-[9px]">
+                    {Object.entries(tilesetPick.properties).map(([key, value]) => (
+                      <div key={key} className="flex justify-between gap-2 border-b border-slate-100 py-0.5">
+                        <dt className="font-mono text-muted break-all">{key}</dt>
+                        <dd className="font-mono text-right break-all">{value}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                )}
+              </div>
+            )}
+            <div className="text-[9px] text-muted mt-1">{bagAttributionLine()}</div>
           </div>
         )}
 
@@ -2193,7 +2410,7 @@ export default function GlobePage() {
             <h2>{t('ownedLandAssets')}</h2>
           </div>
           <div className="sidenav-tools">
-            <span className="asset-count">{offChainParcels.length}</span>
+            <span className="asset-count">{modeParcels.length}</span>
             <div className="sidenav-mode" role="group" aria-label={t('sidebarMode')}>
               <button
                 className={sidenavMode === 'side' ? 'active' : ''}
@@ -2248,9 +2465,17 @@ export default function GlobePage() {
           viewMode={viewMode}
           terrainMode={terrainMode}
           onTerrainMode={setTerrainMode}
+          tiles3dStatus={tiles3dStatus}
+          tiles3dCovered={demoOpenMode && bagCoverage.covered}
+          tiles3dDetail={tiles3dStatus === 'error' ? tiles3dDetail : null}
+          onShowcase3dTiles={demoOpenMode ? showAmsterdam3d : undefined}
+          tiles3dAttribution={layers.tiles3d ? bagAttributionLine() : undefined}
         />
         <div className="flex border-b panel-tabs">
-          {(['register', 'browse', 'plan', 'media', 'scene'] as const).map((tabId) => (
+          {(demoOpenMode
+            ? (['register', 'browse', 'plan'] as const)
+            : (['register', 'browse', 'plan', 'media', 'scene'] as const)
+          ).map((tabId) => (
             <button
               key={tabId}
               className={`flex-1 py-2 text-[13px] font-medium capitalize hover:bg-bg ${
@@ -2307,10 +2532,17 @@ export default function GlobePage() {
               onToggleSnap={onToggleSnap}
             />
           ) : tab === 'media' ? (
-            <MediaPanel
-              parcelId={selectedParcel?.address ?? selectedOffChain?.id ?? null}
-            />
+            demoOpenMode ? (
+              <div className="p-3 text-[12px] text-muted">{t('openDataMediaUnavailable')}</div>
+            ) : (
+              <MediaPanel
+                parcelId={selectedParcel?.address ?? selectedOffChain?.id ?? null}
+              />
+            )
           ) : tab === 'scene' ? (
+            demoOpenMode ? (
+              <div className="p-3 text-[12px] text-muted">{t('openDataSceneUnavailable')}</div>
+            ) : (
             /* Distributed runtime scene resolver (REQ-027 / REQ-028) */
             <div className="atlas-scene">
               <div className="atlas-scene-head">
@@ -2358,7 +2590,7 @@ export default function GlobePage() {
                     className="btn btn-ghost px-2 py-1 text-[10px]"
                     onClick={createManifestForRegion}
                     title={t('createManifestTitle')}
-                    disabled={sceneResolving || demoMode}
+                    disabled={sceneResolving || demoMode || demoOpenMode}
                   >
                     {t('createManifestAction')}
                   </button>
@@ -2431,6 +2663,7 @@ export default function GlobePage() {
                 !sceneResolving && <p className="atlas-scene-empty">{t('sceneEmpty')}</p>
               )}
             </div>
+            )
           ) : repr ? (
             <RepresentationPanel
               title={repr.title}
@@ -2459,6 +2692,7 @@ export default function GlobePage() {
                     summary={selectedVerificationSummary}
                     parcelName={linkedOffParcel?.name ?? selectedParcel.account.name}
                     demoMode={demoMode}
+                    openDataMode={demoOpenMode}
                     compact
                     onOpenEvidence={() => setEvidenceOpen(true)}
                     onSnapshot={() => void captureProofSnapshot(false)}
@@ -2519,6 +2753,7 @@ export default function GlobePage() {
                     summary={selectedVerificationSummary}
                     parcelName={selectedOffChain.name}
                     demoMode={demoMode}
+                    openDataMode={demoOpenMode}
                     compact
                     onOpenEvidence={() => setEvidenceOpen(true)}
                     onSnapshot={() => void captureProofSnapshot(false)}
@@ -2528,46 +2763,63 @@ export default function GlobePage() {
                   />
                 </div>
               )}
-              <OffChainParcelPanel
-                parcel={selectedOffChain}
-                onView3D={viewSelectedOff3D ?? undefined}
-                onFrontView={
-                  selectedOffChain ? () => frontViewOf(selectedOffChain) : undefined
-                }
-                onStreetView={
-                  selectedOffChain ? () => streetViewOf(selectedOffChain) : undefined
-                }
-              />
-              {selectedOffChainOnchain && (
-                <div className="border-t">
-                  <div className="px-3 pt-2 text-[11px] font-semibold text-muted">
-                    {t('linkedOnchainRecord')}
-                  </div>
-                  <ParcelPanel
-                    address={selectedOffChainOnchain.address}
-                    account={selectedOffChainOnchain.account}
-                    holder={selectedOffChainOnchain.holder}
+              {demoOpenMode ? (
+                <>
+                  <OpenDataParcelPanel
+                    parcel={selectedOffChain}
+                    onView3D={viewSelectedOff3D ?? undefined}
+                    onFrontView={() => frontViewOf(selectedOffChain)}
+                    onStreetView={() => streetViewOf(selectedOffChain)}
+                    onSelectBuilding={(building) => onBuildingClick(building.osm_id)}
                   />
-                  <SpatialHistoryPanel
-                    parcelPubkey={selectedOffChainOnchain.address}
-                    onOpenModel={(uri) =>
-                      setTilesetOverride({
-                        parcelId: selectedOffChainOnchain.address,
-                        uri,
-                      })
+                  <div className="px-3 pb-3 text-[10px] text-muted">
+                    {t('openDataReadOnlyNotice')}
+                  </div>
+                </>
+              ) : (
+                <>
+                  <OffChainParcelPanel
+                    parcel={selectedOffChain}
+                    onView3D={viewSelectedOff3D ?? undefined}
+                    onFrontView={
+                      selectedOffChain ? () => frontViewOf(selectedOffChain) : undefined
+                    }
+                    onStreetView={
+                      selectedOffChain ? () => streetViewOf(selectedOffChain) : undefined
                     }
                   />
-                </div>
+                  {selectedOffChainOnchain && (
+                    <div className="border-t">
+                      <div className="px-3 pt-2 text-[11px] font-semibold text-muted">
+                        {t('linkedOnchainRecord')}
+                      </div>
+                      <ParcelPanel
+                        address={selectedOffChainOnchain.address}
+                        account={selectedOffChainOnchain.account}
+                        holder={selectedOffChainOnchain.holder}
+                      />
+                      <SpatialHistoryPanel
+                        parcelPubkey={selectedOffChainOnchain.address}
+                        onOpenModel={(uri) =>
+                          setTilesetOverride({
+                            parcelId: selectedOffChainOnchain.address,
+                            uri,
+                          })
+                        }
+                      />
+                    </div>
+                  )}
+                  <div className="px-3 pb-3">
+                    <button
+                      type="button"
+                      className="btn btn-secondary w-full justify-center"
+                      onClick={() => setTab('media')}
+                    >
+                      {t('openVerificationMedia')}
+                    </button>
+                  </div>
+                </>
               )}
-              <div className="px-3 pb-3">
-                <button
-                  type="button"
-                  className="btn btn-secondary w-full justify-center"
-                  onClick={() => setTab('media')}
-                >
-                  {t('openVerificationMedia')}
-                </button>
-              </div>
             </>
           ) : selectedBuilding ? (
             <BuildingPanel
@@ -2576,6 +2828,27 @@ export default function GlobePage() {
               onFrontView={() => viewBuildingClose('front')}
               onStreetView={() => viewBuildingClose('street')}
               onClose={() => setSelectedBuilding(null)}
+              association={
+                demoOpenMode
+                  ? openDataLinks.find(
+                      (l) => String(l.buildingId) === String(selectedBuilding.osm_id),
+                    ) ?? null
+                  : undefined
+              }
+              parcelName={
+                demoOpenMode
+                  ? modeParcels.find(
+                      (p) =>
+                        p.id ===
+                        openDataLinks.find(
+                          (l) => String(l.buildingId) === String(selectedBuilding.osm_id),
+                        )?.parcelId,
+                    )?.name ?? null
+                  : null
+              }
+              onOpenParcel={
+                demoOpenMode ? () => onOpenAssociatedParcel(selectedBuilding.osm_id) : undefined
+              }
             />
           ) : (
             <>
@@ -2595,12 +2868,48 @@ export default function GlobePage() {
                   </div>
                 </div>
               )}
+              {demoOpenMode && openDataError && (
+                <div className="px-3 pt-2">
+                  <div
+                    className="rounded border border-amber-300 bg-amber-50 p-2 text-[11px] text-amber-900"
+                    role="alert"
+                  >
+                    <div className="font-semibold mb-1">Open-data source issue</div>
+                    <p className="text-[10px] leading-snug break-words mb-1.5">{openDataError}</p>
+                    <button
+                      type="button"
+                      className="btn btn-secondary px-2 py-1 text-[10px]"
+                      onClick={() => requestOpenDataForCamera()}
+                    >
+                      <RefreshCw size={11} /> {t('refresh')}
+                    </button>
+                  </div>
+                </div>
+              )}
+              {demoOpenMode && (
+                <div className="px-3 pt-2 text-[10px] text-muted">
+                  {t('openDataReadOnlyNotice')}
+                </div>
+              )}
+              {demoOpenMode && !openDataLoading && !openDataParcelSourceCovered && (
+                <div className="px-3 pt-2">
+                  <div className="rounded border border-amber-200 bg-amber-50/70 p-2 text-[10px] text-amber-900">
+                    {t('openDataNoParcelSourceHint')}
+                  </div>
+                </div>
+              )}
               {demoOpenMode && openDataEvents.length > 0 && (
                 <div className="px-3 pt-1 pb-2 border-b border-slate-200">
-                  <div className="font-semibold text-[10px] uppercase tracking-wide text-slate-500 mb-1">Source activity</div>
+                  <div className="font-semibold text-[10px] uppercase tracking-wide text-slate-500 mb-1">{t('openDataSourceActivity')}</div>
                   <ul className="space-y-1 text-[10px] text-slate-600">
-                    {openDataEvents.slice(0, 6).map((ev, i) => (
-                      <li key={i} className="truncate">{ev}</li>
+                    {openDataEvents.slice(0, 6).map((ev) => (
+                      <li key={`${ev.runId ?? 'run'}:${ev.seq}`} className="leading-snug">
+                        <span className="font-mono text-[9px]">{ev.kind}</span>
+                        {ev.source === 'simulated' && (
+                          <span className="ml-1 text-amber-700">[{t('openDataActivitySimulated')}]</span>
+                        )}
+                        <div className="text-muted break-words">{ev.detail}</div>
+                      </li>
                     ))}
                   </ul>
                 </div>
@@ -2611,6 +2920,7 @@ export default function GlobePage() {
                 buildings={modeBuildings}
                 onSelectBuilding={(building) => onBuildingClick(building.osm_id)}
                 selectedBuildingId={null}
+                onRefreshOpenData={() => requestOpenDataForCamera()}
               />
               </>
           )}
@@ -2626,6 +2936,7 @@ export default function GlobePage() {
           null
         }
         demoMode={demoMode}
+        openDataMode={demoOpenMode}
         title={
           selectedOffRecord?.name
             ? `Evidence · ${selectedOffRecord.name}`

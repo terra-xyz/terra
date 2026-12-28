@@ -22,7 +22,7 @@ import {
 import { api } from '../lib/api'
 import { AnimatedNumber, ScoreCard } from '../components/ui/DesignKit'
 import { statusCounts, STATUS_MODULES, STATUS_TRACKS, TRACK_META } from '../lib/protocolStatus'
-import { useActivityStore, type ActivityItem } from '../lib/activityStore'
+import { activityPollingEnabled, useActivityStore, type ActivityItem } from '../lib/activityStore'
 import { useLocale } from '../lib/locale'
 import { useWallet } from '../lib/wallet'
 import { useAppStore } from '../store/appStore'
@@ -66,13 +66,15 @@ export default function WelcomePage() {
   const refreshOffChain = useAppStore((state) => state.refreshOffChain)
   const dataMode = useAppStore((state) => state.dataMode)
   const demoMode = dataMode === 'demo'
+  const demoOpenMode = dataMode === 'demo-open'
+  const localMode = demoMode || demoOpenMode
   const ownedParcels = useMemo(
     () => publicKey ? parcels.filter((parcel) => parcel.holder === publicKey.toBase58()) : [],
     [parcels, publicKey],
   )
   const demoItems = useActivityStore((state) => state.items)
   const [apiItems, setApiItems] = useState<ActivityItem[]>([])
-  const [feedState, setFeedState] = useState<FeedState>(() => (demoMode ? 'online' : 'checking'))
+  const [feedState, setFeedState] = useState<FeedState>(() => (localMode ? 'online' : 'checking'))
   const cycleParcels = useMemo(() => offChainParcels.slice(0, 6), [offChainParcels])
   const counts = useMemo(() => statusCounts(), [])
   const totalModules = STATUS_MODULES.length
@@ -112,7 +114,7 @@ export default function WelcomePage() {
   const activeParcel = cycleParcels[activeIndex] ?? null
 
   useEffect(() => {
-    if (demoMode) return
+    if (!activityPollingEnabled(dataMode)) return
     let live = true
     const refresh = async () => {
       if (document.hidden) return
@@ -137,12 +139,17 @@ export default function WelcomePage() {
       live = false
       window.clearInterval(timer)
     }
-  }, [demoMode])
+  }, [dataMode])
 
-  const recent = useMemo(
-    () => (demoMode ? demoItems : apiItems).slice().sort((a, b) => b.at - a.at).slice(0, 6),
-    [apiItems, demoItems, demoMode],
-  )
+  const recent = useMemo(() => {
+    if (!localMode) return apiItems.slice().sort((a, b) => b.at - a.at).slice(0, 6)
+    const filtered = demoItems.filter((item) =>
+      demoOpenMode
+        ? item.source === 'open-data' || item.source === 'open-data-sim'
+        : item.source === 'demo',
+    )
+    return filtered.slice().sort((a, b) => b.at - a.at).slice(0, 6)
+  }, [apiItems, demoItems, localMode, demoOpenMode])
 
   return (
     <main className="welcome-page">
@@ -150,7 +157,7 @@ export default function WelcomePage() {
         <section className="welcome-hero">
           <div className="welcome-copy">
             <span className="welcome-eyebrow"><Sparkles size={13} /> {t('welcomeEyebrow')}</span>
-            {!demoMode && feedState === 'offline' && (
+            {!localMode && feedState === 'offline' && (
               <span className="lab-badge lab-badge-warn">{t('apiOffline')}</span>
             )}
             <h1>{t('welcomeTitleA')}<br /><span>{t('welcomeTitleB')}</span></h1>
@@ -383,7 +390,7 @@ export default function WelcomePage() {
           <div className="welcome-activity">
             <div className="welcome-section-head">
               <div><span className="welcome-section-kicker">{t('networkPulse')}</span><h2>{t('recentActivity')}</h2></div>
-              <span className={`welcome-status ${feedState}`}><i />{demoMode ? t('dataModeDemo') : feedState === 'online' ? t('apiConnected') : feedState === 'offline' ? t('apiOffline') : t('connecting')}</span>
+              <span className={`welcome-status ${feedState}`}><i />{demoMode ? t('dataModeDemo') : demoOpenMode ? t('openDataActivityOpenData') : feedState === 'online' ? t('apiConnected') : feedState === 'offline' ? t('apiOffline') : t('connecting')}</span>
             </div>
             {recent.length ? (
               <div className="welcome-feed">
@@ -391,7 +398,7 @@ export default function WelcomePage() {
                   <article className="welcome-feed-row" key={`${item.source}-${item.id}`}>
                     <span className={`welcome-feed-dot ${item.source}`} />
                     <div className="welcome-feed-copy">
-                      <div><strong>{item.kind.replaceAll('_', ' ')}</strong><span className={`welcome-source ${item.source}`}>{item.source === 'api' ? 'API record' : 'DEMO'}</span></div>
+                      <div><strong>{item.kind.replaceAll('_', ' ')}</strong><span className={`welcome-source ${item.source === 'demo' ? 'demo' : ''}`}>{item.source === 'api' ? 'API record' : item.source === 'demo' ? 'DEMO' : item.source === 'open-data-sim' ? 'SIMULATED' : 'OPEN DATA'}</span></div>
                       <p>{item.summary}</p>
                     </div>
                     <time>{formatTime(item.at, locale === 'zh' ? 'zh-CN' : locale)}</time>

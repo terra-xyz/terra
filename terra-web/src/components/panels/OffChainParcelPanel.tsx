@@ -1,8 +1,16 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { OffChainParcel } from '../../lib/api'
 import type { OpenDataSourceEvidence } from '../../lib/openData/types'
-import type { LonLat } from '../../lib/geo'
-import { polygonAreaM2, polygonBbox, polygonCentroid, polygonPerimeterM, ringDigest } from '../../lib/geo'
+import {
+  areaPartsAreaM2,
+  areaPartsBbox,
+  areaPartsCentroid,
+  areaPartsDigest,
+  areaPartsPerimeterM,
+  areaPartsVertexCount,
+  parseAreaParts,
+  type AreaPart,
+} from '../../lib/geo'
 import { Box, Eye, Footprints, MapPin, Loader2 } from 'lucide-react'
 import { useLocale } from '../../lib/locale'
 
@@ -15,15 +23,8 @@ interface Props {
   onStreetView?: () => void
 }
 
-function parseRing(geometry: string | null): LonLat[] | null {
-  if (!geometry) return null
-  try {
-    const g = JSON.parse(geometry) as { type: string; coordinates: number[][][] }
-    if (g.type !== 'Polygon' || !g.coordinates?.[0]) return null
-    return g.coordinates[0].map(([lon, lat]) => [lon, lat] as LonLat)
-  } catch {
-    return null
-  }
+function parseParts(geometry: string | null): AreaPart[] {
+  return parseAreaParts(geometry)
 }
 
 /** Detail view for parcels that have geometry but no on-chain account
@@ -35,39 +36,37 @@ export default function OffChainParcelPanel({
   onStreetView,
 }: Props) {
   const { t } = useLocale()
-  const ring = useMemo(() => parseRing(parcel.geometry), [parcel.geometry])
+  const parts = useMemo(() => parseParts(parcel.geometry), [parcel.geometry])
   const metrics = useMemo(() => {
-    if (!ring || ring.length < 3) return null
-    const c = polygonCentroid(ring)
-    const b = polygonBbox(ring)
-    const closed =
-      ring.length > 1 &&
-      ring[0][0] === ring[ring.length - 1][0] &&
-      ring[0][1] === ring[ring.length - 1][1]
+    if (parts.length === 0) return null
+    const c = areaPartsCentroid(parts)
+    const b = areaPartsBbox(parts)
+    if (!c || !b) return null
     return {
-      area: parcel.area_m2 ?? polygonAreaM2(ring),
+      area: parcel.area_m2 ?? areaPartsAreaM2(parts),
       centroid: c,
       bbox: b,
-      perimeter: polygonPerimeterM(ring),
-      vertices: closed ? ring.length - 1 : ring.length,
+      perimeter: areaPartsPerimeterM(parts),
+      vertices: areaPartsVertexCount(parts),
     }
-  }, [ring, parcel.area_m2])
+  }, [parts, parcel.area_m2])
 
-  const ringKey = useMemo(() => (ring ? JSON.stringify(ring) : ''), [ring])
+  const ringKey = useMemo(() => JSON.stringify(parts), [parts])
   const [digestFor, setDigestFor] = useState<{ key: string; digest: string } | null>(null)
   useEffect(() => {
-    if (!ring) return
+    if (parts.length === 0) return
     let cancelled = false
-    ringDigest(ring).then((d) => {
+    areaPartsDigest(parts).then((d) => {
       if (!cancelled) setDigestFor({ key: ringKey, digest: d })
     })
     return () => {
       cancelled = true
     }
-  }, [ring, ringKey])
+  }, [parts, ringKey])
   const digest = digestFor && digestFor.key === ringKey ? digestFor.digest : null
 
   const isDemo = parcel.holder.startsWith('demo')
+  const openDataEvidence = (parcel as { __evidence?: OpenDataSourceEvidence }).__evidence
 
   return (
     <div className="p-3 text-sm space-y-3">
@@ -77,14 +76,20 @@ export default function OffChainParcelPanel({
           {isDemo && (
             <span className="text-[10px] px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-800">{t('demoShort')}</span>
           )}
-          <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-800 capitalize">
-            {parcel.status}
-          </span>
+          {openDataEvidence ? (
+            <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-800">
+              {t('openDataObservationBadge')}
+            </span>
+          ) : (
+            <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-800 capitalize">
+              {parcel.status}
+            </span>
+          )}
         </span>
       </div>
 
       <p className="text-[11px] text-muted -mt-2">
-        {t('offChainBlurb')}
+        {openDataEvidence ? t('openDataEvidenceFootnote') : t('offChainBlurb')}
       </p>
 
       <dl className="grid grid-cols-2 gap-x-4 gap-y-1 text-[12px]">
@@ -120,7 +125,7 @@ export default function OffChainParcelPanel({
         </p>
       )}
 
-      {(parcel as { __evidence?: OpenDataSourceEvidence }).__evidence && (
+      {openDataEvidence && (
         <div className="border rounded p-2 text-[11px] space-y-1 bg-amber-50 border-amber-200">
           <h4 className="font-semibold flex items-center gap-1 text-amber-800">
             <Eye size={12} /> {t('openDataEvidenceTitle')}
@@ -132,25 +137,25 @@ export default function OffChainParcelPanel({
             <div className="flex justify-between">
               <dt className="text-muted">{t('openDataSource')}</dt>
               <dd className="font-medium break-all text-right">
-                {`${(parcel as { __evidence?: OpenDataSourceEvidence }).__evidence!.sourceId}`}
+                {openDataEvidence.sourceId}
               </dd>
             </div>
             <div className="flex justify-between">
               <dt className="text-muted">{t('openDataLicense')}</dt>
               <dd className="font-medium text-right">
-                {`${(parcel as { __evidence?: OpenDataSourceEvidence }).__evidence!.license}`}
+                {openDataEvidence.license}
               </dd>
             </div>
             <div className="flex justify-between">
               <dt className="text-muted">{t('openDataRetrieved')}</dt>
               <dd className="font-mono text-right">
-                {`${(parcel as { __evidence?: OpenDataSourceEvidence }).__evidence!.retrievedAt.slice(0, 16)}`}
+                {openDataEvidence.retrievedAt.slice(0, 16)}
               </dd>
             </div>
             <div className="flex justify-between">
               <dt className="text-muted">{t('openDataCache')}</dt>
               <dd className="font-mono text-right capitalize">
-                {`${(parcel as { __evidence?: OpenDataSourceEvidence }).__evidence!.cacheStatus}`}
+                {openDataEvidence.cacheStatus}
               </dd>
             </div>
           </dl>
@@ -185,12 +190,12 @@ export default function OffChainParcelPanel({
         </div>
       )}
 
-      {onView3D && ring && ring.length >= 3 && (
+      {onView3D && parts.length > 0 && (
         <button className="btn btn-secondary w-full justify-center" onClick={onView3D}>
           <Box size={14} /> {t('viewIn3D')}
         </button>
       )}
-      {(onFrontView || onStreetView) && ring && ring.length >= 3 && (
+      {(onFrontView || onStreetView) && parts.length > 0 && (
         <div className="flex gap-2">
           {onFrontView && (
             <button

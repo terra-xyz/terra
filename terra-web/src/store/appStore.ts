@@ -5,7 +5,7 @@ import { DEMO_PARCELS, DEMO_GEO_STATS, DEMO_FUSION_STATS } from '../lib/demoData
 import { DEFAULT_DATA_MODE, mergeParcels, parcelsForMode, type DataMode } from '../lib/dataMode'
 import { bytesToHex } from '../lib/codec'
 import type { ParcelAccount, RightsAccount } from '../lib/program'
-import type { OpenDataSourceEvidence, IllustrativeRight, IllustrativeParty, BuildingParcelLink } from '../lib/openData/types'
+import type { OpenDataSourceEvidence, IllustrativeRight, IllustrativeParty, BuildingParcelLink, OpenDataStoryEvent } from '../lib/openData/types'
 
 export interface OnChainParcelItem {
   address: string
@@ -62,8 +62,9 @@ interface AppState {
       openDataAttribution: string[]
       openDataLoading: boolean
       openDataError: string | null
-      openDataEvents: string[]
-      addOpenDataEvent: (ev: string) => void
+      openDataParcelSourceCovered: boolean
+      openDataEvents: OpenDataStoryEvent[]
+      addOpenDataEvent: (ev: OpenDataStoryEvent) => void
       setOpenData: (state: Partial<AppState>) => void
 }
 
@@ -74,6 +75,11 @@ export const useAppStore = create<AppState>()(
       loadingParcels: false,
       parcelsError: null,
       refreshParcels: async () => {
+        // Demo-open is strictly read-only: never query chain accounts.
+        if (get().dataMode === 'demo-open') {
+          set({ parcels: [], loadingParcels: false, parcelsError: null })
+          return
+        }
         set({ loadingParcels: true, parcelsError: null })
         try {
           // Dynamic import keeps the Anchor client out of the initial bundle and
@@ -117,9 +123,12 @@ export const useAppStore = create<AppState>()(
         if (get().dataMode === mode) return
         set({
           dataMode: mode,
-          offChainParcels: [],
+          offChainParcels: mode === 'live' ? [] : get().offChainParcels,
           offChainError: null,
           selectedOffChain: null,
+          ...(mode === 'demo-open'
+            ? { openDataParcels: mergeParcels(get().localParcels, get().openDataParcels) }
+            : {}),
         })
         void get().refreshOffChain()
         void get().loadStats()
@@ -164,10 +173,14 @@ export const useAppStore = create<AppState>()(
       localParcels: [],
       addLocalParcel: (p) => {
         const locals = [p, ...get().localParcels.filter((x) => x.id !== p.id)]
+        const mode = get().dataMode
         set({
           localParcels: locals,
-          ...(get().dataMode === 'demo'
+          ...(mode === 'demo'
             ? { offChainParcels: mergeParcels(locals, get().offChainParcels.filter((x) => x.id !== p.id)) }
+            : {}),
+          ...(mode === 'demo-open'
+            ? { openDataParcels: mergeParcels(locals, get().openDataParcels.filter((x) => x.id !== p.id)) }
             : {}),
         })
       },
@@ -178,6 +191,11 @@ export const useAppStore = create<AppState>()(
         const mode = get().dataMode
         if (mode === 'demo') {
           set({ geoStats: DEMO_GEO_STATS, fusionStats: DEMO_FUSION_STATS })
+          return
+        }
+        if (mode === 'demo-open') {
+          // Open-data demo is read-only: never call live stats endpoints.
+          set({ geoStats: null, fusionStats: null })
           return
         }
         const [geoStats, fusionStats] = await Promise.allSettled([api.geoStats(), api.fusionStats()])
@@ -206,8 +224,10 @@ export const useAppStore = create<AppState>()(
       openDataAttribution: [],
       openDataLoading: false,
       openDataError: null,
+      openDataParcelSourceCovered: false,
       openDataEvents: [],
-      addOpenDataEvent: (ev: string) => set((s) => ({ openDataEvents: [ev, ...s.openDataEvents].slice(0, 50) })),
+      addOpenDataEvent: (ev: OpenDataStoryEvent) =>
+        set((s) => ({ openDataEvents: [ev, ...s.openDataEvents].slice(0, 100) })),
       setOpenData: (state) => set(state as Partial<AppState>),
     }),
     {

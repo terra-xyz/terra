@@ -182,6 +182,22 @@ const KIND_STAGE: Record<string, StageId> = {
   GEOMETRY_VERSION_VERIFIED: 'geometry',
   GEOMETRY_V2_APPENDED: 'geometry',
   GEOMETRY_V2_VERIFIED: 'geometry',
+
+  // Open-data demo read-only acquisition events. They map onto the existing
+  // nine stages; no tenth protocol stage is introduced and none imply Terra
+  // verification, consensus, or legal recognition.
+  OPEN_DATA_QUERY_REQUESTED: 'observation',
+  OPEN_DATA_NO_PARCEL_SOURCE: 'observation',
+  OPEN_DATA_SOURCE_ERROR: 'observation',
+  OPEN_DATA_YAOUNDE_FALLBACK: 'evidence',
+  OPEN_DATA_ILLUSTRATIVE_RIGHTS: 'observation',
+  OPEN_DATA_ILLUSTRATIVE_PARTIES: 'observation',
+  OPEN_DATA_PARCELS_OBSERVED: 'evidence',
+  OPEN_DATA_BUILDINGS_OBSERVED: 'evidence',
+  OPEN_DATA_CACHE_SERVED: 'evidence',
+  OPEN_DATA_NEGATIVE_CACHE: 'evidence',
+  OPEN_DATA_SNAPSHOT_FALLBACK: 'evidence',
+  OPEN_DATA_SPATIAL_JOIN: 'geometry',
 }
 
 const FALLBACKS: { re: RegExp; stage: StageId }[] = [

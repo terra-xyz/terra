@@ -8,6 +8,8 @@ export interface AtlasLayers {
   buildings: boolean
   pois: boolean
   labels: boolean
+  /** Independent 3DBAG 3D Tiles layer (demo-open showcase; default off). */
+  tiles3d: boolean
 }
 
 export type AtlasLayerKey = keyof AtlasLayers
@@ -18,6 +20,7 @@ export const DEFAULT_ATLAS_LAYERS: AtlasLayers = {
   buildings: true,
   pois: false,
   labels: true,
+  tiles3d: false,
 }
 
 const LAYERS_KEY = 'terra-atlas-layers'

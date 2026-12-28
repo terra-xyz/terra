@@ -3,7 +3,8 @@ import * as THREE from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { DEMO_BUILDINGS } from '../../lib/demoData'
-import { parseGeoJSON, type OffChainParcel, type OsmBuildingFootprint } from '../../lib/api'
+import type { OffChainParcel, OsmBuildingFootprint } from '../../lib/api'
+import { parseAreaParts } from '../../lib/geo'
 import type { FocusTarget, ViewCommand } from './TerraGlobe'
 import { buildingVisual } from '../../lib/atlasLayers'
 import { assetUrl } from '../../lib/assets'
@@ -181,26 +182,37 @@ export default function ThreeAtlasFallback({
     let gate = 0
     // Parcels: transparent fill, brighter selected outline (Cesium parity).
     for (const parcel of offChainParcels ?? []) {
-      const poly = parseGeoJSON<{ type: string; coordinates: number[][][] }>(parcel.geometry)
-      const ring = poly?.type === 'Polygon' ? poly.coordinates[0] : []
-      if (ring.length < 3) continue
+      const parts = parseAreaParts(parcel.geometry)
+      if (parts.length === 0) continue
       const sel = parcel.id === highlightParcelId
-      const pts = ring.map(([lon, lat]) => project(lon, lat))
-      const shape = new THREE.Shape(pts.map((p) => new THREE.Vector2(p.x, p.z)))
-      const fill = new THREE.Mesh(new THREE.ShapeGeometry(shape), new THREE.MeshBasicMaterial({
-        color: sel ? 0x34d399 : 0xb7c0c5, transparent: true, opacity: sel ? 0.14 : 0.04, side: THREE.DoubleSide, depthWrite: false,
-      }))
-      fill.rotation.x = -Math.PI / 2
-      fill.position.y = 0.08
-      fill.userData.parcelId = parcel.id
-      content.add(fill)
-      const edge = pts.map((p) => new THREE.Vector3(p.x, 0.12, p.z))
-      edge.push(edge[0].clone())
-      const outline = new THREE.Line(new THREE.BufferGeometry().setFromPoints(edge), new THREE.LineBasicMaterial({
-        color: sel ? 0x34d399 : 0xd6c98f, transparent: true, opacity: sel ? 0.95 : 0.58,
-      }))
-      outline.userData.parcelId = parcel.id
-      content.add(outline)
+      for (const part of parts) {
+        const pts = part.outer.map(([lon, lat]) => project(lon, lat))
+        const shape = new THREE.Shape(pts.map((p) => new THREE.Vector2(p.x, p.z)))
+        for (const hole of part.holes) {
+          shape.holes.push(
+            new THREE.Path(
+              hole.map(([lon, lat]) => {
+                const p = project(lon, lat)
+                return new THREE.Vector2(p.x, p.z)
+              }),
+            ),
+          )
+        }
+        const fill = new THREE.Mesh(new THREE.ShapeGeometry(shape), new THREE.MeshBasicMaterial({
+          color: sel ? 0x34d399 : 0xb7c0c5, transparent: true, opacity: sel ? 0.14 : 0.04, side: THREE.DoubleSide, depthWrite: false,
+        }))
+        fill.rotation.x = -Math.PI / 2
+        fill.position.y = 0.08
+        fill.userData.parcelId = parcel.id
+        content.add(fill)
+        const edge = pts.map((p) => new THREE.Vector3(p.x, 0.12, p.z))
+        edge.push(edge[0].clone())
+        const outline = new THREE.Line(new THREE.BufferGeometry().setFromPoints(edge), new THREE.LineBasicMaterial({
+          color: sel ? 0x34d399 : 0xd6c98f, transparent: true, opacity: sel ? 0.95 : 0.58,
+        }))
+        outline.userData.parcelId = parcel.id
+        content.add(outline)
+      }
     }
     // Extruded footprints (~6.48 scene units per metre). Demo mode may fall
     // back to the bundled illustrative buildings; live mode never does.

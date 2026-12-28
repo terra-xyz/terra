@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { OsmBuildingFootprint } from './api'
 import {
+  DEFAULT_ATLAS_LAYERS,
   buildingHeightM,
   buildingRoofFaces,
   buildingVisual,
@@ -124,5 +125,18 @@ describe('approximate roof faces', () => {
       },
     })
     expect(selectBuildingsForTier([small, large], 1, 'high').map((b) => b.osm_id)).toEqual([2])
+  })
+})
+
+describe('default atlas layer toggles', () => {
+  it('keeps 3D Tiles off by default and independent from parcel/building layers', () => {
+    expect(DEFAULT_ATLAS_LAYERS.tiles3d).toBe(false)
+    expect(DEFAULT_ATLAS_LAYERS.parcels).toBe(true)
+    expect(DEFAULT_ATLAS_LAYERS.buildings).toBe(true)
+    expect(DEFAULT_ATLAS_LAYERS.labels).toBe(true)
+    // Each layer is an independent key on the shared layer map.
+    expect(new Set(Object.keys(DEFAULT_ATLAS_LAYERS)).size).toBe(
+      Object.keys(DEFAULT_ATLAS_LAYERS).length,
+    )
   })
 })
