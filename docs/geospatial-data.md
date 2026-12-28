@@ -385,7 +385,7 @@ provider, kind, adapter/schema version and 6-decimal-rounded bbox:
 - `ActivityFeed` and source-activity/history views distinguish `open-data`,
   `open-data-sim`, `demo` and `api`; API polling is disabled in `demo` and
   `demo-open` (and live effects on direct `?mode=demo-open` arrival are gated
-  until the URL mode is applied).
+  until the URL mode is applied on both `/atlas` and `/parcels-map`).
 - Attribution appears in atlas attribution line, 3DBAG controls/overlay/pick,
   parcel/building evidence panels, and snapshot metadata.
 

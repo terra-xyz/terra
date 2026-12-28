@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
+import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useState } from 'react'
 import {
   MapPin,
   ShieldCheck,
@@ -33,6 +33,7 @@ import { fetchOpenData } from '../lib/openData/engine'
 import type { OpenDataStoryEvent } from '../lib/openData/types'
 import { useActivityStore } from '../lib/activityStore'
 import { mergeParcels } from '../lib/dataMode'
+import { parseAtlasUrl } from '../lib/urlState'
 import {
   isIllustrativeParcel,
   ILLUSTRATIVE_PARCEL_LABEL,
@@ -192,6 +193,20 @@ export default function ParcelsMapPage() {
   const openDataParcelSourceCovered = useAppStore((s) => s.openDataParcelSourceCovered)
   const demoMode = dataMode === 'demo'
   const demoOpenMode = dataMode === 'demo-open'
+  const initialUrlState = useMemo(() => parseAtlasUrl(window.location.search), [])
+  // Apply ?mode= before the data effect so direct demo-open/demo URLs never
+  // issue a live API request from a persisted/default live session.
+  const [modeReady, setModeReady] = useState(
+    () => !initialUrlState.mode || initialUrlState.mode === useAppStore.getState().dataMode,
+  )
+  /* eslint-disable react-hooks/set-state-in-effect -- URL query is an external system; apply it synchronously before paint */
+  useLayoutEffect(() => {
+    if (initialUrlState.mode && initialUrlState.mode !== useAppStore.getState().dataMode) {
+      setDataMode(initialUrlState.mode)
+    }
+    setModeReady(true)
+  }, [initialUrlState.mode, setDataMode])
+  /* eslint-enable react-hooks/set-state-in-effect */
   const [parcels, setParcels] = useState<OffChainParcel[]>([])
   const [buildings, setBuildings] = useState<OsmBuildingFootprint[]>([])
   const [loading, setLoading] = useState(true)
@@ -201,6 +216,7 @@ export default function ParcelsMapPage() {
   const [refreshTick, setRefreshTick] = useState(0)
 
   useEffect(() => {
+    if (!modeReady) return
     let cancelled = false
     const controller = new AbortController()
     const applyLists = (list: OffChainParcel[], bldgs: OsmBuildingFootprint[]) => {
@@ -297,7 +313,7 @@ export default function ParcelsMapPage() {
       cancelled = true
       controller.abort()
     }
-  }, [dataMode, t, refreshTick])
+  }, [modeReady, dataMode, t, refreshTick])
 
   const focus = useMemo(
     () =>

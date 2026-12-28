@@ -34,7 +34,7 @@ No new reconstruction RFC, protocol number or tenth protocol stage was added.
 | 3DBAG 3D Tiles showcase | `src/lib/openData/bagTiles.ts`, `TerraGlobe.tsx`, `AtlasControlsPanel.tsx` — pinned `v20261215` `lod22/tileset.json`, independent `tiles3d` layer default off, Netherlands coverage gate, provider-metadata-only pick overlay (no invented parcel/owner/verification), 3DBAG/TU Delft/3DGI/CC BY 4.0 attribution | `bagTiles.test.ts`; browser verified outside-NL gating (zero 3DBAG requests), Amsterdam load, provider tags pick, and attribution |
 | Yaoundé / Douala path | Overpass remains worldwide; non-France bboxes emit `OPEN_DATA_NO_PARCEL_SOURCE`; no official parcel source is fabricated; static 15-feature Yaoundé sample (`yaounde-sample`, `estimated`, `bundled-fallback`) only when OSM is empty/unavailable inside the pilot bbox | `engine.test.ts`, `yaoundeBuildings.test.ts`; browser verified Yaoundé = Overpass only, 2524 OSM buildings, no IGN call, honest no-parcel-source hint |
 | Story/activity events | `OpenDataStoryEvent` shape-compatible with `DemoScenarioEvent` (`seq`, `t_offset_ms`, `kind`, `detail`, `ref`) plus `source: open-data | simulated`, optional `duration_ms`/`count`/`stage`/`runId`; `protocolStages.ts` maps `OPEN_DATA_*` onto existing 9 stages; `ActivityFeed.tsx` filters source-aware and polls API only in live mode; `GlobePage` source-activity panel + parcel History show events | `protocolStages.test.ts`, `isolation.test.ts`; browser verified source activity + History |
-| Read-only isolation | Direct `?mode=demo-open` from a persisted live session gates all live effects behind `modeReady`; `refreshOffChain`/`loadStats`/`refreshParcels`/manifests/buildings/activity polling are disabled in demo-open; `/parcels-map` demo-open fetches only IGN/Overpass; Welcome page activity polling disabled in demo-open | `isolation.test.ts`; browser network checks showed only IGN/Overpass (and 3DBAG when enabled) requests, zero Terra API/manifest/activity/claim calls, zero console errors |
+| Read-only isolation | Direct `?mode=demo-open` from a persisted live session gates all live effects behind `modeReady` on both `/atlas` and `/parcels-map` (including direct `/parcels-map?mode=demo-open`); `refreshOffChain`/`loadStats`/`refreshParcels`/manifests/buildings/activity polling are disabled in demo-open; `/parcels-map` demo-open fetches only IGN/Overpass; Welcome page activity polling disabled in demo-open | `isolation.test.ts`; browser network checks showed only IGN/Overpass (and 3DBAG when enabled) requests, zero Terra API/manifest/activity/claim calls, zero console errors |
 | Attribution | Atlas attribution line + 3DBAG overlay/controls/pick, parcel/building evidence panels, snapshot manifest metadata, local-illustrative label | Browser + tests |
 
 ## Partially implemented / limits
@@ -114,6 +114,12 @@ No new reconstruction RFC, protocol number or tenth protocol stage was added.
   - 3DBAG Amsterdam showcase loaded the pinned `v20261215` tileset and showed
     single CC BY 4.0 attribution; outside-NL coverage gating was visible when
     back in Paris.
+  - Follow-up isolation fix: direct `/parcels-map?mode=demo-open` from a
+    persisted live session now applies URL mode before data effects and issues
+    only IGN/Overpass requests (verified browser network). Restored the tracked
+    `terra-web/.npmrc` and `terra-web/pnpm-lock.yaml` needed by CI/Pages/Vercel
+    installs and removed the stray untracked `terra-web/vercel.json`; final
+    build gate 372.3 initial / 2114.1 total KB gz (still within 375 / 2120).
 - Render `/health` returned 200 (`database=up`, `osm_loaded=true`,
   `storage={backend:s3-ipfs,durable:true,replicas:2}`,
   `vrf_oracle_configured=true`, `zk_mode=disabled`).
