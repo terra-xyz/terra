@@ -12,7 +12,7 @@ import type { BboxQuery } from '../api'
 /** Pinned 3DBAG tileset release. */
 export const BAG_TILESET_VERSION = 'v20261215'
 export const BAG_TILESET_URL = `https://data.3dbag.nl/${BAG_TILESET_VERSION}/cesium3dtiles/lod22/tileset.json`
-export const BAG_TILESET_DOCS_URL = 'https://docs.3dbag.nl/en/viewer/'
+export const BAG_TILESET_DOCS_URL = 'https://3dbag.nl/viewer'
 export const BAG_LICENSE = 'CC BY 4.0'
 export const BAG_ATTRIBUTION =
   '3DBAG © 3D geoinformation TU Delft / 3DGI'

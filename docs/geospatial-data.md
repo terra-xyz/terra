@@ -350,7 +350,7 @@ legal boundary determination or ownership link.
   (release pin `BAG_TILESET_VERSION = v20261215`).
 - **Licence / attribution:** CC BY 4.0 — **3DBAG © 3D geoinformation TU Delft /
   3DGI — CC BY 4.0** (`https://creativecommons.org/licenses/by/4.0/`,
-  docs `https://docs.3dbag.nl/en/viewer/`).
+  viewer `https://3dbag.nl/viewer`).
 - **Scope:** independent `tiles3d` layer, default off; coverage gate
   (conservative Netherlands bbox `3.2,50.7` → `7.3,53.6`); only loaded inside
   coverage. Tiles remain a visualization showcase, not Terra parcel/building
