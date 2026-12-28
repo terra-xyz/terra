@@ -671,6 +671,9 @@ mod tests {
         .expect("build cad package")
     }
 
+/// Build a CAD package from IFC source bytes using the `ifc-rs` crate.
+///
+ 
     #[test]
     fn source_digest_preserved_separately() {
         let bytes = b"IFC-SOURCE-BYTES";
