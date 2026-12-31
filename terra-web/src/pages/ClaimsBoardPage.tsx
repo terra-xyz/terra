@@ -118,6 +118,7 @@ export default function ClaimsBoardPage() {
   const dataMode = useAppStore((s) => s.dataMode)
   const setDataMode = useAppStore((s) => s.setDataMode)
   const demoMode = dataMode === 'demo'
+  const demoOpenMode = dataMode === 'demo-open'
   const { publicKey, send, connected, walletName } = useWallet()
   const wallet = publicKey?.toBase58() ?? null
 
@@ -152,7 +153,7 @@ export default function ClaimsBoardPage() {
   const [finalizing, setFinalizing] = useState(false)
 
   const load = useCallback(async () => {
-    if (!publicKey || demoMode) return
+    if (!publicKey || demoMode || demoOpenMode) return
     setLoading(true)
     setLoadError(null)
     try {

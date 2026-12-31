@@ -26,7 +26,7 @@ import {
   type ResolvedJurisdiction,
 } from '../lib/jurisdiction'
 
-type Source = 'live' | 'demo' | 'pilot-fallback'
+type Source = 'live' | 'demo' | 'demo-open' | 'pilot-fallback'
 
 function FootprintThumb({ footprint }: { footprint: OsmBuildingFootprint }) {
   const ring = buildingRing(footprint)
@@ -63,6 +63,7 @@ function FootprintThumb({ footprint }: { footprint: OsmBuildingFootprint }) {
 function sourceLabel(source: Source): string {
   if (source === 'live') return 'LIVE OSM BUILDING INDEX'
   if (source === 'demo') return 'DEMO BUNDLE · YAOUNDÉ / SOA'
+  if (source === 'demo-open') return 'OPEN DATA DEMO · OSM / OVERPASS'
   return 'PILOT FALLBACK · BUNDLED FOOTPRINTS'
 }
 
@@ -77,6 +78,9 @@ function insideScope(j: ResolvedJurisdiction | undefined, scope: string): boolea
 
 export default function BuildingsPage() {
   const dataMode = useAppStore((s) => s.dataMode)
+  const openDataBuildings = useAppStore((s) => s.openDataBuildings)
+  const openDataLoading = useAppStore((s) => s.openDataLoading)
+  const openDataAttribution = useAppStore((s) => s.openDataAttribution)
   const [liveRows, setLiveRows] = useState<OsmBuildingFootprint[] | null>(null)
   const [liveFailed, setLiveFailed] = useState(false)
   const [query, setQuery] = useState('')
@@ -88,6 +92,15 @@ export default function BuildingsPage() {
   const [jurisdictions, setJurisdictions] = useState<Record<number, ResolvedJurisdiction>>({})
 
   useEffect(() => {
+    if (dataMode === 'demo-open') {
+      const controller = new AbortController()
+      void import('../lib/openData/sessionAssets').then(({ ensureOpenDataLoaded }) =>
+        ensureOpenDataLoaded(controller.signal).catch(() => {
+          /* error state is stored in openDataError */
+        }),
+      )
+      return () => controller.abort()
+    }
     if (dataMode !== 'live') return
     let cancelled = false
     api
@@ -112,24 +125,30 @@ export default function BuildingsPage() {
   const liveReady = liveRows !== null || liveFailed
   const rows: OsmBuildingFootprint[] = useMemo(
     () =>
-      dataMode === 'demo'
-        ? YAOUNDE_BUILDINGS
-        : liveRows && liveRows.length > 0
-          ? liveRows
-          : liveReady
-            ? YAOUNDE_BUILDINGS
-            : [],
-    [dataMode, liveRows, liveReady],
+      dataMode === 'demo-open'
+        ? openDataBuildings
+        : dataMode === 'demo'
+          ? YAOUNDE_BUILDINGS
+          : liveRows && liveRows.length > 0
+            ? liveRows
+            : liveReady
+              ? YAOUNDE_BUILDINGS
+              : [],
+    [dataMode, openDataBuildings, liveRows, liveReady],
   )
   const source: Source =
-    dataMode === 'demo'
-      ? 'demo'
-      : liveRows && liveRows.length > 0
-        ? 'live'
-        : liveReady
-          ? 'pilot-fallback'
-          : 'live'
-  const loading = dataMode === 'live' && !liveReady
+    dataMode === 'demo-open'
+      ? 'demo-open'
+      : dataMode === 'demo'
+        ? 'demo'
+        : liveRows && liveRows.length > 0
+          ? 'live'
+          : liveReady
+            ? 'pilot-fallback'
+            : 'live'
+  const loading =
+    (dataMode === 'live' && !liveReady) ||
+    (dataMode === 'demo-open' && openDataLoading && openDataBuildings.length === 0)
 
   useEffect(() => {
     if (rows.length === 0) return
@@ -560,7 +579,9 @@ export default function BuildingsPage() {
             ? `Bundled pilot footprints — live /geo/buildings is not available yet (${YAOUNDE_BUILDINGS_ATTRIBUTION}). `
             : source === 'demo'
               ? 'Demo buildings in the Yaoundé/Soa pilot area. '
-              : ''}
+              : source === 'demo-open'
+                ? `Open-data buildings queried from external geospatial sources (${openDataAttribution.join(' · ') || '© OpenStreetMap contributors'}). `
+                : ''}
           Footprints are approximate OpenStreetMap geometry, not survey-grade; ownership is tracked separately.
         </p>
       </div>

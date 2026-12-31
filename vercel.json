@@ -43,6 +43,14 @@
       "destination": "/api/blob"
     },
     {
+      "source": "/api/world-sources/(.*)",
+      "destination": "/api/world-sources"
+    },
+    {
+      "source": "/api/world-sources",
+      "destination": "/api/world-sources"
+    },
+    {
       "source": "/((?!assets/|cesium/|icons/|models/|terrain/|pilot/|network-|countries\\.geojson|continents|favicon|icons\\.svg|manifest\\.webmanifest|sw\\.js|api/).*)",
       "destination": "/index.html"
     }

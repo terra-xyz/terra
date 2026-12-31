@@ -25,6 +25,12 @@ import {
 } from './server/auth.ts'
 import { DEMO_SCENARIOS, runDemoScenario } from './server/demoScenarios.ts'
 import { estimateGeoJsonAreaM2, newId, sha256Hex, store } from './server/store.ts'
+import {
+  bboxCovers,
+  fetchWorldBuildings,
+  getWorldSourceCatalog,
+  parseBbox,
+} from './server/worldSources.ts'
 
 const PORT = Number(process.env.PORT || 3000)
 const HOST = '0.0.0.0'
@@ -1293,6 +1299,57 @@ function mountLocalApi(app: express.Express): void {
       tables: [],
       note: 'Local preview JSON store — connect an external terra-core/api backend via TERRA_API_TARGET for on-chain mirror audits.',
     })
+  })
+
+  // World Sources: catalog + server-side cached federated open-data proxy.
+  api.get('/world-sources', (_req, res) => {
+    res.json({
+      schemaVersion: 1,
+      sources: getWorldSourceCatalog(),
+      endpoints: {
+        buildings: '/api/v1/world-sources/buildings?bbox=minx,miny,maxx,maxy',
+        tilesets: '/api/v1/world-sources/tilesets?bbox=minx,miny,maxx,maxy',
+      },
+    })
+  })
+  api.get('/world-sources/tilesets', (req, res) => {
+    const bbox = parseBbox(typeof req.query.bbox === 'string' ? req.query.bbox : undefined)
+    const tilesets = bbox
+      ? getWorldSourceCatalog()
+          .filter((s) => s.kind === 'tileset' && s.enabledByDefault && bboxCovers(s.coverage, bbox))
+          .map((s) => ({
+            id: s.id,
+            displayName: s.displayName,
+            tilesetUrl: s.tilesetUrl,
+            license: s.license,
+            attribution: s.attribution,
+            priority: s.priority,
+          }))
+      : []
+    res.json({ tilesets })
+  })
+  api.get('/world-sources/buildings', async (req, res) => {
+    const bbox = parseBbox(typeof req.query.bbox === 'string' ? req.query.bbox : undefined)
+    if (!bbox) {
+      res.status(400).json({
+        error: 'invalid bbox',
+        hint: 'bbox=minx,miny,maxx,maxy with span <= 0.25 degrees',
+      })
+      return
+    }
+    const controller = new AbortController()
+    const onClose = () => controller.abort()
+    res.on('close', onClose)
+    try {
+      const result = await fetchWorldBuildings(bbox, controller.signal)
+      res.setHeader('X-World-Sources-Cache', result.cacheStatus)
+      res.setHeader('X-World-Sources-Attribution', result.attribution)
+      res.json(result)
+    } catch (err) {
+      res.status(502).json({ error: err instanceof Error ? err.message : 'world source failed' })
+    } finally {
+      res.off('close', onClose)
+    }
   })
 
   api.use((req, res) => {

@@ -15,11 +15,8 @@ import BuildingPanel from '../components/panels/BuildingPanel'
 import RepresentationPanel from '../components/panels/RepresentationPanel'
 import PlanRoadPanel from '../components/panels/PlanRoadPanel'
 import { useAppStore, type OnChainParcelItem } from '../store/appStore'
-import type { OpenDataFetcher } from '../lib/openData/engine'
-import { useActivityStore } from '../lib/activityStore'
-import { mergeParcels } from '../lib/dataMode'
+import { setWorldViewport, useWorldAssetsStore } from '../lib/worldAssets'
 import {
-  BAG_TILESET_URL,
   BAG_SHOWCASE_FOCUS,
   bagAttributionLine,
   bagTilesCoverage,
@@ -259,7 +256,6 @@ export default function GlobePage() {
   const openDataEvents = useAppStore((s) => s.openDataEvents)
   const openDataLinks = useAppStore((s) => s.openDataLinks)
   const openDataParcelSourceCovered = useAppStore((s) => s.openDataParcelSourceCovered)
-  const addOpenDataEvent = useAppStore((s) => s.addOpenDataEvent)
   const setOpenData = useAppStore((s) => s.setOpenData)
   const modeParcels = demoOpenMode ? openDataParcels : offChainParcels
   const initialUrlState = useMemo(() => parseAtlasUrl(window.location.search), [])
@@ -394,15 +390,13 @@ export default function GlobePage() {
     height: number
     groundHeight?: number
   }>({ ...focus })
-  const openDataFetcherRef = useRef<OpenDataFetcher | null>(null)
   const requestOpenDataForCamera = useCallback(
     (cam: { longitude: number; latitude: number; height: number; groundHeight?: number } = lastCamRef.current) => {
-      const fetcher = openDataFetcherRef.current
-      if (!fetcher) return
-      setOpenData({ openDataLoading: true, openDataError: null })
-      fetcher.request(openDataBboxForCamera(cam))
+      // One shared World Assets engine (mounted in App) owns all external
+      // queries; each map publishes only its viewport.
+      setWorldViewport(openDataBboxForCamera(cam), '/atlas')
     },
-    [setOpenData],
+    [],
   )
   // Mirror of the camera for render output: refs must not be read during
   // render (React compiler rule), so the status bar reads this state instead.
@@ -544,57 +538,9 @@ export default function GlobePage() {
     }
   }, [])
 
-  // ---- open data demo: viewport-bounded parcels + buildings (demo-open only) ----
-  // The open-data engine is lazy-loaded so it stays out of the initial bundle.
-  useEffect(() => {
-    let mounted = true
-    ;(async () => {
-      const { OpenDataFetcher } = await import('../lib/openData/engine')
-      if (!mounted) return
-      if (openDataFetcherRef.current === null) {
-        openDataFetcherRef.current = new OpenDataFetcher(
-          (state) => {
-            const locals = useAppStore.getState().localParcels
-            setOpenData({
-              openDataParcels: mergeParcels(locals, state.parcels),
-              openDataBuildings: state.buildings,
-              openDataLinks: state.links,
-              openDataRights: state.rights,
-              openDataParties: state.parties,
-              openDataEvidence: state.evidence,
-              openDataAttribution: state.attributionLines,
-              openDataLoading: state.loading,
-              openDataError: state.error,
-              openDataParcelSourceCovered: state.parcelSourceCovered ?? false,
-            })
-          },
-          (ev) => {
-            addOpenDataEvent(ev)
-            useActivityStore.getState().push({
-              id: `${ev.runId ?? 'od'}:${ev.seq}`,
-              at: Date.now(),
-              kind: ev.kind,
-              summary: ev.detail,
-              source: ev.source === 'simulated' ? 'open-data-sim' : 'open-data',
-            })
-          },
-        )
-      }
-      // If the page loaded directly in demo-open mode, the request effect runs
-      // before this lazy import resolves; kick off the first viewport request
-      // once the fetcher exists.
-      if (mounted && openDataFetcherRef.current && useAppStore.getState().dataMode === 'demo-open') {
-        requestOpenDataForCamera()
-      }
-    })()
-    return () => {
-      mounted = false
-    }
-  }, [addOpenDataEvent, setOpenData, requestOpenDataForCamera])
-
+  // ---- open data demo: publish viewport to the shared World Assets engine ----
   useEffect(() => {
     if (!demoOpenMode) {
-      openDataFetcherRef.current?.cancel()
       if (useAppStore.getState().openDataLoading) setOpenData({ openDataLoading: false })
       return
     }
@@ -869,22 +815,27 @@ export default function GlobePage() {
     return model?.uri ?? null
   }, [demoOpenMode, parcelModels, selectedParcelId, resolvedTier, tilesetOverride])
 
-  // Independent 3DBAG 3D Tiles showcase (demo-open only, pinned release,
-  // Netherlands coverage gate). Never mixed with Terra parcel models.
+  // Shared World Assets tileset layers (3DBAG NL + optional global free 3D
+  // Tiles when a user token/key is configured), federated by the app-level
+  // World Assets engine. Never mixed with Terra parcel models.
+  const worldTilesets = useWorldAssetsStore((s) => s.tilesets)
+  const activeWorldTileset = worldTilesets[0] ?? null
   const bagCoverage = useMemo(
     () => bagTilesCoverage(openDataBboxForCamera(cameraReadout)),
     [cameraReadout],
   )
   const effectiveTilesetUrl = demoOpenMode
-    ? layers.tiles3d && bagCoverage.covered
-      ? BAG_TILESET_URL
+    ? layers.tiles3d
+      ? activeWorldTileset?.tilesetUrl ?? null
       : null
     : tilesetUrl
   const attributionText = useMemo(() => {
     const lines = [...openDataAttribution]
-    if (demoOpenMode && layers.tiles3d) lines.push(bagAttributionLine())
+    if (demoOpenMode && layers.tiles3d && activeWorldTileset) {
+      lines.push(`${activeWorldTileset.attribution} (${activeWorldTileset.license})`)
+    }
     return lines.join(' · ')
-  }, [demoOpenMode, layers.tiles3d, openDataAttribution])
+  }, [demoOpenMode, layers.tiles3d, openDataAttribution, activeWorldTileset])
 
   // Lazily fetch each dataset the first time its layer is switched on
   // (live mode only; demo mode derives its rows from the bundled dataset).

@@ -17,6 +17,8 @@ import {
 } from 'lucide-react'
 import { api, type AssetRecord } from '../lib/api'
 import { DEMO_BUILDINGS, DEMO_PARCELS } from '../lib/demoData'
+import { useAppStore } from '../store/appStore'
+import { openDataToAssetItems } from '../lib/openData/sessionAssets'
 
 type Kind = 'building' | 'house' | 'structure' | 'infrastructure' | 'other' | 'land'
 
@@ -53,6 +55,7 @@ const TABS: Array<'all' | Kind> = [
 
 const STATUSES = [
   'all',
+  'observed',
   'active',
   'registered',
   'verified',
@@ -104,15 +107,36 @@ function fmt(n: number): string {
 }
 
 export default function AssetsPage() {
+  const dataMode = useAppStore((s) => s.dataMode)
+  const openDataBuildings = useAppStore((s) => s.openDataBuildings)
+  const openDataParcels = useAppStore((s) => s.openDataParcels)
+  const openDataLinks = useAppStore((s) => s.openDataLinks)
+  const openDataRights = useAppStore((s) => s.openDataRights)
+  const openDataLoading = useAppStore((s) => s.openDataLoading)
   const [live, setLive] = useState<AssetRecord[] | null>(null)
   const [liveFailed, setLiveFailed] = useState(false)
-  const [loading, setLoading] = useState(true)
+  const [loading, setLoading] = useState(dataMode === 'live')
   const [tab, setTab] = useState<'all' | Kind>('all')
   const [status, setStatus] = useState('all')
   const [query, setQuery] = useState('')
 
   useEffect(() => {
+    if (dataMode === 'demo-open') {
+      setLoading(false)
+      const controller = new AbortController()
+      void import('../lib/openData/sessionAssets').then(({ ensureOpenDataLoaded }) =>
+        ensureOpenDataLoaded(controller.signal).catch(() => {
+          /* handled via openDataError */
+        }),
+      )
+      return () => controller.abort()
+    }
+    if (dataMode === 'demo') {
+      setLoading(false)
+      return
+    }
     let cancelled = false
+    setLoading(true)
     api
       .listAssets({ limit: 200 })
       .then((list) => {
@@ -130,9 +154,15 @@ export default function AssetsPage() {
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [dataMode])
 
   const items: AssetItem[] = useMemo(() => {
+    if (dataMode === 'demo-open') {
+      return openDataToAssetItems(openDataBuildings, openDataParcels, openDataLinks, openDataRights)
+    }
+    if (dataMode === 'demo') {
+      return demoItems()
+    }
     if (live && live.length > 0) {
       return live.map((a: AssetRecord) => ({
         key: a.id,
@@ -146,9 +176,12 @@ export default function AssetsPage() {
       }))
     }
     return demoItems()
-  }, [live])
+  }, [dataMode, openDataBuildings, openDataParcels, openDataLinks, openDataRights, live])
 
-  const isLiveIndex = Boolean(live && live.length > 0)
+  const isLiveIndex = dataMode === 'live' && Boolean(live && live.length > 0)
+  const isOpenData = dataMode === 'demo-open'
+  const showLoading =
+    loading || (isOpenData && openDataLoading && openDataBuildings.length === 0 && openDataParcels.length === 0)
 
   const counts = useMemo(() => {
     const c: Record<string, number> = { all: items.length }
@@ -181,7 +214,7 @@ export default function AssetsPage() {
 
   const verifiedPct = items.length > 0 ? ((verifiedActive / items.length) * 100).toFixed(1) : '0.0'
 
-  if (loading) {
+  if (showLoading) {
     return (
       <div className="ex-shell exa">
         <div className="ex-inner">
@@ -250,7 +283,12 @@ export default function AssetsPage() {
               <span className="exa-stat-max">/ {fmt(items.length)}</span>
             </div>
             <div className="exa-stat-sub">
-              <b>{filtered.length}</b> shown · {isLiveIndex ? 'live API index' : 'demo bundle'}
+              <b>{filtered.length}</b> shown ·{' '}
+              {isOpenData
+                ? 'open data demo (OSM & cadastre)'
+                : isLiveIndex
+                  ? 'live API index'
+                  : 'demo bundle'}
             </div>
           </div>
           <div className="exa-stat">
@@ -270,7 +308,15 @@ export default function AssetsPage() {
         <div className="exa-panel">
           <div className="exa-panel-row">
             <span>Source</span>
-            <strong>{isLiveIndex ? 'live index (API)' : liveFailed ? 'demo bundle (API unavailable)' : 'demo bundle'}</strong>
+            <strong>
+              {isOpenData
+                ? 'open data demo (external OSM / Overpass)'
+                : isLiveIndex
+                  ? 'live index (API)'
+                  : liveFailed
+                    ? 'demo bundle (API unavailable)'
+                    : 'demo bundle'}
+            </strong>
           </div>
           <div className="exa-panel-row">
             <span>Total assets</span>

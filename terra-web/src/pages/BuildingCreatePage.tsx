@@ -1,10 +1,12 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { Loader2, Plus, CheckCircle2, AlertTriangle, Trash2 } from 'lucide-react'
 import { useWallet } from '../lib/wallet'
 import { api, type AssetOwner, type AssetRecord } from '../lib/api'
 import type { WalletRequestSigner } from '../lib/signedRequest'
 import { useLocale, type TranslationKey } from '../lib/locale'
+import { useAppStore } from '../store/appStore'
+import { classifyOsmBuildingKind } from '../lib/openData/sessionAssets'
 
 const ASSET_TYPES: { value: AssetRecord['asset_type']; key: TranslationKey }[] = [
   { value: 'building', key: 'assetTypeBuilding' },
@@ -22,12 +24,41 @@ export default function BuildingCreatePage() {
   const [searchParams] = useSearchParams()
   const initialOsm = searchParams.get('osm_id') ?? ''
   const initialParcel = searchParams.get('parcel_id') ?? ''
+  const dataMode = useAppStore((s) => s.dataMode)
+  const openDataBuildings = useAppStore((s) => s.openDataBuildings)
 
-  const [name, setName] = useState('')
-  const [assetType, setAssetType] = useState<AssetRecord['asset_type']>('building')
+  const prefilledBuilding = useMemo(() => {
+    if (!initialOsm) return null
+    const numeric = Number(initialOsm)
+    if (!Number.isFinite(numeric)) return null
+    return openDataBuildings.find((b) => b.osm_id === numeric) ?? null
+  }, [initialOsm, openDataBuildings])
+
+  const [name, setName] = useState(() => prefilledBuilding?.name ?? '')
+  const [assetType, setAssetType] = useState<AssetRecord['asset_type']>(() =>
+    prefilledBuilding ? (classifyOsmBuildingKind(prefilledBuilding.building_part || prefilledBuilding.building) as AssetRecord['asset_type']) : 'building',
+  )
   const [description, setDescription] = useState('')
   const [parcelId, setParcelId] = useState(initialParcel)
   const [osmId, setOsmId] = useState(initialOsm)
+
+  useEffect(() => {
+    if (dataMode === 'demo-open' && initialOsm && !prefilledBuilding) {
+      const numeric = Number(initialOsm)
+      if (Number.isFinite(numeric) && numeric > 0) {
+        void import('../lib/openData/sessionAssets').then(({ ensureOpenDataBuildingById }) =>
+          ensureOpenDataBuildingById(numeric),
+        )
+      }
+    }
+  }, [dataMode, initialOsm, prefilledBuilding])
+
+  useEffect(() => {
+    if (!prefilledBuilding) return
+    setName((prev) => prev || prefilledBuilding.name || `Building #${prefilledBuilding.osm_id}`)
+    const kind = classifyOsmBuildingKind(prefilledBuilding.building_part || prefilledBuilding.building)
+    if (kind !== 'land') setAssetType(kind)
+  }, [prefilledBuilding])
   const [owners, setOwners] = useState<AssetOwner[]>([])
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)

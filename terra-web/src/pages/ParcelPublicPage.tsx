@@ -103,7 +103,11 @@ export default function ParcelPublicPage() {
   const { address = '' } = useParams<{ address: string }>()
   const dataMode = useAppStore((s) => s.dataMode)
   const setDataMode = useAppStore((s) => s.setDataMode)
+  const openDataParcels = useAppStore((s) => s.openDataParcels)
+  const localParcels = useAppStore((s) => s.localParcels)
   const demoMode = dataMode === 'demo'
+  const demoOpenMode = dataMode === 'demo-open'
+  const simulatedMode = demoMode || demoOpenMode
   const [bundle, setBundle] = useState<ClaimBundle | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -121,6 +125,13 @@ export default function ParcelPublicPage() {
 
   const load = useCallback(async () => {
     if (demoMode) return
+    if (demoOpenMode) {
+      const { ensureOpenDataLoaded } = await import('../lib/openData/sessionAssets')
+      await ensureOpenDataLoaded().catch(() => {
+        /* fallback to illustrative summary */
+      })
+      return
+    }
     if (!address) {
       setError('No claim address in the URL.')
       return
@@ -159,7 +170,7 @@ export default function ParcelPublicPage() {
     } finally {
       setLoading(false)
     }
-  }, [address, demoMode])
+  }, [address, demoMode, demoOpenMode])
 
   useEffect(() => {
     let cancelled = false
@@ -182,23 +193,36 @@ export default function ParcelPublicPage() {
     [bundle],
   )
 
-  const demoParcelName =
-    DEMO_PARCELS.find((parcel) => parcel.id === address)?.name ??
-    (address === PILOT_PARCEL_ADDRESS ? 'Soa Pilot Parcel' : 'Demo parcel fixture')
+  const openDataParcel = useMemo(() => {
+    if (!demoOpenMode) return null
+    return (
+      openDataParcels.find((p) => p.id === address) ??
+      localParcels.find((p) => p.id === address) ??
+      null
+    )
+  }, [demoOpenMode, openDataParcels, localParcels, address])
+
+  const demoParcelName = demoOpenMode
+    ? openDataParcel?.name ?? `Open-data parcel ${shortAddress(address, 8, 6)}`
+    : DEMO_PARCELS.find((parcel) => parcel.id === address)?.name ??
+      (address === PILOT_PARCEL_ADDRESS ? 'Soa Pilot Parcel' : 'Demo parcel fixture')
   const demoSummary = useMemo(
     () =>
-      demoVerificationSummary(demoStateForAddress(address || 'demo'), {
+      demoVerificationSummary(demoOpenMode ? 'estimated' : demoStateForAddress(address || 'demo'), {
         claimAddress: address || null,
         geometryVersion: 1,
       }),
-    [address],
+    [address, demoOpenMode],
   )
-  const activeSummary = demoMode ? demoSummary : bundleSummary
-  const activeParcelName = demoMode
+  const activeSummary = simulatedMode ? demoSummary : bundleSummary
+  const activeParcelName = simulatedMode
     ? demoParcelName
     : bundle?.parcel?.name ?? (bundle ? `Claim ${shortAddress(bundle.claim.address, 8, 6)}` : undefined)
 
-  const demoRing = useMemo(() => (demoMode ? demoRingForAddress(address) : []), [address, demoMode])
+  const demoRing = useMemo(() => {
+    if (demoOpenMode) return ringFromGeometryJson(openDataParcel?.geometry) ?? []
+    return demoMode ? demoRingForAddress(address) : []
+  }, [address, demoMode, demoOpenMode, openDataParcel])
   const txLinks = useMemo(() => (bundle ? claimTxExplorerLinks(bundle) : []), [bundle])
   const reviews = bundle?.reviews ?? []
   const attestations = bundle?.attestations ?? []
@@ -221,7 +245,7 @@ export default function ParcelPublicPage() {
 
   const statementHashHex = hex(claim?.statementHash)
   const geometryHashHex = hex(parcel?.geometryHash)
-  const cardRing = demoMode ? demoRing : liveRing
+  const cardRing = simulatedMode ? demoRing : liveRing
   const cardAreaM2 = useMemo(
     () => (cardRing && cardRing.length >= 3 ? polygonAreaM2(cardRing) : null),
     [cardRing],
@@ -230,7 +254,7 @@ export default function ParcelPublicPage() {
     () => (cardRing && cardRing.length >= 3 ? polygonPerimeterM(cardRing) : null),
     [cardRing],
   )
-  const cardGeometryHash = demoMode ? 'DEMO-FIXTURE' : geometryHashHex
+  const cardGeometryHash = demoOpenMode ? 'OPEN-DATA-OBS' : demoMode ? 'DEMO-FIXTURE' : geometryHashHex
 
   const previewModel = useMemo(() => {
     if (!activeSummary) return null
@@ -373,7 +397,7 @@ export default function ParcelPublicPage() {
 
   const staticCardFilename = `terra-parcel-card-${(displayAddress || 'parcel').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 16) || 'parcel'}.png`
 
-  if (!demoMode && loading && !bundle) {
+  if (!simulatedMode && loading && !bundle) {
     return (
       <main className="nx-page parcelx-page">
         <div className="nx-panel nx-panel-body nx-empty">
@@ -384,7 +408,7 @@ export default function ParcelPublicPage() {
     )
   }
 
-  if (!demoMode && (error || !bundle || !activeSummary)) {
+  if (!simulatedMode && (error || !bundle || !activeSummary)) {
     return (
       <main className="nx-page parcelx-page">
         <header className="parcelx-topbar">

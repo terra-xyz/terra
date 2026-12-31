@@ -18,6 +18,7 @@ import {
   Plus,
   Ruler,
   Shapes,
+  Share2,
   ShieldCheck,
 } from 'lucide-react'
 import { api, type OsmBuildingFootprint } from '../lib/api'
@@ -37,7 +38,7 @@ import {
 import AssetOwnership from '../components/AssetOwnership'
 import Building3DViewer from '../components/buildings/Building3DViewer'
 
-type Source = 'live' | 'demo' | 'pilot-fallback'
+type Source = 'live' | 'demo' | 'demo-open' | 'pilot-fallback'
 
 function heightSourceLabel(heightSource: string): string {
   if (heightSource === 'mapped') return 'mapped OSM height tag'
@@ -111,9 +112,28 @@ function BuildingDetails({
   const sourceNote =
     source === 'live'
       ? 'live OSM building index'
-      : source === 'demo'
-        ? 'demo data · Yaoundé / Soa pilot area'
-        : `bundled pilot fallback (${YAOUNDE_BUILDINGS_ATTRIBUTION})`
+      : source === 'demo-open'
+        ? 'open-data demo · external OpenStreetMap / Overpass'
+        : source === 'demo'
+          ? 'demo data · Yaoundé / Soa pilot area'
+          : `bundled pilot fallback (${YAOUNDE_BUILDINGS_ATTRIBUTION})`
+
+  const [copied, setCopied] = useState(false)
+  const shareUrl = useMemo(() => {
+    if (typeof window === 'undefined') return ''
+    const url = new URL(window.location.href)
+    if (source === 'demo-open') url.searchParams.set('mode', 'demo-open')
+    else if (source === 'demo') url.searchParams.set('mode', 'demo')
+    return url.toString()
+  }, [source])
+
+  const copyShareUrl = () => {
+    if (!shareUrl || !navigator.clipboard) return
+    void navigator.clipboard.writeText(shareUrl).then(() => {
+      setCopied(true)
+      window.setTimeout(() => setCopied(false), 1800)
+    })
+  }
 
   return (
     <div className="bld-inner">
@@ -138,6 +158,14 @@ function BuildingDetails({
             <span className="bld-pill">
               <Hash size={12} /> OSM {footprint.osm_id}
             </span>
+            <button
+              type="button"
+              className="bld-pill"
+              onClick={copyShareUrl}
+              title="Copy shareable link for demos or social media"
+            >
+              <Share2 size={12} /> {copied ? 'Copied!' : 'Share'}
+            </button>
           </div>
         </div>
       </div>
@@ -322,11 +350,42 @@ function BuildingDetails({
 export default function BuildingPublicPage() {
   const { id } = useParams<{ id?: string }>()
   const dataMode = useAppStore((s) => s.dataMode)
+  const openDataBuildings = useAppStore((s) => s.openDataBuildings)
+  const openDataLoading = useAppStore((s) => s.openDataLoading)
   const [liveRows, setLiveRows] = useState<OsmBuildingFootprint[] | null>(null)
   const [liveFailed, setLiveFailed] = useState(false)
+  const [openDataBusy, setOpenDataBusy] = useState(false)
   const [jurisdiction, setJurisdiction] = useState<ResolvedJurisdiction | null>(null)
 
   useEffect(() => {
+    if (dataMode === 'demo-open') {
+      const controller = new AbortController()
+      let cancelled = false
+      const numeric = id ? Number(id) : NaN
+      const alreadyPresent =
+        Number.isFinite(numeric) && openDataBuildings.some((b) => b.osm_id === numeric)
+      if (!alreadyPresent) {
+        setOpenDataBusy(true)
+        void import('../lib/openData/sessionAssets')
+          .then(async ({ ensureOpenDataBuildingById, ensureOpenDataLoaded }) => {
+            if (Number.isFinite(numeric) && numeric > 0) {
+              await ensureOpenDataBuildingById(numeric, controller.signal)
+            } else {
+              await ensureOpenDataLoaded(controller.signal)
+            }
+          })
+          .catch(() => {
+            /* handled gracefully by empty/not-found state */
+          })
+          .finally(() => {
+            if (!cancelled) setOpenDataBusy(false)
+          })
+      }
+      return () => {
+        cancelled = true
+        controller.abort()
+      }
+    }
     if (dataMode !== 'live') return
     let cancelled = false
     api
@@ -344,38 +403,47 @@ export default function BuildingPublicPage() {
     return () => {
       cancelled = true
     }
-  }, [dataMode])
+  }, [dataMode, id, openDataBuildings])
 
   const liveReady = liveRows !== null || liveFailed
   const rows: OsmBuildingFootprint[] = useMemo(
     () =>
-      dataMode === 'demo'
-        ? YAOUNDE_BUILDINGS
-        : liveRows && liveRows.length > 0
-          ? liveRows
-          : liveReady
-            ? YAOUNDE_BUILDINGS
-            : [],
-    [dataMode, liveRows, liveReady],
+      dataMode === 'demo-open'
+        ? openDataBuildings
+        : dataMode === 'demo'
+          ? YAOUNDE_BUILDINGS
+          : liveRows && liveRows.length > 0
+            ? liveRows
+            : liveReady
+              ? YAOUNDE_BUILDINGS
+              : [],
+    [dataMode, openDataBuildings, liveRows, liveReady],
   )
   const source: Source =
-    dataMode === 'demo'
-      ? 'demo'
-      : liveRows && liveRows.length > 0
-        ? 'live'
-        : liveReady
-          ? 'pilot-fallback'
-          : 'live'
+    dataMode === 'demo-open'
+      ? 'demo-open'
+      : dataMode === 'demo'
+        ? 'demo'
+        : liveRows && liveRows.length > 0
+          ? 'live'
+          : liveReady
+            ? 'pilot-fallback'
+            : 'live'
 
   const selected = useMemo(() => {
     if (!id) return null
     const numeric = Number(id)
     return (
       rows.find((r) => String(r.osm_id) === id || r.osm_id === numeric) ||
-      YAOUNDE_BUILDINGS.find((r) => String(r.osm_id) === id || r.osm_id === numeric) ||
+      (dataMode !== 'demo-open'
+        ? YAOUNDE_BUILDINGS.find((r) => String(r.osm_id) === id || r.osm_id === numeric)
+        : null) ||
       null
     )
-  }, [id, rows])
+  }, [id, rows, dataMode])
+
+  const loadingOpenData =
+    dataMode === 'demo-open' && (openDataBusy || openDataLoading) && !selected
 
   useEffect(() => {
     if (!selected) return
@@ -414,6 +482,12 @@ export default function BuildingPublicPage() {
     <div className="bld-scroll">
       {selected ? (
         <BuildingDetails footprint={selected} source={source} jurisdiction={jurisdiction} />
+      ) : loadingOpenData ? (
+        <div className="bld-inner">
+          <div className="ex-state">
+            <strong>Loading open-data 3D building…</strong>
+          </div>
+        </div>
       ) : (
         <div className="bld-inner">
           <div className="bld-card bld-missing">

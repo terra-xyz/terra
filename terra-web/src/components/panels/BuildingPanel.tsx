@@ -1,5 +1,6 @@
 import { useMemo } from 'react'
-import { Box, Eye, Footprints, Link2, X } from 'lucide-react'
+import { Link } from 'react-router-dom'
+import { Box, ExternalLink, Eye, Footprints, Link2, X } from 'lucide-react'
 import type { OsmBuildingFootprint } from '../../lib/api'
 import type {
   BuildingParcelLink,
@@ -9,6 +10,7 @@ import type {
 import { polygonAreaM2, polygonCentroid } from '../../lib/geo'
 import { buildingRing, buildingVisual } from '../../lib/atlasLayers'
 import { useLocale, type TranslationKey } from '../../lib/locale'
+import { useAppStore } from '../../store/appStore'
 import AssetOwnership from '../AssetOwnership'
 
 interface Props {
@@ -48,6 +50,7 @@ export default function BuildingPanel({
   onOpenParcel,
 }: Props) {
   const { t } = useLocale()
+  const dataMode = useAppStore((s) => s.dataMode)
   const observed = footprint as ObservedBuilding
   const evidence: OpenDataSourceEvidence | undefined = observed.__evidence
   const ring = useMemo(() => buildingRing(footprint), [footprint])
@@ -258,6 +261,12 @@ export default function BuildingPanel({
       <button className="btn btn-primary w-full justify-center" onClick={onView3D} disabled={!ring}>
         <Box size={14} /> {t('viewIn3D')}
       </button>
+      <Link
+        to={`/building/${footprint.osm_id}${dataMode === 'demo-open' ? '?mode=demo-open' : dataMode === 'demo' ? '?mode=demo' : ''}`}
+        className="btn btn-secondary w-full justify-center"
+      >
+        <ExternalLink size={14} /> Open 3D Building Page
+      </Link>
       <p className="text-[10px] text-muted">{t('view3dFootnote')}</p>
       {(onFrontView || onStreetView) && (
         <div className="flex gap-2">

@@ -13,6 +13,7 @@ import {
   Building2,
 } from 'lucide-react'
 import { api, type OffChainParcel, type OsmBuildingFootprint } from '../lib/api'
+import { setWorldViewport, worldViewportFromCamera } from '../lib/worldAssets'
 import { DEMO_PARCELS, DEMO_BUILDINGS } from '../lib/demoData'
 import {
   areaPartsAreaM2,
@@ -29,9 +30,6 @@ import type { FocusTarget } from '../components/map/TerraGlobe'
 import { useVerificationStates } from '../lib/useVerificationStates'
 import VerificationSummaryCard from '../components/verification/VerificationSummaryCard'
 import AssetOwnership from '../components/AssetOwnership'
-import { fetchOpenData } from '../lib/openData/engine'
-import type { OpenDataStoryEvent } from '../lib/openData/types'
-import { useActivityStore } from '../lib/activityStore'
 import { mergeParcels } from '../lib/dataMode'
 import { parseAtlasUrl } from '../lib/urlState'
 import {
@@ -238,54 +236,17 @@ export default function ParcelsMapPage() {
         return
       }
       if (dataMode === 'demo-open') {
-        const store = useAppStore.getState()
-        if (refreshTick === 0 && (store.openDataParcels.length > 0 || store.openDataBuildings.length > 0)) {
-          const merged = mergeParcels(store.localParcels, store.openDataParcels)
-          store.setOpenData({ openDataParcels: merged })
-          applyLists(merged, store.openDataBuildings)
-          setError(store.openDataError)
-          setLoading(false)
-          return
-        }
-        store.setOpenData({ openDataLoading: true, openDataError: null })
+        const { ensureOpenDataLoaded } = await import('../lib/openData/sessionAssets')
         try {
-          // Viewport-bounded central Paris query (IGN cadastre coverage).
-          const pushEvent = (ev: OpenDataStoryEvent) => {
-            useAppStore.getState().addOpenDataEvent(ev)
-            useActivityStore.getState().push({
-              id: `${ev.runId ?? 'od'}:${ev.seq}`,
-              at: Date.now(),
-              kind: ev.kind,
-              summary: ev.detail,
-              source: ev.source === 'simulated' ? 'open-data-sim' : 'open-data',
-            })
-          }
-          const state = await fetchOpenData(
-            { minx: 2.345, miny: 48.853, maxx: 2.36, maxy: 48.86 },
-            controller.signal,
-            pushEvent,
-          )
+          await ensureOpenDataLoaded(controller.signal, refreshTick > 0)
           if (cancelled) return
-          const locals = useAppStore.getState().localParcels
-          const mergedParcels = mergeParcels(locals, state.parcels)
-          useAppStore.getState().setOpenData({
-            openDataParcels: mergedParcels,
-            openDataBuildings: state.buildings,
-            openDataLinks: state.links,
-            openDataRights: state.rights,
-            openDataParties: state.parties,
-            openDataEvidence: state.evidence,
-            openDataAttribution: state.attributionLines,
-            openDataLoading: false,
-            openDataError: state.error,
-            openDataParcelSourceCovered: state.parcelSourceCovered ?? false,
-          })
-          applyLists(mergedParcels, state.buildings)
-          setError(state.error)
+          const latest = useAppStore.getState()
+          const merged = mergeParcels(latest.localParcels, latest.openDataParcels)
+          applyLists(merged, latest.openDataBuildings)
+          setError(latest.openDataError)
         } catch (err) {
           if (cancelled) return
           const message = err instanceof Error ? err.message : t('errUnknown')
-          useAppStore.getState().setOpenData({ openDataLoading: false, openDataError: message })
           applyLists([], [])
           setError(message)
         } finally {
@@ -324,6 +285,11 @@ export default function ParcelsMapPage() {
         : null),
     [parcels, selectedParcel, demoOpenMode],
   )
+
+  useEffect(() => {
+    if (!demoOpenMode || !focus) return
+    setWorldViewport(worldViewportFromCamera(focus), '/parcels-map')
+  }, [demoOpenMode, focus])
 
   const { verificationStates, summaries } = useVerificationStates(
     parcels,

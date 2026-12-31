@@ -3,6 +3,8 @@ import { Link } from 'react-router-dom'
 import { ArrowLeft, Building2, Search, Server, Layers } from 'lucide-react'
 import { api, type AssetRecord } from '../lib/api'
 import { DEMO_BUILDINGS, DEMO_PARCELS } from '../lib/demoData'
+import { useAppStore } from '../store/appStore'
+import { openDataToAssetItems } from '../lib/openData/sessionAssets'
 
 type Kind = 'building' | 'house' | 'structure' | 'infrastructure' | 'other' | 'land'
 
@@ -38,6 +40,7 @@ const KIND_DOT: Record<Kind, string> = {
 }
 
 const STATUS_STYLES: Record<string, string> = {
+  observed: 'bg-sky-50 text-sky-700 border-sky-200',
   active: 'bg-emerald-50 text-emerald-700 border-emerald-200',
   registered: 'bg-emerald-50 text-emerald-700 border-emerald-200',
   verified: 'bg-emerald-50 text-emerald-700 border-emerald-200',
@@ -73,6 +76,11 @@ function demoItems(): AssetItem[] {
 }
 
 export default function AllAssetsPage() {
+  const dataMode = useAppStore((s) => s.dataMode)
+  const openDataBuildings = useAppStore((s) => s.openDataBuildings)
+  const openDataParcels = useAppStore((s) => s.openDataParcels)
+  const openDataLinks = useAppStore((s) => s.openDataLinks)
+  const openDataRights = useAppStore((s) => s.openDataRights)
   const [live, setLive] = useState<AssetRecord[] | null>(null)
   const [liveFailed, setLiveFailed] = useState(false)
   const [tab, setTab] = useState<'all' | Kind>('all')
@@ -80,6 +88,16 @@ export default function AllAssetsPage() {
   const [query, setQuery] = useState('')
 
   useEffect(() => {
+    if (dataMode === 'demo-open') {
+      const controller = new AbortController()
+      void import('../lib/openData/sessionAssets').then(({ ensureOpenDataLoaded }) =>
+        ensureOpenDataLoaded(controller.signal).catch(() => {
+          /* handled via openDataError */
+        }),
+      )
+      return () => controller.abort()
+    }
+    if (dataMode === 'demo') return
     let cancelled = false
     api
       .listAssets({ limit: 200 })
@@ -96,9 +114,15 @@ export default function AllAssetsPage() {
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [dataMode])
 
   const items: AssetItem[] = useMemo(() => {
+    if (dataMode === 'demo-open') {
+      return openDataToAssetItems(openDataBuildings, openDataParcels, openDataLinks, openDataRights)
+    }
+    if (dataMode === 'demo') {
+      return demoItems()
+    }
     if (live && live.length > 0) {
       return live.map((a: AssetRecord) => ({
         key: a.id,
@@ -112,7 +136,7 @@ export default function AllAssetsPage() {
       }))
     }
     return demoItems()
-  }, [live])
+  }, [dataMode, openDataBuildings, openDataParcels, openDataLinks, openDataRights, live])
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase()

@@ -5,8 +5,10 @@ import MobileTabBar from './components/layout/MobileTabBar'
 import Toasts from './components/Toasts'
 import { useWallet } from './lib/wallet'
 import { useAppStore } from './store/appStore'
-import { isDemoRoute } from './lib/dataMode'
+import { isDemoRoute, parseDataMode } from './lib/dataMode'
 import { LocaleProvider, useLocale, type TranslationKey } from './lib/locale'
+import { useWorldAssetsBridge } from './lib/worldAssets'
+import WorldAssetsStatus from './components/world/WorldAssetsStatus'
 
 const AtlasPage = lazy(() => import('./components/atlas/AtlasPage'))
 const WelcomePage = lazy(() => import('./pages/WelcomePage'))
@@ -101,6 +103,13 @@ function DataModeRouteSync() {
   const dataMode = useAppStore((s) => s.dataMode)
   const setDataMode = useAppStore((s) => s.setDataMode)
   useEffect(() => {
+    const params = new URLSearchParams(search)
+    const rawMode = params.get('mode') ?? params.get('dataMode')
+    if (rawMode === 'live' || rawMode === 'demo' || rawMode === 'demo-open') {
+      const target = parseDataMode(rawMode)
+      if (dataMode !== target) setDataMode(target)
+      return
+    }
     if (isDemoRoute(pathname, search) && dataMode !== 'demo') {
       setDataMode('demo')
     }
@@ -110,6 +119,7 @@ function DataModeRouteSync() {
 
 function App() {
   useSyncParcels()
+  useWorldAssetsBridge()
   const [theme, setTheme] = useState<'light' | 'dark'>(() =>
     localStorage.getItem('terra-theme') === 'dark' ? 'dark' : 'light',
   )
@@ -199,6 +209,9 @@ function App() {
               <Route path="*" element={<Navigate to="/welcome" replace />} />
             </Routes>
           </Suspense>
+          <div className="fixed bottom-14 right-3 z-30 max-w-sm hidden md:block">
+            <WorldAssetsStatus compact />
+          </div>
           <MobileTabBar />
           <Toasts />
         </div>

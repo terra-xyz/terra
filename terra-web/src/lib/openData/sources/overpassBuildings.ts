@@ -110,11 +110,11 @@ function toFootprint(
   }
 }
 
-async function loadOverpassBuildings(
-  bbox: BboxQuery,
+async function queryOverpass(
+  overpassQl: string,
   signal: AbortSignal,
-): Promise<OpenDataSourceResult<OsmBuildingFootprint>> {
-  const body = `data=${encodeURIComponent(ql(bbox))}`
+): Promise<{ elements?: unknown[]; text: string; sourceUrl: string }> {
+  const body = `data=${encodeURIComponent(overpassQl)}`
   let data: { elements?: unknown[] } | null = null
   let text = ''
   let sourceUrl = OVERPASS_ENDPOINTS[0]
@@ -153,7 +153,14 @@ async function loadOverpassBuildings(
   if (!data) {
     throw lastError instanceof Error ? lastError : new Error('Overpass request failed')
   }
+  return { elements: data.elements, text, sourceUrl }
+}
 
+async function parseOverpassElements(
+  elements: unknown[] | undefined,
+  text: string,
+  sourceUrl: string,
+): Promise<OpenDataSourceResult<OsmBuildingFootprint>> {
   const sha = await digestPayload(text)
   const features: OsmBuildingFootprint[] = []
   const metaEntries: {
@@ -164,7 +171,7 @@ async function loadOverpassBuildings(
     heightProvenance?: HeightProvenance
   }[] = []
   const seen = new Set<number>()
-  for (const el of data.elements ?? []) {
+  for (const el of elements ?? []) {
     const parsed = toFootprint(el as Record<string, unknown>)
     if (!parsed || seen.has(parsed.footprint.osm_id)) continue
     seen.add(parsed.footprint.osm_id)
@@ -178,7 +185,7 @@ async function loadOverpassBuildings(
     })
   }
   const now = new Date().toISOString()
-  const result: OpenDataSourceResult<OsmBuildingFootprint> = {
+  return {
     features,
     retrievedAt: now,
     sourceId: 'overpass',
@@ -190,7 +197,35 @@ async function loadOverpassBuildings(
     cacheStatus: 'live',
     featureMeta: await buildFeatureMeta(metaEntries),
   }
-  return result
+}
+
+async function loadOverpassBuildings(
+  bbox: BboxQuery,
+  signal: AbortSignal,
+): Promise<OpenDataSourceResult<OsmBuildingFootprint>> {
+  const { elements, text, sourceUrl } = await queryOverpass(ql(bbox), signal)
+  return parseOverpassElements(elements, text, sourceUrl)
+}
+
+/** Fetch a single OSM building way by id for direct /building/:id?mode=demo-open links. */
+export async function fetchOverpassBuildingById(
+  osmId: number,
+  signal: AbortSignal,
+): Promise<OsmBuildingFootprint | null> {
+  if (!Number.isFinite(osmId) || osmId <= 0) return null
+  const query = `[out:json][timeout:15];way(${Math.trunc(osmId)});out geom;`
+  const { elements, text, sourceUrl } = await queryOverpass(query, signal)
+  const parsed = await parseOverpassElements(elements, text, sourceUrl)
+  const footprint = parsed.features[0]
+  if (!footprint) return null
+  const meta = parsed.featureMeta?.[String(footprint.osm_id)]
+  return {
+    ...footprint,
+    __source: 'overpass',
+    __geometryOrigin: 'external-observation',
+    __heightProvenance: meta?.heightProvenance,
+    __attributes: meta?.attributes,
+  } as OsmBuildingFootprint
 }
 
 async function fetchOverpassBuildings(
