@@ -7,6 +7,14 @@
       "destination": "/api/health"
     },
     {
+      "source": "/api/escrows",
+      "destination": "/api/escrows"
+    },
+    {
+      "source": "/api/escrows/(.*)",
+      "destination": "/api/escrows"
+    },
+    {
       "source": "/api/parcels/(.*)",
       "destination": "/api/parcels"
     },
