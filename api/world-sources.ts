@@ -397,7 +397,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   }
 
   const q = req.query ?? {}
-  const path = typeof q._path === 'string' ? q._path : Array.isArray(q._path) ? q._path.join('/') : ''
+  // Vercel rewrites do not consistently populate req.query._path, so parse the
+  // original pathname first and fall back to _path (same as api/assets.ts).
+  const pathname = (req.url || '').split('?')[0]
+  const match = pathname.match(/\/world-sources(?:\/(.*))?$/)
+  let path = match && match[1] ? match[1].replace(/\/+$/, '') : ''
+  if (!path) {
+    path = typeof q._path === 'string' ? q._path : Array.isArray(q._path) ? q._path.join('/') : ''
+  }
   const catalog = getWorldSourceCatalog()
 
   if (!path || path === 'catalog') {
