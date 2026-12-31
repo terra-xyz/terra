@@ -76,6 +76,13 @@ const base = process.env.TERRA_BASE_PATH || '/'
 // https://vite.dev/config/
 export default defineConfig({
   base,
+  define: {
+    // Vite only exposes VITE_* env vars to import.meta.env. Vercel sets
+    // VERCEL=1 at build time; expose it so constants.ts can detect the
+    // platform and route API calls through /api/v1 Vercel Functions.
+    'import.meta.env.VERCEL': JSON.stringify(process.env.VERCEL),
+    'import.meta.env.VERCEL_URL': JSON.stringify(process.env.VERCEL_URL),
+  },
   plugins: [react(), cesiumStaticPlugin(), anchorFetchFixPlugin()],
   resolve: {
     dedupe: [
