@@ -55,9 +55,11 @@ export default function BuildingCreatePage() {
 
   useEffect(() => {
     if (!prefilledBuilding) return
+    /* eslint-disable react-hooks/set-state-in-effect -- prefill form fields from the open-data record once it resolves */
     setName((prev) => prev || prefilledBuilding.name || `Building #${prefilledBuilding.osm_id}`)
     const kind = classifyOsmBuildingKind(prefilledBuilding.building_part || prefilledBuilding.building)
     if (kind !== 'land') setAssetType(kind)
+    /* eslint-enable react-hooks/set-state-in-effect */
   }, [prefilledBuilding])
   const [owners, setOwners] = useState<AssetOwner[]>([])
   const [loading, setLoading] = useState(false)

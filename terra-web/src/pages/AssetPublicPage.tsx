@@ -17,7 +17,9 @@ export default function AssetPublicPage() {
   useEffect(() => {
     if (!id) return
     if (dataMode === 'demo-open') {
+      /* eslint-disable react-hooks/set-state-in-effect -- reset stale not-found flag before the async open-data fetch */
       setMissing(false)
+      /* eslint-enable react-hooks/set-state-in-effect */
       const controller = new AbortController()
       const numeric = Number(id.replace(/^osm-/, ''))
       void import('../lib/openData/sessionAssets').then(async ({ ensureOpenDataBuildingById, ensureOpenDataLoaded }) => {

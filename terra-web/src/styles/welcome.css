@@ -84,6 +84,19 @@
   grid-template-columns: 190px minmax(0, 1fr);
   gap: 20px;
   align-items: center;
+  animation: wa-gauge-in 0.9s var(--nx-ease) both;
+}
+.wa-gauge:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 14px 40px rgba(10, 16, 12, 0.08);
+  transition: transform 0.2s var(--nx-ease), box-shadow 0.2s var(--nx-ease);
+}
+.wa-gauge:active {
+  transform: scale(0.995);
+  transition: transform 0.1s var(--nx-ease);
+}
+@keyframes wa-gauge-in {
+  from { opacity: 0; transform: translateY(14px); }
 }
 .wa-ring { position: relative; width: 190px; max-width: 100%; margin: 0 auto; }
 .wa-ring svg { display: block; width: 100%; height: auto; transform: rotate(-90deg); }
@@ -131,8 +144,39 @@
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 10px;
+  animation: wa-scores-in 0.9s var(--nx-ease) both;
 }
-.wa-scores .nx-score { min-height: 100px; }
+.wa-scores:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 14px 40px rgba(10, 16, 12, 0.08);
+  transition: transform 0.2s var(--nx-ease), box-shadow 0.2s var(--nx-ease);
+}
+.wa-scores:active {
+  transform: scale(0.995);
+  transition: transform 0.1s var(--nx-ease);
+}
+.wa-scores .nx-score {
+  min-height: 100px;
+  animation: wa-score-in 0.5s var(--nx-ease) both;
+  animation-delay: var(--nx-delay, 0ms);
+  transition: transform 0.18s var(--nx-ease), border-color 0.18s, box-shadow 0.18s;
+}
+.wa-scores .nx-score:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 10px 24px rgba(10, 16, 12, 0.08);
+}
+.wa-scores .nx-score:active {
+  transform: scale(0.97);
+}
+@keyframes wa-gauge-in {
+  from { opacity: 0; transform: translateY(14px); }
+}
+@keyframes wa-scores-in {
+  from { opacity: 0; transform: translateY(14px); }
+}
+@keyframes wa-score-in {
+  from { opacity: 0; transform: translateY(10px); }
+}
 @media (max-width: 1020px) {
   .welcome-advancement { grid-template-columns: 1fr; }
   .wa-scores { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -144,4 +188,5 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .welcome-advancement::after, .wa-ring-value { animation: none; }
+  .wa-gauge, .wa-scores, .wa-scores .nx-score { animation: none; }
 }

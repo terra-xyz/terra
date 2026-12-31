@@ -5125,6 +5125,15 @@ body.atlas-immersive .measure-bar {
 .cube-top { fill: #a5df7355; }
 .cube-left { fill: #a5df7326; }
 .cube-right { fill: #a5df733d; }
+/* welcome hero cubes share the red identity of the land-mark cube */
+.welcome-cubes .cube-face {
+  stroke: #ff5a5f;
+  stroke-width: 1.4;
+}
+.welcome-cubes .cube-top { fill: #ef444455; }
+.welcome-cubes .cube-left { fill: #ef444426; }
+.welcome-cubes .cube-right { fill: #ef44443d; }
+.welcome-cubes .welcome-parcel-node { fill: #ff3b41; }
 .welcome-cube-shadow { fill: #00000066; }
 .welcome-cube-ring {
   fill: none;

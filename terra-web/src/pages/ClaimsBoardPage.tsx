@@ -169,7 +169,7 @@ export default function ClaimsBoardPage() {
     } finally {
       setLoading(false)
     }
-  }, [publicKey, demoMode])
+  }, [publicKey, demoMode, demoOpenMode])
 
   const loadDetail = useCallback(async (address: string) => {
     if (demoMode) return

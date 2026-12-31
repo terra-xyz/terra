@@ -365,6 +365,7 @@ export default function BuildingPublicPage() {
       const alreadyPresent =
         Number.isFinite(numeric) && openDataBuildings.some((b) => b.osm_id === numeric)
       if (!alreadyPresent) {
+        /* eslint-disable-next-line react-hooks/set-state-in-effect -- busy flag guards the async open-data fetch; cleared in .finally */
         setOpenDataBusy(true)
         void import('../lib/openData/sessionAssets')
           .then(async ({ ensureOpenDataBuildingById, ensureOpenDataLoaded }) => {
