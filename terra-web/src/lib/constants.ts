@@ -14,7 +14,7 @@ export const TERRA_IDENTITY_PROGRAM_ID =
 
 // Solana cluster. Terra targets Devnet for the Phase 1 MVP; the Sprint B
 // Playwright loop overrides this with VITE_TERRA_RPC_URL on a local Surfnet.
-// Public GitHub Pages bundles are readable by anyone. Loopback endpoints and
+// Public Vercel bundles are readable by anyone. Loopback endpoints and
 // embedded provider keys are dev/E2E-only: E2E uses the Vite dev server
 // (DEV=true), and a production build needs an explicit opt-in to embed a key.
 const allowDevEndpoints = import.meta.env.DEV
@@ -73,7 +73,7 @@ export const TERRA_IS_LOCALNET = TERRA_CLUSTER === 'localnet'
 
 // Off-chain Axum API. 
 // - Vercel deployment: uses Vercel Functions at /api/v1 (proxies to Render)
-// - GitHub Pages: uses VITE_API_BASE pointing to Render API
+// - Vercel Functions / static hosts: uses /api/v1 or VITE_API_BASE
 // - Local dev: uses Vite proxy at /api/v1
 // - Fallback: Render API directly
 export const API_BASE = resolvePublicEndpoint(

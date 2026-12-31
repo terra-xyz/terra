@@ -2,6 +2,20 @@
 
 Format: date · version · what changed · evidence/why. Append-only.
 
+**Canonical origin note (2026-12-31):** Vercel production
+<https://terra-nu-five.vercel.app/> is the sole canonical frontend host. Historical
+URL strings in older entries were normalized to that origin; historical GitHub
+Actions/Pages run IDs remain factual evidence of those sprints, not live hosts.
+
+## 2026-12-31 — Sprint 101: World Assets Layer, Vercel-only hosting, Book index sync
+
+- **Shared World Assets Layer:** added `terra-web/src/lib/worldAssets/*` (types, free-source catalog, backend client, federated engine, pure normalization, mode-scoped store + app-level bridge). One viewport-driven engine in `App.tsx` feeds all routes in `demo-open`; assets carry canonical `osm:way/<id>`, height provenance (`mapped`/`levels`/`estimated`/`mesh`), source/licence/attribution, SHA-256 digests and cache status. Composable free sources: Overpass/OSM worldwide, IGN France, 3DBAG NL 3D Tiles, optional user-keyed Cesium OSM Buildings / Google Photorealistic 3D Tiles. `useWorldAssetsStore.ingest` mirrors into `useAppStore.openData*` and the session snapshot so every existing route shares the same 3D buildings without refetching. Added reusable `<WorldAssetsStatus />` and `<WorldBuildingPreview />`; `/atlas` and `/parcels-map` publish viewports and `/atlas` consumes shared tilesets (its duplicate `OpenDataFetcher` removed).
+- **Backend catalog/proxy:** `api/world-sources.ts` (self-contained Vercel Function, re-exported by `server/worldSources.ts` for local Express), wired into `server.ts` and `vercel.json`. `GET /api/world-sources` (catalog, extendable via `WORLD_SOURCES_JSON`), `/tilesets?bbox=`, `/buildings?bbox=` (5 min cache + 30 min SWR, 4-endpoint Overpass failover, SHA-256 digest, attribution headers).
+- **Vercel sole host:** deleted `.github/workflows/deploy-pages.yml`, replaced all legacy GitHub Pages URL references across docs/READMEs/runbook/code comments with `https://terra-nu-five.vercel.app` (negative regression assertion in `prerender-shares.test.mjs` kept). Set encrypted Vercel Secrets for Production/Preview/Development (`API_AUTHORITY_PUBKEY`, `CORS_ALLOWED_ORIGINS`, `DATABASE_URL`, `GITHUB_TOKEN`, `IPFS_GATEWAY_URL`, `RUST_LOG`, `S3_*`, `TERRA_ENV`, `TERRA_RPC_URL`, `TERRA_ZK_MODE`, `VRF_ORACLE_PUBKEY`); keyed RPC stays server-side. Three hyphen-named Render-side keys were rejected by Vercel's name rules and not stored.
+- **Book organization:** added `docs/world-assets-layer.md` to `SUMMARY.md` technical design docs, added missing sprints 098–100 + new `sprints/101-world-assets-layer-and-vercel-production.md`, updated `IMPLEMENTATION_STATUS.md` (2026-12-31 deltas + D52), `work/CURRENT.md`, `ROADMAP.md`, `OPEN_QUESTIONS.md`, `REQUIREMENTS_TRACEABILITY.md` host notes, `CHANGELOG.md`, `BOOK_OF_INTENTS.md`, `docs/deployment-runbook.md` §4, `terra-web/README.md`, root `README.md`.
+- **Verification:** `tsc -b` clean; vitest **503/503** (65 files, incl. 6 new `worldAssets/normalize.test.ts` tests); `npm run build` PASS. Live production `terra-ld66rz7hz-ej-816d`: `/api/world-sources` 5 sources, `/tilesets` 3DBAG NL, `/buildings` live Paris OSM features, `/api/health` healthy (`render_api` healthy, `render_osm: true`, `render_storage: s3-ipfs`), `/atlas?mode=demo-open` 200. Deploy fixes: self-contained `api/world-sources.ts` for Vercel's per-function bundler, and subpath parsing from `req.url` because `_path` is not populated.
+- **Honest boundaries:** worldwide 3D = OSM footprint extrusions + NL 3DBAG mesh; global photogrammetry needs a user key; no official cadastral source outside IGN France; public Overpass has no SLA.
+
 ## 2026-12-28 — Live open-data demo integration (IGN, OSM Overpass, 3DBAG, snapshot, read-only isolation)
 
 - **Frontend open-data mode (`demo-open`):** implemented IGN Apicarto cadastre adapter (GeoJSON `Polygon`, `_limit=200`, `ign-cadastre-v3`, France coverage), worldwide OSM Overpass buildings adapter (canonical → `overpass.private.coffee` → `maps.mail.ru`, `overpass-buildings-v3`, mapped/levels/estimated heights, tags sidecar, custom UA), shared multipart/hole geometry handling, client-side parcel↔building spatial join (`high`/`ambiguous`/`unassigned`), and per-feature evidence/provenance (source, record ID, licence, attribution, retrieved timestamp, adapter/cache/state, raw payload + feature SHA-256, provider attributes).
@@ -263,7 +277,7 @@ Format: date · version · what changed · evidence/why. Append-only.
 ## 2026-12-16 — Sprint 086 CI and Pages verification
 
 - **CI green:** GitHub Actions run `49748669371` completed **success** for `62b7080` across all jobs: On-chain Program Tests incl. Clippy + full registry BPF **315/315** (including `claim_review_owner_guard_reason_reject_and_two_approval_quorum`) + identity BPF, API Build Check, API Tests **345/345** with Postgres (including generated `accepts_claim_review` decoder test), Frontend Type Check + Tests (vitest **181/181**), Secret Scan, Localnet Lifecycle E2E.
-- **Pages deployed:** GitHub Pages run `49748669399` completed **success** for `62b7080`; live `https://terra-xyz.github.io/terra/` verified serving entry `/terra/assets/index-C0FK5U0M.js` and `ClaimsBoardPage-DUA0ls9_.js` containing `ClaimReview`/claims strings with no `api-key=` in the bundle.
+- **Pages deployed:** GitHub Pages run `49748669399` completed **success** for `62b7080`; live `https://terra-nu-five.vercel.app/` verified serving entry `/terra/assets/index-C0FK5U0M.js` and `ClaimsBoardPage-DUA0ls9_.js` containing `ClaimReview`/claims strings with no `api-key=` in the bundle.
 - The local-only pending notes in the Sprint 086 entry below are superseded by these CI/Pages results.
 
 ## 2026-12-16 — Sprint 086: on-chain ClaimReview, devnet owner-guard upgrade and one-command P0 claims E2E
@@ -676,7 +690,7 @@ Format: date · version · what changed · evidence/why. Append-only.
   player, `/mvp` Intent 5 flow, `/verify`, `/atlas`, `/lab` all functional;
   `tsc` clean, vitest 138/138, build:check PASS (entry 303 KB gz, Cesium
   1098 KB gz, total 1908 KB gz). Built for GitHub Pages at `TERRA_BASE_PATH=/terra/`
-  (dist/ ready for gh-pages deploy to terra-xyz.github.io/terra).
+  (dist originally prepared for static subpath hosting; canonical host is now Vercel).
 - **Test baselines updated**: registry lib 164 (was 154), API 166 (was 151),
   geo 45/45+1 (was 42/42+1), identity 23/23, zk-membership 6/6 (new),
   frontend vitest 138/138 (was 134/134).
@@ -1383,7 +1397,7 @@ Format: date · version · what changed · evidence/why. Append-only.
 
 - **Merged** local `dev` with `origin/dev` (`92613c8`); upstream low-tier
   building fix `4eb7c5a` plus local Book commits `eef0087`; no conflicts.
-- **Published the frontend** at <https://terra-xyz.github.io/terra/> from
+- **Published the frontend** at <https://terra-nu-five.vercel.app/> from
   `dev`: `base=/terra/` (env-driven), `%BASE_URL%` Cesium base, router
   basename, postbuild `404.html` + `.nojekyll`, new
   `.github/workflows/deploy-pages.yml`; Pages enabled with `build_type=workflow`

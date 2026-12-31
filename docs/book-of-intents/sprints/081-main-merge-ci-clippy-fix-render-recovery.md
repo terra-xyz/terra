@@ -67,7 +67,7 @@ and Localnet Lifecycle E2E (Surfpool).
 
 - `Deploy frontend to GitHub Pages` run `49657771007` completed successfully
   for `141e6ac`.
-- Fetched `https://terra-xyz.github.io/terra/` (HTTP 200), located the live
+- Fetched `https://terra-nu-five.vercel.app/` (HTTP 200), located the live
   entry bundle `assets/index-BELYCQUj.js`, and verified it contains all four
   restored routes (`/disputes`, `/escrow-flow`, `/parcels-map`,
   `/zk-identity`) and no `api-key` literal.

@@ -12,7 +12,7 @@ interface ImportMetaEnv {
   readonly VITE_TERRA_E2E_SECRET_KEY?: string
   /**
    * Explicit opt-in to embed a keyed RPC URL in a production build. Any key in
-   * a browser bundle is public; leave unset for the GitHub Pages demo.
+   * a browser bundle is public; leave unset for the Vercel production demo.
    */
   readonly VITE_ALLOW_EMBEDDED_RPC_KEY?: string
 }

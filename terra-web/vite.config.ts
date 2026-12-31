@@ -69,8 +69,8 @@ function anchorFetchFixPlugin(): Plugin {
 // Optional external Terra API proxy target when TERRA_API_TARGET is configured.
 const apiProxyTarget = process.env.TERRA_API_TARGET?.trim()
 
-// GitHub Pages serves this repository as a project site at /terra/. The deploy
-// workflow sets TERRA_BASE_PATH=/terra/; local dev and previews stay at /.
+// Vercel production serves the app at the root (`/`). TERRA_BASE_PATH is kept
+// for optional subpath static hosts; local dev and previews stay at `/`.
 const base = process.env.TERRA_BASE_PATH || '/'
 
 // https://vite.dev/config/

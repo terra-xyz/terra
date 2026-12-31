@@ -21,10 +21,11 @@ Navigation only; never a state store. Current phase derives from evidence in
 - [CHANGELOG.md](CHANGELOG.md) — Book history
 - [AGENT_GUIDE.md](AGENT_GUIDE.md) — operating manual
 
-## RFCs
+## RFCs & technical design documents
 
 - [rfc-015-spatial-component-package.md](../rfc-015-spatial-component-package.md) — Spatial Component Package schema & conformance (REQ-026, IMPLEMENTED, NOT FULLY VERIFIED)
 - [rfc-016-protocol-security-decentralization-privacy.md](../rfc-016-protocol-security-decentralization-privacy.md) — Protocol security, decentralization, privacy & censorship resilience (REQ-029…REQ-040; on-chain core implemented + CI-tested, off-chain partial)
+- [world-assets-layer.md](../world-assets-layer.md) — shared, mode-scoped worldwide 3D building asset layer: free realtime source federation, provenance/height evidence, backend catalog/proxy, cross-route reuse (IMPLEMENTED, VERIFIED on Vercel production)
 
 
 ## Volumes
@@ -89,7 +90,7 @@ Stage 3.
 - [sprints/026-rfc-016-on-chain-security-core.md](sprints/026-rfc-016-on-chain-security-core.md) — RFC-016 on-chain security/privacy governance core (REQ-029–040): 11 PDAs + 11 instructions + 13 TerraError codes
 - [sprints/027-atlas-16-point-audit.md](sprints/027-atlas-16-point-audit.md) — Atlas 16-point requirement audit: ThreeAtlasFallback host restore, TerraGlobe typed camera accessors, GlobePage failedRegionsRef dedup
 - [sprints/028-book-of-intents-doc-reconciliation.md](sprints/028-book-of-intents-doc-reconciliation.md) — Book of Intents doc reconciliation: all `.md` files layer-focused, statuses cite verified evidence
-- [sprints/029-merge-and-pages-publication.md](sprints/029-merge-and-pages-publication.md) — merge `origin/dev` + GitHub Pages publication of the frontend demo (base-path assets, SPA fallback, live verification)
+- [sprints/029-merge-and-pages-publication.md](sprints/029-merge-and-pages-publication.md) — merge `origin/dev` + initial static publication of the frontend demo (base-path assets, SPA fallback, live verification; superseded by Vercel production)
 - [sprints/030-immersive-atlas-ux.md](sprints/030-immersive-atlas-ux.md) — Google-Earth-style immersive atlas: floating chrome, responsive land panel/bottom sheet, camera-preserving 2D↔3D, collapsible navigation pad, live viewport verification
 - [sprints/031-rfc-016-dispatch-repair.md](sprints/031-rfc-016-dispatch-repair.md) — RFC-016 registry dispatch repair: re-export generated `__client_accounts_*` modules at the crate root, rustfmt security files, restore `cargo check -p terra-registry`
 - [sprints/032-spatial-index-signed-manifests.md](sprints/032-spatial-index-signed-manifests.md) — spatial index decision (ADR-020) + quadtree discovery cells and content-addressed Ed25519-signed manifest library in `terra-geo`
@@ -137,7 +138,7 @@ Stage 3.
 - [sprints/077-wallet-signed-worker-routes.md](sprints/077-wallet-signed-worker-routes.md) — wallet-signed worker routes
 - [sprints/078-evidence-intake-hardening.md](sprints/078-evidence-intake-hardening.md) — evidence intake hardening
 - [sprints/079-evidence-verification-ui.md](sprints/079-evidence-verification-ui.md) — evidence verification UI
-- [sprints/080-online-demo-rollout.md](sprints/080-online-demo-rollout.md) — hosted migrations, SBPFv3 upgrades, Pages verification
+- [sprints/080-online-demo-rollout.md](sprints/080-online-demo-rollout.md) — hosted migrations, SBPFv3 upgrades, production frontend verification
 - [sprints/081-main-merge-ci-clippy-fix-render-recovery.md](sprints/081-main-merge-ci-clippy-fix-render-recovery.md) — main merge, Rust 1.100 Clippy repair, hosted Render recovery
 - [sprints/082-live-demo-data-mode-and-map-performance.md](sprints/082-live-demo-data-mode-and-map-performance.md) — explicit Live/Demo data mode, map render-on-demand performance, docs/workspace truth sync
 - [sprints/090-onchain-routing-discovery.md](sprints/090-onchain-routing-discovery.md) — on-chain protocol-side candidate discovery + requested-category coverage
@@ -148,3 +149,7 @@ Stage 3.
 - [sprints/095-3d-earth-experience-upgrade.md](sprints/095-3d-earth-experience-upgrade.md) — zero-budget 3D Earth upgrade: Copernicus GLO-30 pilot + keyless terrain, atmosphere, OSM building provenance/roofs, terrain-aware navigation/loading
 - [sprints/096-localnet-e2e-claim-observation-fix.md](sprints/096-localnet-e2e-claim-observation-fix.md) — Surfpool localnet lifecycle smoke aligned with `ClaimObservation` rename (9/9)
 - [sprints/097-privacy-route-family-enforcement.md](sprints/097-privacy-route-family-enforcement.md) — RFC-016 privacy enforcement for spatial/rights/escrows/disputes/spatial-accounts reads + identity/PQ/succession mirrors; residual route coverage gaps documented
+- [sprints/098-icao-nfc-issuer-undocumented-intake.md](sprints/098-icao-nfc-issuer-undocumented-intake.md) — ICAO NFC issuer domain, undocumented A0–A2 path, folded ID-document intake, threshold pilot & demo plan
+- [sprints/099-issuer-interface-and-reconstruction-accuracy.md](sprints/099-issuer-interface-and-reconstruction-accuracy.md) — replaceable issuer interface, honest identity claims, reconstruction accuracy discipline & evidence access
+- [sprints/100-open-data-demo-integration.md](sprints/100-open-data-demo-integration.md) — live open-data demo integration (IGN, OSM Overpass, 3DBAG, bundles, read-only isolation)
+- [sprints/101-world-assets-layer-and-vercel-production.md](sprints/101-world-assets-layer-and-vercel-production.md) — shared worldwide 3D building assets across routes, backend catalog/proxy, Vercel production as sole canonical frontend host

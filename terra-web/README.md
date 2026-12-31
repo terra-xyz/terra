@@ -188,24 +188,26 @@ The header carries a persisted two-state switch (`terra.demo` store key
 After changing programs, regenerate from `terra-core` (`make idl` / `./build.sh`)
 and copy both JSON IDLs into `terra-web/src/idl/`.
 
-## Deployment (GitHub Pages)
+## Deployment (Vercel production)
 
-- `vite.config.ts` reads `TERRA_BASE_PATH` (the deploy workflow sets `/terra/`);
-  local `pnpm dev` / `pnpm preview` stay at `/`.
+Canonical host: **https://terra-nu-five.vercel.app/**. Deploy from the repo root
+with `vercel deploy --prod --yes` (`vercel.json` + root `package.json` define
+install/build/output and SPA rewrite; `api/` functions run on Node.js).
+GitHub Pages and `.github/workflows/deploy-pages.yml` are retired.
+
+- `vite.config.ts` reads `TERRA_BASE_PATH` (root `/` on Vercel; subpath support
+  kept for optional static hosts); local `pnpm dev` / `pnpm preview` stay at `/`.
 - `index.html` derives `CESIUM_BASE_URL` from `%BASE_URL%`, and runtime assets go
   through `lib/assets.ts`.
-- `scripts/postbuild.mjs` copies `index.html` to `404.html` (SPA deep links) and
-  writes `.nojekyll`.
-- `.github/workflows/deploy-pages.yml` builds `terra-web` on pushes to `dev` or
-  `main` touching `terra-web/**`, with
-  `VITE_API_BASE=https://terra-gscx.onrender.com/api/v1` and
-  `VITE_TERRA_RPC_URL=https://api.devnet.solana.com`.
+- `scripts/postbuild.mjs` writes `404.html` (SPA fallback for static hosts) and
+  `.nojekyll`, and `scripts/prerender-shares.mjs` writes origin-aware
+  canonical/OG links using `VERCEL_PROJECT_PRODUCTION_URL`.
 
 Production bundles are public, so `lib/constants.ts` drops loopback API bases
 and keyed RPC URLs unless `DEV=true` or
 `VITE_ALLOW_EMBEDDED_RPC_KEY=1` is explicitly set. `scripts/check-bundle.mjs`
-fails the build if either survives into `dist/`; the Pages workflow never passes
-a secret.
+fails the build if either survives into `dist/`; keep keyed RPC URLs in
+server-side `TERRA_RPC_URL` only.
 
 ## Environment
 

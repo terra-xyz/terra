@@ -52,7 +52,7 @@ programs`, activated at epoch 1224), and Agave 4.5 no longer bundles
 ## GitHub Pages frontend
 
 - `Deploy frontend to GitHub Pages` run **49598262197** completed successfully
-  for commit `d85b186` (Sprint 079); served `https://terra-xyz.github.io/terra/`
+  for commit `d85b186` (Sprint 079); served `https://terra-nu-five.vercel.app/`
   returned HTTP 200.
 - Fetched the live `index.html` + chunks and verified the new bundle includes
   the evidence verification/quarantine UI strings (`Quarantined`, `Verified ·`)

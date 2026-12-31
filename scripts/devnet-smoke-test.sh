@@ -54,12 +54,12 @@ check_http "Parcels" "$API/api/v1/parcels"
 check_http "Stories" "$API/api/v1/stories"
 check_http "Providers" "$API/api/v1/providers"
 check_http "Settlement assets" "$API/api/v1/providers/settlement/assets"
-check_http "Pages root" "$WEB"
+check_http "Vercel root" "$WEB"
 
 echo
 echo "-- Frontend bundle config --"
 if command -v curl >/dev/null 2>&1; then
-  # GitHub Pages serves the app under /terra/, Vercel production at the root.
+  # Vercel production serves at the root; optional static hosts may use a subpath.
   js_paths=$(curl -sS --max-time "$HTTP_TIMEOUT" "$WEB" | grep -oE '/(terra/)?assets/[^\"]+\.js' || true)
   if [ -n "$js_paths" ]; then
     bundle=$(mktemp)

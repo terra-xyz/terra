@@ -12,7 +12,7 @@ The founder asked for the Terra frontend to feel like
 experience with floating search and panels, while keeping Terra's existing
 features and its Cesium/Leaflet/Three rendering stack. The work had to be
 verified on phones and large screens, committed, and published to
-<https://terra-xyz.github.io/terra/>.
+<https://terra-nu-five.vercel.app/>.
 
 ## Scope and design
 

@@ -322,26 +322,39 @@ DB-touching ping requirement and also keeps the free dyno warm.
 
 ---
 
-## 4. Frontend (GitHub Pages or any static host)
+## 4. Frontend (Vercel production)
 
-Build with the API URL baked in:
+Canonical production host: **https://terra-nu-five.vercel.app/** (Vercel project
+`terra`, rooted at the repository root). GitHub Pages is retired; the
+`deploy-pages.yml` workflow was removed.
+
+Deploy with the Vercel CLI from the repo root (GitHub auto-deploy is not
+connected — `vercel git connect` is rejected by the GitHub integration):
 
 ```bash
-cd terra-web
-VITE_API_BASE='https://<service>.onrender.com/api/v1' \
-VITE_TERRA_RPC_URL='https://api.devnet.solana.com' \
-pnpm install --frozen-lockfile
-pnpm build:check
+vercel deploy --prod --yes
 ```
 
-Deploy `terra-web/dist` to Pages (or Cloudflare Pages/Vercel). The GitHub
-workflow builds on pushes to `dev` or `main` touching `terra-web/**` with
-`VITE_API_BASE=https://terra-gscx.onrender.com/api/v1` and public devnet RPC;
-run `pnpm build:check` before publishing. Ensure:
+Build settings live in `vercel.json` + root `package.json`: install
+`npx --yes pnpm@10 --dir terra-web install --frozen-lockfile`, build
+`npm run build --workspace=terra-web`, output `terra-web/dist`. API functions
+in `api/` (including `/api/world-sources`) run on Vercel's Node.js runtime;
+`/api/v1/*` proxies forward to `RENDER_API_URL` (default
+`https://terra-gscx.onrender.com`).
 
-- `CORS_ALLOWED_ORIGINS` on the API includes the exact Pages origin.
-- The Pages URL is HTTPS (wallet adapters require a secure context).
-- No `localhost` appears in the built bundle — grep `dist/` before publishing.
+Set secrets with `vercel env add <NAME> --environment production,preview,development
+--force --sensitive` (never commit them): `API_AUTHORITY_PUBKEY`,
+`CORS_ALLOWED_ORIGINS=*`, `DATABASE_URL`, `IPFS_GATEWAY_URL`, `RUST_LOG`,
+`S3_*`, `TERRA_ENV`, `TERRA_RPC_URL`, `TERRA_ZK_MODE`, `VRF_ORACLE_PUBKEY`.
+Keep keyed RPC URLs server-side only (`TERRA_RPC_URL`); `VITE_TERRA_RPC_URL`
+ships in the browser bundle and `lib/constants.ts` blocks embedded keys in
+production unless `VITE_ALLOW_EMBEDDED_RPC_KEY=1`.
+
+Ensure:
+
+- `CORS_ALLOWED_ORIGINS` on the Render API includes `https://terra-nu-five.vercel.app`.
+- The URL is HTTPS (wallet adapters require a secure context).
+- No `localhost` appears in the built bundle — `pnpm build:check` gates this.
 
 ---
 

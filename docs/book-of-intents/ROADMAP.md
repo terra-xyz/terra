@@ -70,7 +70,9 @@ the Squads v4 2-of-3 multisig vault `A8N9N3z8yBdd8cqGD9enJBZjXjPcT8CEYUrtcWFzUNt
 `0001`–`0079` (0072–0079 locally tested, not hosted-applied). Q-037 custody,
 Q-039 rotation and Q-006 mainnet gates are ratified/implemented locally
 (`cd781d6`); CI run `50902735651` for `ee2c3d0` is green across all six jobs;
-Pages run `50900405095` for `cd781d6` serves live `assets/index-CN52gun5.js`.
+Vercel production <https://terra-nu-five.vercel.app/> is the sole canonical
+frontend host (canonical build `terra-ld66rz7hz-ej-816d`, 2026-12-31;
+historical Pages run `50900405095` for `cd781d6` served `assets/index-CN52gun5.js`).
 Pinned 30-day Q-006 soak is open `2026-12-21 → 2027-01-20` with real-clock
 RFC-005 slashing/appeal + 7-day unbonding dry-run scheduled `2026-12-22 →
 2026-12-30` (`MAINNET_SOAK_LOG.md`). Stage 2 **exit is not yet claimed**:

@@ -1,11 +1,9 @@
 #!/usr/bin/env node
-// GitHub Pages post-build step.
-//
-// Pages is a static host with no SPA rewrite. Copying the built index.html to
-// 404.html lets deep links such as /terra/atlas load the app instead of a bare
-// "404 File not found" page; BrowserRouter then resolves the route from the
-// unchanged address bar. `.nojekyll` keeps Pages from running Jekyll over the
-// Vite asset directory.
+// Static-host SPA fallback post-build step (Vercel rewrites in vercel.json;
+// 404.html/.nojekyll keep optional static hosts and GitHub Pages-compatible
+// mirrors usable). Copying index.html to 404.html lets deep links load the app
+// on hosts without a rewrite rule; BrowserRouter resolves the route from the
+// unchanged address bar.
 
 import { copyFileSync, writeFileSync, existsSync } from 'node:fs'
 import { join } from 'node:path'

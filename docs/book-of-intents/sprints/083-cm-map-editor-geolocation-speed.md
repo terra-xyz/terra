@@ -160,7 +160,7 @@ geometry editor (Blender/Polygonal-Lasso-inspired); and eliminate the Cesium
   Program Tests incl. BPF + Localnet Lifecycle E2E, and Secret Scan).
 - GitHub Actions **Deploy frontend to GitHub Pages run `49688333147` completed
   success** for `def6d3c`. The live bundle at
-  <https://terra-xyz.github.io/terra/assets/index-D8WQayt0.js> contains the
+  <https://terra-nu-five.vercel.app/assets/index-D8WQayt0.js> contains the
   Sprint 083 strings (`Geometry editor`, `Continue drawing`,
   `Centimetre (1 cm)`, `Reset to global view`); live `/atlas` browser smoke
   rendered the Cesium canvas at the IP-focused Yaoundé view (`3.8661°,

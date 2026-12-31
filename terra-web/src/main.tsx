@@ -20,9 +20,9 @@ import App from './App.tsx'
 import { TerraWalletProvider } from './lib/wallet'
 
 // Tell Cesium where its static assets (Workers, Assets, ThirdParty, Widgets)
-// live when served from a non-root base path (e.g. GitHub Pages /terra/).
+// live under the configured Vite base path (root `/` on Vercel).
 // The vite cesiumStaticPlugin copies them into public/cesium/ at build time.
-// Without this, Cesium defaults to /cesium/ and its workers 404 on GitHub Pages,
+// Without this, Cesium defaults to /cesium/ and its workers 404 on subpath hosts,
 // triggering _onRenderError / showErrorPanel.
 ;(Cesium.buildModuleUrl as { setBaseUrl?: (url: string) => void }).setBaseUrl?.(
   `${import.meta.env.BASE_URL}cesium/`,
