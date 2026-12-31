@@ -12,6 +12,7 @@ import {
   Terminal,
   Building2,
 } from 'lucide-react'
+import { Link } from 'react-router-dom'
 import { api, type OffChainParcel, type OsmBuildingFootprint } from '../lib/api'
 import { setWorldViewport, worldViewportFromCamera } from '../lib/worldAssets'
 import { DEMO_PARCELS, DEMO_BUILDINGS } from '../lib/demoData'
@@ -82,7 +83,9 @@ function ParcelAssetCard({
   return (
     <div className="parcels-map__asset-card">
       <div className="parcels-map__asset-head">
-        <h4 className="parcels-map__asset-name">{parcel.name}</h4>
+        <Link to={`/parcel/${encodeURIComponent(parcel.onchain_id ?? parcel.id)}`} className="parcels-map__asset-name-link">
+          <h4 className="parcels-map__asset-name">{parcel.name}</h4>
+        </Link>
         {openDataMode ? (
           <span
             className="parcels-map__asset-status lab-badge lab-badge-warn"
@@ -153,7 +156,9 @@ function BuildingAssetCard({
   return (
     <div className="parcels-map__asset-card">
       <div className="parcels-map__asset-head">
-        <h4 className="parcels-map__asset-name">{name}</h4>
+        <Link to={`/building/${building.osm_id}`} className="parcels-map__asset-name-link">
+          <h4 className="parcels-map__asset-name">{name}</h4>
+        </Link>
         <span className="parcels-map__asset-status lab-badge lab-badge-mut">
           {openDataMode ? t('openDataObservationBadge') : 'asset'}
         </span>

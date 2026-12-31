@@ -122,7 +122,9 @@ export default function AssetsPage() {
 
   useEffect(() => {
     if (dataMode === 'demo-open') {
+      /* eslint-disable react-hooks/set-state-in-effect -- demo modes resolve synchronously; live mode toggles loading inside the async callbacks */
       setLoading(false)
+      /* eslint-enable react-hooks/set-state-in-effect */
       const controller = new AbortController()
       void import('../lib/openData/sessionAssets').then(({ ensureOpenDataLoaded }) =>
         ensureOpenDataLoaded(controller.signal).catch(() => {

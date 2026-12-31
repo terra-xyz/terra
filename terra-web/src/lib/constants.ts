@@ -71,16 +71,18 @@ function clusterName(url: string): string {
 export const TERRA_CLUSTER = clusterName(TERRA_RPC_URL)
 export const TERRA_IS_LOCALNET = TERRA_CLUSTER === 'localnet'
 
-// Off-chain Axum API. 
-// - Vercel deployment: uses Vercel Functions at /api/v1 (proxies to Render)
-// - Vercel Functions / static hosts: uses /api/v1 or VITE_API_BASE
-// - Local dev: uses Vite proxy at /api/v1
-// - Fallback: Render API directly
-export const API_BASE = resolvePublicEndpoint(
-  import.meta.env.VITE_API_BASE,
-  DEFAULT_API_BASE,
-  { allowLoopback: allowDevEndpoints, allowCredentials: false },
-)
+// Off-chain Axum API.
+// - Vercel deployment: always uses Vercel Functions at /api/v1 (proxies to Render)
+//   so that all API traffic goes through the platform layer (CORS, auth, rewrites).
+// - Local dev: uses Vite proxy at /api/v1 or VITE_API_BASE when set.
+// - Fallback: Render API directly.
+export const API_BASE = isVercelDeployment
+  ? DEFAULT_API_BASE
+  : resolvePublicEndpoint(
+      import.meta.env.VITE_API_BASE,
+      DEFAULT_API_BASE,
+      { allowLoopback: allowDevEndpoints, allowCredentials: false },
+    )
 
 // Export deployment context for feature detection
 export const DEPLOYMENT_CONTEXT = {

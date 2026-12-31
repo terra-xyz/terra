@@ -24,7 +24,7 @@
     },
     {
       "source": "/api/buildings/(.*)",
-      "destination": "/api/buildings"
+      "destination": "/api/world-sources/buildings"
     },
     {
       "source": "/api/rights/(.*)",
