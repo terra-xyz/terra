@@ -11,6 +11,14 @@
       "destination": "/api/parcels"
     },
     {
+      "source": "/api/v1/parcels/(.*)",
+      "destination": "/api/parcels"
+    },
+    {
+      "source": "/api/v1/parcels",
+      "destination": "/api/parcels"
+    },
+    {
       "source": "/api/assets/(.*)",
       "destination": "/api/assets"
     },
@@ -21,6 +29,50 @@
     {
       "source": "/api/v1/assets",
       "destination": "/api/assets"
+    },
+    {
+      "source": "/api/v1/escrows/(.*)",
+      "destination": "/api/escrows"
+    },
+    {
+      "source": "/api/v1/escrows",
+      "destination": "/api/escrows"
+    },
+    {
+      "source": "/api/v1/rights/(.*)",
+      "destination": "/api/rights"
+    },
+    {
+      "source": "/api/v1/rights",
+      "destination": "/api/rights"
+    },
+    {
+      "source": "/api/v1/identity/(.*)",
+      "destination": "/api/identity"
+    },
+    {
+      "source": "/api/v1/identity",
+      "destination": "/api/identity"
+    },
+    {
+      "source": "/api/v1/renting/(.*)",
+      "destination": "/api/renting"
+    },
+    {
+      "source": "/api/v1/renting",
+      "destination": "/api/renting"
+    },
+    {
+      "source": "/api/v1/world-sources/(.*)",
+      "destination": "/api/world-sources"
+    },
+    {
+      "source": "/api/v1/world-sources",
+      "destination": "/api/world-sources"
+    },
+    {
+      "source": "/api/v1/health",
+      "destination": "/api/health"
     },
     {
       "source": "/api/buildings/(.*)",
