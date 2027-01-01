@@ -51,6 +51,14 @@ interface AtlasState {
   selectedAssetId: string | null
   selectedAssetType: 'parcel' | 'building' | null
   selectAsset: (id: string | null, type: 'parcel' | 'building' | null) => void
+
+  // Map layer visibility
+  layerParcels: boolean
+  layerRoads: boolean
+  layerPois: boolean
+  layerBuildings: boolean
+  toggleLayer: (key: 'parcels' | 'roads' | 'pois' | 'buildings') => void
+  setLayer: (key: 'parcels' | 'roads' | 'pois' | 'buildings', value: boolean) => void
 }
 
 export const DEFAULT_RECTS: Record<AtlasWindowId, AtlasWindowRect> = {
@@ -114,6 +122,35 @@ export const useAtlasStore = create<AtlasState>()(
       selectedAssetId: null,
       selectedAssetType: null,
       selectAsset: (id, type) => set({ selectedAssetId: id, selectedAssetType: type }),
+
+      // Map layer visibility — all on by default
+      layerParcels: true,
+      layerRoads: true,
+      layerPois: true,
+      layerBuildings: true,
+      toggleLayer: (key) =>
+        set((s) => {
+          const next: Record<string, boolean> = {
+            layerParcels: s.layerParcels,
+            layerRoads: s.layerRoads,
+            layerPois: s.layerPois,
+            layerBuildings: s.layerBuildings,
+          }
+          next[`layer${key.charAt(0).toUpperCase() + key.slice(1)}`] =
+            !next[`layer${key.charAt(0).toUpperCase() + key.slice(1)}`]
+          return next
+        }),
+      setLayer: (key, value) =>
+        set((s) => {
+          const next: Record<string, boolean> = {
+            layerParcels: s.layerParcels,
+            layerRoads: s.layerRoads,
+            layerPois: s.layerPois,
+            layerBuildings: s.layerBuildings,
+          }
+          next[`layer${key.charAt(0).toUpperCase() + key.slice(1)}`] = value
+          return next
+        }),
     }),
     {
       name: 'terra.atlas',

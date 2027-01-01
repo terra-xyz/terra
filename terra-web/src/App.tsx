@@ -20,7 +20,6 @@ const LabPage = lazy(() => import('./pages/LabPage'))
 const LandDetailPage = lazy(() => import('./pages/LandDetailPage'))
 const MvpFlowPage = lazy(() => import('./pages/MvpFlowPage'))
 const NetworkPage = lazy(() => import('./pages/NetworkPage'))
-const ParcelsMapPage = lazy(() => import('./pages/ParcelsMapPage'))
 const AssetsPage = lazy(() => import('./pages/AssetsPage'))
 const BuildingsPage = lazy(() => import('./pages/BuildingsPage'))
 const AssetPublicPage = lazy(() => import('./pages/AssetPublicPage'))
@@ -39,12 +38,10 @@ const SignInPage = lazy(() => import('./pages/SignInPage'))
 const BuildingPublicPage = lazy(() => import('./pages/BuildingPublicPage'))
 const BuildingCreatePage = lazy(() => import('./pages/BuildingCreatePage'))
 const RentingDashboardPage = lazy(() => import('./pages/RentingDashboardPage'))
-const LeaseCreatePage = lazy(() => import('./pages/LeaseCreatePage'))
 const TDUNPage = lazy(() => import('./pages/TDUNPage'))
 const TDUNVerificationPage = lazy(() => import('./pages/TDUNVerificationPage'))
 const DocumentVerificationPage = lazy(() => import('./pages/DocumentVerificationPage'))
 const ValidatorDashboardPage = lazy(() => import('./pages/ValidatorDashboardPage'))
-const PrivateAgreementsPage = lazy(() => import('./pages/PrivateAgreementsPage'))
 const ReconstructionAmendmentPage = lazy(() => import('./pages/ReconstructionAmendmentPage'))
 
 const TITLES: Record<string, TranslationKey> = {
@@ -64,7 +61,6 @@ const TITLES: Record<string, TranslationKey> = {
   '/verify': 'titleStatus',
   '/offline': 'titleOffline',
   '/passkey': 'titlePasskey',
-  '/private-agreements': 'titlePrivateAgreements',
   '/reconstruction': 'titleReconstruction',
 }
 
@@ -191,7 +187,6 @@ function App() {
               <Route path="/story/:storyId" element={<StoryPage />} />
               <Route path="/disputes" element={<DisputeGovernancePage />} />
               <Route path="/escrow-flow" element={<EscrowFlowPage />} />
-              <Route path="/parcels-map" element={<ParcelsMapPage />} />
               <Route path="/assets" element={<AssetsPage />} />
               <Route path="/buildings" element={<BuildingsPage />} />
               <Route path="/asset/:id" element={<AssetPublicPage />} />
@@ -199,12 +194,10 @@ function App() {
               <Route path="/building/:id" element={<BuildingPublicPage />} />
               <Route path="/building/create" element={<BuildingCreatePage />} />
               <Route path="/renting" element={<RentingDashboardPage />} />
-              <Route path="/renting/create" element={<LeaseCreatePage />} />
               <Route path="/tdun" element={<TDUNPage />} />
               <Route path="/tdun/verify/:id" element={<TDUNVerificationPage />} />
               <Route path="/identity/verify" element={<DocumentVerificationPage />} />
               <Route path="/identity/validators" element={<ValidatorDashboardPage />} />
-              <Route path="/private-agreements" element={<PrivateAgreementsPage />} />
               <Route path="/reconstruction" element={<ReconstructionAmendmentPage />} />
               <Route path="*" element={<Navigate to="/welcome" replace />} />
             </Routes>
