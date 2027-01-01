@@ -150,6 +150,11 @@ export interface TerraGlobeProps {
   pois: PoiRow[]
   buildings?: OsmBuildingFootprint[]
   plannedRoads?: PlannedRoad[]
+  /** Map layer visibility toggles (from atlas store / LayersPanel). */
+  layerParcels?: boolean
+  layerRoads?: boolean
+  layerPois?: boolean
+  layerBuildings?: boolean
   drawing: boolean
   drawKind?: DrawKind
   drawVertices: DrawVertex[]
@@ -253,6 +258,10 @@ export default function TerraGlobe({
   pois,
   buildings = [],
   plannedRoads = [],
+  layerParcels = true,
+  layerRoads = true,
+  layerPois = true,
+  layerBuildings = true,
   drawing,
   drawKind = 'parcel',
   drawVertices,
@@ -1108,6 +1117,7 @@ export default function TerraGlobe({
     // any parcel shares one state. Green only on 2 distinct ClaimReview
     // approvals (enforced by whoever builds verificationStates).
     for (const parcel of offChainParcels) {
+      if (!layerParcels) continue
       const parts = parseAreaParts(parcel.geometry)
       if (parts.length === 0) continue
       const selected = parcel.id === highlightParcelId
@@ -1187,70 +1197,76 @@ export default function TerraGlobe({
     // building footprints are extruded in their own effect (terrain-aware)
 
     // roads -> class-coloured clamped polylines (city level and closer)
-    for (const road of roads) {
-      const poly = parseGeoJSON<{ type: string; coordinates: number[][] }>(road.geometry)
-      if (!poly || poly.type !== 'LineString' || poly.coordinates.length < 2) continue
-      const style = roadStyle(road.highway)
-      viewer.entities.add({
-        id: `road-${road.id}`,
-        polyline: {
-          positions: poly.coordinates.map(([lon, lat]) => Cartesian3.fromDegrees(lon, lat)),
-          width: style.width,
-          material: Color.fromCssColorString(style.color).withAlpha(0.95),
-          clampToGround: true,
-          distanceDisplayCondition: new DistanceDisplayCondition(0, 150_000),
-        },
-      })
+    if (layerRoads) {
+      for (const road of roads) {
+        const poly = parseGeoJSON<{ type: string; coordinates: number[][] }>(road.geometry)
+        if (!poly || poly.type !== 'LineString' || poly.coordinates.length < 2) continue
+        const style = roadStyle(road.highway)
+        viewer.entities.add({
+          id: `road-${road.id}`,
+          polyline: {
+            positions: poly.coordinates.map(([lon, lat]) => Cartesian3.fromDegrees(lon, lat)),
+            width: style.width,
+            material: Color.fromCssColorString(style.color).withAlpha(0.95),
+            clampToGround: true,
+            distanceDisplayCondition: new DistanceDisplayCondition(0, 150_000),
+          },
+        })
+      }
     }
 
     // POIs -> point markers with optional labels (region level and closer)
-    for (const poi of pois) {
-      const poly = parseGeoJSON<{ type: string; coordinates: number[] }>(poi.geometry)
-      if (!poly || poly.type !== 'Point') continue
-      const [lon, lat] = poly.coordinates
-      if (lon == null || lat == null) continue
-      viewer.entities.add({
-        id: `poi-${poi.id}`,
-        position: Cartesian3.fromDegrees(lon, lat),
-        point: {
-          pixelSize: 7,
-          color: Color.fromCssColorString('#4285f4'),
-          outlineColor: Color.WHITE,
-          outlineWidth: 2,
-          heightReference: HeightReference.CLAMP_TO_GROUND,
-          disableDepthTestDistance: Number.POSITIVE_INFINITY,
-          distanceDisplayCondition: new DistanceDisplayCondition(0, 60_000),
-        },
-        label:
-          showLabels && poi.name
-            ? {
-                text: poi.name,
-                font: '11px sans-serif',
-                fillColor: Color.WHITE,
-                showBackground: true,
-                backgroundColor: Color.BLACK.withAlpha(0.45),
-                pixelOffset: new Cartesian2(0, -14),
-                disableDepthTestDistance: Number.POSITIVE_INFINITY,
-                distanceDisplayCondition: new DistanceDisplayCondition(0, 12_000),
-              }
-            : undefined,
-      })
+    if (layerPois) {
+      for (const poi of pois) {
+        const poly = parseGeoJSON<{ type: string; coordinates: number[] }>(poi.geometry)
+        if (!poly || poly.type !== 'Point') continue
+        const [lon, lat] = poly.coordinates
+        if (lon == null || lat == null) continue
+        viewer.entities.add({
+          id: `poi-${poi.id}`,
+          position: Cartesian3.fromDegrees(lon, lat),
+          point: {
+            pixelSize: 7,
+            color: Color.fromCssColorString('#4285f4'),
+            outlineColor: Color.WHITE,
+            outlineWidth: 2,
+            heightReference: HeightReference.CLAMP_TO_GROUND,
+            disableDepthTestDistance: Number.POSITIVE_INFINITY,
+            distanceDisplayCondition: new DistanceDisplayCondition(0, 60_000),
+          },
+          label:
+            showLabels && poi.name
+              ? {
+                  text: poi.name,
+                  font: '11px sans-serif',
+                  fillColor: Color.WHITE,
+                  showBackground: true,
+                  backgroundColor: Color.BLACK.withAlpha(0.45),
+                  pixelOffset: new Cartesian2(0, -14),
+                  disableDepthTestDistance: Number.POSITIVE_INFINITY,
+                  distanceDisplayCondition: new DistanceDisplayCondition(0, 12_000),
+                }
+              : undefined,
+        })
+      }
     }
 
     // planned road alignments -> teal open polylines
-    for (const planned of plannedRoads) {
-      if (planned.vertices.length < 2) continue
-      viewer.entities.add({
-        id: `plan-${planned.id}`,
-        polyline: {
-          positions: planned.vertices.map((v) => Cartesian3.fromDegrees(v.lon, v.lat)),
-          width: 4,
-          material: Color.fromCssColorString('#2dd4bf').withAlpha(0.95),
-          clampToGround: true,
-        },
-      })
+    if (layerRoads) {
+      for (const planned of plannedRoads) {
+        if (planned.vertices.length < 2) continue
+        viewer.entities.add({
+          id: `plan-${planned.id}`,
+          polyline: {
+            positions: planned.vertices.map((v) => Cartesian3.fromDegrees(v.lon, v.lat)),
+            width: 4,
+            material: Color.fromCssColorString('#2dd4bf').withAlpha(0.95),
+            clampToGround: true,
+          },
+        })
+      }
     }
-  }, [offChainParcels, roads, pois, plannedRoads, showLabels, highlightParcelId, verificationStates])
+  }, [offChainParcels, roads, pois, plannedRoads, showLabels, highlightParcelId, verificationStates, layerParcels, layerRoads, layerPois])
 
   useEffect(() => {
     viewerRef.current?.scene.requestRender()
@@ -1394,7 +1410,7 @@ export default function TerraGlobe({
     const viewer = viewerRef.current
     if (!viewer) return
     removeEntitiesByIdPrefix(viewer, ['bld-'])
-    if (buildings.length === 0) return
+    if (!layerBuildings || buildings.length === 0) return
     const labelsAllowed = showLabels && graphicsTier !== 'medium'
     const groundClamp = terrainActiveRef.current
     const roofCap = TIER_SETTINGS[graphicsTier].roofCap
@@ -1506,7 +1522,7 @@ export default function TerraGlobe({
       }
     })
     viewer.scene.requestRender()
-  }, [buildings, showLabels, graphicsTier, highlightBuildingId, terrainRev])
+  }, [buildings, showLabels, graphicsTier, highlightBuildingId, terrainRev, layerBuildings])
 
   // Optional 3D Tiles model (photogrammetry scaffolding, RFC-013 Ph.C).
   // The page only supplies a URL on high/ultra tiers; a failed load never

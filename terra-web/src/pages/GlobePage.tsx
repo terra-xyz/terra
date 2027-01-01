@@ -16,6 +16,7 @@ import RepresentationPanel from '../components/panels/RepresentationPanel'
 import PlanRoadPanel from '../components/panels/PlanRoadPanel'
 import { useAppStore, type OnChainParcelItem } from '../store/appStore'
 import { setWorldViewport, useWorldAssetsStore } from '../lib/worldAssets'
+import { useAtlasStore } from '../lib/atlasStore'
 import {
   BAG_SHOWCASE_FOCUS,
   bagAttributionLine,
@@ -258,6 +259,10 @@ export default function GlobePage() {
   const openDataParcelSourceCovered = useAppStore((s) => s.openDataParcelSourceCovered)
   const setOpenData = useAppStore((s) => s.setOpenData)
   const modeParcels = demoOpenMode ? openDataParcels : offChainParcels
+  const layerParcels = useAtlasStore((s) => s.layerParcels)
+  const layerRoads = useAtlasStore((s) => s.layerRoads)
+  const layerPois = useAtlasStore((s) => s.layerPois)
+  const layerBuildings = useAtlasStore((s) => s.layerBuildings)
   const initialUrlState = useMemo(() => parseAtlasUrl(window.location.search), [])
   // URL ?mode= is applied synchronously before paint; effects that touch the
   // live API stay gated until the store mode matches the requested URL mode.
@@ -2013,6 +2018,10 @@ export default function GlobePage() {
             verificationStates={verificationStates}
             timeGeometry={timeGeometry}
             snapshotRef={globeSnapshotRef}
+            layerParcels={layerParcels}
+            layerRoads={layerRoads}
+            layerPois={layerPois}
+            layerBuildings={layerBuildings}
           />
         </Suspense>
 
