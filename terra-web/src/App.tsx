@@ -38,6 +38,7 @@ const SignInPage = lazy(() => import('./pages/SignInPage'))
 const BuildingPublicPage = lazy(() => import('./pages/BuildingPublicPage'))
 const BuildingCreatePage = lazy(() => import('./pages/BuildingCreatePage'))
 const RentingDashboardPage = lazy(() => import('./pages/RentingDashboardPage'))
+const LeaseCreatePage = lazy(() => import('./pages/LeaseCreatePage'))
 const TDUNPage = lazy(() => import('./pages/TDUNPage'))
 const TDUNVerificationPage = lazy(() => import('./pages/TDUNVerificationPage'))
 const DocumentVerificationPage = lazy(() => import('./pages/DocumentVerificationPage'))
@@ -194,6 +195,7 @@ function App() {
               <Route path="/building/:id" element={<BuildingPublicPage />} />
               <Route path="/building/create" element={<BuildingCreatePage />} />
               <Route path="/renting" element={<RentingDashboardPage />} />
+              <Route path="/renting/create" element={<LeaseCreatePage />} />
               <Route path="/tdun" element={<TDUNPage />} />
               <Route path="/tdun/verify/:id" element={<TDUNVerificationPage />} />
               <Route path="/identity/verify" element={<DocumentVerificationPage />} />
