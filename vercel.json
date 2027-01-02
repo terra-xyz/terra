@@ -151,6 +151,10 @@
       "destination": "/api/proxy?_path=zk/status"
     },
     {
+      "source": "/api/v1/zk",
+      "destination": "/api/proxy?_path=zk"
+    },
+    {
       "source": "/api/v1/zk/(.*)",
       "destination": "/api/proxy?_path=zk/$1"
     },
