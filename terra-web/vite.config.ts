@@ -110,9 +110,7 @@ export default defineConfig({
   },
   build: {
     target: 'es2022',
-    // No chunk size warning limit — Vercel does not enforce a per-chunk
-    // size cap for static assets. Chunks are limited only by the overall
-    // static file upload quota (100 MB Hobby / 1 GB Pro) and build time.
+    chunkSizeWarningLimit: 5000,
     rollupOptions: {
       output: {
         // R-012 bundle-discipline tuning: grouping the icon set, verification
