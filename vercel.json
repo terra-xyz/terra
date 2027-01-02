@@ -80,11 +80,11 @@
     },
     {
       "source": "/api/v1/ogc/(.*)",
-      "destination": "/api/proxy"
+      "destination": "/api/proxy?_path=ogc/$1"
     },
     {
       "source": "/api/v1/ogc",
-      "destination": "/api/proxy"
+      "destination": "/api/proxy?_path=ogc"
     },
     {
       "source": "/api/v1/health",
