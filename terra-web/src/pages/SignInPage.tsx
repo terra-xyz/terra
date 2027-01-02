@@ -1,9 +1,15 @@
-// /sign-in — simple passwordless sign-in page.
+// /sign-in — unified TDUN identity page.
 //
 // Auth rule (unchanged): the caller signs a short Ed25519 request with their
 // wallet over `{METHOD}\n{PATH}\n{SHA256_BODY}\n{TIMESTAMP}`; the server checks
 // signature, ±60s timestamp window, body hash and replay. No password, email
 // code or seed phrase is ever collected by the page.
+//
+// Identity assurance levels (TDUN standard):
+//   A0 — Existence: wallet-connected, no document required, unconditional.
+//   A1 — Community: independent introducer roots + community attestation.
+//   A2 — Documented: birth-certificate OCR extract confirmed by validator +
+//        physical-evidence validator quorum.
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { PublicKey } from '@solana/web3.js'
@@ -57,12 +63,31 @@ async function verifyLocalSignedWhoami(
   }
 }
 
+const ASSURANCE_LEVELS: { id: 'A0' | 'A1' | 'A2'; label: string; desc: string }[] = [
+  {
+    id: 'A0',
+    label: 'A0 — Existence',
+    desc: 'Wallet-connected identity. No document required. Unconditional.',
+  },
+  {
+    id: 'A1',
+    label: 'A1 — Community',
+    desc: 'Independent introducer roots + community attestation.',
+  },
+  {
+    id: 'A2',
+    label: 'A2 — Documented',
+    desc: 'Birth-certificate OCR extract confirmed by validator + physical-evidence quorum.',
+  },
+]
+
 export default function SignInPage() {
   const { publicKey, walletName, isLocalSigner, signMessage, disconnect } = useWallet()
   const wallet = publicKey ? publicKey.toBase58() : null
   const [checking, setChecking] = useState(false)
   const [signedIn, setSignedIn] = useState<boolean | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [assuranceLevel, setAssuranceLevel] = useState<'A0' | 'A1' | 'A2' | null>(null)
 
   useEffect(() => {
     let cancelled = false
@@ -72,6 +97,7 @@ export default function SignInPage() {
         setSignedIn(null)
         setError(null)
         setChecking(false)
+        setAssuranceLevel(null)
       })
       return () => {
         cancelled = true
@@ -83,7 +109,14 @@ export default function SignInPage() {
         const ok = await verifyLocalSignedWhoami(wallet, signer)
         if (cancelled) return
         setSignedIn(ok)
-        if (!ok) setError('The local signature check failed.')
+        if (!ok) {
+          setError('The local signature check failed.')
+          setAssuranceLevel('A0')
+        } else {
+          // Determine assurance level from local verification context.
+          // A0 = wallet connected (always), A1/A2 require TDUN attestation.
+          setAssuranceLevel('A0')
+        }
       } catch (err) {
         if (cancelled) return
         setSignedIn(false)
@@ -115,6 +148,7 @@ export default function SignInPage() {
     else void disconnect()
     setSignedIn(null)
     setError(null)
+    setAssuranceLevel(null)
   }
 
   return (
@@ -156,6 +190,27 @@ export default function SignInPage() {
                     <XCircle size={15} /> {error ?? 'Sign-in could not be verified.'}
                   </>
                 )}
+              </div>
+              <div className="si-assurance">
+                <span className="si-assurance-label">Identity assurance level:</span>
+                <div className="si-assurance-levels">
+                  {ASSURANCE_LEVELS.map((level) => (
+                    <button
+                      key={level.id}
+                      type="button"
+                      className={`si-assurance-btn${assuranceLevel === level.id ? ' active' : ''}`}
+                      aria-pressed={assuranceLevel === level.id}
+                      disabled={!signedIn}
+                    >
+                      <span className="si-assurance-id">{level.id}</span>
+                      <span className="si-assurance-label-text">{level.label}</span>
+                    </button>
+                  ))}
+                </div>
+                <p className="si-assurance-desc">
+                  {ASSURANCE_LEVELS.find((l) => l.id === assuranceLevel)?.desc ||
+                    'Connect your wallet to see your identity assurance level.'}
+                </p>
               </div>
               <button type="button" className="si-btn si-btn-secondary" onClick={signOut}>
                 Sign out
@@ -202,22 +257,6 @@ export default function SignInPage() {
             </Link>
           </div>
         </section>
-
-        <aside className="si-aside">
-          <h2>Sign in vs. TDUN identity</h2>
-          <p>
-            <strong>Sign in</strong> authenticates this browser session with your wallet using
-            passwordless Ed25519 signed requests. It does not create or change your identity.
-          </p>
-          <p>
-            <strong>TDUN identity</strong> is Terra&rsquo;s persistent identity and personhood
-            assurance layer — replaceable issuers, threshold recovery, re-enrollment and
-            undocumented A0–A2 assurance.
-          </p>
-          <Link to="/tdun" className="si-aside-link">
-            Open TDUN identity <ArrowRight size={14} />
-          </Link>
-        </aside>
       </div>
     </main>
   )

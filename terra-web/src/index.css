@@ -3019,7 +3019,7 @@ body.atlas-immersive .measure-bar {
 .globe-side {
   width: 380px;
   flex: 0 0 380px;
-  overflow: hidden;
+  overflow-y: auto;
   border-left: 1px solid var(--border);
   background: var(--surface);
 }
@@ -4955,7 +4955,12 @@ body.atlas-immersive .measure-bar {
 .atlas-share:hover { background: var(--accent-soft); border-color: var(--accent); }
 .atlas-share:active { transform: translateY(1px); }
 
-/* Material-style sidenav (atlas land panel) */
+/* Hide Cesium credit elements per product decision */
+.cesium-widget-credits,
+.cesium-credit-logoContainer,
+.cesium-credit-expand-link {
+  display: none !important;
+}
 .globe-layout { position: relative; overflow: hidden; }
 
 .sidenav-scrim {
@@ -4986,7 +4991,7 @@ body.atlas-immersive .measure-bar {
 .sidenav {
   --sidenav-w: 380px;
   visibility: hidden;
-  overflow: hidden;
+  overflow-y: auto;
   background: var(--surface);
   transition:
     transform 0.22s cubic-bezier(0.4, 0, 0.2, 1),

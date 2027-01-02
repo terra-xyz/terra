@@ -358,3 +358,65 @@
 .si-wallet-btn.wallet-adapter-button-trigger:hover {
   background: var(--accent-hover) !important;
 }
+
+/* Identity assurance levels (A0/A1/A2) */
+.si-assurance {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+.si-assurance-label {
+  display: block;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin-bottom: 8px;
+}
+.si-assurance-levels {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.si-assurance-btn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.16s;
+}
+.si-assurance-btn:hover {
+  border-color: color-mix(in srgb, var(--ink) 28%, var(--border));
+}
+.si-assurance-btn.active {
+  border-color: var(--nx-green);
+  background: var(--nx-green-soft);
+  color: var(--nx-green);
+}
+.si-assurance-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.si-assurance-id {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+}
+.si-assurance-label-text {
+  font-size: 11px;
+  font-weight: 600;
+}
+.si-assurance-desc {
+  margin: 8px 0 0;
+  font-size: 11px;
+  color: var(--muted);
+  line-height: 1.5;
+}

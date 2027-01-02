@@ -3,7 +3,6 @@ import { NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { WalletMultiButton, WalletDisconnectButton } from '@solana/wallet-adapter-react-ui'
 import {
   Activity,
-  ArrowUpRight,
   BookOpen,
   BuildingIcon,
   Compass,
@@ -270,11 +269,7 @@ export default function Navbar({ theme, onToggleTheme }: Props) {
               <WalletDisconnectButton className="wallet-disconnect" />
             )}
           </div>
-        ) : (
-          <WalletMultiButton className="wallet-connect">
-            {t('connectWallet')} <ArrowUpRight size={14} />
-          </WalletMultiButton>
-        )}
+        ) : null}
       </div>
     </header>
   )

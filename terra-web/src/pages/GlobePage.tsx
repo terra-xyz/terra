@@ -122,7 +122,6 @@ import {
   Maximize2,
   Minimize2,
   Minus,
-  Mountain,
   Move3d,
   PanelRight,
   PanelRightClose,
@@ -132,7 +131,6 @@ import {
   Plus,
   RefreshCw,
   Ruler,
-  Satellite,
   Share2,
 } from 'lucide-react'
 import { DEFAULT_FOCUS } from '../lib/constants'
@@ -2186,26 +2184,6 @@ export default function GlobePage() {
             <span>{fullscreen ? t('exitFullscreen') : t('enterFullscreen')}</span>
           </button>
         </nav>
-
-        <div className="atlas-basemap-switch" role="group" aria-label={t('basemapSectionTitle')}>
-          {([
-            ['imagery', 'basemapSatellite', Satellite],
-            ['osm', 'basemapStreets', MapIcon],
-            ['terrain', 'basemapTerrain', Mountain],
-          ] as const).map(([style, labelKey, Icon]) => (
-            <button
-              key={style}
-              type="button"
-              className={basemap === style ? 'active' : ''}
-              aria-pressed={basemap === style}
-              onClick={() => setBasemap(style)}
-              title={t(labelKey)}
-            >
-              <Icon size={14} />
-              <span>{t(labelKey)}</span>
-            </button>
-          ))}
-        </div>
 
         <div className="atlas-statusbar">
           <button
