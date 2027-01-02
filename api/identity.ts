@@ -140,17 +140,22 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   // Route to appropriate namespace
   let path: string;
   if (subPath.startsWith('tdun')) {
-    path = `/tdun${subPath.slice(4) ? '/' + subPath.slice(4) : ''}`;
+    const rest = subPath.slice(4)
+    path = `/tdun${rest ? '/' + rest.replace(/^\//, '') : ''}`
   } else if (subPath.startsWith('verification')) {
-    path = `/verification${subPath.slice(12) ? '/' + subPath.slice(12) : ''}`;
+    const rest = subPath.slice(12)
+    path = `/verification${rest ? '/' + rest.replace(/^\//, '') : ''}`
   } else if (subPath.startsWith('zk')) {
-    path = `/zk${subPath.slice(2) ? '/' + subPath.slice(2) : ''}`;
+    const rest = subPath.slice(2)
+    path = `/zk${rest ? '/' + rest.replace(/^\//, '') : ''}`
   } else if (subPath.startsWith('cross-border')) {
-    path = `/cross-border${subPath.slice(12) ? '/' + subPath.slice(12) : ''}`;
+    const rest = subPath.slice(12)
+    path = `/cross-border${rest ? '/' + rest.replace(/^\//, '') : ''}`
   } else if (subPath.startsWith('identities')) {
-    path = `/identities${subPath.slice(10) ? '/' + subPath.slice(10) : ''}`;
+    const rest = subPath.slice(10)
+    path = `/identities${rest ? '/' + rest.replace(/^\//, '') : ''}`
   } else {
-    path = `/identities${subPath ? '/' + subPath : ''}`;
+    path = `/identities${subPath ? '/' + subPath.replace(/^\//, '') : ''}`
   }
   
   return proxyToRender(req, res, path);

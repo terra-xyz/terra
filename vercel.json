@@ -8,15 +8,15 @@
     },
     {
       "source": "/api/escrows",
-      "destination": "/api/escrows"
+      "destination": "/api/renting?_path=escrows"
     },
     {
       "source": "/api/escrows/(.*)",
-      "destination": "/api/escrows"
+      "destination": "/api/renting?_path=escrows/$1"
     },
     {
       "source": "/api/parcels/(.*)",
-      "destination": "/api/parcels"
+      "destination": "/api/parcels?_path=$1"
     },
     {
       "source": "/api/v1/parcels/(.*)",
@@ -40,11 +40,11 @@
     },
     {
       "source": "/api/v1/escrows/(.*)",
-      "destination": "/api/escrows"
+      "destination": "/api/renting?_path=escrows/$1"
     },
     {
       "source": "/api/v1/escrows",
-      "destination": "/api/escrows"
+      "destination": "/api/renting?_path=escrows"
     },
     {
       "source": "/api/v1/rights/(.*)",
@@ -91,6 +91,198 @@
       "destination": "/api/health"
     },
     {
+      "source": "/health",
+      "destination": "/api/health"
+    },
+    {
+      "source": "/api/v1/activity",
+      "destination": "/api/proxy?_path=activity"
+    },
+    {
+      "source": "/api/v1/auth/status",
+      "destination": "/api/proxy?_path=auth/status"
+    },
+    {
+      "source": "/api/v1/auth/whoami",
+      "destination": "/api/proxy?_path=auth/whoami"
+    },
+    {
+      "source": "/api/v1/identities",
+      "destination": "/api/identity?_path=identities"
+    },
+    {
+      "source": "/api/v1/identities/(.*)",
+      "destination": "/api/identity?_path=identities/$1"
+    },
+    {
+      "source": "/api/v1/disputes",
+      "destination": "/api/proxy?_path=disputes"
+    },
+    {
+      "source": "/api/v1/disputes/(.*)",
+      "destination": "/api/proxy?_path=disputes/$1"
+    },
+    {
+      "source": "/api/v1/cross-border/jurisdictions",
+      "destination": "/api/proxy?_path=cross-border/jurisdictions"
+    },
+    {
+      "source": "/api/v1/cross-border/jurisdictions/(.*)",
+      "destination": "/api/proxy?_path=cross-border/jurisdictions/$1"
+    },
+    {
+      "source": "/api/v1/cross-border/bindings",
+      "destination": "/api/proxy?_path=cross-border/bindings"
+    },
+    {
+      "source": "/api/v1/cross-border/bindings/(.*)",
+      "destination": "/api/proxy?_path=cross-border/bindings/$1"
+    },
+    {
+      "source": "/api/v1/offline/sync",
+      "destination": "/api/proxy?_path=offline/sync"
+    },
+    {
+      "source": "/api/v1/offline/sync/(.*)",
+      "destination": "/api/proxy?_path=offline/sync/$1"
+    },
+    {
+      "source": "/api/v1/zk/status",
+      "destination": "/api/proxy?_path=zk/status"
+    },
+    {
+      "source": "/api/v1/zk/(.*)",
+      "destination": "/api/proxy?_path=zk/$1"
+    },
+    {
+      "source": "/api/v1/pq/root/status",
+      "destination": "/api/proxy?_path=pq/root/status"
+    },
+    {
+      "source": "/api/v1/pq/root/checkpoints",
+      "destination": "/api/proxy?_path=pq/root/checkpoints"
+    },
+    {
+      "source": "/api/v1/pq/root/checkpoints/(.*)",
+      "destination": "/api/proxy?_path=pq/root/checkpoints/$1"
+    },
+    {
+      "source": "/api/v1/pq/root/checkpoints/latest",
+      "destination": "/api/proxy?_path=pq/root/checkpoints/latest"
+    },
+    {
+      "source": "/api/v1/pq/root/keyset",
+      "destination": "/api/proxy?_path=pq/root/keyset"
+    },
+    {
+      "source": "/api/v1/demo/scenarios",
+      "destination": "/api/proxy?_path=demo/scenarios"
+    },
+    {
+      "source": "/api/v1/demo/scenarios/(.*)",
+      "destination": "/api/proxy?_path=demo/scenarios/$1"
+    },
+    {
+      "source": "/api/v1/geo/stats",
+      "destination": "/api/proxy?_path=geo/stats"
+    },
+    {
+      "source": "/api/v1/fusion/stats",
+      "destination": "/api/proxy?_path=fusion/stats"
+    },
+    {
+      "source": "/api/v1/pilot-zones",
+      "destination": "/api/proxy?_path=pilot-zones"
+    },
+    {
+      "source": "/api/v1/pilot-zones/(.*)",
+      "destination": "/api/proxy?_path=pilot-zones/$1"
+    },
+    {
+      "source": "/api/v1/vaults",
+      "destination": "/api/proxy?_path=vaults"
+    },
+    {
+      "source": "/api/v1/vaults/(.*)",
+      "destination": "/api/proxy?_path=vaults/$1"
+    },
+    {
+      "source": "/api/v1/authority-registry",
+      "destination": "/api/proxy?_path=authority-registry"
+    },
+    {
+      "source": "/api/v1/authority-registry/(.*)",
+      "destination": "/api/proxy?_path=authority-registry/$1"
+    },
+    {
+      "source": "/api/v1/subdivision/subdivisions",
+      "destination": "/api/proxy?_path=subdivision/subdivisions"
+    },
+    {
+      "source": "/api/v1/subdivision/subdivisions/(.*)",
+      "destination": "/api/proxy?_path=subdivision/subdivisions/$1"
+    },
+    {
+      "source": "/api/v1/subdivision/amalgamations",
+      "destination": "/api/proxy?_path=subdivision/amalgamations"
+    },
+    {
+      "source": "/api/v1/subdivision/amalgamations/(.*)",
+      "destination": "/api/proxy?_path=subdivision/amalgamations/$1"
+    },
+    {
+      "source": "/api/v1/staking/pools",
+      "destination": "/api/proxy?_path=staking/pools"
+    },
+    {
+      "source": "/api/v1/staking/pools/(.*)",
+      "destination": "/api/proxy?_path=staking/pools/$1"
+    },
+    {
+      "source": "/api/v1/staking/stakes",
+      "destination": "/api/proxy?_path=staking/stakes"
+    },
+    {
+      "source": "/api/v1/staking/stakes/(.*)",
+      "destination": "/api/proxy?_path=staking/stakes/$1"
+    },
+    {
+      "source": "/api/v1/staking/reports",
+      "destination": "/api/proxy?_path=staking/reports"
+    },
+    {
+      "source": "/api/v1/staking/reports/(.*)",
+      "destination": "/api/proxy?_path=staking/reports/$1"
+    },
+    {
+      "source": "/api/v1/manifests/signed/pq",
+      "destination": "/api/proxy?_path=manifests/signed/pq"
+    },
+    {
+      "source": "/api/v1/manifests/signed/pq/(.*)",
+      "destination": "/api/proxy?_path=manifests/signed/pq/$1"
+    },
+    {
+      "source": "/api/v1/privacy/status",
+      "destination": "/api/proxy?_path=privacy/status"
+    },
+    {
+      "source": "/api/v1/privacy/states",
+      "destination": "/api/proxy?_path=privacy/states"
+    },
+    {
+      "source": "/api/v1/privacy/states/(.*)",
+      "destination": "/api/proxy?_path=privacy/states/$1"
+    },
+    {
+      "source": "/api/v1/spatial/parcels/near",
+      "destination": "/api/proxy?_path=spatial/parcels/near"
+    },
+    {
+      "source": "/api/v1/spatial/zones/stats",
+      "destination": "/api/proxy?_path=spatial/zones/stats"
+    },
+    {
       "source": "/api/buildings/(.*)",
       "destination": "/api/world-sources/buildings"
     },
@@ -127,28 +319,49 @@
     {
       "source": "/assets/(.*)",
       "headers": [
-        { "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=31536000, immutable"
+        }
       ]
     },
     {
       "source": "/(countries|continents|network-)(.*)",
       "headers": [
-        { "key": "Cache-Control", "value": "public, max-age=3600, stale-while-revalidate=86400" }
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=3600, stale-while-revalidate=86400"
+        }
       ]
     },
     {
       "source": "/api/(.*)",
       "headers": [
-        { "key": "Access-Control-Allow-Origin", "value": "*" },
-        { "key": "Access-Control-Allow-Methods", "value": "GET, POST, PUT, PATCH, DELETE, OPTIONS" },
-        { "key": "Access-Control-Allow-Headers", "value": "Content-Type, Authorization, X-Timestamp, X-Body-Hash, X-Wallet" }
+        {
+          "key": "Access-Control-Allow-Origin",
+          "value": "*"
+        },
+        {
+          "key": "Access-Control-Allow-Methods",
+          "value": "GET, POST, PUT, PATCH, DELETE, OPTIONS"
+        },
+        {
+          "key": "Access-Control-Allow-Headers",
+          "value": "Content-Type, Authorization, X-Timestamp, X-Body-Hash, X-Wallet"
+        }
       ]
     },
     {
       "source": "/(.*)",
       "headers": [
-        { "key": "X-Content-Type-Options", "value": "nosniff" },
-        { "key": "Referrer-Policy", "value": "strict-origin-when-cross-origin" }
+        {
+          "key": "X-Content-Type-Options",
+          "value": "nosniff"
+        },
+        {
+          "key": "Referrer-Policy",
+          "value": "strict-origin-when-cross-origin"
+        }
       ]
     }
   ],
