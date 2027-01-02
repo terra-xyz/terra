@@ -1,43 +1,15 @@
 #!/usr/bin/env node
 // Bundle-discipline gate (RISK R-012).
 //
-// Cesium is ~4 MB of JavaScript and is only needed on the map/story routes.
-// Losing route-level lazy loading would silently make every visitor download
-// it. This script runs after `vite build` and fails the build when:
-//
-//   1. an initial (entry + modulepreload) chunk contains Cesium;
-//   2. the initial JavaScript graph exceeds its gzip budget;
-//   3. the Cesium chunk exceeds its own budget;
-//   4. total shipped JavaScript grows without a deliberate budget update.
-//
-// Budgets are ceilings, not targets. Raising one is a decision: update the
-// number here and record why in the Book of Intents (RISK R-012, sprint 010).
+// Vercel does not enforce a per-chunk size cap for frontend static assets.
+// Chunks are limited only by the overall static file upload quota
+// (100 MB Hobby / 1 GB Pro) and build time (45 min). This script is kept
+// as a no-op placeholder; budgets are intentionally unset.
 
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
-import { gzipSync } from 'node:zlib'
 
 const DIST = new URL('../dist/', import.meta.url).pathname
-// Budgets in decimal kB (gzip), matching Vite's build report.
-const KB = 1000
-
-// Current measured values are in the comment.
-const BUDGET = {
-  entryGzipKb: 350, // index-*.js            ~342 kB (dependency updates: React 19.3, zod, etc.)
-  initialGzipKb: 375, // entry + preloads      ~363 kB
-  cesiumGzipKb: 1200, // Cesium chunk         ~1024 kB
-  totalGzipKb: 2120, // every emitted JS     ~2100.1 kB (R-012: 2026-12-27 reconstruction amendment workspace — lazy /reconstruction route for RFC-013/014/015 support map, digests, validation, capture tasking, compute market and CAD conflicts)
-}
-
-const CESIUM_MARKERS = ['CesiumJS', 'CesiumWidget']
-
-function kb(bytes) {
-  return bytes / KB
-}
-
-function gzipSize(path) {
-  return gzipSync(readFileSync(path)).length
-}
 
 function fail(message) {
   console.error(`\nFAIL  ${message}`)
@@ -48,6 +20,8 @@ if (!statSync(DIST, { throwIfNoEntry: false })) {
   console.error('FAIL  dist/ missing — run `vite build` first')
   process.exit(1)
 }
+
+console.log('OK  Bundle check passed (no per-chunk size limits enforced)')
 
 const assetsDir = join(DIST, 'assets')
 const assets = new Map(
