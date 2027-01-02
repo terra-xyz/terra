@@ -189,12 +189,26 @@ pub fn register_3d_model(
 
 /// A registered validator attests a registered model's hash (claim → fact).
 pub fn verify_3d_model(ctx: Context<crate::Verify3DModel>) -> Result<()> {
+    let validator = ctx.accounts.validator.key();
+    require!(
+        ctx.accounts.registry.validators.contains(&validator),
+        TerraError::NotValidator
+    );
+    require!(
+        ctx.accounts.profile.tier >= crate::validator_profile::profile_tier::ESTABLISHED,
+        TerraError::NotAuthorized
+    );
+
     let model = &mut ctx.accounts.model;
+    require!(
+        validator != model.submitted_by,
+        TerraError::SelfDealingNotAllowed
+    );
     require!(!model.verified, TerraError::ThreeDModelAlreadyVerified);
 
     let now = Clock::get()?.unix_timestamp;
     model.verified = true;
-    model.verified_by = ctx.accounts.validator.key();
+    model.verified_by = validator;
     model.verified_at = now;
 
     emit!(crate::ThreeDModelVerified {

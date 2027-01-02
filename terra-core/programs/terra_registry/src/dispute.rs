@@ -66,10 +66,8 @@ pub struct Dispute {
     pub outcome: u8,
     /// New owner if outcome is OWNER_LOSES. Set at adjudication.
     pub new_owner: Pubkey,
-    /// Bond lamports recorded by the filer at filing (permissionless gate).
-    /// Recorded only — collection into on-chain custody is not yet
-    /// implemented; refunds/slashes are flag-tracked until the bond-vault
-    /// follow-up lands.
+    /// Bond lamports transferred into on-chain `dispute_vault` PDA custody at
+    /// filing; refunded or slashed upon adjudication/cancellation.
     pub bond_lamports: u64,
     /// Wallet to receive the bond refund (defaults to filer at filing).
     pub bond_refund_to: Pubkey,
@@ -137,9 +135,10 @@ pub fn file_dispute(
         require!(registry.validators.contains(&v), TerraError::NotValidator);
     }
 
-    // Parcel must be in REGISTERED status to be disputed.
+    // Parcel must be in REGISTERED or FOR_SALE status to be disputed (H-3).
     require!(
-        ctx.accounts.parcel.status == parcel_status::REGISTERED,
+        ctx.accounts.parcel.status == parcel_status::REGISTERED
+            || ctx.accounts.parcel.status == parcel_status::FOR_SALE,
         TerraError::InvalidStatus
     );
 

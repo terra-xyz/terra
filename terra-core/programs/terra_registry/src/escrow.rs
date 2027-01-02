@@ -203,6 +203,11 @@ pub fn settle_escrow(ctx: Context<super::SettleEscrow>) -> Result<()> {
         escrow.status == escrow_status::ACCEPTED,
         TerraError::InvalidEscrowStatus
     );
+    // H-3: Cannot settle an escrow while the parcel is frozen under dispute.
+    require!(
+        ctx.accounts.parcel.status != crate::parcel_status::FROZEN,
+        TerraError::InvalidStatus
+    );
 
     let now = Clock::get()?.unix_timestamp;
     require!(

@@ -519,7 +519,21 @@ pub fn verify_geometry_version(ctx: Context<crate::VerifyGeometryVersion>) -> Re
     let now = Clock::get()?.unix_timestamp;
     let validator = ctx.accounts.validator.key();
 
+    // C-1: Require active registry membership, established+ tier, and exclude submitter.
+    require!(
+        ctx.accounts.registry.validators.contains(&validator),
+        TerraError::NotValidator
+    );
+    require!(
+        ctx.accounts.profile.tier >= crate::validator_profile::profile_tier::ESTABLISHED,
+        TerraError::NotAuthorized
+    );
+
     let entry = &mut ctx.accounts.geometry_version;
+    require!(
+        validator != entry.submitted_by,
+        TerraError::SelfDealingNotAllowed
+    );
     require!(!entry.verified, TerraError::GeometryAlreadyVerified);
     require!(
         entry.attest_count < crate::MAX_VALIDATORS as u8,

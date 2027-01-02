@@ -177,7 +177,24 @@ pub fn submit_observation(
     require!(can_observe(t.status), TerraError::TaskAlreadyFinalized);
 
     let now = Clock::get()?.unix_timestamp;
+    // H-4: Sanity-bound observation timestamp (must be positive and not >5 min in future).
+    require!(
+        observed_at > 0 && observed_at <= now + 300,
+        TerraError::ExpiryInPast
+    );
     let observer = ctx.accounts.observer.key();
+    // H-4: Non-self-reported provenance (>= DEVICE_GNSS) requires an independent
+    // capture device key and a non-zero device signature hash.
+    if provenance >= observation_provenance::DEVICE_GNSS {
+        require!(
+            capture_device != Pubkey::default() && capture_device != observer,
+            TerraError::NotAuthorized
+        );
+        require!(
+            !signature_hash.iter().all(|b| *b == 0),
+            TerraError::NotAuthorized
+        );
+    }
     let o = &mut ctx.accounts.observation;
     o.task_id = task_id;
     o.observer = observer;

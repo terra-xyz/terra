@@ -79,6 +79,14 @@
       "destination": "/api/world-sources"
     },
     {
+      "source": "/api/v1/ogc/(.*)",
+      "destination": "/api/proxy"
+    },
+    {
+      "source": "/api/v1/ogc",
+      "destination": "/api/proxy"
+    },
+    {
       "source": "/api/v1/health",
       "destination": "/api/health"
     },

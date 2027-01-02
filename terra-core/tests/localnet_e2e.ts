@@ -694,6 +694,7 @@ describe("terra localnet lifecycle (Sprint A)", function () {
         .accounts({
           geometryVersion: geometryVersionPda,
           asset: assetPda,
+          registry: registryPda,
           profile: profilePda(v.publicKey),
           validator: v.publicKey,
         })

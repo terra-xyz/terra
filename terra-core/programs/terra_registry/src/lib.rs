@@ -515,10 +515,22 @@ pub struct RequestGenesis<'info> {
 
 #[derive(Accounts)]
 pub struct ConfirmGenesis<'info> {
-    #[account(mut)]
+    #[account(
+        mut,
+        seeds = [b"genesis_request", genesis_request.country_code.as_ref()],
+        bump,
+    )]
     pub genesis_request: Account<'info, world_registry::GenesisRequest>,
     #[account(seeds = [b"world_registry"], bump)]
     pub world_registry: Account<'info, world_registry::WorldRegistry>,
+    #[account(seeds = [b"validator_registry"], bump)]
+    pub registry: Account<'info, validator_registry::ValidatorRegistry>,
+    #[account(
+        seeds = [b"validator_profile", confirmer.key().as_ref()],
+        bump,
+        constraint = confirmer_profile.wallet == confirmer.key() @ TerraError::NotAuthorized,
+    )]
+    pub confirmer_profile: Account<'info, validator_profile::ValidatorProfile>,
     pub confirmer: Signer<'info>,
 }
 
@@ -1415,7 +1427,11 @@ pub mod terra_registry {
         )?;
         let present = signers.len() as u8;
 
-        // The relaying party must not be the current holder (prevents self-forfeit).
+        // The relaying party must be the registry admin/authority and not the current holder.
+        require!(
+            ctx.accounts.authority.key() == ctx.accounts.registry.admin,
+            TerraError::NotAuthorized
+        );
         require!(
             ctx.accounts.authority.key() != from,
             TerraError::OwnerCannotSelfForfeit
@@ -4176,6 +4192,8 @@ pub struct VerifyGeometryVersion<'info> {
             @ TerraError::GeometryVersionMismatch
     )]
     pub asset: Account<'info, spatial_asset::SpatialAsset>,
+    #[account(seeds = [b"validator_registry"], bump)]
+    pub registry: Account<'info, validator_registry::ValidatorRegistry>,
     #[account(
         seeds = [b"validator_profile", validator.key().as_ref()],
         bump,
@@ -4237,6 +4255,8 @@ pub struct Verify3DModel<'info> {
         bump,
     )]
     pub model: Account<'info, three_d_model::ThreeDModel>,
+    #[account(seeds = [b"validator_registry"], bump)]
+    pub registry: Account<'info, validator_registry::ValidatorRegistry>,
     #[account(
         seeds = [b"validator_profile", validator.key().as_ref()],
         bump,
@@ -4539,6 +4559,7 @@ pub struct ReportEquivocation<'info> {
     )]
     pub region_registry: Account<'info, validator_registry::ValidatorRegistry>,
     #[account(
+        mut,
         seeds = [
             b"validator_stake",
             stake_pool.key().as_ref(),

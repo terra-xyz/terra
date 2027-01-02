@@ -357,6 +357,8 @@ pub fn withdraw_stake(ctx: Context<super::WithdrawStake>) -> Result<()> {
         let stake = &ctx.accounts.validator_stake;
         require!(stake.unbonding_amount > 0, TerraError::InsufficientStake);
         require!(stake.staked_amount == 0, TerraError::UnbondingInProgress);
+        // H-2: Block stake withdrawal while any slashing report is pending/appealed.
+        require!(stake.offenses[3] == 0, TerraError::UnbondingInProgress);
 
         let now = Clock::get()?.unix_timestamp;
         require!(
@@ -411,24 +413,28 @@ pub fn report_equivocation(
         TerraError::EmptyGeometryHash
     );
 
-    let offender_stake = &ctx.accounts.offender_stake;
-    // C-2: validators that have begun unbonding are still slashable, so accept
-    // reports while any stake (staked + unbonding) remains.
-    require!(
-        offender_stake.staked_amount > 0 || offender_stake.unbonding_amount > 0,
-        TerraError::InsufficientStake
-    );
-
     let reporter_key = ctx.accounts.reporter.key();
-    require!(
-        reporter_key != offender_stake.validator,
-        TerraError::SelfReportNotAllowed
-    );
+    let offender_key = ctx.accounts.offender_stake.validator;
+    {
+        let offender_stake = &ctx.accounts.offender_stake;
+        // C-2: validators that have begun unbonding are still slashable, so accept
+        // reports while any stake (staked + unbonding) remains.
+        require!(
+            offender_stake.staked_amount > 0 || offender_stake.unbonding_amount > 0,
+            TerraError::InsufficientStake
+        );
+        require!(
+            reporter_key != offender_key,
+            TerraError::SelfReportNotAllowed
+        );
+    }
 
     // Compute required bond against the combined slashable stake.
-    let potential_slash = offender_stake
+    let potential_slash = ctx
+        .accounts
+        .offender_stake
         .staked_amount
-        .saturating_add(offender_stake.unbonding_amount);
+        .saturating_add(ctx.accounts.offender_stake.unbonding_amount);
     let required_bond = potential_slash
         .checked_mul(REPORTER_BOND_BPS as u64)
         .ok_or(TerraError::RightsLimitExceeded)?
@@ -455,11 +461,17 @@ pub fn report_equivocation(
 
     let now = Clock::get()?.unix_timestamp;
 
+    {
+        let offender_stake = &mut ctx.accounts.offender_stake;
+        offender_stake.offenses[3] = offender_stake.offenses[3].saturating_add(1);
+        offender_stake.updated_at = now;
+    }
+
     let report = &mut ctx.accounts.slashing_report;
     report.stake_pool = ctx.accounts.stake_pool.key();
     report.reporter = reporter_key;
     report.evidence_hash = evidence_hash;
-    report.offender = offender_stake.validator;
+    report.offender = offender_key;
     report.offense_type = offense_type::EQUIVOCATION;
     report.offense_details = offense_details;
     report.reporter_bond = required_bond;
@@ -540,6 +552,7 @@ pub fn report_validator_offense(
 
     {
         let offender_stake = &mut ctx.accounts.offender_stake;
+        offender_stake.offenses[3] = offender_stake.offenses[3].saturating_add(1);
         offender_stake.updated_at = now;
     }
 
@@ -650,7 +663,8 @@ pub fn verify_and_slash(ctx: Context<super::VerifyAndSlash>) -> Result<()> {
             .try_borrow_mut_lamports()? += slash_amount;
     }
 
-    // Update report status.
+    // Update report status and clear one pending-report hold.
+    stake.offenses[3] = stake.offenses[3].saturating_sub(1);
     {
         let report = &mut ctx.accounts.slashing_report;
         report.status = report_status::SLASHED;
@@ -858,6 +872,8 @@ pub fn dismiss_report(ctx: Context<super::DismissReport>) -> Result<()> {
         report.status = report_status::DISMISSED;
         report.resolved_at = now;
     }
+    ctx.accounts.offender_stake.offenses[3] =
+        ctx.accounts.offender_stake.offenses[3].saturating_sub(1);
 
     // NOTE: do NOT decrement here. A PENDING/APPEALED report was never slashed,
     // so its offense was never incremented; subtracting it would erase a

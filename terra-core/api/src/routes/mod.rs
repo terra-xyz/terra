@@ -20,6 +20,7 @@ pub mod institutional_signing;
 pub mod manifests;
 pub mod mirror;
 pub mod offline;
+pub mod ogc;
 pub mod parcels;
 pub mod pilot_zones;
 pub mod pq;
@@ -73,6 +74,7 @@ pub fn router() -> Router<AppState> {
         // stories.rs owns absolute paths (/stories, /exports/{id}).
         .merge(stories::router())
         .nest("/geo", geo::router())
+        .nest("/ogc", ogc::router())
         .nest("/fusion", fusion::router())
         .nest("/pilot-zones", pilot_zones::router())
         .nest("/pq", pq::router())

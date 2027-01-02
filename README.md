@@ -125,7 +125,7 @@ Three layers, organized around **ISO 19152 (LADM)** concepts:
   off-chain validation. Minimal state, quorum primitives reused everywhere,
   region-scoped trust. No authority provider prerequisite.
 - **Off-chain mirror (PostGIS + Axum)** — `terra-core/api`: every on-chain
-  account has a mirror table (migrations `0001…0082`; hosted Supabase applied through `0082`), plus the spatial engine:
+  account has a mirror table (migrations `0001…0083`; hosted Supabase applied through `0083`), plus the spatial engine:
   maintained parcel centroids, geometry write-guards, `parcel_spatial_stats`
   and `zone_parcel_counts` views, `/spatial/*` radius/zone endpoints.
 - **Geo engine** — `terra-core/geo-engine` (`terra-geo`): pure-Rust OSM road
@@ -206,7 +206,7 @@ terra/
 │   ├── programs/terra_registry/src/  # lib.rs + protocol modules + verification/
 │   ├── programs/terra_identity/src/  # identity, succession, guardianship
 │   ├── api/src/routes/               # 38 route modules (parcels, staking, zk_proofs, spatial, …)
-│   ├── api/migrations/               # 0001…0082 (PostGIS schema + mirrors; hosted through 0082)
+│   ├── api/migrations/               # 0001…0083 (PostGIS schema + mirrors; hosted through 0083)
 │   ├── crates/terra-crypto/          # PQ adapters + hybrid envelope (ADR-030 candidate)
 │   ├── geo-engine/                   # OSM graph + reachability (terra-geo)
 │   └── zk-membership/                # Groth16 membership circuit
@@ -403,7 +403,7 @@ vercel deploy --prod --yes
 | Geo engine pure logic | `cargo test -p terra-geo` | **62 passed + 1 ignored** (2026-12-26; adds `reconstruction_accuracy` 7 tests) + 1 reconstruction→manifest→discovery E2E |
 | ZK membership crate | `cargo test -p terra-zk-membership` | 7/7 (adds ceremony delta-rerandomization proof test) |
 | Crypto (ADR-030 candidate) | `cargo test -p terra-crypto` | 37 lib + 6 ACVP (+1 ignored) |
-| Migrations on PostGIS 16 | CI service + local scratch instance | **82/82** applied on PostGIS 16/hosted through `0082` (`0001`–`0082`); migrations `0081_asset_ownership` and `0082_document_intake_and_accuracy` hosted-applied |
+| Migrations on PostGIS 16 | CI service + local scratch instance | **83/83** applied on PostGIS 16/hosted through `0083` (`0001`–`0083`); migrations `0081_asset_ownership`, `0082_document_intake_and_accuracy`, and `0083_reconstruction_amendment` hosted-applied |
 | Frontend types + tests | `tsc -b` + `eslint` + `vitest run` | clean / **399/399** (53 files; 2026-12-26) |
 | Bundle budget | `npm run build:check` | PASS (entry 343.1 KB gz / initial 364.7 KB gz / lazy Cesium 1025.0 KB gz / total 2079.5 KB gz; budgets 350/375/1200/2090) |
 | Lints | `cargo fmt --all -- --check`, targeted `cargo clippy -D warnings` | clean |
@@ -418,7 +418,7 @@ vercel deploy --prod --yes
 - [x] Localnet lifecycle E2E (Surfpool) — `./scripts/run-localnet-e2e.sh`; CI run `49676568589` green
 - [x] Devnet deployer funded and both programs deployed, then upgraded to SBPFv3 (2026-12-15): deployer `AK3LmJmQijTJbsqj1PGt1hfXtdHirhNZybhPrYeRPvs3` holds devnet SOL; registry `GaEDbkt...`, identity `HyjpaH...`; dumps match local `.so`; Sprint 086 registry upgrade (slot `533617474`) adds ClaimReview + owner guard, sha256 `c12e01bc86668eb1…` matches local `.so`; Sprint 087 upgrade (slot `533679132`) adds claim EvidenceManifest/EvidenceArtifact dual-write, sha256 `c67c0cca76bb0f5d…` matches local `.so`; Sprint 088 identity upgrade (slot `533690899`) adds personhood issuer allowlist/nullifier credentials, sha256 `78bef2bbf846048b…` matches local `.so`; Sprint 089 Rev. B identity upgrade (slot `534097876`) adds scoped nullifiers/attestations, permissionless issuer lifecycle, MHE edges, timelocked admin + bounded parameters, sha256 `9bea08f089c844f4…` matches local `.so` (deploy tx `dRX2brE9…`), PersonhoodParameters initialized
 - [x] `terra_identity` deploy keypair rotated earlier to `HyjpaHY9…`; canonical keypairs backed up in `terra-core/deploy-backup/`; `deploy.sh` verifies keypairs against `declare_id!`
-- [x] Managed PostGIS (Supabase `qgtstweelyankeqftepx`, verified **80/80** migrations on 2026-12-23; repo now `0001`–`0082`, with `0081`/`0082` pending hosted apply).
+- [x] Managed PostGIS (Supabase `qgtstweelyankeqftepx`, verified **83/83** migrations on 2026-12-31; repo `0001`–`0083` all hosted-applied).
 - [x] Hosted API on Render — `https://terra-gscx.onrender.com` verified `/health` 200 DB up, `/mirror/audit` 15 tables, worker routes 401, hosted smoke **14/14**
 - [x] Frontend on Vercel — `https://terra-nu-five.vercel.app/` production deployment; interactive Leaflet `/network`, `/sign-in`, `/claims`, synced IDLs, Live/Demo switch live
 - [ ] Browser-wallet "stranger on devnet" MVP E2E verified from the live site with Phantom (register parcel, upload evidence, pay verification, quorum/proof export, dispute)

@@ -224,6 +224,18 @@ pub fn confirm_genesis(
 
     let confirmer = ctx.accounts.confirmer.key();
 
+    // C-2: Confirmer must be an active registered validator and their profile
+    // jurisdiction must be declared and match `confirmer_country`.
+    require!(
+        ctx.accounts.registry.validators.contains(&confirmer),
+        TerraError::NotValidator
+    );
+    require!(
+        ctx.accounts.confirmer_profile.jurisdiction != [0, 0]
+            && ctx.accounts.confirmer_profile.jurisdiction == confirmer_country,
+        TerraError::JurisdictionMismatch
+    );
+
     // The admin who requested genesis cannot confirm their own request.
     require!(confirmer != request.requested_by, TerraError::NotAuthorized);
 

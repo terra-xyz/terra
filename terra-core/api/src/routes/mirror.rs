@@ -69,182 +69,79 @@ async fn audit(
     Query(params): Query<AuditParams>,
 ) -> Result<Json<AuditReport>, AppError> {
     let limit = params.limit.clamp(1, 500);
-    let mut tables = Vec::new();
+
+    // Run table audits concurrently in two bounded batches so remote DB
+    // latency does not compound 16x sequentially.
+    let (
+        parcel_audit,
+        rights_audit,
+        sa_audit,
+        gv_audit,
+        td_audit,
+        ss_audit,
+        va_audit,
+        claims_audit,
+    ) = tokio::try_join!(
+        audit_parcels(&state, limit),
+        audit_rights(&state, limit),
+        audit_spatial_assets(&state, limit),
+        audit_geometry_versions(&state, limit),
+        audit_three_d_models(&state, limit),
+        audit_spatial_snapshots(&state, limit),
+        audit_verification_attestations(&state, limit),
+        audit_claims(&state, limit),
+    )?;
+
+    let (
+        generic_audit,
+        artifact_audit,
+        institutional_audit,
+        signatures_audit,
+        identity_accounts_audit,
+        identity_wallet_bindings_audit,
+        pq_rotations_audit,
+        succession_accounts_audit,
+        member_pq_rotations_audit,
+    ) = tokio::try_join!(
+        audit_chain_accounts(&state, limit),
+        audit_parcel_geometry_artifacts(&state, limit),
+        audit_institutional_identities(&state, limit),
+        audit_institutional_signatures(&state, limit),
+        audit_identity_accounts(&state, limit),
+        audit_identity_wallet_bindings(&state, limit),
+        audit_pq_rotations(&state, limit),
+        audit_succession_accounts(&state, limit),
+        audit_member_pq_key_rotations(&state, limit),
+    )?;
+
+    let tables = vec![
+        parcel_audit,
+        rights_audit,
+        sa_audit,
+        gv_audit,
+        td_audit,
+        ss_audit,
+        va_audit,
+        claims_audit,
+        generic_audit,
+        artifact_audit,
+        institutional_audit,
+        signatures_audit,
+        identity_accounts_audit,
+        identity_wallet_bindings_audit,
+        pq_rotations_audit,
+        succession_accounts_audit,
+        member_pq_rotations_audit,
+    ];
+
     let mut total_drifted = 0i64;
     let mut ok = true;
-
-    // --- parcels ---
-    let parcel_audit = audit_parcels(&state, limit).await?;
-    total_drifted += parcel_audit.drifted_rows;
-    if parcel_audit.drifted_rows > 0
-        || parcel_audit.unhashed_rows > 0
-        || parcel_audit.unanchored_rows > 0
-        || parcel_audit.unverified_rows > 0
-    {
-        ok = false;
+    for t in &tables {
+        total_drifted += t.drifted_rows;
+        if t.drifted_rows > 0 || t.unhashed_rows > 0 || t.unanchored_rows > 0 || t.unverified_rows > 0 {
+            ok = false;
+        }
     }
-    tables.push(parcel_audit);
-
-    // --- rights ---
-    let rights_audit = audit_rights(&state, limit).await?;
-    total_drifted += rights_audit.drifted_rows;
-    if rights_audit.drifted_rows > 0
-        || rights_audit.unhashed_rows > 0
-        || rights_audit.unverified_rows > 0
-    {
-        ok = false;
-    }
-    tables.push(rights_audit);
-
-    // --- spatial_assets_onchain ---
-    let sa_audit = audit_spatial_assets(&state, limit).await?;
-    total_drifted += sa_audit.drifted_rows;
-    if sa_audit.drifted_rows > 0 || sa_audit.unhashed_rows > 0 || sa_audit.unverified_rows > 0 {
-        ok = false;
-    }
-    tables.push(sa_audit);
-
-    // --- geometry_versions_onchain ---
-    let gv_audit = audit_geometry_versions(&state, limit).await?;
-    total_drifted += gv_audit.drifted_rows;
-    if gv_audit.drifted_rows > 0 || gv_audit.unhashed_rows > 0 || gv_audit.unverified_rows > 0 {
-        ok = false;
-    }
-    tables.push(gv_audit);
-
-    // --- three_d_models_onchain ---
-    let td_audit = audit_three_d_models(&state, limit).await?;
-    total_drifted += td_audit.drifted_rows;
-    if td_audit.drifted_rows > 0 || td_audit.unhashed_rows > 0 || td_audit.unverified_rows > 0 {
-        ok = false;
-    }
-    tables.push(td_audit);
-
-    // --- spatial_snapshots_onchain ---
-    let ss_audit = audit_spatial_snapshots(&state, limit).await?;
-    total_drifted += ss_audit.drifted_rows;
-    if ss_audit.drifted_rows > 0 || ss_audit.unhashed_rows > 0 || ss_audit.unverified_rows > 0 {
-        ok = false;
-    }
-    tables.push(ss_audit);
-
-    // --- verification_attestations_onchain ---
-    let va_audit = audit_verification_attestations(&state, limit).await?;
-    total_drifted += va_audit.drifted_rows;
-    if va_audit.drifted_rows > 0 || va_audit.unhashed_rows > 0 || va_audit.unverified_rows > 0 {
-        ok = false;
-    }
-    tables.push(va_audit);
-
-    // --- claims_onchain (migration 0057) ---
-    let claims_audit = audit_claims(&state, limit).await?;
-    total_drifted += claims_audit.drifted_rows;
-    if claims_audit.drifted_rows > 0
-        || claims_audit.unhashed_rows > 0
-        || claims_audit.unverified_rows > 0
-    {
-        ok = false;
-    }
-    tables.push(claims_audit);
-
-    // --- chain_accounts (migration 0060, Q-033 stage 1) ---
-    let generic_audit = audit_chain_accounts(&state, limit).await?;
-    total_drifted += generic_audit.drifted_rows;
-    if generic_audit.drifted_rows > 0
-        || generic_audit.unhashed_rows > 0
-        || generic_audit.unverified_rows > 0
-    {
-        ok = false;
-    }
-    tables.push(generic_audit);
-
-    // --- parcel_geometry_artifacts (migration 0061, Q-035(a)) ---
-    let artifact_audit = audit_parcel_geometry_artifacts(&state, limit).await?;
-    total_drifted += artifact_audit.drifted_rows;
-    if artifact_audit.drifted_rows > 0
-        || artifact_audit.unhashed_rows > 0
-        || artifact_audit.unverified_rows > 0
-    {
-        ok = false;
-    }
-    tables.push(artifact_audit);
-
-    // --- institutional_identities (migration 0069, Sprint 073) ---
-    let institutional_audit = audit_institutional_identities(&state, limit).await?;
-    total_drifted += institutional_audit.drifted_rows;
-    if institutional_audit.drifted_rows > 0
-        || institutional_audit.unhashed_rows > 0
-        || institutional_audit.unverified_rows > 0
-    {
-        ok = false;
-    }
-    tables.push(institutional_audit);
-
-    // --- institutional_signatures (migration 0069, Sprint 073) ---
-    let signatures_audit = audit_institutional_signatures(&state, limit).await?;
-    total_drifted += signatures_audit.drifted_rows;
-    if signatures_audit.drifted_rows > 0
-        || signatures_audit.unhashed_rows > 0
-        || signatures_audit.unverified_rows > 0
-    {
-        ok = false;
-    }
-    tables.push(signatures_audit);
-
-    // --- identity_accounts (migration 0070, Sprint 075) ---
-    let identity_accounts_audit = audit_identity_accounts(&state, limit).await?;
-    total_drifted += identity_accounts_audit.drifted_rows;
-    if identity_accounts_audit.drifted_rows > 0
-        || identity_accounts_audit.unhashed_rows > 0
-        || identity_accounts_audit.unverified_rows > 0
-    {
-        ok = false;
-    }
-    tables.push(identity_accounts_audit);
-
-    // --- identity_wallet_bindings (migration 0072) ---
-    let identity_wallet_bindings_audit = audit_identity_wallet_bindings(&state, limit).await?;
-    total_drifted += identity_wallet_bindings_audit.drifted_rows;
-    if identity_wallet_bindings_audit.drifted_rows > 0
-        || identity_wallet_bindings_audit.unhashed_rows > 0
-        || identity_wallet_bindings_audit.unverified_rows > 0
-    {
-        ok = false;
-    }
-    tables.push(identity_wallet_bindings_audit);
-
-    // --- pq_rotations (migration 0070, Sprint 075) ---
-    let pq_rotations_audit = audit_pq_rotations(&state, limit).await?;
-    total_drifted += pq_rotations_audit.drifted_rows;
-    if pq_rotations_audit.drifted_rows > 0
-        || pq_rotations_audit.unhashed_rows > 0
-        || pq_rotations_audit.unverified_rows > 0
-    {
-        ok = false;
-    }
-    tables.push(pq_rotations_audit);
-
-    // --- succession_accounts (migration 0070, Sprint 075) ---
-    let succession_accounts_audit = audit_succession_accounts(&state, limit).await?;
-    total_drifted += succession_accounts_audit.drifted_rows;
-    if succession_accounts_audit.drifted_rows > 0
-        || succession_accounts_audit.unhashed_rows > 0
-        || succession_accounts_audit.unverified_rows > 0
-    {
-        ok = false;
-    }
-    tables.push(succession_accounts_audit);
-
-    // --- member_pq_key_rotations (migration 0078, Q-039 append-only mirror) ---
-    let member_pq_rotations_audit = audit_member_pq_key_rotations(&state, limit).await?;
-    total_drifted += member_pq_rotations_audit.drifted_rows;
-    if member_pq_rotations_audit.drifted_rows > 0
-        || member_pq_rotations_audit.unhashed_rows > 0
-        || member_pq_rotations_audit.unverified_rows > 0
-    {
-        ok = false;
-    }
-    tables.push(member_pq_rotations_audit);
 
     Ok(Json(AuditReport {
         tables,
