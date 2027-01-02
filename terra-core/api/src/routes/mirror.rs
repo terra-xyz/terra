@@ -138,7 +138,11 @@ async fn audit(
     let mut ok = true;
     for t in &tables {
         total_drifted += t.drifted_rows;
-        if t.drifted_rows > 0 || t.unhashed_rows > 0 || t.unanchored_rows > 0 || t.unverified_rows > 0 {
+        if t.drifted_rows > 0
+            || t.unhashed_rows > 0
+            || t.unanchored_rows > 0
+            || t.unverified_rows > 0
+        {
             ok = false;
         }
     }

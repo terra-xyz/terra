@@ -142,7 +142,9 @@ fn parse_bbox(raw: Option<&str>) -> Result<Option<[f64; 4]>, AppError> {
         .collect::<Result<Vec<_>, _>>()
         .map_err(|_| AppError::bad_request("invalid bbox coordinates"))?;
     if parts.len() != 4 && parts.len() != 6 {
-        return Err(AppError::bad_request("bbox must have 4 (minx,miny,maxx,maxy) values"));
+        return Err(AppError::bad_request(
+            "bbox must have 4 (minx,miny,maxx,maxy) values",
+        ));
     }
     let (minx, miny, maxx, maxy) = if parts.len() == 4 {
         (parts[0], parts[1], parts[2], parts[3])
