@@ -60,6 +60,12 @@ export interface NewParcelInput {
   geometry: unknown // GeoJSON Polygon
   /// On-chain parcel PDA address (base58), links mirror row to chain record.
   onchain_id?: string
+  /// Jurisdiction PDA key (country/region authority).
+  jurisdiction?: string
+  /// Region within jurisdiction (e.g. state, province, department).
+  region?: string
+  /// External identifier (OSM way/relation id, cadastre reference, etc.).
+  external_id?: string
 }
 
 // ---- Off-chain API: /api/v1/geo ------------------------------------------

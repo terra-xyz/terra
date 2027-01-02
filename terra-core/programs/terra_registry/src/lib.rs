@@ -74,6 +74,14 @@ pub struct Parcel {
     /// sha-256 canonical digest over the off-chain infra/access validation
     /// (parcel id, flags, reachability metrics). Tamper-evidence anchor.
     pub access_hash: [u8; 32],
+    /// Jurisdiction PDA key (country/region authority). 0 = unassigned.
+    pub jurisdiction: Pubkey,
+    /// Region within jurisdiction (e.g. state, province, department).
+    #[max_len(64)]
+    pub region: String,
+    /// External identifier (OSM way/relation id, cadastre reference, etc.).
+    #[max_len(128)]
+    pub external_id: String,
     pub created_at: i64,
     pub updated_at: i64,
 }
@@ -869,12 +877,23 @@ pub mod terra_registry {
         id: [u8; 32],
         name: String,
         geometry_hash: [u8; 32],
+        jurisdiction: Pubkey,
+        region: String,
+        external_id: String,
     ) -> Result<()> {
         require!(!id.iter().all(|b| *b == 0), TerraError::InvalidId);
         require!(!name.is_empty(), TerraError::EmptyName);
         require!(
             !geometry_hash.iter().all(|b| *b == 0),
             TerraError::EmptyGeometryHash
+        );
+        require!(
+            region.len() <= 64,
+            TerraError::RegionTooLong
+        );
+        require!(
+            external_id.len() <= 128,
+            TerraError::ExternalIdTooLong
         );
 
         let now = Clock::get()?.unix_timestamp;
@@ -885,6 +904,9 @@ pub mod terra_registry {
         parcel.name = name;
         parcel.geometry_hash = geometry_hash;
         parcel.status = parcel_status::REGISTERED;
+        parcel.jurisdiction = jurisdiction;
+        parcel.region = region;
+        parcel.external_id = external_id;
         parcel.created_at = now;
         parcel.updated_at = now;
 
@@ -8040,6 +8062,10 @@ pub enum TerraError {
     EmptyName,
     #[msg("Geometry hash is required")]
     EmptyGeometryHash,
+    #[msg("Region exceeds maximum length of 64 characters")]
+    RegionTooLong,
+    #[msg("External ID exceeds maximum length of 128 characters")]
+    ExternalIdTooLong,
     #[msg("Only the current owner can perform this action")]
     NotOwner,
     #[msg("Invalid parcel status")]

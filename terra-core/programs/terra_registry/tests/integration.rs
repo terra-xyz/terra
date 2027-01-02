@@ -31435,6 +31435,9 @@ async fn stage3_register_parcel(
                 d.extend_from_slice(&id);
                 d.extend_from_slice(&borsh_ser(&format!("Parcel {id_byte}")));
                 d.extend_from_slice(&geo);
+                d.extend_from_slice(&Pubkey::default()); // jurisdiction (unassigned)
+                d.extend_from_slice(&borsh_ser(&String::new())); // region
+                d.extend_from_slice(&borsh_ser(&String::new())); // external_id
                 d
             },
         },
