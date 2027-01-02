@@ -1,6 +1,7 @@
 use anchor_lang::prelude::*;
 
 use crate::TerraError;
+use crate::device_identity;
 use crate::verification_task::{VerificationTask, task_is_terminal};
 
 // ---------------------------------------------------------------------------
@@ -183,17 +184,24 @@ pub fn submit_observation(
         TerraError::ExpiryInPast
     );
     let observer = ctx.accounts.observer.key();
+    let device = &ctx.accounts.capture_device;
     // H-4: Non-self-reported provenance (>= DEVICE_GNSS) requires an independent
     // capture device key and a non-zero device signature hash.
     if provenance >= observation_provenance::DEVICE_GNSS {
         require!(
-            capture_device != Pubkey::default() && capture_device != observer,
+            device.device_key != Pubkey::default() && device.device_key != observer,
             TerraError::NotAuthorized
         );
         require!(
             !signature_hash.iter().all(|b| *b == 0),
             TerraError::NotAuthorized
         );
+        // H-4: For provenance >= DEVICE_GNSS, the capture device must be a
+        // registered DeviceIdentity (enforced by account constraint). For
+        // SURVEY_GRADE and above, it must also be validator-verified.
+        if provenance >= observation_provenance::SURVEY_GRADE {
+            require!(device.verified, TerraError::DeviceNotVerified);
+        }
     }
     let o = &mut ctx.accounts.observation;
     o.task_id = task_id;

@@ -5804,6 +5804,16 @@ pub struct SubmitObservation<'info> {
     /// fields on Observation capture subject/capture_device separation.
     #[account(mut)]
     pub observer: Signer<'info>,
+    /// Capture device — must be a registered DeviceIdentity (Phase 9).
+    /// For provenance >= DEVICE_GNSS, the device must be verified by a
+    /// validator; otherwise the observation is downgraded to SELF_REPORTED.
+    #[account(
+        seeds = [b"device_identity", capture_device.key().as_ref(), &device.device_nonce.to_le_bytes()],
+        bump,
+        constraint = device.device_key == capture_device.key() @ TerraError::InvalidDeviceKey,
+        constraint = device.status == device_identity::device_status::ACTIVE @ TerraError::DeviceRevoked,
+    )]
+    pub capture_device: Account<'info, device_identity::DeviceIdentity>,
     pub system_program: Program<'info, System>,
 }
 
@@ -8554,6 +8564,8 @@ pub enum TerraError {
     InvalidDeviceStatus,
     #[msg("Device is revoked — this operation is no longer allowed")]
     DeviceRevoked,
+    #[msg("Capture device must be validator-verified for this provenance level")]
+    DeviceNotVerified,
     #[msg("Signer is not the device owner")]
     NotDeviceOwner,
 
