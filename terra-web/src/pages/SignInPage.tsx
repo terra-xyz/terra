@@ -18,7 +18,6 @@ import {
   Wallet,
   XCircle,
 } from 'lucide-react'
-import { api } from '../lib/api'
 import { buildSignedHeaders } from '../lib/signedRequest'
 import { activatePasskeySigner, clearPasskeySigner, useWallet } from '../lib/wallet'
 import TerraLogo from '../components/brand/TerraLogo'
@@ -60,7 +59,6 @@ async function verifyLocalSignedWhoami(
 
 export default function SignInPage() {
   const { publicKey, walletName, isLocalSigner, signMessage, disconnect } = useWallet()
-  const dataMode = useAppStore((s) => s.dataMode)
   const wallet = publicKey ? publicKey.toBase58() : null
   const [checking, setChecking] = useState(false)
   const [signedIn, setSignedIn] = useState<boolean | null>(null)
