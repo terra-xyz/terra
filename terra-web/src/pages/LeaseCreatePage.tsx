@@ -44,7 +44,7 @@ export default function LeaseCreatePage() {
     setError(null)
     try {
       const input: CreateEscrowInput = {
-        parcel_id,
+        parcel_id: parcelId,
         seller,
         buyer,
         amount: Number(amount),
