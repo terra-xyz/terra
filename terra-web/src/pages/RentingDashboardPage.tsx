@@ -57,6 +57,7 @@ export default function RentingDashboardPage() {
   const [parcelId, setParcelId] = useState('')
   const [counterparty, setCounterparty] = useState('')
   const [amount, setAmount] = useState('')
+  const [termDays, setTermDays] = useState('30')
 
   const loadEscrows = useCallback(async () => {
     setLoading(true)
@@ -108,6 +109,7 @@ export default function RentingDashboardPage() {
           seller: counterparty,
           buyer: publicKey.toBase58(),
           amount: Number(amount),
+          term_days: Number(termDays),
         },
         { wallet: publicKey.toBase58(), signMessage },
       )
@@ -115,6 +117,7 @@ export default function RentingDashboardPage() {
       setParcelId('')
       setCounterparty('')
       setAmount('')
+      setTermDays('30')
       await loadEscrows()
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to create lease')
@@ -324,6 +327,7 @@ export default function RentingDashboardPage() {
                   <th className="text-left pb-2">{t('rentingColParcel')}</th>
                   <th className="text-left pb-2">{t('rentingColCounterparty')}</th>
                   <th className="text-right pb-2">{t('rentingColAmount')}</th>
+                  <th className="text-center pb-2">{t('rentingColTermDays')}</th>
                   <th className="text-left pb-2">{t('rentingColStatus')}</th>
                   <th className="text-left pb-2">{t('rentingColAction')}</th>
                 </tr>
@@ -355,6 +359,9 @@ export default function RentingDashboardPage() {
                       </td>
                       <td className="pb-2 text-right font-mono">
                         {fmtLamports(escrow.amount)}
+                      </td>
+                      <td className="pb-2 text-center text-[10px]">
+                        {escrow.term_days > 0 ? `${escrow.term_days} d` : '—'}
                       </td>
                       <td className="pb-2">
                         <span className={`lab-badge lab-badge-${label.tone}`}>
@@ -486,6 +493,18 @@ export default function RentingDashboardPage() {
                   />
                   <span className="text-xs text-muted">SOL</span>
                 </div>
+              </div>
+              <div className="space-y-2">
+                <label className="text-xs text-muted block font-medium">
+                  {t('rentingFieldTermDays')}
+                </label>
+                <input
+                  className="input w-full"
+                  type="number"
+                  min="1"
+                  value={termDays}
+                  onChange={(e) => setTermDays(e.target.value)}
+                />
               </div>
               <div className="flex gap-3 pt-4">
                 <button

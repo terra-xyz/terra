@@ -462,6 +462,8 @@ export interface Escrow {
   settle_deadline: string | null
   cancel_deadline: string
   dispute_case_hash: string | null
+  /** Lease term in days (0 = sale escrow, no lease term). */
+  term_days: number
 }
 
 export interface CreateEscrowInput {
@@ -469,6 +471,8 @@ export interface CreateEscrowInput {
   seller: string
   buyer: string
   amount: number
+  /** Lease term in days (0 = sale escrow, no lease term). */
+  term_days?: number
 }
 
 export interface DepositEscrowInput {

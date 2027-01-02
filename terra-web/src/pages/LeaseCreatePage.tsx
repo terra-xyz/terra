@@ -44,10 +44,11 @@ export default function LeaseCreatePage() {
     setError(null)
     try {
       const input: CreateEscrowInput = {
-        parcel_id: parcelId,
+        parcel_id,
         seller,
         buyer,
         amount: Number(amount),
+        term_days: Number(termDays),
       }
       const escrow = await api.createEscrow(input, {
         wallet: publicKey.toBase58(),
