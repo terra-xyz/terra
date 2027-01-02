@@ -21,7 +21,6 @@ import {
 import { api } from '../lib/api'
 import { buildSignedHeaders } from '../lib/signedRequest'
 import { activatePasskeySigner, clearPasskeySigner, useWallet } from '../lib/wallet'
-import { useAppStore } from '../store/appStore'
 import TerraLogo from '../components/brand/TerraLogo'
 
 async function sha256Hex(text: string): Promise<string> {
@@ -83,17 +82,10 @@ export default function SignInPage() {
     const signer = signMessage
     const run = async () => {
       try {
-        if (dataMode === 'demo') {
-          const ok = await verifyLocalSignedWhoami(wallet, signer)
-          if (cancelled) return
-          setSignedIn(ok)
-          if (!ok) setError('The local signature check failed.')
-        } else {
-          const result = await api.authWhoami({ wallet, signMessage: signer })
-          if (cancelled) return
-          setSignedIn(result.authenticated)
-          if (!result.authenticated) setError('The server did not recognise the signature.')
-        }
+        const ok = await verifyLocalSignedWhoami(wallet, signer)
+        if (cancelled) return
+        setSignedIn(ok)
+        if (!ok) setError('The local signature check failed.')
       } catch (err) {
         if (cancelled) return
         setSignedIn(false)
@@ -111,7 +103,7 @@ export default function SignInPage() {
     return () => {
       cancelled = true
     }
-  }, [wallet, signMessage, dataMode])
+  }, [wallet, signMessage])
 
   const startTestSigner = () => {
     const seed = new Uint8Array(32)

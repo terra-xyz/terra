@@ -99,14 +99,6 @@
       "destination": "/api/proxy?_path=activity"
     },
     {
-      "source": "/api/v1/auth/status",
-      "destination": "/api/proxy?_path=auth/status"
-    },
-    {
-      "source": "/api/v1/auth/whoami",
-      "destination": "/api/proxy?_path=auth/whoami"
-    },
-    {
       "source": "/api/v1/identities",
       "destination": "/api/identity?_path=identities"
     },

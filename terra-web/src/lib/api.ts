@@ -3,24 +3,6 @@ import { buildSignedHeaders, canonicalSignedPath, type WalletRequestSigner } fro
 
 export type { WalletRequestSigner }
 
-export interface AuthStatusView {
-  protocol: string
-  authority_configured: boolean
-  pq_configured: boolean
-  replay_window_secs: number
-  replay_cache_size: number
-  replay_cache_cap: number
-  signed_payload_format: string
-  required_headers: string[]
-  wallet_header: string
-}
-
-export interface AuthWhoamiView {
-  authenticated: boolean
-  authority: boolean
-  wallet: string | null
-}
-
 // ---- Off-chain API: /api/v1/parcels --------------------------------------
 
 export interface OffChainParcel {
@@ -1354,10 +1336,6 @@ export const api = {
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     }, 0)
   },
-  // auth
-  authStatus: () => request<AuthStatusView>('/auth/status'),
-  authWhoami: (signer?: WalletRequestSigner) => maybeSignedRequest<AuthWhoamiView>('GET', '/auth/whoami', undefined, signer),
-
   // parcels
   listParcels: (bbox?: { minx: number; miny: number; maxx: number; maxy: number }) => {
     const q = bbox
