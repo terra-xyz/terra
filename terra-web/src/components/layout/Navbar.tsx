@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
 import { NavLink, useLocation, useNavigate } from 'react-router-dom'
-import { WalletMultiButton, WalletDisconnectButton } from '@solana/wallet-adapter-react-ui'
+import { WalletDisconnectButton } from '@solana/wallet-adapter-react-ui'
 import {
   Activity,
   BookOpen,
